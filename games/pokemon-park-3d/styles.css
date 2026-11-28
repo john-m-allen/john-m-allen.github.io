@@ -155,17 +155,29 @@ body[data-state="catch"] .toast-banner {
   color: #cbd5e1;
 }
 
-/* Buddy HUD Card */
-.buddy-card {
-  pointer-events: auto;
-  background: rgba(255, 255, 255, 0.96);
-  border-radius: 16px;
-  padding: 8px 10px 8px 12px;
-  border: 2px solid #fcd34d;
-  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.14);
+.park-balloon-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
+  margin-top: 3px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #475569;
+}
+
+.balloon-countdown-text {
+  color: #b91c1c;
+}
+
+.balloon-countdown-text.active {
+  color: #dc2626;
+  background: #fee2e2;
+  border-radius: 9999px;
+  padding: 1px 7px;
+}
+
+.map-berry-text {
+  color: #0369a1;
 }
 
 .swatch-dot {
@@ -176,48 +188,8 @@ body[data-state="catch"] .toast-banner {
   flex-shrink: 0;
 }
 
-.buddy-meta {
-  line-height: 1.2;
-}
-
-.buddy-label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #b45309;
-}
-
-.buddy-name-row {
-  font-size: 0.78rem;
-  font-weight: 800;
-  color: #1e293b;
-  white-space: nowrap;
-}
-
 .star-amber {
   color: #f59e0b;
-}
-
-.btn-recall {
-  margin-left: 2px;
-  padding: 6px;
-  border-radius: 11px;
-  background: #f1f5f9;
-  color: #475569;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-
-.btn-recall:hover {
-  background: #ffe4e6;
-  color: #be123c;
 }
 
 /* Top Action Buttons */
@@ -632,11 +604,19 @@ body[data-state="catch"] .toast-banner {
   border: 2px solid #e2e8f0;
   background: #ffffff;
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .berry-btn:hover {
   background: #f8fafc;
+}
+
+.berry-btn.selected {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  box-shadow: 0 4px 10px rgba(245, 158, 11, 0.25);
+  transform: scale(1.04);
 }
 
 .berry-btn.active {
@@ -701,6 +681,7 @@ body[data-state="catch"] .toast-banner {
   border: 2px solid #e2e8f0;
   background: #ffffff;
   cursor: pointer;
+  touch-action: manipulation;
   transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 

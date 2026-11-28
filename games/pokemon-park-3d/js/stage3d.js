@@ -3,6 +3,7 @@
   const THREE = root.THREE;
   const {
     attachEdgeOnlyFourStarAura,
+    attachShinySparkleAura,
     buildPokemon3D,
     getSharedGeo,
     getStdMat,
@@ -17,6 +18,7 @@
       this.lastX = 0;
       this.userYaw = 0.22;
       this.auraUpdater = null;
+      this.shinyUpdater = null;
       this.frameId = 0;
 
       const geo = getSharedGeo();
@@ -77,11 +79,15 @@
         this.holder.remove(this.holder.children[0]);
       }
       this.auraUpdater = null;
+      this.shinyUpdater = null;
       this.userYaw = 0.22;
 
       if (!record) return;
       const model = buildPokemon3D(record.species, record.isShiny, record.nature, record.isDark);
       this.holder.add(model);
+      if (record.isShiny) {
+        this.shinyUpdater = attachShinySparkleAura(model, { radiusScale: 0.96 });
+      }
       if (root.ParkRules.shouldShowFourStarAura(record.stars, 'box')) {
         this.auraUpdater = attachEdgeOnlyFourStarAura(
           this.holder,
@@ -122,8 +128,12 @@
         }
         if (!this.dragging) this.userYaw += this.isSoftware ? 0.03 : 0.012;
         this.holder.rotation.y = this.userYaw;
+        const nowSec = performance.now() * 0.001;
         if (this.auraUpdater) {
-          this.auraUpdater.update(performance.now() * 0.001);
+          this.auraUpdater.update(nowSec);
+        }
+        if (this.shinyUpdater) {
+          this.shinyUpdater.update(nowSec);
         }
         this.renderer.render(this.scene, this.camera);
       }

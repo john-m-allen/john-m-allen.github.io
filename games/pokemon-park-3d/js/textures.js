@@ -134,7 +134,7 @@
       articuno: { rx: 12.0, ry: 11.8, spread: 27, eyeY: -8, nose: 'none', mouth: 'none', style: 'almond' },
       moltres: { rx: 12.0, ry: 11.6, spread: 27, eyeY: -8, nose: 'none', mouth: 'none', style: 'almond' },
       mewtwo: { rx: 12.8, ry: 12.4, spread: 26, eyeY: -6, nose: 'nostrils', mouth: 'smallSmile', style: 'almond' },
-      totodile: { rx: 13.6, ry: 15.8, spread: 26, eyeY: -13, nose: 'none', mouth: 'none', style: 'anime' },
+      totodile: { rx: 13.4, ry: 15.0, spread: 26, eyeY: -13, nose: 'nostrils', mouth: 'toothJaw', style: 'anime', fangs: true },
       lugia: { rx: 11.6, ry: 11.6, spread: 27, eyeY: -8, nose: 'nostrils', mouth: 'none', style: 'almond' },
       'ho-oh': { rx: 11.8, ry: 11.2, spread: 27, eyeY: -8, nose: 'none', mouth: 'none', style: 'almond' },
       mudkip: { rx: 10.8, ry: 13.6, spread: 26, eyeY: -8, nose: 'nostrils', mouth: 'wideSmile', style: 'button', cheeks: 'pink' },
@@ -144,12 +144,22 @@
       tinkaton: { rx: 12.2, ry: 14.4, spread: 25, eyeY: -4, nose: 'none', mouth: 'catSmile', style: 'anime', cheeks: 'pink' },
       scizor: { rx: 12.4, ry: 10.8, spread: 29, eyeY: -8, nose: 'none', mouth: 'none', style: 'almond' },
       absol: { rx: 12.6, ry: 12.2, spread: 27, eyeY: -6, nose: 'triangle', mouth: 'smallSmile', style: 'almond' },
+      gengar: { rx: 16.5, ry: 13.0, spread: 32, eyeY: -15, nose: 'none', mouth: 'gengarGrin', style: 'gengar', slit: true },
+      snorlax: { rx: 12.0, ry: 8.0, spread: 32, eyeY: -8, nose: 'none', mouth: 'snorlax', style: 'closedLine' },
+      cyndaquil: { rx: 10.5, ry: 8.0, spread: 28, eyeY: -8, nose: 'none', mouth: 'smallSmile', style: 'closedArc', cheeks: 'pink' },
+      psyduck: { rx: 15.5, ry: 14.5, spread: 28, eyeY: -12, nose: 'none', mouth: 'none', style: 'saucer' },
+      ditto: { rx: 4.8, ry: 4.8, spread: 22, eyeY: -10, nose: 'none', mouth: 'gentleSmile', style: 'dot' },
+      mimikyu: { rx: 10.2, ry: 13.5, spread: 28, eyeY: -6, nose: 'none', mouth: 'zigzag', style: 'scribble' },
+      ceruledge: { rx: 18.0, ry: 12.8, spread: 25, eyeY: -4, nose: 'none', mouth: 'none', style: 'visor' },
+      metagross: { rx: 14.0, ry: 8.8, spread: 38, eyeY: 6, nose: 'none', mouth: 'none', style: 'robotLens' },
+      rowlet: { rx: 10.2, ry: 12.6, spread: 25, eyeY: -6, nose: 'none', mouth: 'none', style: 'button' },
     };
     return profiles[speciesId] || { rx: 12, ry: 14, spread: 28, eyeY: -8, nose: 'nostrils', mouth: 'gentleSmile', style: 'anime' };
   }
 
-  function getPokemonFaceTexture(species, isShiny, natureName) {
-    const key = `face_v8_${species.id}_${isShiny ? 's' : 'n'}_${natureName}`;
+  function getPokemonFaceTexture(species, isShiny, natureName, opts) {
+    const onlyBaseMasks = !opts || opts.onlyBaseMasks !== false;
+    const key = `face_v9_${onlyBaseMasks ? '3d' : '2d'}_${species.id}_${isShiny ? 's' : 'n'}_${natureName}`;
     if (textureCache.has(key)) return textureCache.get(key);
 
     const W = 512;
@@ -321,27 +331,29 @@
 
     // Specialized complete face species
     if (species.id === 'ditto') {
-      ctx.fillStyle = '#111827';
-      for (const s of [-1, 1]) {
+      if (!onlyBaseMasks) {
+        ctx.fillStyle = '#111827';
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(cx + s * 22, cy - 10, 4.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(cx + s * 22, cy - 10, 4.4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.strokeStyle = '#111827';
-      ctx.lineWidth = 3.2;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      if (natureName === 'Sassy') {
-        ctx.moveTo(cx - 22, cy + 10);
-        ctx.quadraticCurveTo(cx + 4, cy + 18, cx + 24, cy + 4);
-        ctx.stroke();
-      } else if (natureName === 'Sleepy') {
-        ctx.ellipse(cx, cy + 12, 6.5, 8, 0, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.moveTo(cx - 28, cy + 6);
-        ctx.quadraticCurveTo(cx, cy + 20, cx + 28, cy + 6);
-        ctx.stroke();
+        if (natureName === 'Sassy') {
+          ctx.moveTo(cx - 22, cy + 10);
+          ctx.quadraticCurveTo(cx + 4, cy + 18, cx + 24, cy + 4);
+          ctx.stroke();
+        } else if (natureName === 'Sleepy') {
+          ctx.ellipse(cx, cy + 12, 6.5, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.moveTo(cx - 28, cy + 6);
+          ctx.quadraticCurveTo(cx, cy + 20, cx + 28, cy + 6);
+          ctx.stroke();
+        }
       }
       const tex = finalizeColorTexture(c, false, 4);
       textureCache.set(key, tex);
@@ -359,22 +371,24 @@
       ctx.setLineDash([]);
 
       for (const s of [-1, 1]) {
-        ctx.save();
-        ctx.translate(cx + s * 28, cy - 6);
-        ctx.rotate(s * 0.14);
-        ctx.fillStyle = '#1e1b18';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 10, 13.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 2.2;
-        for (let k = -1; k <= 1; k++) {
+        if (!onlyBaseMasks) {
+          ctx.save();
+          ctx.translate(cx + s * 28, cy - 6);
+          ctx.rotate(s * 0.14);
+          ctx.fillStyle = '#1e1b18';
           ctx.beginPath();
-          ctx.moveTo(-8, k * 5);
-          ctx.lineTo(8, k * 4 + 2);
-          ctx.stroke();
+          ctx.ellipse(0, 0, 10, 13.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2.2;
+          for (let k = -1; k <= 1; k++) {
+            ctx.beginPath();
+            ctx.moveTo(-8, k * 5);
+            ctx.lineTo(8, k * 4 + 2);
+            ctx.stroke();
+          }
+          ctx.restore();
         }
-        ctx.restore();
 
         ctx.strokeStyle = '#ea580c';
         ctx.lineWidth = 3.6;
@@ -390,16 +404,18 @@
         ctx.stroke();
       }
 
-      ctx.strokeStyle = '#1e1b18';
-      ctx.lineWidth = 3.2;
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx - 24, cy + 18);
-      ctx.lineTo(cx - 12, cy + 25);
-      ctx.lineTo(cx, cy + 17);
-      ctx.lineTo(cx + 12, cy + 25);
-      ctx.lineTo(cx + 24, cy + 17);
-      ctx.stroke();
+      if (!onlyBaseMasks) {
+        ctx.strokeStyle = '#1e1b18';
+        ctx.lineWidth = 3.2;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - 24, cy + 18);
+        ctx.lineTo(cx - 12, cy + 25);
+        ctx.lineTo(cx, cy + 17);
+        ctx.lineTo(cx + 12, cy + 25);
+        ctx.lineTo(cx + 24, cy + 17);
+        ctx.stroke();
+      }
 
       const tex = finalizeColorTexture(c, false, 4);
       textureCache.set(key, tex);
@@ -411,24 +427,26 @@
       ctx.beginPath();
       ctx.ellipse(cx, cy - 2, 58, 22, 0, 0, Math.PI * 2);
       ctx.fill();
-      for (const s of [-1, 1]) {
-        ctx.save();
-        ctx.translate(cx + s * 25, cy - 4);
-        ctx.rotate(s * -0.1);
-        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 26);
-        grad.addColorStop(0, '#ffffff');
-        grad.addColorStop(0.45, '#a5f3fc');
-        grad.addColorStop(0.78, iris);
-        grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 20, 14.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.ellipse(-2 * s, -2, 7.5, 4.8, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+      if (!onlyBaseMasks) {
+        for (const s of [-1, 1]) {
+          ctx.save();
+          ctx.translate(cx + s * 25, cy - 4);
+          ctx.rotate(s * -0.1);
+          const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 26);
+          grad.addColorStop(0, '#ffffff');
+          grad.addColorStop(0.45, '#a5f3fc');
+          grad.addColorStop(0.78, iris);
+          grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 20, 14.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.ellipse(-2 * s, -2, 7.5, 4.8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
       const tex = finalizeColorTexture(c, false, 4);
       textureCache.set(key, tex);
@@ -442,14 +460,16 @@
         ctx.ellipse(cx + s * 38, cy + 6, 15, 9.5, s * 0.12, 0, Math.PI * 2);
         ctx.fill();
 
-        const g = ctx.createRadialGradient(cx + s * 38, cy + 6, 2, cx + s * 38, cy + 6, 12);
-        g.addColorStop(0, '#fecaca');
-        g.addColorStop(0.45, '#ef4444');
-        g.addColorStop(1, '#7f1d1d');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.ellipse(cx + s * 38, cy + 6, 11, 7, s * 0.12, 0, Math.PI * 2);
-        ctx.fill();
+        if (!onlyBaseMasks) {
+          const g = ctx.createRadialGradient(cx + s * 38, cy + 6, 2, cx + s * 38, cy + 6, 12);
+          g.addColorStop(0, '#fecaca');
+          g.addColorStop(0.45, '#ef4444');
+          g.addColorStop(1, '#7f1d1d');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.ellipse(cx + s * 38, cy + 6, 11, 7, s * 0.12, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       const tex = finalizeColorTexture(c, false, 4);
       textureCache.set(key, tex);
@@ -457,22 +477,24 @@
     }
 
     if (species.id === 'snorlax' || species.id === 'cyndaquil') {
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 4.0;
-      ctx.lineCap = 'round';
-      for (const s of [-1, 1]) {
-        ctx.beginPath();
-        if (species.id === 'cyndaquil') {
-          ctx.arc(cx + s * 28, cy - 8, 10.5, Math.PI * 1.14, Math.PI * 1.86);
-        } else {
-          ctx.moveTo(cx + s * 20, cy - 8);
-          ctx.quadraticCurveTo(cx + s * 32, cy - 12, cx + s * 44, cy - 6);
+      if (!onlyBaseMasks) {
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 4.0;
+        ctx.lineCap = 'round';
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          if (species.id === 'cyndaquil') {
+            ctx.arc(cx + s * 28, cy - 8, 10.5, Math.PI * 1.14, Math.PI * 1.86);
+          } else {
+            ctx.moveTo(cx + s * 20, cy - 8);
+            ctx.quadraticCurveTo(cx + s * 32, cy - 12, cx + s * 44, cy - 6);
+          }
+          ctx.stroke();
         }
-        ctx.stroke();
       }
 
       if (species.id === 'cyndaquil') {
-        ctx.fillStyle = 'rgba(244, 114, 182, 0.35)';
+        ctx.fillStyle = 'rgba(244, 114, 182, 0.42)';
         for (const s of [-1, 1]) {
           ctx.beginPath();
           ctx.ellipse(cx + s * 42, cy + 6, 8, 5, 0, 0, Math.PI * 2);
@@ -480,22 +502,24 @@
         }
       }
 
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.moveTo(cx - 20, cy + 18);
-      ctx.quadraticCurveTo(cx, cy + 24, cx + 20, cy + 18);
-      ctx.stroke();
-      if (species.id === 'snorlax') {
-        ctx.fillStyle = '#ffffff';
-        for (const s of [-1, 1]) {
-          ctx.beginPath();
-          ctx.moveTo(cx + s * 15, cy + 20);
-          ctx.lineTo(cx + s * 11, cy + 11);
-          ctx.lineTo(cx + s * 7, cy + 21);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+      if (!onlyBaseMasks) {
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(cx - 20, cy + 18);
+        ctx.quadraticCurveTo(cx, cy + 24, cx + 20, cy + 18);
+        ctx.stroke();
+        if (species.id === 'snorlax') {
+          ctx.fillStyle = '#ffffff';
+          for (const s of [-1, 1]) {
+            ctx.beginPath();
+            ctx.moveTo(cx + s * 15, cy + 20);
+            ctx.lineTo(cx + s * 11, cy + 11);
+            ctx.lineTo(cx + s * 7, cy + 21);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
         }
       }
 
@@ -505,19 +529,21 @@
     }
 
     if (species.id === 'psyduck') {
-      for (const s of [-1, 1]) {
-        ctx.fillStyle = '#ffffff';
-        ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.ellipse(cx + s * 28, cy - 12, 16, 15, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+      if (!onlyBaseMasks) {
+        for (const s of [-1, 1]) {
+          ctx.fillStyle = '#ffffff';
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.ellipse(cx + s * 28, cy - 12, 16, 15, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
 
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.arc(cx + s * 27, cy - 11, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(cx + s * 27, cy - 11, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       const tex = finalizeColorTexture(c, false, 4);
       textureCache.set(key, tex);
@@ -525,47 +551,49 @@
     }
 
     if (species.id === 'gengar') {
-      for (const s of [-1, 1]) {
-        ctx.save();
-        ctx.translate(cx + s * 32, cy - 15);
-        ctx.rotate(s * 0.34);
-        ctx.fillStyle = iris;
-        ctx.strokeStyle = '#12071f';
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.moveTo(-22 * s, -12);
-        ctx.lineTo(20 * s, -1);
-        ctx.quadraticCurveTo(0, 22, -22 * s, -12);
-        ctx.fill();
-        ctx.stroke();
+      if (!onlyBaseMasks) {
+        for (const s of [-1, 1]) {
+          ctx.save();
+          ctx.translate(cx + s * 32, cy - 15);
+          ctx.rotate(s * 0.34);
+          ctx.fillStyle = iris;
+          ctx.strokeStyle = '#12071f';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(-22 * s, -12);
+          ctx.lineTo(20 * s, -1);
+          ctx.quadraticCurveTo(0, 22, -22 * s, -12);
+          ctx.fill();
+          ctx.stroke();
 
-        ctx.fillStyle = '#090512';
-        ctx.beginPath();
-        ctx.ellipse(0, 1, 3.8, 7.2, 0, 0, Math.PI * 2);
-        ctx.fill();
+          ctx.fillStyle = '#090512';
+          ctx.beginPath();
+          ctx.ellipse(0, 1, 3.8, 7.2, 0, 0, Math.PI * 2);
+          ctx.fill();
 
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(-2.5, -2.5, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Iconic huge crescent toothy Gengar grin
         ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#1e1b4b';
+        ctx.lineWidth = 2.8;
         ctx.beginPath();
-        ctx.arc(-2.5, -2.5, 2.2, 0, Math.PI * 2);
+        ctx.moveTo(cx - 58, cy + 5);
+        ctx.quadraticCurveTo(cx, cy + 52, cx + 58, cy + 5);
+        ctx.quadraticCurveTo(cx, cy + 20, cx - 58, cy + 5);
         ctx.fill();
-        ctx.restore();
-      }
-
-      // Iconic huge crescent toothy Gengar grin
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#1e1b4b';
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.moveTo(cx - 58, cy + 5);
-      ctx.quadraticCurveTo(cx, cy + 52, cx + 58, cy + 5);
-      ctx.quadraticCurveTo(cx, cy + 20, cx - 58, cy + 5);
-      ctx.fill();
-      ctx.stroke();
-      for (let i = -2; i <= 2; i++) {
-        ctx.beginPath();
-        ctx.moveTo(cx + i * 18, cy + 12);
-        ctx.lineTo(cx + i * 18, cy + 32);
         ctx.stroke();
+        for (let i = -2; i <= 2; i++) {
+          ctx.beginPath();
+          ctx.moveTo(cx + i * 18, cy + 12);
+          ctx.lineTo(cx + i * 18, cy + 32);
+          ctx.stroke();
+        }
       }
       const tex = finalizeColorTexture(c, false, 4);
       textureCache.set(key, tex);
@@ -573,18 +601,20 @@
     }
 
     if (species.id === 'rowlet') {
-      for (const s of [-1, 1]) {
-        ctx.fillStyle = '#0f172a';
-        ctx.beginPath();
-        ctx.ellipse(cx + s * 25, cy - 6, 9.8, 12.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(cx + s * 25 - 2.8, cy - 10, 3.8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.arc(cx + s * 25 + 2.8, cy + 1, 1.6, 0, Math.PI * 2);
-        ctx.fill();
+      if (!onlyBaseMasks) {
+        for (const s of [-1, 1]) {
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.ellipse(cx + s * 25, cy - 6, 9.8, 12.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(cx + s * 25 - 2.8, cy - 10, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(cx + s * 25 + 2.8, cy + 1, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       const tex = finalizeColorTexture(c, false, 4);
       textureCache.set(key, tex);
@@ -602,6 +632,7 @@
     const isButton = prof.style === 'button';
     const isSlit = Boolean(prof.slit);
 
+    if (!onlyBaseMasks) {
     for (const s of [-1, 1]) {
       const ex = cx + s * eyeSpread;
       ctx.save();
@@ -757,6 +788,7 @@
 
       ctx.restore();
     }
+    }
 
     // Nostrils / Nose
     if (prof.nose === 'triangle') {
@@ -810,7 +842,8 @@
       ctx.stroke();
     }
 
-    // Mouth rendering
+    // Mouth rendering (only in legacy 2D mode; 3D mode renders sculpted mouth group)
+    if (!onlyBaseMasks) {
     const mouthY = cy + 23;
     ctx.save();
     if (prof.mouth === 'catSmile') {
@@ -892,6 +925,7 @@
       ctx.stroke();
     }
     ctx.restore();
+    }
 
     const tex = finalizeColorTexture(c, false, 4);
     textureCache.set(key, tex);
@@ -1386,6 +1420,7 @@
   }
 
   root.ParkTextures = {
+    getFaceProfile,
     getBlobShadowTexture,
     getMeadowGrassTexture,
     getPokemonFaceTexture,

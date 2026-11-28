@@ -4,8 +4,10 @@
   const {
     BALL_CONFIG,
     BALL_ORDER,
+    BALLOON_INTERVAL_SEC,
     BERRY_CONFIG,
     BERRY_ORDER,
+    MAX_BERRIES_ON_MAP,
     MAX_WILD_ON_MAP,
     NATURES,
     computeEffectiveCatchRate,
@@ -15,13 +17,13 @@
     formatCountdown,
     formatStars,
     getStarLabel,
+    getTypeColor,
     resolveActiveBallSelection,
     resolvePwaInstallUiState,
     resolveRocketBattleOutcome,
     rollNature,
     rollStarRating,
     tickBallRespawnsPure,
-    tickBerryRespawnsPure,
     advancePersistedWorldState,
   } = root.ParkRules;
   const SFX = root.ParkSFX;
@@ -219,13 +221,6 @@
         if (data.counts && typeof data.counts[key] === 'number') {
           base.counts[key] = Math.max(0, Math.min(cfg.maxCount, data.counts[key]));
         }
-        if (data.timers && typeof data.timers[key] === 'number') {
-          base.timers[key] = Math.max(0, data.timers[key]);
-        }
-      }
-      if (typeof data.savedAt === 'number' && data.savedAt > 0) {
-        const elapsedSec = Math.max(0, (Date.now() - data.savedAt) / 1000);
-        tickBerryRespawnsPure(base, elapsedSec);
       }
     } catch {
       // Ignore malformed cache
@@ -239,7 +234,6 @@
         BERRY_STORAGE_KEY,
         JSON.stringify({
           counts: berryState.counts,
-          timers: berryState.timers,
           savedAt: Date.now(),
         })
       );
@@ -293,6 +287,13 @@
       gameMode: 'overworld',
       encounter: null,
       balloonVisible: false,
+      balloonMeta: {
+        balloonActive: false,
+        balloonCountdownSec: BALLOON_INTERVAL_SEC,
+        balloonType: null,
+        balloonTypeColor: null,
+        mapBerryCount: 5,
+      },
       battleConfig: null,
       wildCount: 8,
       nextSpawnSec: 30,
@@ -309,13 +310,16 @@
       overworldHud: document.getElementById('overworld-hud'),
       wildCount: document.getElementById('wild-count'),
       nextSpawn: document.getElementById('next-spawn'),
-      buddySlot: document.getElementById('buddy-hud-slot'),
+      balloonCountdown: document.getElementById('balloon-countdown'),
+      mapBerryCount: document.getElementById('map-berry-count'),
       btnInstallApp: document.getElementById('btn-install-app'),
       btnInstallLabel: document.getElementById('btn-install-label'),
       btnSound: document.getElementById('btn-sound'),
       btnOpenBox: document.getElementById('btn-open-box'),
       boxBtnSub: document.getElementById('box-btn-sub'),
       btnBalloonAlert: document.getElementById('btn-balloon-alert'),
+      balloonAlertBadge: document.getElementById('balloon-alert-badge'),
+      balloonAlertLabel: document.getElementById('balloon-alert-label'),
       offlineBanner: document.getElementById('offline-banner'),
       iosInstallModal: document.getElementById('ios-install-modal'),
       btnIosInstallClose: document.getElementById('btn-ios-install-close'),
@@ -338,6 +342,7 @@
       encounterShiny: document.getElementById('encounter-shiny'),
       encounterSub: document.getElementById('encounter-sub'),
       encounterBerryActive: document.getElementById('encounter-berry-active'),
+      swipePrompt: document.getElementById('swipe-prompt'),
       catchRateValue: document.getElementById('catch-rate-value'),
       berryDock: document.getElementById('berry-dock'),
       ballDock: document.getElementById('ball-dock'),
@@ -411,6 +416,20 @@
       el.wildCount.textContent = `Wild: ${state.wildCount}/${MAX_WILD_ON_MAP}`;
       el.nextSpawn.textContent = `Next: ${formatCountdown(state.nextSpawnSec)}`;
 
+      if (el.balloonCountdown) {
+        const meta = state.balloonMeta;
+        if (meta.balloonActive) {
+          el.balloonCountdown.textContent = `Rocket Balloon: ${formatCountdown(meta.balloonCountdownSec)}! Tap it!`;
+          el.balloonCountdown.classList.add('active');
+        } else {
+          el.balloonCountdown.textContent = `Rocket Balloon: ${formatCountdown(meta.balloonCountdownSec)}`;
+          el.balloonCountdown.classList.remove('active');
+        }
+      }
+      if (el.mapBerryCount) {
+        el.mapBerryCount.textContent = `Berries: ${state.balloonMeta.mapBerryCount}/${MAX_BERRIES_ON_MAP}`;
+      }
+
       const uniqueCount = new Set(state.collection.map((c) => c.species.id)).size;
       el.boxBtnSub.textContent = `${state.collection.length} · ${uniqueCount}/${POKEMON_SPECIES.length}`;
 
@@ -418,43 +437,22 @@
       el.btnSound.classList.toggle('muted', !state.soundEnabled);
       el.btnSound.setAttribute('aria-label', state.soundEnabled ? 'Mute sound' : 'Unmute sound');
 
-      const buddy = getActiveBuddy();
-      if (!buddy) {
-        el.buddySlot.innerHTML = '';
-      } else {
-        const swatch = getRecordSwatchColor(buddy);
-        el.buddySlot.innerHTML = `
-          <div data-testid="buddy-hud-card" class="buddy-card">
-            <span class="swatch-dot" style="background-color: ${escapeHTML(swatch)}"></span>
-            <div class="buddy-meta">
-              <div class="buddy-label">${ICONS.heart}<span>Partner</span></div>
-              <div class="buddy-name-row">
-                ${escapeHTML(buddy.species.name)}
-                ${buddy.isDark ? '<span class="dark-tag">· Dark</span>' : ''}
-                <span class="star-amber">${formatStars(buddy.stars)}</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              id="btn-recall-buddy"
-              class="btn-recall"
-              aria-label="Recall ${escapeHTML(buddy.species.name)}"
-              title="Put back in Poké Box"
-            >${ICONS.x}</button>
-          </div>
-        `;
-        const recallBtn = document.getElementById('btn-recall-buddy');
-        if (recallBtn) {
-          recallBtn.addEventListener('click', () => {
-            const name = buddy.species.name;
-            setBuddyUid(null);
-            showToast(`${name} returned safely to your Poké Box.`, 1800);
-          });
-        }
-      }
-
       if (el.btnBalloonAlert) {
+        const meta = state.balloonMeta;
         el.btnBalloonAlert.classList.toggle('hidden', !state.balloonVisible);
+        if (state.balloonVisible) {
+          const typeColor = meta.balloonTypeColor || getTypeColor(meta.balloonType);
+          const typeLabel = meta.balloonType
+            ? meta.balloonType.charAt(0).toUpperCase() + meta.balloonType.slice(1)
+            : 'Dark';
+          el.btnBalloonAlert.style.borderColor = typeColor;
+          if (el.balloonAlertBadge) {
+            el.balloonAlertBadge.style.backgroundColor = typeColor;
+          }
+          if (el.balloonAlertLabel) {
+            el.balloonAlertLabel.textContent = `Team Rocket (${typeLabel}) · ${formatCountdown(meta.balloonCountdownSec)}!`;
+          }
+        }
       }
     }
 
@@ -521,32 +519,82 @@
         el.catchRateValue.textContent = '0%';
       }
 
+      if (el.swipePrompt) {
+        if (enc.selectedBerryKey && BERRY_CONFIG[enc.selectedBerryKey]) {
+          el.swipePrompt.textContent = `Swipe upward to throw ${BERRY_CONFIG[enc.selectedBerryKey].label} Berry!`;
+        } else {
+          el.swipePrompt.textContent = 'Swipe upward toward the Pokémon to throw!';
+        }
+      }
+
       if (el.berryDock) {
-        el.berryDock.innerHTML = BERRY_ORDER.map((key) => {
+        if (el.berryDock.children.length !== BERRY_ORDER.length) {
+          el.berryDock.innerHTML = BERRY_ORDER.map((key) => {
+            const cfg = BERRY_CONFIG[key];
+            return `
+              <button
+                type="button"
+                data-berry-key="${key}"
+                class="berry-btn"
+              >
+                ${getBerrySwatchSVG(key)}
+                <div class="ball-name">${escapeHTML(cfg.label)}</div>
+                <div class="berry-bonus">+${Math.round(cfg.bonus * 100)}%</div>
+                <div class="ball-count tabular-nums"></div>
+                <div class="ball-timer"></div>
+              </button>
+            `;
+          }).join('');
+        }
+        for (const key of BERRY_ORDER) {
+          const btn = el.berryDock.querySelector(`[data-berry-key="${key}"]`);
+          if (!btn) continue;
           const cfg = BERRY_CONFIG[key];
           const count = state.berryState.counts[key] || 0;
           const isEmpty = count <= 0;
           const isActive = enc.activeBerryKey === key;
-          const remSec = count < cfg.maxCount ? Math.max(0, cfg.respawnSec - state.berryState.timers[key]) : 0;
-          const timerText = count < cfg.maxCount ? `+${formatCountdown(remSec)}` : 'Full';
+          const isSelected = enc.selectedBerryKey === key;
+          const statusText = isSelected
+            ? 'In Hand'
+            : isActive
+              ? 'Applied'
+              : count >= cfg.maxCount
+                ? 'Full'
+                : 'Find in park';
 
+          btn.className = `berry-btn ${isSelected ? 'selected' : ''} ${isActive ? 'active' : ''} ${isEmpty ? 'empty' : ''}`;
+          const countEl = btn.querySelector('.ball-count');
+          if (countEl) {
+            countEl.textContent = `${count}/${cfg.maxCount}`;
+            countEl.className = `ball-count tabular-nums ${isEmpty ? 'no-stock' : 'has-stock'}`;
+          }
+          const timerEl = btn.querySelector('.ball-timer');
+          if (timerEl) {
+            timerEl.textContent = statusText;
+          }
+        }
+      }
+
+      if (el.ballDock.children.length !== BALL_ORDER.length) {
+        el.ballDock.innerHTML = BALL_ORDER.map((key) => {
+          const cfg = BALL_CONFIG[key];
           return `
             <button
               type="button"
-              data-berry-key="${key}"
-              class="berry-btn ${isActive ? 'active' : ''} ${isEmpty ? 'empty' : ''}"
+              data-ball-key="${key}"
+              class="ball-btn"
             >
-              ${getBerrySwatchSVG(key)}
+              ${getBallSwatchSVG(key)}
               <div class="ball-name">${escapeHTML(cfg.label)}</div>
-              <div class="berry-bonus">+${Math.round(cfg.bonus * 100)}%</div>
-              <div class="ball-count tabular-nums ${isEmpty ? 'no-stock' : 'has-stock'}">${count}/${cfg.maxCount}</div>
-              <div class="ball-timer tabular-nums">${timerText}</div>
+              <div class="ball-count tabular-nums"></div>
+              <div class="ball-timer tabular-nums"></div>
             </button>
           `;
         }).join('');
       }
-
-      el.ballDock.innerHTML = BALL_ORDER.map((key) => {
+      for (const key of BALL_ORDER) {
+        const btn = el.ballDock.querySelector(`[data-ball-key="${key}"]`);
+        if (!btn) continue;
         const cfg = BALL_CONFIG[key];
         const count = state.ballState.counts[key] || 0;
         const isEmpty = count <= 0;
@@ -554,19 +602,17 @@
         const remSec = count < cfg.maxCount ? Math.max(0, cfg.respawnSec - state.ballState.timers[key]) : 0;
         const timerText = count < cfg.maxCount ? `+${formatCountdown(remSec)}` : 'Full';
 
-        return `
-          <button
-            type="button"
-            data-ball-key="${key}"
-            class="ball-btn ${isSelected ? 'selected' : ''} ${isEmpty ? 'empty' : ''}"
-          >
-            ${getBallSwatchSVG(key)}
-            <div class="ball-name">${escapeHTML(cfg.label)}</div>
-            <div class="ball-count tabular-nums ${isEmpty ? 'no-stock' : 'has-stock'}">${count}/${cfg.maxCount}</div>
-            <div class="ball-timer tabular-nums">${timerText}</div>
-          </button>
-        `;
-      }).join('');
+        btn.className = `ball-btn ${isSelected ? 'selected' : ''} ${isEmpty ? 'empty' : ''}`;
+        const countEl = btn.querySelector('.ball-count');
+        if (countEl) {
+          countEl.textContent = `${count}/${cfg.maxCount}`;
+          countEl.className = `ball-count tabular-nums ${isEmpty ? 'no-stock' : 'has-stock'}`;
+        }
+        const timerEl = btn.querySelector('.ball-timer');
+        if (timerEl) {
+          timerEl.textContent = timerText;
+        }
+      }
     }
 
     function renderRevealModal() {
@@ -741,15 +787,16 @@
       }
     }
 
-    function handleRocketBalloonActivate() {
+    function handleRocketBalloonActivate(preRolledEnemy) {
       const playerRecord = getActiveBuddy() || state.collection[0] || null;
       if (!playerRecord) {
         showToast('Catch a Pokémon first to battle Team Rocket!', 2200);
         return;
       }
-      const enemySpecies = POKEMON_SPECIES[Math.floor(Math.random() * POKEMON_SPECIES.length)];
-      const enemyCandidate = {
-        species: enemySpecies,
+      const existingEnemy =
+        preRolledEnemy || (engine && engine.getActiveRocketEnemyCandidate());
+      const enemyCandidate = existingEnemy || {
+        species: POKEMON_SPECIES[Math.floor(Math.random() * POKEMON_SPECIES.length)],
         isShiny: Math.random() < 0.05,
         isDark: true,
         nature: rollNature(),
@@ -784,13 +831,17 @@
           renderCatchOverlay();
           syncBodyState();
         },
-        onHudTick: (count, nextSec, nextBalls, nextBerries) => {
+        onHudTick: (count, nextSec, nextBalls, nextBerries, hudMeta) => {
           state.wildCount = count;
           state.nextSpawnSec = nextSec;
           state.ballState = nextBalls;
           if (nextBerries) {
             state.berryState = nextBerries;
             saveBerryState(nextBerries);
+          }
+          if (hudMeta) {
+            state.balloonMeta = hudMeta;
+            state.balloonVisible = Boolean(hudMeta.balloonActive);
           }
           saveBallState(nextBalls);
           if (state.gameMode === 'overworld') {
@@ -812,12 +863,20 @@
             saveWorldState(engine.getWorldSnapshot());
           }
         },
-        onBalloonChange: (visible) => {
-          state.balloonVisible = Boolean(visible);
+        onBalloonChange: (info) => {
+          if (info && typeof info === 'object') {
+            state.balloonVisible = Boolean(info.visible);
+            state.balloonMeta.balloonActive = Boolean(info.visible);
+            state.balloonMeta.balloonCountdownSec = info.remainingSec || 0;
+            state.balloonMeta.balloonType = info.type || null;
+            state.balloonMeta.balloonTypeColor = info.typeColor || null;
+          } else {
+            state.balloonVisible = Boolean(info);
+          }
           renderOverworldHud();
         },
-        onBalloonTap: () => {
-          handleRocketBalloonActivate();
+        onBalloonTap: (enemyCandidate) => {
+          handleRocketBalloonActivate(enemyCandidate);
         },
         onBattleStart: (cfg) => {
           state.battleConfig = cfg;
@@ -880,7 +939,7 @@
         if (!btn) return;
         const key = btn.getAttribute('data-berry-key');
         if (key) {
-          engine.applyBerry(key);
+          engine.selectBerry(key);
         }
       });
     }
@@ -1028,9 +1087,14 @@
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch((err) => {
-          console.warn('Service worker registration failed:', err);
-        });
+        navigator.serviceWorker
+          .register('./sw.js', { scope: './' })
+          .then((reg) => {
+            reg.update().catch(() => {});
+          })
+          .catch((err) => {
+            console.warn('Service worker registration failed:', err);
+          });
       });
     }
 

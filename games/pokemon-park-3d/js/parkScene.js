@@ -7,9 +7,13 @@
     AUTO_SPAWN_SEC,
     BALL_CONFIG,
     BALL_REST_COORDS,
+    BALLOON_CLICK_WINDOW_SEC,
     BALLOON_INTERVAL_SEC,
     BATTLE_DURATION_SEC,
+    BERRY_AUTO_SPAWN_SEC,
     BERRY_CONFIG,
+    BERRY_DESPAWN_SEC,
+    MAX_BERRIES_ON_MAP,
     MAX_WILD_ON_MAP,
     NATURES,
     PARK_RADIUS,
@@ -18,18 +22,21 @@
     computeBuddyFollowStep,
     computeEffectiveCatchRate,
     computeSwipeThrowParamsPure,
+    getTypeColor,
     isPointOpenInPark,
     lerpAngle,
     resolveActiveBallSelection,
     rollNature,
+    rollRandomBerryKey,
     rollStarRating,
     shouldShowFourStarAura,
     tickBallRespawnsPure,
-    tickBerryRespawnsPure,
   } = root.ParkRules;
   const {
     addPart,
     attachEdgeOnlyFourStarAura,
+    attachShinySparkleAura,
+    buildBerry3D,
     buildPokeball3D,
     buildPokemon3D,
     buildRocketBalloon3D,
@@ -84,12 +91,14 @@
       };
       this.berryState = {
         counts: Object.assign({}, initialBerries.counts),
-        timers: Object.assign({}, initialBerries.timers),
       };
       this.renderedBallType = null;
+      this.renderedThrowVisualKey = null;
+      this.throwItem = { kind: 'ball', key: resolveActiveBallSelection(this.ballState) || 'poke' };
 
       this.parkObstacles = [];
       this.wildSpawns = [];
+      this.berrySpawns = [];
       this.buddy = null;
       this.ripples = [];
       this.clouds = [];
@@ -100,6 +109,7 @@
       this.gameMode = 'overworld';
       this.activeEncounter = null;
       this.autoSpawnTimer = initialWorldState ? initialWorldState.autoSpawnTimer || 0 : 0;
+      this.berrySpawnTimer = initialWorldState ? initialWorldState.berrySpawnTimer || 0 : 0;
       this.balloonTimer = initialWorldState ? initialWorldState.balloonTimer || 0 : 0;
       this.walkAnimPhase = 0;
       this.stepSoundTimer = 0;
@@ -108,7 +118,8 @@
       this.playerTargetPos = null;
       this.playerHeading = 0;
 
-      this.catchSparkles = [];
+      this.catchShinyUpdater = null;
+      this.berryPopParticles = [];
       this.trajectoryDots = [];
 
       this.keysPressed = new Set();
@@ -133,6 +144,8 @@
         willHit: false,
         willCatch: false,
         lastShakeSoundIndex: -1,
+        throwKind: 'ball',
+        throwKey: 'poke',
       };
 
       this.frameId = 0;
@@ -162,24 +175,26 @@
           const nat = NATURES.find((n) => n.name === saved.natureName) || NATURES[0];
           this.spawnWildPokemon(false, null, Object.assign({}, saved, { species: sp, nature: nat }));
         }
+        const berryList = initialWorldState.berrySpawns || [];
+        for (const savedB of berryList) {
+          this.spawnMapBerry(false, savedB.berryKey, savedB);
+        }
         if (initialWorldState.balloonDue) {
           this.spawnRocketBalloon();
         }
       } else {
-        // Brand-new park: seed 8 initial Pokémon (Squirtle first near the trainer)
+        // Brand-new park: seed 8 initial Pokémon & 5 random berries across the park
         this.spawnWildPokemon(false, POKEMON_SPECIES[0]);
         for (let i = 1; i < 8; i++) {
           this.spawnWildPokemon(false);
         }
+        for (let i = 0; i < 5; i++) {
+          this.spawnMapBerry(i < 2);
+        }
       }
 
       this.renderer.render(this.scene, this.camera);
-      this.callbacks.onHudTick(
-        this.wildSpawns.length,
-        Math.max(0, AUTO_SPAWN_SEC - this.autoSpawnTimer),
-        this.cloneBallState(),
-        this.cloneBerryState()
-      );
+      this.emitHudTick();
       this.scheduleNextFrame();
     }
 
@@ -194,14 +209,37 @@
     cloneBerryState() {
       return {
         counts: Object.assign({}, this.berryState.counts),
-        timers: Object.assign({}, this.berryState.timers),
       };
+    }
+
+    getHudMeta() {
+      const balloonActive = Boolean(this.rocketBalloon);
+      return {
+        balloonActive,
+        balloonCountdownSec: balloonActive
+          ? Math.max(0, this.rocketBalloon.duration - this.rocketBalloon.elapsed)
+          : Math.max(0, BALLOON_INTERVAL_SEC - this.balloonTimer),
+        balloonType: balloonActive ? this.rocketBalloon.primaryType : null,
+        balloonTypeColor: balloonActive ? this.rocketBalloon.typeColor : null,
+        mapBerryCount: this.berrySpawns.length,
+      };
+    }
+
+    emitHudTick() {
+      this.callbacks.onHudTick(
+        this.wildSpawns.length,
+        Math.max(0, AUTO_SPAWN_SEC - this.autoSpawnTimer),
+        this.cloneBallState(),
+        this.cloneBerryState(),
+        this.getHudMeta()
+      );
     }
 
     getWorldSnapshot() {
       return {
         savedAt: Date.now(),
         autoSpawnTimer: this.autoSpawnTimer,
+        berrySpawnTimer: this.berrySpawnTimer,
         balloonTimer: this.balloonTimer,
         wildSpawns: this.wildSpawns.map((w) => ({
           id: w.id,
@@ -216,6 +254,13 @@
           x: w.group.position.x,
           z: w.group.position.z,
           heading: w.heading,
+        })),
+        berrySpawns: this.berrySpawns.map((b) => ({
+          id: b.id,
+          berryKey: b.berryKey,
+          ageSec: b.ageSec,
+          x: b.group.position.x,
+          z: b.group.position.z,
         })),
       };
     }
@@ -617,6 +662,9 @@
       if (shouldShowFourStarAura(record.stars, 'buddy')) {
         auraUpdater = attachEdgeOnlyFourStarAura(model, record.species, record.isShiny, record.nature);
       }
+      const shinyUpdater = record.isShiny
+        ? attachShinySparkleAura(model, { radiusScale: 0.95 })
+        : null;
 
       const hitbox = new THREE.Mesh(geo.sphereLow, new THREE.MeshBasicMaterial({ visible: false }));
       hitbox.position.y = 0.95;
@@ -637,6 +685,7 @@
         group: holder,
         model,
         auraUpdater,
+        shinyUpdater,
         heading: this.playerHeading,
         hopPhase: 0,
         cheerTimer: 0.9,
@@ -662,18 +711,44 @@
     }
 
     syncSelectedBallAndVisual() {
+      if (
+        this.throwItem &&
+        this.throwItem.kind === 'berry' &&
+        this.berryState.counts[this.throwItem.key] > 0 &&
+        this.activeEncounter &&
+        !this.activeEncounter.activeBerryKey
+      ) {
+        const bKey = this.throwItem.key;
+        const visKey = `berry:${bKey}`;
+        if (!this.catchBallGroup || this.renderedThrowVisualKey !== visKey) {
+          this.updateEncounterThrowVisual('berry', bKey);
+        }
+        if (this.catchBallGroup) {
+          this.catchBallGroup.visible = true;
+          if (this.throwCtrl.phase === 'idle' && !this.throwCtrl.dragging) {
+            this.catchBallGroup.position.copy(BALL_REST_VEC);
+            this.catchBallGroup.rotation.set(0, 0, 0);
+            this.catchBallGroup.scale.setScalar(1.08);
+          }
+        }
+        return visKey;
+      }
+
       const nextKey = resolveActiveBallSelection(this.ballState);
       if (!nextKey) {
+        this.throwItem = { kind: 'ball', key: null };
         if (this.catchBallGroup) {
           this.catchBallGroup.visible = false;
         }
         return null;
       }
+      this.throwItem = { kind: 'ball', key: nextKey };
       if (this.ballState.selected !== nextKey) {
         this.ballState.selected = nextKey;
       }
-      if (!this.catchBallGroup || this.renderedBallType !== nextKey) {
-        this.updateEncounterBallVisual(nextKey);
+      const visKey = `ball:${nextKey}`;
+      if (!this.catchBallGroup || this.renderedThrowVisualKey !== visKey) {
+        this.updateEncounterThrowVisual('ball', nextKey);
       }
       if (this.catchBallGroup) {
         this.catchBallGroup.visible = true;
@@ -687,22 +762,21 @@
     }
 
     selectBall(type) {
+      if (this.throwCtrl.phase !== 'idle') return;
       if (!this.ballState.counts || !(this.ballState.counts[type] > 0)) {
         this.callbacks.onToast('Out of that Poké Ball! Recharging...', 1400);
+        this.throwItem = { kind: 'ball', key: resolveActiveBallSelection(this.ballState) };
         this.syncSelectedBallAndVisual();
       } else {
         this.ballState.selected = type;
+        this.throwItem = { kind: 'ball', key: type };
         this.syncSelectedBallAndVisual();
       }
-      this.callbacks.onHudTick(
-        this.wildSpawns.length,
-        Math.max(0, AUTO_SPAWN_SEC - this.autoSpawnTimer),
-        this.cloneBallState(),
-        this.cloneBerryState()
-      );
+      this.callbacks.onEncounterUpdate?.({ selectedBerryKey: null });
+      this.emitHudTick();
     }
 
-    applyBerry(berryKey) {
+    selectBerry(berryKey) {
       if (this.gameMode !== 'catch' || !this.activeEncounter) return false;
       if (this.throwCtrl.phase !== 'idle') return false;
       const cfg = BERRY_CONFIG[berryKey];
@@ -712,27 +786,20 @@
         return false;
       }
       if (!this.berryState.counts || !(this.berryState.counts[berryKey] > 0)) {
-        this.callbacks.onToast(`Out of ${cfg.label} Berries! Recharging...`, 1400);
+        this.callbacks.onToast(`Out of ${cfg.label} Berries! Search the park to find more!`, 1600);
         return false;
       }
-      this.berryState.counts[berryKey] -= 1;
-      this.activeEncounter.activeBerryKey = berryKey;
-      this.activeEncounter.activeBerryBonus = cfg.bonus;
-      SFX.buddyCheer();
-      this.callbacks.onToast(
-        `${cfg.label} Berry fed! Catch rate +${Math.round(cfg.bonus * 100)}%`,
-        1600
-      );
-      this.callbacks.onHudTick(
-        this.wildSpawns.length,
-        Math.max(0, AUTO_SPAWN_SEC - this.autoSpawnTimer),
-        this.cloneBallState(),
-        this.cloneBerryState()
-      );
-      this.callbacks.onEncounterUpdate?.({
-        activeBerryKey: this.activeEncounter.activeBerryKey,
-        activeBerryBonus: this.activeEncounter.activeBerryBonus,
-      });
+      if (this.throwItem.kind === 'berry' && this.throwItem.key === berryKey) {
+        this.throwItem = { kind: 'ball', key: resolveActiveBallSelection(this.ballState) };
+        this.syncSelectedBallAndVisual();
+        this.callbacks.onEncounterUpdate?.({ selectedBerryKey: null });
+      } else {
+        this.throwItem = { kind: 'berry', key: berryKey };
+        this.syncSelectedBallAndVisual();
+        this.callbacks.onEncounterUpdate?.({ selectedBerryKey: berryKey });
+        this.callbacks.onToast(`Swipe upward to throw ${cfg.label} Berry!`, 1400);
+      }
+      this.emitHudTick();
       return true;
     }
 
@@ -864,7 +931,10 @@
       const holder = new THREE.Group();
       holder.add(makeBlobShadow(0.75 * (species.scale || 1)));
 
-      const model = buildPokemon3D(species, false, nature, isDark);
+      const model = buildPokemon3D(species, isShiny, nature, isDark);
+      const shinyUpdater = isShiny
+        ? attachShinySparkleAura(model, { radiusScale: 0.95 })
+        : null;
       holder.add(model);
 
       const tapHitbox = new THREE.Mesh(geo.sphereLow, new THREE.MeshBasicMaterial({ visible: false }));
@@ -912,6 +982,7 @@
         ageSec,
         group: holder,
         model,
+        shinyUpdater,
         radius: species.radius || 0.78,
         speed: 1.5 + Math.random() * 0.65,
         heading: initHeading,
@@ -929,30 +1000,160 @@
       return entry;
     }
 
+    removeMapBerryById(id) {
+      const idx = this.berrySpawns.findIndex((b) => b.id === id);
+      if (idx === -1) return;
+      const entry = this.berrySpawns[idx];
+      this.scene.remove(entry.group);
+      this.berrySpawns.splice(idx, 1);
+      this.callbacks.onWorldDirty?.(this.getWorldSnapshot());
+    }
+
+    spawnMapBerry(nearPlayer, forcedKey, persistedData) {
+      while (this.berrySpawns.length >= MAX_BERRIES_ON_MAP) {
+        const oldest = this.berrySpawns[0];
+        if (!oldest) break;
+        this.removeMapBerryById(oldest.id);
+      }
+
+      const geo = getSharedGeo();
+      const berryKey =
+        (persistedData && BERRY_CONFIG[persistedData.berryKey] && persistedData.berryKey) ||
+        (forcedKey && BERRY_CONFIG[forcedKey] && forcedKey) ||
+        rollRandomBerryKey();
+      const cfg = BERRY_CONFIG[berryKey];
+      const ageSec =
+        persistedData && typeof persistedData.ageSec === 'number' ? persistedData.ageSec : 0;
+
+      const holder = new THREE.Group();
+      holder.add(makeBlobShadow(0.45));
+
+      const ring = new THREE.Mesh(
+        geo.ring,
+        getBasicMat(cfg.color, 0.55, THREE.DoubleSide)
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.025;
+      ring.scale.setScalar(0.55);
+      holder.add(ring);
+
+      const model = buildBerry3D(berryKey);
+      model.position.y = 0.34;
+      model.scale.setScalar(1.05);
+      holder.add(model);
+
+      const tapHitbox = new THREE.Mesh(geo.sphereLow, new THREE.MeshBasicMaterial({ visible: false }));
+      tapHitbox.position.y = 0.45;
+      tapHitbox.scale.setScalar(1.05);
+      holder.add(tapHitbox);
+
+      let spot = null;
+      if (
+        persistedData &&
+        typeof persistedData.x === 'number' &&
+        typeof persistedData.z === 'number'
+      ) {
+        spot = { x: persistedData.x, z: persistedData.z };
+      } else {
+        spot = this.findClearSpawnSpot(nearPlayer);
+      }
+      holder.position.set(spot.x, 0, spot.z);
+
+      const id =
+        (persistedData && persistedData.id) ||
+        `berry_${berryKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      holder.userData.berryId = id;
+      this.scene.add(holder);
+
+      const entry = {
+        id,
+        berryKey,
+        ageSec,
+        group: holder,
+        model,
+        phase: Math.random() * Math.PI * 2,
+      };
+      this.berrySpawns.push(entry);
+      if (!persistedData) {
+        this.callbacks.onWorldDirty?.(this.getWorldSnapshot());
+      }
+      return entry;
+    }
+
+    collectMapBerry(entry, silentFull) {
+      if (!entry) return false;
+      const cfg = BERRY_CONFIG[entry.berryKey];
+      if (!cfg) return false;
+      const cur = this.berryState.counts[entry.berryKey] || 0;
+      if (cur >= cfg.maxCount) {
+        if (!silentFull) {
+          this.callbacks.onToast(`${cfg.label} Berry pouch is full (${cfg.maxCount}/${cfg.maxCount})!`, 1500);
+        }
+        return false;
+      }
+      this.berryState.counts[entry.berryKey] = cur + 1;
+      this.spawnGroundRipple(entry.group.position.x, entry.group.position.z);
+      this.removeMapBerryById(entry.id);
+      SFX.buddyCheer();
+      this.callbacks.onToast(
+        `Picked up ${cfg.label} Berry! (+${Math.round(cfg.bonus * 100)}% Catch)`,
+        1800
+      );
+      this.emitHudTick();
+      return true;
+    }
+
     spawnRocketBalloon() {
       if (this.rocketBalloon) return;
-      const group = buildRocketBalloon3D();
-      const playerZ = this.playerGroup ? this.playerGroup.position.z : 0;
-      const laneZ = Math.max(-9, Math.min(7, playerZ - 3.2));
-      group.position.set(-19, 5.8, laneZ);
+      const enemySpecies = POKEMON_SPECIES[Math.floor(Math.random() * POKEMON_SPECIES.length)];
+      const enemyCandidate = {
+        species: enemySpecies,
+        isShiny: Math.random() < 0.05,
+        isDark: true,
+        nature: rollNature(),
+        stars: rollStarRating(),
+      };
+      const primaryType =
+        (enemySpecies.types && enemySpecies.types[0]) || 'normal';
+      const typeColor = getTypeColor(primaryType);
+
+      const group = buildRocketBalloon3D(typeColor);
+      const px = this.playerGroup ? this.playerGroup.position.x : 0;
+      const pz = this.playerGroup ? this.playerGroup.position.z : 0;
+      const laneZ = Math.max(-5.0, Math.min(5.5, pz + 1.2));
+      const startX = Math.max(-15, Math.min(2, px - 7.5));
+      const endX = Math.min(15, Math.max(-2, px + 7.5));
+      group.position.set(startX, 2.65, laneZ);
       this.scene.add(group);
 
       const shadow = makeBlobShadow(2.4);
-      shadow.position.set(-19, 0.03, laneZ);
+      shadow.position.set(startX, 0.03, laneZ);
       this.scene.add(shadow);
 
       this.rocketBalloon = {
         group,
         shadow,
         elapsed: 0,
-        duration: 24,
-        startX: -19,
-        endX: 19,
+        duration: BALLOON_CLICK_WINDOW_SEC,
+        startX,
+        endX,
         laneZ,
+        enemyCandidate,
+        primaryType,
+        typeColor,
       };
       SFX.shiny();
-      this.callbacks.onBalloonChange?.(true);
-      this.callbacks.onToast('🎈 Team Rocket Balloon spotted! Tap it to battle!', 3200);
+      this.callbacks.onBalloonChange?.({
+        visible: true,
+        remainingSec: BALLOON_CLICK_WINDOW_SEC,
+        type: primaryType,
+        typeColor,
+      });
+      this.emitHudTick();
+      this.callbacks.onToast(
+        `🎈 Team Rocket (${primaryType.toUpperCase()}) Balloon spotted! 30s to tap & battle!`,
+        3200
+      );
     }
 
     removeRocketBalloon() {
@@ -960,7 +1161,17 @@
       this.scene.remove(this.rocketBalloon.group);
       this.scene.remove(this.rocketBalloon.shadow);
       this.rocketBalloon = null;
-      this.callbacks.onBalloonChange?.(false);
+      this.callbacks.onBalloonChange?.({
+        visible: false,
+        remainingSec: 0,
+        type: null,
+        typeColor: null,
+      });
+      this.emitHudTick();
+    }
+
+    getActiveRocketEnemyCandidate() {
+      return this.rocketBalloon ? this.rocketBalloon.enemyCandidate : null;
     }
 
     enterRocketBattle(battleConfig) {
@@ -969,6 +1180,18 @@
       this.gameMode = 'battle';
       this.playerTargetPos = null;
       this.clearInputs();
+
+      const enemyType =
+        (battleConfig.enemyCandidate.species.types && battleConfig.enemyCandidate.species.types[0]) ||
+        'normal';
+      const typeColor = getTypeColor(enemyType);
+      if (this.battleBgBalloon) {
+        this.battleScene.remove(this.battleBgBalloon);
+      }
+      this.battleBgBalloon = buildRocketBalloon3D(typeColor);
+      this.battleBgBalloon.position.set(0, 3.6, -9.5);
+      this.battleBgBalloon.scale.setScalar(0.75);
+      this.battleScene.add(this.battleBgBalloon);
 
       while (this.battlePlayerHolder.children.length > 0) {
         this.battlePlayerHolder.remove(this.battlePlayerHolder.children[0]);
@@ -983,6 +1206,9 @@
         battleConfig.playerRecord.nature,
         battleConfig.playerRecord.isDark
       );
+      const playerShinyUpdater = battleConfig.playerRecord.isShiny
+        ? attachShinySparkleAura(pModel, { radiusScale: 0.95 })
+        : null;
       pModel.rotation.y = Math.PI * 0.45;
       this.battlePlayerHolder.add(pModel);
       this.battlePlayerHolder.position.set(-2.1, 0, 0.2);
@@ -994,6 +1220,9 @@
         battleConfig.enemyCandidate.nature,
         true
       );
+      const enemyShinyUpdater = battleConfig.enemyCandidate.isShiny
+        ? attachShinySparkleAura(eModel, { radiusScale: 0.95 })
+        : null;
       eModel.rotation.y = -Math.PI * 0.45;
       this.battleEnemyHolder.add(eModel);
       this.battleEnemyHolder.position.set(2.1, 0, -0.2);
@@ -1009,6 +1238,8 @@
         enemyCandidate: battleConfig.enemyCandidate,
         outcome: battleConfig.outcome,
         lastStepIdx: -1,
+        playerShinyUpdater,
+        enemyShinyUpdater,
       };
 
       SFX.tapPokemon();
@@ -1168,6 +1399,7 @@
       this.activeEncounter = wildEntry;
       this.throwCtrl.phase = 'idle';
       this.throwCtrl.dragging = false;
+      this.throwItem = { kind: 'ball', key: resolveActiveBallSelection(this.ballState) || 'poke' };
       this.hideTrajectoryGuide();
 
       while (this.catchTargetHolder.children.length > 0) {
@@ -1191,7 +1423,7 @@
 
       this.clearCatchSparkles();
       if (wildEntry.isShiny) {
-        this.spawnEncounterShinyBurst();
+        this.catchShinyUpdater = attachShinySparkleAura(model, { radiusScale: 1.05 });
         SFX.shiny();
         this.callbacks.onToast(
           `✨ A Shiny ${wildEntry.isDark ? 'Dark ' : ''}${wildEntry.species.name} appeared!`,
@@ -1222,6 +1454,7 @@
         maxAttempts: wildEntry.maxAttempts,
         activeBerryKey: wildEntry.activeBerryKey || null,
         activeBerryBonus: wildEntry.activeBerryBonus || 0,
+        selectedBerryKey: null,
       });
     }
 
@@ -1233,6 +1466,7 @@
       this.throwCtrl.dragging = false;
       this.throwCtrl.samples = [];
       this.throwCtrl.curveAccumX = 0;
+      this.throwItem = { kind: 'ball', key: resolveActiveBallSelection(this.ballState) || 'poke' };
       this.hideTrajectoryGuide();
       this.clearCatchSparkles();
       this.resetBallToRest();
@@ -1240,11 +1474,18 @@
       this.callbacks.onModeChange('overworld', null);
     }
 
-    updateEncounterBallVisual(type) {
+    updateEncounterThrowVisual(kind, key) {
       if (this.catchBallGroup) this.catchScene.remove(this.catchBallGroup);
-      this.renderedBallType = type;
-      this.catchBallGroup = buildPokeball3D(type);
-      this.catchBallGroup.scale.setScalar(0.72);
+      if (kind === 'berry') {
+        this.renderedThrowVisualKey = `berry:${key}`;
+        this.catchBallGroup = buildBerry3D(key);
+        this.catchBallGroup.scale.setScalar(1.08);
+      } else {
+        this.renderedBallType = key;
+        this.renderedThrowVisualKey = `ball:${key}`;
+        this.catchBallGroup = buildPokeball3D(key);
+        this.catchBallGroup.scale.setScalar(0.72);
+      }
       this.catchBallGroup.position.copy(BALL_REST_VEC);
       this.catchScene.add(this.catchBallGroup);
     }
@@ -1254,21 +1495,35 @@
     }
 
     clearCatchSparkles() {
-      for (const s of this.catchSparkles) this.catchScene.remove(s.mesh);
-      this.catchSparkles = [];
+      this.catchShinyUpdater = null;
+      for (const p of this.berryPopParticles) this.catchScene.remove(p.mesh);
+      this.berryPopParticles = [];
     }
 
-    spawnEncounterShinyBurst() {
+    spawnBerryHitSplash(berryColor) {
       const geo = getSharedGeo();
-      this.clearCatchSparkles();
-      const colors = ['#facc15', '#f472b6', '#38bdf8', '#c084fc', '#ffffff'];
-      for (let i = 0; i < 22; i++) {
-        const mesh = new THREE.Mesh(geo.octa, getBasicMat(colors[i % colors.length]));
-        const angle = (i / 22) * Math.PI * 2;
-        mesh.position.set(Math.cos(angle) * 1.2, 2.25 + Math.sin(angle * 2) * 0.5, -1.4);
-        mesh.scale.setScalar(0.11);
+      const tint = berryColor || '#fb7185';
+      for (let i = 0; i < 10; i++) {
+        const angle = (i / 10) * Math.PI * 2 + Math.random() * 0.35;
+        const speed = 1.6 + Math.random() * 1.4;
+        const mesh = new THREE.Mesh(
+          geo.sphere,
+          getBasicMat(i % 2 === 0 ? tint : '#bbf7d0')
+        );
+        mesh.position.set(
+          POKEMON_HIT_VEC.x + Math.cos(angle) * 0.25,
+          POKEMON_HIT_VEC.y + 0.05,
+          POKEMON_HIT_VEC.z + 0.15
+        );
+        mesh.scale.setScalar(0.085);
         this.catchScene.add(mesh);
-        this.catchSparkles.push({ mesh, angle, speed: 2.4 + Math.random() * 1.4 });
+        this.berryPopParticles.push({
+          mesh,
+          vx: Math.cos(angle) * speed,
+          vy: 1.5 + Math.random() * 1.4,
+          vz: Math.sin(angle) * speed * 0.35,
+          age: 0,
+        });
       }
     }
 
@@ -1280,7 +1535,7 @@
       if (this.catchBallGroup) {
         this.catchBallGroup.position.copy(BALL_REST_VEC);
         this.catchBallGroup.rotation.set(0, 0, 0);
-        this.catchBallGroup.scale.setScalar(0.72);
+        this.catchBallGroup.scale.setScalar(this.throwItem.kind === 'berry' ? 1.08 : 0.72);
       }
       this.catchFlashSphere.material.opacity = 0;
     }
@@ -1307,7 +1562,7 @@
       if (this.rocketBalloon) {
         const balloonHits = this.raycaster.intersectObject(this.rocketBalloon.group, true);
         if (balloonHits.length > 0) {
-          this.callbacks.onBalloonTap?.();
+          this.callbacks.onBalloonTap?.(this.rocketBalloon.enemyCandidate);
           return;
         }
       }
@@ -1320,6 +1575,24 @@
           SFX.buddyCheer();
           this.callbacks.onToast(`❤️ ${this.buddy.record.species.name} is happy to walk with you!`, 1600);
           return;
+        }
+      }
+
+      if (this.berrySpawns.length > 0) {
+        const berryGroups = this.berrySpawns.map((b) => b.group);
+        const berryHits = this.raycaster.intersectObjects(berryGroups, true);
+        if (berryHits.length > 0) {
+          let obj = berryHits[0].object;
+          while (obj && !obj.userData.berryId && obj.parent) {
+            obj = obj.parent;
+          }
+          const matchedBerry = this.berrySpawns.find(
+            (b) => b.id === (obj && obj.userData && obj.userData.berryId)
+          );
+          if (matchedBerry) {
+            this.collectMapBerry(matchedBerry, false);
+            return;
+          }
         }
       }
 
@@ -1393,6 +1666,8 @@
       this.catchBallGroup.rotation.z = Math.max(-0.6, Math.min(0.6, -stepDx * 0.015));
       this.catchBallGroup.rotation.x -= Math.max(0, -dy) * 0.0005;
 
+      const effectiveBallKey =
+        this.throwItem.kind === 'berry' ? 'poke' : this.ballState.selected;
       const previewParams = computeSwipeThrowParamsPure({
         startX: this.throwCtrl.startX,
         startY: this.throwCtrl.startY,
@@ -1402,10 +1677,10 @@
         samples: this.throwCtrl.samples,
         viewportWidth: rect.width,
         viewportHeight: rect.height,
-        ballKey: this.ballState.selected,
+        ballKey: effectiveBallKey,
       });
 
-      const isMasterThrow = this.ballState.selected === 'master' && previewParams.willHit;
+      const isMasterThrow = effectiveBallKey === 'master' && previewParams.willHit;
       if (previewParams.upwardFlick <= 18 && !isMasterThrow) {
         this.hideTrajectoryGuide();
       } else {
@@ -1429,7 +1704,9 @@
       this.hideTrajectoryGuide();
 
       const rect = this.renderer.domElement.getBoundingClientRect();
-      const activeBallKey = this.ballState.selected;
+      const throwKind = this.throwItem.kind;
+      const throwKey = throwKind === 'berry' ? this.throwItem.key : this.ballState.selected;
+      const effectiveBallKey = throwKind === 'berry' ? 'poke' : throwKey;
       const params = computeSwipeThrowParamsPure({
         startX: this.throwCtrl.startX,
         startY: this.throwCtrl.startY,
@@ -1439,10 +1716,10 @@
         samples: this.throwCtrl.samples,
         viewportWidth: rect.width,
         viewportHeight: rect.height,
-        ballKey: activeBallKey,
+        ballKey: effectiveBallKey,
       });
 
-      if (params.upwardFlick > 20 || (activeBallKey === 'master' && params.willHit)) {
+      if (params.upwardFlick > 20 || (effectiveBallKey === 'master' && params.willHit)) {
         this.throwCtrl.phase = 'flying';
         this.throwCtrl.phaseTime = 0;
         this.throwCtrl.flightDuration = Math.max(0.42, Math.min(0.68, 0.62 - params.upwardFlick * 0.00055));
@@ -1451,6 +1728,8 @@
         this.throwCtrl.bendCurveX = params.bendCurveX;
         this.throwCtrl.arcPeak = params.arcPeak;
         this.throwCtrl.willHit = params.willHit;
+        this.throwCtrl.throwKind = throwKind;
+        this.throwCtrl.throwKey = throwKey;
         SFX.throwBall();
       } else {
         this.resetBallToRest();
@@ -1503,7 +1782,8 @@
       window.addEventListener('resize', this.onResize);
     }
 
-    updateOverworld(dt, nowSec) {
+    updateOverworld(dt, nowSec, timerDt) {
+      const stepSec = timerDt === undefined ? dt : timerDt;
       for (const c of this.clouds) {
         c.position.x += dt * 0.45;
         if (c.position.x > 26) c.position.x = -26;
@@ -1638,6 +1918,9 @@
         if (b.auraUpdater) {
           b.auraUpdater.update(nowSec);
         }
+        if (b.shinyUpdater) {
+          b.shinyUpdater.update(nowSec);
+        }
       }
 
       const targetCamX = this.playerGroup.position.x + CAM_OFFSET.x;
@@ -1652,27 +1935,52 @@
         this.playerGroup.position.z + CAM_LOOK_OFFSET.z
       );
 
-      this.autoSpawnTimer += dt;
+      this.autoSpawnTimer += stepSec;
       if (this.autoSpawnTimer >= AUTO_SPAWN_SEC) {
         this.autoSpawnTimer -= AUTO_SPAWN_SEC;
         this.spawnWildPokemon(false);
       }
 
+      this.berrySpawnTimer += stepSec;
+      if (this.berrySpawnTimer >= BERRY_AUTO_SPAWN_SEC) {
+        this.berrySpawnTimer -= BERRY_AUTO_SPAWN_SEC;
+        this.spawnMapBerry(false);
+      }
+
+      for (let i = this.berrySpawns.length - 1; i >= 0; i--) {
+        const b = this.berrySpawns[i];
+        b.ageSec += stepSec;
+        if (b.ageSec >= BERRY_DESPAWN_SEC) {
+          this.removeMapBerryById(b.id);
+          continue;
+        }
+        b.model.position.y = 0.34 + Math.sin(nowSec * 3.1 + b.phase) * 0.08;
+        b.model.rotation.y += dt * 1.4;
+        if (
+          Math.hypot(
+            this.playerGroup.position.x - b.group.position.x,
+            this.playerGroup.position.z - b.group.position.z
+          ) < 1.25
+        ) {
+          this.collectMapBerry(b, true);
+        }
+      }
+
       if (!this.rocketBalloon) {
-        this.balloonTimer += dt;
+        this.balloonTimer += stepSec;
         if (this.balloonTimer >= BALLOON_INTERVAL_SEC) {
           this.balloonTimer = 0;
           this.spawnRocketBalloon();
         }
       } else {
         const rb = this.rocketBalloon;
-        rb.elapsed += dt;
+        rb.elapsed += stepSec;
         const p = rb.elapsed / rb.duration;
         if (p >= 1) {
           this.removeRocketBalloon();
         } else {
           const x = rb.startX + (rb.endX - rb.startX) * p;
-          const y = 5.6 + Math.sin(p * Math.PI) * 1.1 + Math.sin(nowSec * 2.2) * 0.25;
+          const y = 2.65 + Math.sin(p * Math.PI) * 0.45 + Math.sin(nowSec * 2.2) * 0.18;
           rb.group.position.set(x, y, rb.laneZ);
           rb.group.rotation.y = Math.sin(nowSec * 0.9) * 0.18;
           rb.group.rotation.z = Math.sin(nowSec * 1.4) * 0.06;
@@ -1682,7 +1990,7 @@
 
       for (let i = this.wildSpawns.length - 1; i >= 0; i--) {
         const w = this.wildSpawns[i];
-        w.ageSec += dt;
+        w.ageSec += stepSec;
         if (w.ageSec >= WILD_DESPAWN_SEC) {
           this.removeWildPokemonById(w.id);
           continue;
@@ -1714,6 +2022,9 @@
         w.hopPhase += dt * (5.2 + w.speed * 1.4);
         w.model.position.y = Math.abs(Math.sin(w.hopPhase)) * 0.16;
         w.model.rotation.z = Math.sin(w.hopPhase * 0.5) * 0.065;
+        if (w.shinyUpdater) {
+          w.shinyUpdater.update(nowSec);
+        }
       }
     }
 
@@ -1723,6 +2034,9 @@
       b.elapsed += dt;
       const t = b.elapsed;
       const p = Math.min(1, t / b.duration);
+
+      if (b.playerShinyUpdater) b.playerShinyUpdater.update(t);
+      if (b.enemyShinyUpdater) b.enemyShinyUpdater.update(t);
 
       if (this.battleBgBalloon) {
         this.battleBgBalloon.position.y = 3.6 + Math.sin(t * 1.8) * 0.22;
@@ -1837,11 +2151,24 @@
     updateCatchMiniGame(dt) {
       if (this.gameMode !== 'catch' || !this.activeEncounter) return;
 
-      for (const sp of this.catchSparkles) {
-        sp.angle += sp.speed * dt;
-        sp.mesh.position.x = Math.cos(sp.angle) * 1.25;
-        sp.mesh.position.y = 2.25 + Math.sin(sp.angle * 2) * 0.45;
-        sp.mesh.rotation.y += dt * 4;
+      if (this.catchShinyUpdater) {
+        this.catchShinyUpdater.update(performance.now() * 0.001);
+      }
+
+      for (let i = this.berryPopParticles.length - 1; i >= 0; i--) {
+        const bp = this.berryPopParticles[i];
+        bp.age += dt;
+        const life = bp.age / 0.55;
+        if (life >= 1) {
+          this.catchScene.remove(bp.mesh);
+          this.berryPopParticles.splice(i, 1);
+        } else {
+          bp.vy -= 5.2 * dt;
+          bp.mesh.position.x += bp.vx * dt;
+          bp.mesh.position.y += bp.vy * dt;
+          bp.mesh.position.z += bp.vz * dt;
+          bp.mesh.scale.setScalar(0.085 * (1 - life));
+        }
       }
 
       if (this.catchTargetHolder.visible && this.throwCtrl.phase === 'idle') {
@@ -1860,35 +2187,72 @@
         this.catchBallGroup.rotation.z -= this.throwCtrl.bendCurveX * 4.5 * dt;
 
         if (p >= 1) {
-          const bKey = this.ballState.selected;
-          const cfg = BALL_CONFIG[bKey];
-          if (this.ballState.counts[bKey] > 0) {
-            this.ballState.counts[bKey] -= 1;
-          }
-          this.activeEncounter.attemptsUsed += 1;
-          this.callbacks.onHudTick(
-            this.wildSpawns.length,
-            Math.max(0, AUTO_SPAWN_SEC - this.autoSpawnTimer),
-            this.cloneBallState(),
-            this.cloneBerryState()
-          );
-
-          if (this.throwCtrl.willHit) {
-            this.throwCtrl.phase = 'absorb';
-            this.throwCtrl.phaseTime = 0;
-            const effectiveRate = computeEffectiveCatchRate(
-              cfg.catchRate,
-              this.activeEncounter.activeBerryBonus || 0
-            );
-            this.throwCtrl.willCatch = Math.random() < effectiveRate;
-            this.catchBallGroup.position.copy(POKEMON_HIT_VEC);
-            this.catchBallGroup.rotation.set(0, 0, 0);
-            SFX.absorb();
+          if (this.throwCtrl.throwKind === 'berry') {
+            const berryKey = this.throwCtrl.throwKey;
+            const bCfg = BERRY_CONFIG[berryKey];
+            if (this.berryState.counts[berryKey] > 0) {
+              this.berryState.counts[berryKey] -= 1;
+            }
+            if (this.throwCtrl.willHit && bCfg) {
+              this.activeEncounter.activeBerryKey = berryKey;
+              this.activeEncounter.activeBerryBonus = bCfg.bonus;
+              this.throwItem = {
+                kind: 'ball',
+                key: resolveActiveBallSelection(this.ballState) || 'poke',
+              };
+              this.spawnBerryHitSplash(bCfg.color);
+              SFX.buddyCheer();
+              this.callbacks.onToast(
+                `${bCfg.label} Berry hit! Catch rate +${Math.round(bCfg.bonus * 100)}%`,
+                1600
+              );
+              this.callbacks.onEncounterUpdate?.({
+                activeBerryKey: this.activeEncounter.activeBerryKey,
+                activeBerryBonus: this.activeEncounter.activeBerryBonus,
+                selectedBerryKey: null,
+              });
+              this.emitHudTick();
+              this.resetBallToRest();
+            } else {
+              if ((this.berryState.counts[berryKey] || 0) <= 0) {
+                this.throwItem = {
+                  kind: 'ball',
+                  key: resolveActiveBallSelection(this.ballState) || 'poke',
+                };
+                this.callbacks.onEncounterUpdate?.({ selectedBerryKey: null });
+              }
+              this.emitHudTick();
+              this.throwCtrl.phase = 'bounceMiss';
+              this.throwCtrl.phaseTime = 0;
+              SFX.bounce();
+              this.callbacks.onToast('Berry missed! Swipe toward the Pokémon.', 1400);
+            }
           } else {
-            this.throwCtrl.phase = 'bounceMiss';
-            this.throwCtrl.phaseTime = 0;
-            SFX.bounce();
-            this.callbacks.onToast('Missed! Swipe toward the Pokémon.', 1400);
+            const bKey = this.ballState.selected;
+            const cfg = BALL_CONFIG[bKey];
+            if (this.ballState.counts[bKey] > 0) {
+              this.ballState.counts[bKey] -= 1;
+            }
+            this.activeEncounter.attemptsUsed += 1;
+            this.emitHudTick();
+
+            if (this.throwCtrl.willHit) {
+              this.throwCtrl.phase = 'absorb';
+              this.throwCtrl.phaseTime = 0;
+              const effectiveRate = computeEffectiveCatchRate(
+                cfg.catchRate,
+                this.activeEncounter.activeBerryBonus || 0
+              );
+              this.throwCtrl.willCatch = Math.random() < effectiveRate;
+              this.catchBallGroup.position.copy(POKEMON_HIT_VEC);
+              this.catchBallGroup.rotation.set(0, 0, 0);
+              SFX.absorb();
+            } else {
+              this.throwCtrl.phase = 'bounceMiss';
+              this.throwCtrl.phaseTime = 0;
+              SFX.bounce();
+              this.callbacks.onToast('Missed! Swipe toward the Pokémon.', 1400);
+            }
           }
         }
       } else if (this.throwCtrl.phase === 'bounceMiss') {
@@ -1900,7 +2264,10 @@
         );
         this.catchBallGroup.position.x += this.throwCtrl.bendCurveX * 0.45 * dt;
         if (p >= 1) {
-          if (this.activeEncounter.attemptsUsed >= this.activeEncounter.maxAttempts) {
+          if (
+            this.throwCtrl.throwKind === 'ball' &&
+            this.activeEncounter.attemptsUsed >= this.activeEncounter.maxAttempts
+          ) {
             this.triggerPokemonFlee();
           } else {
             this.resetBallToRest();
@@ -2017,16 +2384,15 @@
       this.lastFrameMs = now;
       const nowSec = now * 0.001;
 
-      const respawnStep = rawDt > 1 ? dt : catchDt;
+      const timerDt = Math.min(0.5, rawDt);
+      const respawnStep = rawDt > 1 ? dt : timerDt;
       const ballRespawned = tickBallRespawnsPure(this.ballState, respawnStep);
-      const berryRespawned = tickBerryRespawnsPure(this.berryState, respawnStep);
-      const respawned = ballRespawned || berryRespawned;
       if (ballRespawned && this.gameMode === 'catch' && this.throwCtrl.phase === 'idle') {
         this.syncSelectedBallAndVisual();
       }
 
       if (this.gameMode === 'overworld') {
-        this.updateOverworld(dt, nowSec);
+        this.updateOverworld(dt, nowSec, timerDt);
         this.renderer.render(this.scene, this.camera);
       } else if (this.gameMode === 'battle') {
         this.updateBattleScene(catchDt);
@@ -2036,18 +2402,13 @@
         this.renderer.render(this.catchScene, this.catchCamera);
       }
 
-      this.hudSyncTimer += dt;
-      if (respawned || this.hudSyncTimer >= 0.45) {
+      this.hudSyncTimer += timerDt;
+      if (ballRespawned || this.hudSyncTimer >= 0.45) {
         this.hudSyncTimer = 0;
-        this.callbacks.onHudTick(
-          this.wildSpawns.length,
-          Math.max(0, AUTO_SPAWN_SEC - this.autoSpawnTimer),
-          this.cloneBallState(),
-          this.cloneBerryState()
-        );
+        this.emitHudTick();
       }
 
-      this.worldSaveTimer += dt;
+      this.worldSaveTimer += timerDt;
       if (this.worldSaveTimer >= 2.0) {
         this.worldSaveTimer = 0;
         this.callbacks.onWorldDirty?.(this.getWorldSnapshot());

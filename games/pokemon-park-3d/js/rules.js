@@ -20,23 +20,48 @@
   const BALL_ORDER = ['poke', 'great', 'ultra', 'master'];
 
   const BERRY_CONFIG = {
-    oran: { key: 'oran', label: 'Oran', bonus: 0.05, color: '#38bdf8', maxCount: 10, respawnSec: 15 },
-    razz: { key: 'razz', label: 'Razz', bonus: 0.10, color: '#fb7185', maxCount: 10, respawnSec: 45 },
-    pinap: { key: 'pinap', label: 'Pinap', bonus: 0.15, color: '#facc15', maxCount: 10, respawnSec: 180 },
-    golden: { key: 'golden', label: 'Golden', bonus: 0.20, color: '#f59e0b', maxCount: 10, respawnSec: 600 },
+    oran: { key: 'oran', label: 'Oran', bonus: 0.05, color: '#38bdf8', maxCount: 10, weight: 40 },
+    razz: { key: 'razz', label: 'Razz', bonus: 0.10, color: '#fb7185', maxCount: 10, weight: 30 },
+    pinap: { key: 'pinap', label: 'Pinap', bonus: 0.15, color: '#facc15', maxCount: 10, weight: 20 },
+    golden: { key: 'golden', label: 'Golden', bonus: 0.20, color: '#f59e0b', maxCount: 10, weight: 10 },
   };
 
   const BERRY_ORDER = ['oran', 'razz', 'pinap', 'golden'];
+
+  const TYPE_COLORS = {
+    normal: '#a8a29e',
+    fire: '#ef4444',
+    water: '#3b82f6',
+    electric: '#eab308',
+    grass: '#22c55e',
+    ice: '#38bdf8',
+    fighting: '#c2410c',
+    poison: '#a855f7',
+    ground: '#ca8a04',
+    flying: '#60a5fa',
+    psychic: '#ec4899',
+    bug: '#84cc16',
+    rock: '#78716c',
+    ghost: '#6366f1',
+    dragon: '#4f46e5',
+    dark: '#334155',
+    steel: '#94a3b8',
+    fairy: '#f472b6',
+  };
 
   const PARK_RADIUS = 16.2;
   const MAX_WILD_ON_MAP = 10;
   const WILD_DESPAWN_SEC = 120;
   const AUTO_SPAWN_SEC = 30;
+  const MAX_BERRIES_ON_MAP = 8;
+  const BERRY_AUTO_SPAWN_SEC = 18;
+  const BERRY_DESPAWN_SEC = 120;
   const BALLOON_INTERVAL_SEC = 120;
+  const BALLOON_CLICK_WINDOW_SEC = 30;
   const BATTLE_DURATION_SEC = 10;
   const PLAYER_RADIUS = 0.55;
 
-  // Elevated ball rest coordinates so the 3D Poké Ball sits cleanly above the berry & ball docks
+  // Elevated ball rest coordinates so the 3D Poké Ball / Berry sits cleanly above the berry & ball docks
   const BALL_REST_COORDS = { x: 0, y: 1.74, z: 4.85 };
   const POKEMON_HIT_COORDS = { x: 0, y: 2.12, z: -1.65 };
 
@@ -139,30 +164,27 @@
 
   function createInitialBerryState() {
     return {
-      counts: { oran: 10, razz: 10, pinap: 10, golden: 10 },
-      timers: { oran: 0, razz: 0, pinap: 0, golden: 0 },
+      counts: { oran: 0, razz: 0, pinap: 0, golden: 0 },
     };
   }
 
-  function tickBerryRespawnsPure(state, dt) {
-    let dirty = false;
+  function rollRandomBerryKey(rng) {
+    const fn = rng || Math.random;
+    let total = 0;
     for (const key of BERRY_ORDER) {
-      const cfg = BERRY_CONFIG[key];
-      if (state.counts[key] >= cfg.maxCount) {
-        state.timers[key] = 0;
-        continue;
-      }
-      state.timers[key] += dt;
-      while (state.timers[key] >= cfg.respawnSec && state.counts[key] < cfg.maxCount) {
-        state.timers[key] -= cfg.respawnSec;
-        state.counts[key] += 1;
-        dirty = true;
-      }
-      if (state.counts[key] >= cfg.maxCount) {
-        state.timers[key] = 0;
-      }
+      total += BERRY_CONFIG[key].weight || 10;
     }
-    return dirty;
+    let roll = fn() * total;
+    for (const key of BERRY_ORDER) {
+      roll -= BERRY_CONFIG[key].weight || 10;
+      if (roll <= 0) return key;
+    }
+    return BERRY_ORDER[0];
+  }
+
+  function getTypeColor(typeName) {
+    const k = typeof typeName === 'string' ? typeName.toLowerCase() : 'normal';
+    return TYPE_COLORS[k] || '#dc2626';
   }
 
   function computeEffectiveCatchRate(baseCatchRate, berryBonus) {
@@ -314,6 +336,42 @@
       }
     }
 
+    const survivingBerries = [];
+    const rawBerries = Array.isArray(safeSaved.berrySpawns) ? safeSaved.berrySpawns : [];
+    for (const b of rawBerries) {
+      if (!BERRY_CONFIG[b.berryKey]) continue;
+      const nextAge = (typeof b.ageSec === 'number' ? b.ageSec : 0) + elapsedSec;
+      if (nextAge < BERRY_DESPAWN_SEC) {
+        survivingBerries.push(Object.assign({}, b, { ageSec: nextAge }));
+      }
+    }
+
+    const prevBerryAuto =
+      typeof safeSaved.berrySpawnTimer === 'number' ? Math.max(0, safeSaved.berrySpawnTimer) : 0;
+    const totalBerryTime = prevBerryAuto + elapsedSec;
+    const berrySpawnCount = Math.floor(totalBerryTime / BERRY_AUTO_SPAWN_SEC);
+    const nextBerrySpawnTimer = totalBerryTime % BERRY_AUTO_SPAWN_SEC;
+
+    if (berrySpawnCount > 0) {
+      const maxRelevantB = Math.ceil(BERRY_DESPAWN_SEC / BERRY_AUTO_SPAWN_SEC) + 2;
+      const startB = Math.max(0, berrySpawnCount - maxRelevantB);
+      for (let i = startB; i < berrySpawnCount; i++) {
+        const ageSec = totalBerryTime - (i + 1) * BERRY_AUTO_SPAWN_SEC;
+        if (ageSec >= BERRY_DESPAWN_SEC) continue;
+        while (survivingBerries.length >= MAX_BERRIES_ON_MAP) {
+          survivingBerries.shift();
+        }
+        const berryKey = rollRandomBerryKey(fn);
+        survivingBerries.push({
+          id: `berry_${berryKey}_${Math.round(nowMs)}_${i}_${Math.floor(fn() * 10000)}`,
+          berryKey,
+          ageSec,
+          x: null,
+          z: null,
+        });
+      }
+    }
+
     const prevBalloon = typeof safeSaved.balloonTimer === 'number' ? Math.max(0, safeSaved.balloonTimer) : 0;
     const totalBalloon = prevBalloon + elapsedSec;
     const balloonDue = totalBalloon >= BALLOON_INTERVAL_SEC;
@@ -322,6 +380,8 @@
     return {
       wildSpawns: surviving,
       autoSpawnTimer: nextAutoSpawnTimer,
+      berrySpawns: survivingBerries,
+      berrySpawnTimer: nextBerrySpawnTimer,
       balloonTimer: nextBalloonTimer,
       balloonDue,
       elapsedSec,
@@ -567,11 +627,16 @@
     BALL_ORDER,
     BERRY_CONFIG,
     BERRY_ORDER,
+    TYPE_COLORS,
     PARK_RADIUS,
     MAX_WILD_ON_MAP,
     WILD_DESPAWN_SEC,
     AUTO_SPAWN_SEC,
+    MAX_BERRIES_ON_MAP,
+    BERRY_AUTO_SPAWN_SEC,
+    BERRY_DESPAWN_SEC,
     BALLOON_INTERVAL_SEC,
+    BALLOON_CLICK_WINDOW_SEC,
     BATTLE_DURATION_SEC,
     PLAYER_RADIUS,
     BALL_REST_COORDS,
@@ -587,7 +652,8 @@
     tickBallRespawnsPure,
     resolveActiveBallSelection,
     createInitialBerryState,
-    tickBerryRespawnsPure,
+    rollRandomBerryKey,
+    getTypeColor,
     computeEffectiveCatchRate,
     darkenHexColor,
     computeTypeEffectiveness,

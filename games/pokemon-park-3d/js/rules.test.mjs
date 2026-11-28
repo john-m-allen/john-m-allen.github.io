@@ -6,13 +6,17 @@ const {
   BALL_CONFIG,
   BERRY_CONFIG,
   BALLOON_INTERVAL_SEC,
+  BALLOON_CLICK_WINDOW_SEC,
+  BERRY_AUTO_SPAWN_SEC,
+  MAX_BERRIES_ON_MAP,
   MAX_WILD_ON_MAP,
   createInitialBallState,
   createInitialBerryState,
   tickBallRespawnsPure,
-  tickBerryRespawnsPure,
   computeEffectiveCatchRate,
   darkenHexColor,
+  getTypeColor,
+  rollRandomBerryKey,
   resolveActiveBallSelection,
   resolvePwaInstallUiState,
   resolveRocketBattleOutcome,
@@ -235,28 +239,27 @@ test('isPointOpenInPark rejects obstacles and outer boundary', () => {
   assert.equal(isPointOpenInPark(2, 2, obs), true);
 });
 
-test('berries configure 5/10/15/20% catch boosts, respawn over time, and cap at 10', () => {
+test('berries configure 5/10/15/20% catch boosts, start empty in pouch, and roll by map weights', () => {
   assert.equal(BERRY_CONFIG.oran.bonus, 0.05);
   assert.equal(BERRY_CONFIG.razz.bonus, 0.10);
   assert.equal(BERRY_CONFIG.pinap.bonus, 0.15);
   assert.equal(BERRY_CONFIG.golden.bonus, 0.20);
 
   const bState = createInitialBerryState();
-  assert.equal(bState.counts.oran, 10);
-  bState.counts.oran = 7;
-  bState.timers.oran = 0;
+  assert.deepEqual(bState.counts, { oran: 0, razz: 0, pinap: 0, golden: 0 });
+  assert.equal(bState.timers, undefined);
 
-  const changed = tickBerryRespawnsPure(bState, BERRY_CONFIG.oran.respawnSec * 2 + 1);
-  assert.equal(changed, true);
-  assert.equal(bState.counts.oran, 9);
-  assert.equal(bState.timers.oran, 1);
-
-  tickBerryRespawnsPure(bState, BERRY_CONFIG.oran.respawnSec * 5);
-  assert.equal(bState.counts.oran, 10);
-  assert.equal(bState.timers.oran, 0);
+  assert.equal(rollRandomBerryKey(() => 0.1), 'oran');
+  assert.equal(rollRandomBerryKey(() => 0.5), 'razz');
+  assert.equal(rollRandomBerryKey(() => 0.8), 'pinap');
+  assert.equal(rollRandomBerryKey(() => 0.99), 'golden');
 
   assert.ok(Math.abs(computeEffectiveCatchRate(0.25, 0.20) - 0.45) < 1e-9);
   assert.equal(computeEffectiveCatchRate(0.95, 0.20), 1);
+
+  assert.equal(BALLOON_CLICK_WINDOW_SEC, 30);
+  assert.equal(getTypeColor('water'), '#3b82f6');
+  assert.equal(getTypeColor('fire'), '#ef4444');
 });
 
 test('tablet hitbox scaling allows phone-length swipes on tablets and master balls always hit', () => {
@@ -318,7 +321,7 @@ test('resolveRocketBattleOutcome enforces type advantage and 70% win rate when n
   assert.equal(wins, 70);
 });
 
-test('advancePersistedWorldState preserves spawns across short reload and advances elapsed time', () => {
+test('advancePersistedWorldState preserves spawns and map berries across reload and advances elapsed time', () => {
   const fakeSpecies = [
     { id: 'pikachu', name: 'Pikachu' },
     { id: 'bulbasaur', name: 'Bulbasaur' },
@@ -326,26 +329,38 @@ test('advancePersistedWorldState preserves spawns across short reload and advanc
   const saved = {
     savedAt: 100000,
     autoSpawnTimer: 10,
+    berrySpawnTimer: 5,
     balloonTimer: 20,
     wildSpawns: [
       { id: 'p1', speciesId: 'pikachu', ageSec: 15, x: 2, z: 3, heading: 0.5 },
       { id: 'p2', speciesId: 'bulbasaur', ageSec: 110, x: -2, z: 1, heading: 1.0 },
     ],
+    berrySpawns: [
+      { id: 'b1', berryKey: 'oran', ageSec: 10, x: 1, z: 2 },
+      { id: 'b2', berryKey: 'golden', ageSec: 115, x: -1, z: -2 },
+    ],
   };
 
-  // Force reload 2 seconds later: keeps both spawns without creating a full new set of 8
+  // Force reload 2 seconds later: keeps both spawns and both berries without generating new ones
   const shortReload = advancePersistedWorldState(saved, 102000, fakeSpecies, () => 0.4);
   assert.equal(shortReload.wildSpawns.length, 2);
   assert.equal(shortReload.wildSpawns[0].id, 'p1');
   assert.equal(shortReload.wildSpawns[1].id, 'p2');
+  assert.equal(shortReload.berrySpawns.length, 2);
+  assert.equal(shortReload.berrySpawns[0].id, 'b1');
   assert.equal(shortReload.balloonDue, false);
 
-  // Return 30s later: p2 (>=120s) despawns, autoSpawnTimer (10+30=40s) generates 1 new spawn
+  // Return 30s later: p2 and b2 (>=120s) despawn; autoSpawnTimer & berrySpawnTimer generate new spawns
   const mediumReturn = advancePersistedWorldState(saved, 130000, fakeSpecies, () => 0.4);
   assert.equal(mediumReturn.wildSpawns.some((w) => w.id === 'p1'), true);
   assert.equal(mediumReturn.wildSpawns.some((w) => w.id === 'p2'), false);
   assert.equal(mediumReturn.wildSpawns.length, 2);
   assert.ok(mediumReturn.wildSpawns.length <= MAX_WILD_ON_MAP);
+  assert.equal(mediumReturn.berrySpawns.some((b) => b.id === 'b1'), true);
+  assert.equal(mediumReturn.berrySpawns.some((b) => b.id === 'b2'), false);
+  assert.ok(mediumReturn.berrySpawns.length >= 2);
+  assert.ok(mediumReturn.berrySpawns.length <= MAX_BERRIES_ON_MAP);
+  assert.ok(mediumReturn.berrySpawnTimer < BERRY_AUTO_SPAWN_SEC);
 
   // Return after balloon interval (100s+ later -> 20 + 100 = 120s): balloonDue is true
   const balloonReturn = advancePersistedWorldState(
