@@ -30,6 +30,19 @@ app.use(
   express.static(__dirname, {
     dotfiles: 'ignore',
     index: ['index.html'],
+    setHeaders: (res, filePath) => {
+      const lower = filePath.toLowerCase();
+      if (
+        lower.endsWith('.html') ||
+        lower.endsWith('sw.js') ||
+        lower.endsWith('.webmanifest') ||
+        lower.endsWith('manifest.json')
+      ) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      } else if (lower.endsWith('.js') || lower.endsWith('.css')) {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      }
+    },
   })
 );
 

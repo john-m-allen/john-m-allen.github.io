@@ -3,6 +3,15 @@
   const THREE = root.THREE;
   const RoomEnvironment = root.RoomEnvironment;
   const POKEMON_SPECIES = root.POKEMON_SPECIES;
+  if (
+    !THREE ||
+    !POKEMON_SPECIES ||
+    !root.ParkRules ||
+    !root.PokemonBuilder ||
+    !root.ParkTextures
+  ) {
+    return;
+  }
   const {
     AUTO_SPAWN_SEC,
     BALL_CONFIG,
@@ -19,6 +28,7 @@
     PARK_RADIUS,
     PLAYER_RADIUS,
     WILD_DESPAWN_SEC,
+    computeBattleFramingPure,
     computeBuddyFollowStep,
     computeEffectiveCatchRate,
     computeSwipeThrowParamsPure,
@@ -161,6 +171,13 @@
       this.onResize = this.onResize.bind(this);
       this.tick = this.tick.bind(this);
 
+      this.onContextLost = (e) => {
+        e.preventDefault();
+      };
+      this.onContextRestored = () => {
+        this.onResize();
+      };
+
       this.initRenderer();
       this.setupOverworldScene();
       this.setupCatchScene();
@@ -266,13 +283,21 @@
     }
 
     initRenderer() {
-      const w = Math.max(1, this.container.clientWidth || window.innerWidth);
-      const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+      const w = Math.max(1, this.container.clientWidth || window.innerWidth || 390);
+      const h = Math.max(1, this.container.clientHeight || window.innerHeight || 640);
 
-      this.renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareWebGL,
-        powerPreference: 'high-performance',
-      });
+      try {
+        this.renderer = new THREE.WebGLRenderer({
+          antialias: !isSoftwareWebGL,
+          powerPreference: 'high-performance',
+        });
+      } catch {
+        this.renderer = new THREE.WebGLRenderer({
+          antialias: false,
+          powerPreference: 'default',
+          failIfMajorPerformanceCaveat: false,
+        });
+      }
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 0.96;
@@ -286,14 +311,24 @@
       canvas.style.height = '100%';
       canvas.style.touchAction = 'none';
       canvas.setAttribute('data-testid', 'park-canvas');
+      canvas.addEventListener('webglcontextlost', this.onContextLost);
+      canvas.addEventListener('webglcontextrestored', this.onContextRestored);
       this.container.appendChild(canvas);
     }
 
     setupStudioEnvironment(targetScene) {
-      if (!isSoftwareWebGL && typeof RoomEnvironment === 'function') {
-        const pmrem = new THREE.PMREMGenerator(this.renderer);
-        targetScene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-        pmrem.dispose();
+      if (isSoftwareWebGL || typeof RoomEnvironment !== 'function') return;
+      try {
+        if (!this.studioEnvTexture) {
+          const pmrem = new THREE.PMREMGenerator(this.renderer);
+          const envScene = new RoomEnvironment();
+          this.studioEnvTexture = pmrem.fromScene(envScene, 0.04).texture;
+          if (typeof envScene.dispose === 'function') envScene.dispose();
+          pmrem.dispose();
+        }
+        targetScene.environment = this.studioEnvTexture;
+      } catch {
+        // Fallback to direct hemisphere + directional lighting if PMREM fails
       }
     }
 
@@ -584,9 +619,13 @@
 
       const w = Math.max(1, this.container.clientWidth || window.innerWidth);
       const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-      this.battleCamera = new THREE.PerspectiveCamera(44, w / h, 0.1, 70);
-      this.battleCamera.position.set(0, 3.0, 9.6);
-      this.battleCamera.lookAt(0, 1.35, 0);
+      const framing = computeBattleFramingPure(w, h);
+      this.battleFighterOffsetX = framing.fighterOffsetX;
+      this.battlePlayerBaseScale = framing.baseScale;
+      this.battleEnemyBaseScale = framing.baseScale;
+      this.battleCamera = new THREE.PerspectiveCamera(framing.fov, framing.aspect, 0.1, 70);
+      this.battleCamera.position.set(0, framing.camY, framing.camZ);
+      this.battleCamera.lookAt(0, framing.lookAtY, 0);
 
       this.battleScene.add(new THREE.HemisphereLight('#ffffff', '#34a853', 0.9));
       const dir = new THREE.DirectionalLight('#fffbeb', 1.05);
@@ -640,6 +679,7 @@
 
     setBuddyFollower(record) {
       if (this.buddy) {
+        if (this.buddy.model) this.buddy.model.userData.disposed = true;
         this.scene.remove(this.buddy.group);
         this.buddy = null;
       }
@@ -888,6 +928,7 @@
       const idx = this.wildSpawns.findIndex((w) => w.id === id);
       if (idx === -1) return;
       const entry = this.wildSpawns[idx];
+      if (entry.model) entry.model.userData.disposed = true;
       this.scene.remove(entry.group);
       this.wildSpawns.splice(idx, 1);
       this.callbacks.onWorldDirty?.(this.getWorldSnapshot());
@@ -1174,6 +1215,60 @@
       return this.rocketBalloon ? this.rocketBalloon.enemyCandidate : null;
     }
 
+    fitBattleModelScale(holder, baseScale, targetSpanLimit) {
+      if (!holder || holder.children.length === 0) return baseScale;
+      holder.scale.setScalar(1);
+      holder.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(holder);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      const maxWidthSpan = Math.max(0.8, size.x, size.z);
+      const maxHeightSpan = Math.max(0.8, size.y);
+      const fitByWidth = targetSpanLimit / maxWidthSpan;
+      const fitByHeight = (targetSpanLimit * 1.35) / maxHeightSpan;
+      return Math.max(0.32, Math.min(baseScale, fitByWidth, fitByHeight));
+    }
+
+    updateBattleFraming() {
+      if (!this.battleCamera) return;
+      const w = Math.max(1, this.container.clientWidth || window.innerWidth);
+      const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+      const framing = computeBattleFramingPure(w, h);
+
+      this.battleCamera.fov = framing.fov;
+      this.battleCamera.aspect = w / h;
+      this.battleCamera.position.set(0, framing.camY, framing.camZ);
+      this.battleCamera.lookAt(0, framing.lookAtY, 0);
+      this.battleCamera.updateProjectionMatrix();
+
+      this.battleFighterOffsetX = framing.fighterOffsetX;
+
+      if (this.battleBgBalloon) {
+        this.battleBgBalloon.position.set(0, framing.isPortrait ? 4.1 : 3.6, -9.5);
+        this.battleBgBalloon.scale.setScalar(framing.isPortrait ? 0.58 : 0.75);
+      }
+
+      if (this.battlePlayerHolder) {
+        this.battlePlayerHolder.position.set(-framing.fighterOffsetX, 0, 0.2);
+        this.battlePlayerBaseScale = this.fitBattleModelScale(
+          this.battlePlayerHolder,
+          framing.baseScale,
+          framing.targetSpanLimit
+        );
+        this.battlePlayerHolder.scale.setScalar(this.battlePlayerBaseScale);
+      }
+
+      if (this.battleEnemyHolder) {
+        this.battleEnemyHolder.position.set(framing.fighterOffsetX, 0, -0.2);
+        this.battleEnemyBaseScale = this.fitBattleModelScale(
+          this.battleEnemyHolder,
+          framing.baseScale,
+          framing.targetSpanLimit
+        );
+        this.battleEnemyHolder.scale.setScalar(this.battleEnemyBaseScale);
+      }
+    }
+
     enterRocketBattle(battleConfig) {
       if (this.gameMode !== 'overworld') return;
       this.removeRocketBalloon();
@@ -1189,44 +1284,55 @@
         this.battleScene.remove(this.battleBgBalloon);
       }
       this.battleBgBalloon = buildRocketBalloon3D(typeColor);
-      this.battleBgBalloon.position.set(0, 3.6, -9.5);
-      this.battleBgBalloon.scale.setScalar(0.75);
       this.battleScene.add(this.battleBgBalloon);
 
       while (this.battlePlayerHolder.children.length > 0) {
-        this.battlePlayerHolder.remove(this.battlePlayerHolder.children[0]);
+        const ch = this.battlePlayerHolder.children[0];
+        if (ch.userData) ch.userData.disposed = true;
+        this.battlePlayerHolder.remove(ch);
       }
       while (this.battleEnemyHolder.children.length > 0) {
-        this.battleEnemyHolder.remove(this.battleEnemyHolder.children[0]);
+        const ch = this.battleEnemyHolder.children[0];
+        if (ch.userData) ch.userData.disposed = true;
+        this.battleEnemyHolder.remove(ch);
       }
+
+      const onBattleModelReady = () => {
+        if (this.gameMode === 'battle') {
+          this.updateBattleFraming();
+          this.renderer.render(this.battleScene, this.battleCamera);
+        }
+      };
 
       const pModel = buildPokemon3D(
         battleConfig.playerRecord.species,
         battleConfig.playerRecord.isShiny,
         battleConfig.playerRecord.nature,
-        battleConfig.playerRecord.isDark
+        battleConfig.playerRecord.isDark,
+        { onGlbReady: onBattleModelReady }
       );
       const playerShinyUpdater = battleConfig.playerRecord.isShiny
         ? attachShinySparkleAura(pModel, { radiusScale: 0.95 })
         : null;
       pModel.rotation.y = Math.PI * 0.45;
+      this.battlePlayerHolder.rotation.set(0, 0, 0);
       this.battlePlayerHolder.add(pModel);
-      this.battlePlayerHolder.position.set(-2.1, 0, 0.2);
-      this.battlePlayerHolder.scale.setScalar(1);
 
       const eModel = buildPokemon3D(
         battleConfig.enemyCandidate.species,
         battleConfig.enemyCandidate.isShiny,
         battleConfig.enemyCandidate.nature,
-        true
+        true,
+        { onGlbReady: onBattleModelReady }
       );
       const enemyShinyUpdater = battleConfig.enemyCandidate.isShiny
         ? attachShinySparkleAura(eModel, { radiusScale: 0.95 })
         : null;
       eModel.rotation.y = -Math.PI * 0.45;
+      this.battleEnemyHolder.rotation.set(0, 0, 0);
       this.battleEnemyHolder.add(eModel);
-      this.battleEnemyHolder.position.set(2.1, 0, -0.2);
-      this.battleEnemyHolder.scale.setScalar(1);
+
+      this.updateBattleFraming();
 
       this.battleOrb.visible = false;
       this.battleBurst.material.opacity = 0;
@@ -1240,6 +1346,8 @@
         lastStepIdx: -1,
         playerShinyUpdater,
         enemyShinyUpdater,
+        pModel,
+        eModel,
       };
 
       SFX.tapPokemon();
@@ -1403,15 +1511,25 @@
       this.hideTrajectoryGuide();
 
       while (this.catchTargetHolder.children.length > 0) {
-        this.catchTargetHolder.remove(this.catchTargetHolder.children[0]);
+        const ch = this.catchTargetHolder.children[0];
+        if (ch.userData) ch.userData.disposed = true;
+        this.catchTargetHolder.remove(ch);
       }
 
       const model = buildPokemon3D(
         wildEntry.species,
         wildEntry.isShiny,
         wildEntry.nature,
-        wildEntry.isDark
+        wildEntry.isDark,
+        {
+          onGlbReady: () => {
+            if (this.gameMode === 'catch') {
+              this.renderer.render(this.catchScene, this.catchCamera);
+            }
+          },
+        }
       );
+      this.catchActiveModel = model;
       model.scale.multiplyScalar(0.92);
       if (shouldShowFourStarAura(wildEntry.stars, 'catch')) {
         attachEdgeOnlyFourStarAura(model, wildEntry.species, wildEntry.isShiny, wildEntry.nature);
@@ -1755,8 +1873,7 @@
       this.camera.updateProjectionMatrix();
       this.catchCamera.aspect = w / h;
       this.catchCamera.updateProjectionMatrix();
-      this.battleCamera.aspect = w / h;
-      this.battleCamera.updateProjectionMatrix();
+      this.updateBattleFraming();
       this.renderer.setSize(w, h);
       // Immediately render resized frame so buffer never flashes blank
       if (this.gameMode === 'overworld') {
@@ -1915,6 +2032,9 @@
           b.model.rotation.z = 0;
         }
 
+        if (b.model.userData && b.model.userData.glbMixer) {
+          b.model.userData.glbMixer.update(dt);
+        }
         if (b.auraUpdater) {
           b.auraUpdater.update(nowSec);
         }
@@ -2022,6 +2142,9 @@
         w.hopPhase += dt * (5.2 + w.speed * 1.4);
         w.model.position.y = Math.abs(Math.sin(w.hopPhase)) * 0.16;
         w.model.rotation.z = Math.sin(w.hopPhase * 0.5) * 0.065;
+        if (w.model.userData && w.model.userData.glbMixer) {
+          w.model.userData.glbMixer.update(dt);
+        }
         if (w.shinyUpdater) {
           w.shinyUpdater.update(nowSec);
         }
@@ -2035,6 +2158,12 @@
       const t = b.elapsed;
       const p = Math.min(1, t / b.duration);
 
+      if (b.pModel && b.pModel.userData && b.pModel.userData.glbMixer) {
+        b.pModel.userData.glbMixer.update(dt);
+      }
+      if (b.eModel && b.eModel.userData && b.eModel.userData.glbMixer) {
+        b.eModel.userData.glbMixer.update(dt);
+      }
       if (b.playerShinyUpdater) b.playerShinyUpdater.update(t);
       if (b.enemyShinyUpdater) b.enemyShinyUpdater.update(t);
 
@@ -2060,6 +2189,11 @@
       let enemyHp = 100;
       let banner = `${playerName} vs ${enemyName}!`;
 
+      const offsetX = this.battleFighterOffsetX || 2.05;
+      const pBaseScale = this.battlePlayerBaseScale || 1;
+      const eBaseScale = this.battleEnemyBaseScale || 1;
+      const orbSpanX = offsetX * 0.82;
+
       if (p < 0.85) {
         const dmgProgress = p / 0.85;
         if (b.outcome.playerWon) {
@@ -2074,11 +2208,11 @@
           this.battleOrb.visible = true;
           const orbP = cycle / 1.1;
           this.battleOrb.material.color.set(isPlayerAttacking ? '#38bdf8' : '#a855f7');
-          const fromX = isPlayerAttacking ? -1.6 : 1.6;
-          const toX = isPlayerAttacking ? 1.8 : -1.8;
+          const fromX = isPlayerAttacking ? -orbSpanX : orbSpanX;
+          const toX = isPlayerAttacking ? offsetX * 0.9 : -offsetX * 0.9;
           this.battleOrb.position.set(
             fromX + (toX - fromX) * orbP,
-            1.15 + Math.sin(orbP * Math.PI) * 0.55,
+            1.0 + Math.sin(orbP * Math.PI) * 0.5,
             0
           );
           this.battleBurst.material.opacity = 0;
@@ -2088,29 +2222,29 @@
         } else {
           this.battleOrb.visible = false;
           const hitP = (cycle - 1.1) / 0.9;
-          this.battleBurst.position.set(isPlayerAttacking ? 2.0 : -2.0, 1.15, 0);
+          this.battleBurst.position.set(isPlayerAttacking ? offsetX : -offsetX, 1.0, 0);
           this.battleBurst.material.opacity = Math.sin(hitP * Math.PI) * 0.7;
-          this.battleBurst.scale.setScalar(0.6 + hitP * 0.9);
+          this.battleBurst.scale.setScalar((0.55 + hitP * 0.8) * Math.min(1, offsetX / 1.8));
           banner = isPlayerAttacking ? `Direct hit on ${enemyName}!` : `${playerName} braces for impact!`;
         }
 
-        this.battlePlayerHolder.position.y = Math.abs(Math.sin(t * 4.5)) * 0.16;
-        this.battleEnemyHolder.position.y = Math.abs(Math.sin(t * 4.5 + 1.2)) * 0.16;
+        this.battlePlayerHolder.position.y = Math.abs(Math.sin(t * 4.5)) * 0.14;
+        this.battleEnemyHolder.position.y = Math.abs(Math.sin(t * 4.5 + 1.2)) * 0.14;
       } else {
         this.battleOrb.visible = false;
         const finP = (p - 0.85) / 0.15;
         if (b.outcome.playerWon) {
           playerHp = 45;
           enemyHp = Math.max(0, Math.round(18 * (1 - finP)));
-          this.battlePlayerHolder.position.y = Math.abs(Math.sin(t * 9)) * 0.35;
-          this.battleEnemyHolder.scale.setScalar(Math.max(0.2, 1 - finP * 0.65));
+          this.battlePlayerHolder.position.y = Math.abs(Math.sin(t * 9)) * 0.3;
+          this.battleEnemyHolder.scale.setScalar(eBaseScale * Math.max(0.2, 1 - finP * 0.65));
           this.battleEnemyHolder.rotation.z = finP * 0.6;
           banner = `${playerName} defeated ${enemyName}!`;
         } else {
           playerHp = Math.max(0, Math.round(18 * (1 - finP)));
           enemyHp = 45;
-          this.battleEnemyHolder.position.y = Math.abs(Math.sin(t * 9)) * 0.35;
-          this.battlePlayerHolder.scale.setScalar(Math.max(0.2, 1 - finP * 0.65));
+          this.battleEnemyHolder.position.y = Math.abs(Math.sin(t * 9)) * 0.3;
+          this.battlePlayerHolder.scale.setScalar(pBaseScale * Math.max(0.2, 1 - finP * 0.65));
           this.battlePlayerHolder.rotation.z = -finP * 0.6;
           banner = `${enemyName} overwhelmed ${playerName}!`;
         }
@@ -2151,6 +2285,13 @@
     updateCatchMiniGame(dt) {
       if (this.gameMode !== 'catch' || !this.activeEncounter) return;
 
+      if (
+        this.catchActiveModel &&
+        this.catchActiveModel.userData &&
+        this.catchActiveModel.userData.glbMixer
+      ) {
+        this.catchActiveModel.userData.glbMixer.update(dt);
+      }
       if (this.catchShinyUpdater) {
         this.catchShinyUpdater.update(performance.now() * 0.001);
       }
@@ -2423,6 +2564,8 @@
       clearTimeout(this.frameId);
 
       const canvas = this.renderer.domElement;
+      canvas.removeEventListener('webglcontextlost', this.onContextLost);
+      canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
       canvas.removeEventListener('pointerdown', this.onPointerDown);
       window.removeEventListener('pointermove', this.onPointerMove);
       window.removeEventListener('pointerup', this.onPointerUp);
@@ -2434,6 +2577,10 @@
       document.removeEventListener('visibilitychange', this.clearInputs);
       window.removeEventListener('resize', this.onResize);
 
+      if (this.studioEnvTexture) {
+        this.studioEnvTexture.dispose();
+        this.studioEnvTexture = null;
+      }
       this.renderer.dispose();
       if (canvas.parentElement === this.container) {
         this.container.removeChild(canvas);

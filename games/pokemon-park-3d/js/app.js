@@ -1,6 +1,72 @@
 // Pure Vanilla JS UI Controller & State Manager (Zero Node / Zero TypeScript / Zero React)
 (function (root) {
+  function recoverFromStaleCache(reason) {
+    try {
+      const flag = 'pokepark_sw_recovery_v12';
+      if (!sessionStorage.getItem(flag)) {
+        sessionStorage.setItem(flag, '1');
+        const tasks = [];
+        if ('caches' in window) {
+          tasks.push(
+            caches.keys().then((keys) =>
+              Promise.all(keys.filter((k) => k.startsWith('pokepark-')).map((k) => caches.delete(k)))
+            )
+          );
+        }
+        if ('serviceWorker' in navigator) {
+          tasks.push(
+            navigator.serviceWorker.getRegistrations().then((regs) =>
+              Promise.all(regs.map((r) => r.unregister()))
+            )
+          );
+        }
+        Promise.all(tasks)
+          .catch(() => {})
+          .finally(() => {
+            window.location.reload();
+          });
+        return true;
+      }
+    } catch {
+      // Ignore storage/SW cleanup errors
+    }
+    const mount = document.getElementById('canvas-mount');
+    if (mount) {
+      mount.innerHTML = `
+        <div class="load-error-card" role="alert">
+          <h2>Unable to Start Pokémon Park 3D</h2>
+          <p>${reason || 'A cached file or 3D graphics context failed to initialize.'}</p>
+          <button type="button" class="load-error-btn" id="btn-retry-load">Reload Game</button>
+        </div>
+      `;
+      const btn = document.getElementById('btn-retry-load');
+      if (btn) {
+        btn.addEventListener('click', () => window.location.reload());
+      }
+    }
+    return false;
+  }
+
   const POKEMON_SPECIES = root.POKEMON_SPECIES;
+  const rules = root.ParkRules;
+  if (
+    !root.THREE ||
+    !Array.isArray(POKEMON_SPECIES) ||
+    POKEMON_SPECIES.length === 0 ||
+    !rules ||
+    typeof rules.resolvePwaInstallUiState !== 'function' ||
+    typeof rules.advancePersistedWorldState !== 'function' ||
+    typeof rules.getTypeAdvantageSummary !== 'function' ||
+    typeof rules.computeBattleFramingPure !== 'function' ||
+    !root.ParkSFX ||
+    !root.PokemonFeatures ||
+    !root.PokemonBuilder ||
+    !root.ParkEngine ||
+    !root.Stage3D
+  ) {
+    recoverFromStaleCache('Some game files were outdated in browser cache.');
+    return;
+  }
   const {
     BALL_CONFIG,
     BALL_ORDER,
@@ -16,7 +82,10 @@
     darkenHexColor,
     formatCountdown,
     formatStars,
+    formatTypeName,
+    getRocketBattleBonus,
     getStarLabel,
+    getTypeAdvantageSummary,
     getTypeColor,
     resolveActiveBallSelection,
     resolvePwaInstallUiState,
@@ -25,7 +94,7 @@
     rollStarRating,
     tickBallRespawnsPure,
     advancePersistedWorldState,
-  } = root.ParkRules;
+  } = rules;
   const SFX = root.ParkSFX;
   const ParkEngine = root.ParkEngine;
   const Stage3D = root.Stage3D;
@@ -369,8 +438,10 @@
       showcaseName: document.getElementById('showcase-name'),
       showcaseDark: document.getElementById('showcase-dark'),
       showcaseShiny: document.getElementById('showcase-shiny'),
+      showcaseTypes: document.getElementById('showcase-types'),
       showcaseStars: document.getElementById('showcase-stars'),
       showcaseDetail: document.getElementById('showcase-detail'),
+      showcaseBattleInfo: document.getElementById('showcase-battle-info'),
       btnShowcaseFollow: document.getElementById('btn-showcase-follow'),
       boxFilterTabs: document.getElementById('box-filter-tabs'),
       boxGrid: document.getElementById('box-grid'),
@@ -468,12 +539,13 @@
         el.battlePlayerTypes.textContent = (cfg.playerRecord.species.types || []).join(' / ');
         el.battleEnemyName.textContent = `Dark ${cfg.enemyCandidate.species.name}`;
         el.battleEnemyTypes.textContent = (cfg.enemyCandidate.species.types || []).join(' / ');
+        const winPct = Math.round((cfg.outcome.winChance || 0) * 100);
         el.battleMatchupBadge.textContent =
           cfg.outcome.reason === 'type-advantage'
-            ? 'Type Advantage!'
+            ? `Type Advantage · ${winPct}%`
             : cfg.outcome.reason === 'type-disadvantage'
-              ? 'Tough Matchup!'
-              : 'Even Fight · 70%';
+              ? `Tough Matchup · ${winPct}%`
+              : `Even Fight · ${winPct}%`;
         el.battlePlayerHp.style.width = '100%';
         el.battleEnemyHp.style.width = '100%';
         el.battleTimer.textContent = '10s';
@@ -541,7 +613,7 @@
                 <div class="ball-name">${escapeHTML(cfg.label)}</div>
                 <div class="berry-bonus">+${Math.round(cfg.bonus * 100)}%</div>
                 <div class="ball-count tabular-nums"></div>
-                <div class="ball-timer"></div>
+                <div class="ball-timer hidden"></div>
               </button>
             `;
           }).join('');
@@ -554,13 +626,7 @@
           const isEmpty = count <= 0;
           const isActive = enc.activeBerryKey === key;
           const isSelected = enc.selectedBerryKey === key;
-          const statusText = isSelected
-            ? 'In Hand'
-            : isActive
-              ? 'Applied'
-              : count >= cfg.maxCount
-                ? 'Full'
-                : 'Find in park';
+          const statusText = isSelected ? 'In Hand' : isActive ? 'Applied' : '';
 
           btn.className = `berry-btn ${isSelected ? 'selected' : ''} ${isActive ? 'active' : ''} ${isEmpty ? 'empty' : ''}`;
           const countEl = btn.querySelector('.ball-count');
@@ -571,6 +637,7 @@
           const timerEl = btn.querySelector('.ball-timer');
           if (timerEl) {
             timerEl.textContent = statusText;
+            timerEl.classList.toggle('hidden', !statusText);
           }
         }
       }
@@ -694,11 +761,41 @@
         ? `${getStarLabel(activeRecord.stars)} · ${activeRecord.nature.name} Nature`
         : 'Tap any wild Pokémon in the park to catch one!';
 
+      if (el.showcaseTypes) {
+        if (activeRecord && Array.isArray(activeRecord.species.types)) {
+          el.showcaseTypes.innerHTML = activeRecord.species.types
+            .map(
+              (t) =>
+                `<span class="type-badge" style="background-color: ${escapeHTML(getTypeColor(t))}">${escapeHTML(formatTypeName(t))}</span>`
+            )
+            .join('');
+        } else {
+          el.showcaseTypes.innerHTML = '';
+        }
+      }
+
+      if (el.showcaseBattleInfo) {
+        if (activeRecord) {
+          const summary = getTypeAdvantageSummary(activeRecord.species.types);
+          const bonus = getRocketBattleBonus({
+            isDark: Boolean(activeRecord.isDark),
+            stars: activeRecord.stars,
+          });
+          const bonusPct = Math.round(bonus.totalBonus * 100);
+          const bonusText = bonusPct > 0 ? ` · +${bonusPct}% Rocket Win Boost` : '';
+          el.showcaseBattleInfo.textContent = `Rocket Battles: ${summary.description}${bonusText}`;
+          el.showcaseBattleInfo.classList.remove('hidden');
+        } else {
+          el.showcaseBattleInfo.textContent = '';
+          el.showcaseBattleInfo.classList.add('hidden');
+        }
+      }
+
       if (activeRecord) {
         el.btnShowcaseFollow.classList.remove('hidden');
         el.btnShowcaseFollow.classList.toggle('active', activeIsBuddy);
         el.btnShowcaseFollow.innerHTML = activeIsBuddy
-          ? `${ICONS.check}<span>Following You (Tap to Recall)</span>`
+          ? `${ICONS.check}<span>Following (Recall)</span>`
           : `${ICONS.footprints}<span>Follow Me in Park</span>`;
         el.btnShowcaseFollow.dataset.targetUid = activeRecord.uid;
       } else {
@@ -731,6 +828,12 @@
           const isBuddy = state.buddyUid === rec.uid;
           const is4Star = rec.stars === 4;
           const swatch = getRecordSwatchColor(rec);
+          const typeHtml = (rec.species.types || [])
+            .map(
+              (t) =>
+                `<span class="type-badge type-badge-sm" style="background-color: ${escapeHTML(getTypeColor(t))}">${escapeHTML(formatTypeName(t))}</span>`
+            )
+            .join('');
 
           return `
             <div class="poke-card ${isSelected ? 'selected' : ''} ${is4Star ? 'card-4star-rim' : ''}">
@@ -741,6 +844,7 @@
                   ${rec.isShiny ? '<span class="shiny-tag">Shiny</span>' : ''}
                 </div>
                 <div class="poke-card-name font-display">${escapeHTML(rec.species.name)}</div>
+                <div class="poke-card-types">${typeHtml}</div>
                 <div class="poke-card-stars">${formatStars(rec.stars)}</div>
                 <div class="poke-card-nature">${escapeHTML(rec.nature.name)}</div>
               </button>
@@ -804,7 +908,12 @@
       };
       const outcome = resolveRocketBattleOutcome(
         playerRecord.species.types,
-        enemyCandidate.species.types
+        enemyCandidate.species.types,
+        Math.random,
+        {
+          isDark: Boolean(playerRecord.isDark),
+          stars: playerRecord.stars,
+        }
       );
       engine.enterRocketBattle({
         playerRecord,
@@ -814,92 +923,104 @@
     }
 
     let engine = null;
-    engine = new ParkEngine(
-      el.canvasMount,
-      state.ballState,
-      state.berryState,
-      initialWorldState,
-      {
-        onModeChange: (mode, nextEncounter) => {
-          state.gameMode = mode;
-          state.encounter = nextEncounter;
-          if (mode !== 'battle') {
-            state.battleConfig = null;
-          }
-          renderOverworldHud();
-          renderBattleOverlay();
-          renderCatchOverlay();
-          syncBodyState();
-        },
-        onHudTick: (count, nextSec, nextBalls, nextBerries, hudMeta) => {
-          state.wildCount = count;
-          state.nextSpawnSec = nextSec;
-          state.ballState = nextBalls;
-          if (nextBerries) {
-            state.berryState = nextBerries;
-            saveBerryState(nextBerries);
-          }
-          if (hudMeta) {
-            state.balloonMeta = hudMeta;
-            state.balloonVisible = Boolean(hudMeta.balloonActive);
-          }
-          saveBallState(nextBalls);
-          if (state.gameMode === 'overworld') {
+    try {
+      engine = new ParkEngine(
+        el.canvasMount,
+        state.ballState,
+        state.berryState,
+        initialWorldState,
+        {
+          onModeChange: (mode, nextEncounter) => {
+            state.gameMode = mode;
+            state.encounter = nextEncounter;
+            if (mode !== 'battle') {
+              state.battleConfig = null;
+            }
             renderOverworldHud();
-          } else if (state.gameMode === 'catch') {
+            renderBattleOverlay();
             renderCatchOverlay();
-          }
-        },
-        onEncounterUpdate: (patch) => {
-          if (state.encounter && patch) {
-            Object.assign(state.encounter, patch);
-            renderCatchOverlay();
-          }
-        },
-        onWorldDirty: (snapshot) => {
-          if (snapshot) {
-            saveWorldState(snapshot);
-          } else if (engine) {
-            saveWorldState(engine.getWorldSnapshot());
-          }
-        },
-        onBalloonChange: (info) => {
-          if (info && typeof info === 'object') {
-            state.balloonVisible = Boolean(info.visible);
-            state.balloonMeta.balloonActive = Boolean(info.visible);
-            state.balloonMeta.balloonCountdownSec = info.remainingSec || 0;
-            state.balloonMeta.balloonType = info.type || null;
-            state.balloonMeta.balloonTypeColor = info.typeColor || null;
-          } else {
-            state.balloonVisible = Boolean(info);
-          }
-          renderOverworldHud();
-        },
-        onBalloonTap: (enemyCandidate) => {
-          handleRocketBalloonActivate(enemyCandidate);
-        },
-        onBattleStart: (cfg) => {
-          state.battleConfig = cfg;
-          state.gameMode = 'battle';
-          renderBattleOverlay();
-          syncBodyState();
-        },
-        onBattleTick: (tick) => {
-          renderBattleOverlay(tick);
-        },
-        onToast: (message, durationMs) => {
-          showToast(message, durationMs);
-        },
-        onCatchSuccess: (record) => {
-          state.collection.unshift(record);
-          saveCollection(state.collection);
-          state.revealRecord = record;
-          renderOverworldHud();
-          renderRevealModal();
-          syncBodyState();
-        },
-      }
-    );
+            syncBodyState();
+          },
+          onHudTick: (count, nextSec, nextBalls, nextBerries, hudMeta) => {
+            state.wildCount = count;
+            state.nextSpawnSec = nextSec;
+            state.ballState = nextBalls;
+            if (nextBerries) {
+              state.berryState = nextBerries;
+              saveBerryState(nextBerries);
+            }
+            if (hudMeta) {
+              state.balloonMeta = hudMeta;
+              state.balloonVisible = Boolean(hudMeta.balloonActive);
+            }
+            saveBallState(nextBalls);
+            if (state.gameMode === 'overworld') {
+              renderOverworldHud();
+            } else if (state.gameMode === 'catch') {
+              renderCatchOverlay();
+            }
+          },
+          onEncounterUpdate: (patch) => {
+            if (state.encounter && patch) {
+              Object.assign(state.encounter, patch);
+              renderCatchOverlay();
+            }
+          },
+          onWorldDirty: (snapshot) => {
+            if (snapshot) {
+              saveWorldState(snapshot);
+            } else if (engine) {
+              saveWorldState(engine.getWorldSnapshot());
+            }
+          },
+          onBalloonChange: (info) => {
+            if (info && typeof info === 'object') {
+              state.balloonVisible = Boolean(info.visible);
+              state.balloonMeta.balloonActive = Boolean(info.visible);
+              state.balloonMeta.balloonCountdownSec = info.remainingSec || 0;
+              state.balloonMeta.balloonType = info.type || null;
+              state.balloonMeta.balloonTypeColor = info.typeColor || null;
+            } else {
+              state.balloonVisible = Boolean(info);
+            }
+            renderOverworldHud();
+          },
+          onBalloonTap: (enemyCandidate) => {
+            handleRocketBalloonActivate(enemyCandidate);
+          },
+          onBattleStart: (cfg) => {
+            state.battleConfig = cfg;
+            state.gameMode = 'battle';
+            renderBattleOverlay();
+            syncBodyState();
+          },
+          onBattleTick: (tick) => {
+            renderBattleOverlay(tick);
+          },
+          onToast: (message, durationMs) => {
+            showToast(message, durationMs);
+          },
+          onCatchSuccess: (record) => {
+            state.collection.unshift(record);
+            saveCollection(state.collection);
+            state.revealRecord = record;
+            renderOverworldHud();
+            renderRevealModal();
+            syncBodyState();
+          },
+        }
+      );
+    } catch {
+      recoverFromStaleCache('3D graphics could not be initialized on this browser tab.');
+      return;
+    }
+
+    // Clear recovery flag once engine booted successfully
+    try {
+      sessionStorage.removeItem('pokepark_sw_recovery_v12');
+    } catch {
+      // Ignore storage errors
+    }
 
     // Persist initial snapshot immediately so even rapid reloads preserve exact map spawns
     saveWorldState(engine.getWorldSnapshot());
@@ -1087,8 +1208,16 @@
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        let refreshedForSw = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (hadController && !refreshedForSw) {
+            refreshedForSw = true;
+            window.location.reload();
+          }
+        });
         navigator.serviceWorker
-          .register('./sw.js', { scope: './' })
+          .register('./sw.js', { scope: './', updateViaCache: 'none' })
           .then((reg) => {
             reg.update().catch(() => {});
           })

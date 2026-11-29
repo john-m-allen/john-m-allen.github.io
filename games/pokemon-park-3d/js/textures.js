@@ -105,7 +105,7 @@
     const profiles = {
       squirtle: { rx: 13.0, ry: 18.0, spread: 27, eyeY: -7, nose: 'nostrils', mouth: 'wideSmile', cheeks: 'pink' },
       pikachu: { rx: 12.6, ry: 13.4, spread: 27, eyeY: -7, nose: 'triangle', mouth: 'catSmile', style: 'button', cheeks: 'red' },
-      eevee: { rx: 12.8, ry: 16.0, spread: 26, eyeY: -6, nose: 'triangle', mouth: 'catSmile', style: 'anime', cheeks: 'pink' },
+      eevee: { rx: 13.8, ry: 17.0, spread: 23, eyeY: -7, nose: 'triangle', mouth: 'catSmile', style: 'anime', cheeks: 'pink' },
       espeon: { rx: 12.8, ry: 12.8, spread: 27, eyeY: -6, nose: 'triangle', mouth: 'smallSmile', style: 'almond' },
       mew: { rx: 13.5, ry: 18.4, spread: 25, eyeY: -4, nose: 'none', mouth: 'none', style: 'anime', cheeks: 'pink' },
       blastoise: { rx: 12.6, ry: 12.2, spread: 30, eyeY: -10, nose: 'nostrils', mouth: 'gentleSmile', style: 'fierce', fangs: true },
@@ -120,37 +120,37 @@
       gyarados: { rx: 12.8, ry: 11.2, spread: 30, eyeY: -12, nose: 'none', mouth: 'none', style: 'fierce', slit: true },
       rayquaza: { rx: 13.8, ry: 12.6, spread: 29, eyeY: -11, nose: 'none', mouth: 'gentleSmile', style: 'almond', slit: true },
       gardevoir: { rx: 11.8, ry: 13.8, spread: 25, eyeY: -2, nose: 'none', mouth: 'smallSmile', style: 'anime' },
-      arcanine: { rx: 12.0, ry: 11.8, spread: 27, eyeY: -8, nose: 'none', mouth: 'gentleSmile', style: 'almond', fangs: true },
+      arcanine: { rx: 13.5, ry: 13.0, spread: 27, eyeY: -8, nose: 'none', mouth: 'gentleSmile', style: 'almond', fangs: true },
       tyranitar: { rx: 12.4, ry: 12.2, spread: 28, eyeY: -11, nose: 'nostrils', mouth: 'gentleSmile', style: 'almond', fangs: true },
       salamence: { rx: 12.4, ry: 11.6, spread: 29, eyeY: -10, nose: 'nostrils', mouth: 'gentleSmile', style: 'almond', fangs: true },
       garchomp: { rx: 12.6, ry: 11.4, spread: 30, eyeY: -10, nose: 'nostrils', mouth: 'gentleSmile', style: 'almond', fangs: true },
       togepi: { rx: 12.0, ry: 15.0, spread: 27, eyeY: -6, nose: 'none', mouth: 'happyOpen', style: 'anime', cheeks: 'pink' },
       jigglypuff: { rx: 18.0, ry: 19.6, spread: 32, eyeY: -4, nose: 'none', mouth: 'happyOpen', style: 'anime', cheeks: 'pink' },
-      meowth: { rx: 12.8, ry: 16.2, spread: 28, eyeY: -4, nose: 'none', mouth: 'catSmile', style: 'anime', slit: true },
+      meowth: { rx: 13.6, ry: 16.8, spread: 26, eyeY: -2, nose: 'none', mouth: 'catSmile', style: 'anime', slit: true },
       machamp: { rx: 12.6, ry: 11.6, spread: 28, eyeY: -9, nose: 'nostrils', mouth: 'gentleSmile', style: 'almond' },
       alakazam: { rx: 12.4, ry: 9.8, spread: 28, eyeY: -9, nose: 'nostrils', mouth: 'none', style: 'almond' },
       lapras: { rx: 12.8, ry: 14.4, spread: 27, eyeY: -8, nose: 'nostrils', mouth: 'gentleSmile', style: 'anime', cheeks: 'pink' },
       aerodactyl: { rx: 12.2, ry: 11.2, spread: 29, eyeY: -9, nose: 'nostrils', mouth: 'none', style: 'almond' },
       articuno: { rx: 12.0, ry: 11.8, spread: 27, eyeY: -8, nose: 'none', mouth: 'none', style: 'almond' },
       moltres: { rx: 12.0, ry: 11.6, spread: 27, eyeY: -8, nose: 'none', mouth: 'none', style: 'almond' },
-      mewtwo: { rx: 12.8, ry: 12.4, spread: 26, eyeY: -6, nose: 'nostrils', mouth: 'smallSmile', style: 'almond' },
-      totodile: { rx: 13.4, ry: 15.0, spread: 26, eyeY: -13, nose: 'nostrils', mouth: 'toothJaw', style: 'anime', fangs: true },
-      lugia: { rx: 11.6, ry: 11.6, spread: 27, eyeY: -8, nose: 'nostrils', mouth: 'none', style: 'almond' },
+      mewtwo: { rx: 13.5, ry: 15.2, spread: 23, eyeY: -6, nose: 'nostrils', mouth: 'smallSmile', style: 'almond' },
+      totodile: { rx: 14.8, ry: 16.5, spread: 25, eyeY: -10, nose: 'nostrils', mouth: 'toothJaw', style: 'anime', fangs: true },
+      lugia: { rx: 11.6, ry: 11.6, spread: 26, eyeY: -8, nose: 'nostrils', mouth: 'none', style: 'almond' },
       'ho-oh': { rx: 11.8, ry: 11.2, spread: 27, eyeY: -8, nose: 'none', mouth: 'none', style: 'almond' },
       mudkip: { rx: 10.8, ry: 13.6, spread: 26, eyeY: -8, nose: 'nostrils', mouth: 'wideSmile', style: 'button', cheeks: 'pink' },
-      torchic: { rx: 11.4, ry: 14.0, spread: 25, eyeY: -7, nose: 'none', mouth: 'none', style: 'anime', cheeks: 'pink' },
-      treecko: { rx: 15.0, ry: 16.0, spread: 29, eyeY: -8, nose: 'nostrils', mouth: 'smallSmile', style: 'anime', slit: true },
+      torchic: { rx: 12.2, ry: 14.8, spread: 25, eyeY: -6, nose: 'none', mouth: 'none', style: 'anime', cheeks: 'pink' },
+      treecko: { rx: 15.5, ry: 16.5, spread: 24, eyeY: -8, nose: 'nostrils', mouth: 'smallSmile', style: 'anime', slit: true },
       piplup: { rx: 11.8, ry: 14.6, spread: 26, eyeY: -4, nose: 'none', mouth: 'none', style: 'anime', cheeks: 'pink' },
       tinkaton: { rx: 12.2, ry: 14.4, spread: 25, eyeY: -4, nose: 'none', mouth: 'catSmile', style: 'anime', cheeks: 'pink' },
       scizor: { rx: 12.4, ry: 10.8, spread: 29, eyeY: -8, nose: 'none', mouth: 'none', style: 'almond' },
       absol: { rx: 12.6, ry: 12.2, spread: 27, eyeY: -6, nose: 'triangle', mouth: 'smallSmile', style: 'almond' },
-      gengar: { rx: 16.5, ry: 13.0, spread: 32, eyeY: -15, nose: 'none', mouth: 'gengarGrin', style: 'gengar', slit: true },
+      gengar: { rx: 16.5, ry: 16.0, spread: 32, eyeY: -12, nose: 'none', mouth: 'gengarGrin', style: 'gengar', slit: true },
       snorlax: { rx: 12.0, ry: 8.0, spread: 32, eyeY: -8, nose: 'none', mouth: 'snorlax', style: 'closedLine' },
       cyndaquil: { rx: 10.5, ry: 8.0, spread: 28, eyeY: -8, nose: 'none', mouth: 'smallSmile', style: 'closedArc', cheeks: 'pink' },
       psyduck: { rx: 15.5, ry: 14.5, spread: 28, eyeY: -12, nose: 'none', mouth: 'none', style: 'saucer' },
-      ditto: { rx: 4.8, ry: 4.8, spread: 22, eyeY: -10, nose: 'none', mouth: 'gentleSmile', style: 'dot' },
+      ditto: { rx: 5.0, ry: 5.0, spread: 22, eyeY: -10, nose: 'none', mouth: 'gentleSmile', style: 'dot' },
       mimikyu: { rx: 10.2, ry: 13.5, spread: 28, eyeY: -6, nose: 'none', mouth: 'zigzag', style: 'scribble' },
-      ceruledge: { rx: 18.0, ry: 12.8, spread: 25, eyeY: -4, nose: 'none', mouth: 'none', style: 'visor' },
+      ceruledge: { rx: 17.5, ry: 9.2, spread: 25, eyeY: -4, nose: 'none', mouth: 'none', style: 'visor' },
       metagross: { rx: 14.0, ry: 8.8, spread: 38, eyeY: 6, nose: 'none', mouth: 'none', style: 'robotLens' },
       rowlet: { rx: 10.2, ry: 12.6, spread: 25, eyeY: -6, nose: 'none', mouth: 'none', style: 'button' },
     };
@@ -284,8 +284,6 @@
         ctx.fill();
       }
     } else if (species.id === 'arcanine') {
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(cx - 26, cy - 38, 52, 5);
       ctx.fillStyle = belly;
       ctx.beginPath();
       ctx.ellipse(cx, cy + 16, 42, 28, 0, 0, Math.PI * 2);

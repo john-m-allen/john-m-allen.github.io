@@ -27,17 +27,19 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=9" />
+    <link rel="stylesheet" href="./styles.css?v=13" />
     <script defer src="./vendor/three.global.js"></script>
-    <script defer src="./js/species.js?v=9"></script>
-    <script defer src="./js/rules.js?v=9"></script>
-    <script defer src="./js/audio.js?v=9"></script>
-    <script defer src="./js/textures.js?v=9"></script>
-    <script defer src="./js/pokemonFeatures.js?v=9"></script>
-    <script defer src="./js/pokemonBuilder.js?v=9"></script>
-    <script defer src="./js/stage3d.js?v=9"></script>
-    <script defer src="./js/parkScene.js?v=9"></script>
-    <script defer src="./js/app.js?v=9"></script>
+    <script defer src="./vendor/three-loaders.global.js"></script>
+    <script defer src="./js/species.js?v=13"></script>
+    <script defer src="./js/rules.js?v=13"></script>
+    <script defer src="./js/audio.js?v=13"></script>
+    <script defer src="./js/textures.js?v=13"></script>
+    <script defer src="./js/pokemonFeatures.js?v=13"></script>
+    <script defer src="./js/pokemonBuilder.js?v=13"></script>
+    <script defer src="./js/pokemonModelLoader.js?v=13"></script>
+    <script defer src="./js/stage3d.js?v=13"></script>
+    <script defer src="./js/parkScene.js?v=13"></script>
+    <script defer src="./js/app.js?v=13"></script>
   </head>
   <body data-state="overworld">
     <main class="app-main">
@@ -328,8 +330,10 @@
                   <span id="showcase-dark" class="dark-tag hidden">· Dark</span>
                   <span id="showcase-shiny" class="shiny-tag hidden">· Shiny</span>
                 </div>
+                <div id="showcase-types" class="showcase-types"></div>
                 <div id="showcase-stars" class="showcase-stars">☆☆☆☆</div>
                 <div id="showcase-detail" class="showcase-detail"></div>
+                <div id="showcase-battle-info" class="showcase-battle-info"></div>
                 <div class="showcase-actions">
                   <button
                     type="button"

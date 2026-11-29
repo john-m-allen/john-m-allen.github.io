@@ -396,7 +396,7 @@
       const ex = cx + s * prof.spread;
       const ey = cy + prof.eyeY;
       const surf = sampleHeadSurface(headGeo, headScale, ex, ey, originY);
-      eyeHolder.position.copy(surf.pos).addScaledVector(surf.norm, 0.002);
+      eyeHolder.position.copy(surf.pos).addScaledVector(surf.norm, 0.0045);
       orientToSurfaceNormal(eyeHolder, surf.norm);
 
       const style = prof.style || 'anime';
@@ -484,17 +484,37 @@
       }
 
       if (style === 'visor') {
-        // Ceruledge: glowing emissive cyan-to-violet/iris visor eyes
-        eyeHolder.rotateZ(s * 0.1);
-        const visorCoreMat = getGlossEyeMat('#a5f3fc', 0.04, irisHex, 0.82);
-        const visorHaloMat = getGlossEyeMat(irisHex, 0.08, irisHex, 0.56);
-        const outer = new THREE.Mesh(createCurvedDiscGeo(rxW * 0.96, ryW * 0.76, headCurve), visorHaloMat);
+        // Ceruledge: sleek angular slanted fiery knight visor slits
+        eyeHolder.rotateZ(s * 0.22);
+        const w = rxW * 1.1;
+        const h = ryW * 0.85;
+        const visorShape = new THREE.Shape();
+        visorShape.moveTo(-w * s, -h * 0.18);
+        visorShape.quadraticCurveTo(0, h * 0.56, w * s, h * 0.62);
+        visorShape.quadraticCurveTo(w * s * 0.62, -h * 0.34, -w * s * 0.3, -h * 0.52);
+        visorShape.closePath();
+
+        const innerShape = new THREE.Shape();
+        innerShape.moveTo(-w * 0.68 * s, -h * 0.08);
+        innerShape.quadraticCurveTo(0, h * 0.32, w * 0.68 * s, h * 0.36);
+        innerShape.quadraticCurveTo(w * 0.42 * s, -h * 0.18, -w * 0.22 * s, -h * 0.28);
+        innerShape.closePath();
+
+        const visorCoreMat = getGlossEyeMat('#a5f3fc', 0.04, irisHex, 0.85);
+        const visorHaloMat = getGlossEyeMat(irisHex, 0.08, irisHex, 0.58);
+        const outer = new THREE.Mesh(
+          createCurvedShapeGeo(visorShape, `visorOuter2|${s}|${w.toFixed(3)}|${h.toFixed(3)}|${headCurve.toFixed(2)}`, 0.004, headCurve),
+          visorHaloMat
+        );
         outer.position.z = 0.004;
         eyeHolder.add(outer);
-        const inner = new THREE.Mesh(createCurvedDiscGeo(rxW * 0.62, ryW * 0.48, headCurve), visorCoreMat);
-        inner.position.set(0, 0, 0.009);
+        const inner = new THREE.Mesh(
+          createCurvedShapeGeo(innerShape, `visorInner2|${s}|${w.toFixed(3)}|${h.toFixed(3)}|${headCurve.toFixed(2)}`, 0.005, headCurve),
+          visorCoreMat
+        );
+        inner.position.z = 0.009;
         eyeHolder.add(inner);
-        addCatchlight(eyeHolder, -s * rxW * 0.12, ryW * 0.12, 0.015, rxW * 0.24);
+        addCatchlight(eyeHolder, -s * w * 0.1, h * 0.12, 0.015, w * 0.16);
         eyesGroup.add(eyeHolder);
         continue;
       }
@@ -515,16 +535,16 @@
       }
 
       if (style === 'gengar') {
-        // Gengar: iconic slanted glowing crimson crescent eyes + dark slit pupils
-        eyeHolder.rotateZ(s * -0.26);
-        const w = rxW * 1.15;
+        // Gengar: iconic slanted upward-tilted glowing crimson crescent eyes + dark slit pupils
+        eyeHolder.rotateZ(s * 0.16);
+        const w = rxW * 1.18;
         const h = ryW * 1.05;
         const shape = new THREE.Shape();
-        shape.moveTo(-w * s, h * 0.52);
-        shape.lineTo(w * s, 0.0);
-        shape.quadraticCurveTo(0, -h * 1.08, -w * s, h * 0.52);
+        shape.moveTo(-w * s, -h * 0.06);
+        shape.lineTo(w * s, h * 0.56);
+        shape.quadraticCurveTo(0, -h * 1.04, -w * s, -h * 0.06);
         const rimMesh = new THREE.Mesh(
-          createCurvedShapeGeo(shape, `gengarRim2|${s}|${w.toFixed(3)}|${h.toFixed(3)}|${headCurve.toFixed(2)}`, 0.004, headCurve),
+          createCurvedShapeGeo(shape, `gengarRim3|${s}|${w.toFixed(3)}|${h.toFixed(3)}|${headCurve.toFixed(2)}`, 0.004, headCurve),
           rimMat
         );
         rimMesh.scale.setScalar(1.07);
@@ -533,16 +553,16 @@
 
         const gengarEyeMat = getGlossEyeMat(irisHex, 0.07, irisHex, 0.38);
         const sclera = new THREE.Mesh(
-          createCurvedShapeGeo(shape, `gengarSclera2|${s}|${w.toFixed(3)}|${h.toFixed(3)}|${headCurve.toFixed(2)}`, 0.005, headCurve),
+          createCurvedShapeGeo(shape, `gengarSclera3|${s}|${w.toFixed(3)}|${h.toFixed(3)}|${headCurve.toFixed(2)}`, 0.005, headCurve),
           gengarEyeMat
         );
         sclera.position.z = 0.005;
         eyeHolder.add(sclera);
 
-        const slit = new THREE.Mesh(createCurvedDiscGeo(w * 0.16, h * 0.44, headCurve), pupilMat);
-        slit.position.set(0, -h * 0.06, 0.013);
+        const slit = new THREE.Mesh(createCurvedDiscGeo(w * 0.15, h * 0.44, headCurve), pupilMat);
+        slit.position.set(0, -h * 0.02, 0.013);
         eyeHolder.add(slit);
-        addCatchlight(eyeHolder, -w * 0.16, h * 0.14, 0.018, w * 0.13);
+        addCatchlight(eyeHolder, -w * 0.16, h * 0.16, 0.018, w * 0.13);
         eyesGroup.add(eyeHolder);
         continue;
       }
@@ -616,10 +636,11 @@
         eyeHolder.add(scleraEll);
       }
 
-      const irisOffX = -s * rxW * 0.08 + (natureName === 'Sassy' ? rxW * 0.1 : 0);
+      const isMeowth = species.id === 'meowth';
+      const irisOffX = isMeowth ? -s * rxW * 0.04 : -s * rxW * 0.08 + (natureName === 'Sassy' ? rxW * 0.1 : 0);
       const irisOffY = natureName === 'Sleepy' ? -ryW * 0.12 : -ryW * 0.02;
-      const irisRx = rxW * (isFierce ? 0.62 : 0.72);
-      const irisRy = ryW * (isFierce ? 0.8 : 0.82);
+      const irisRx = rxW * (isMeowth ? 0.46 : isFierce ? 0.62 : 0.72);
+      const irisRy = ryW * (isMeowth ? 0.66 : isFierce ? 0.8 : 0.82);
 
       const irisMesh = new THREE.Mesh(createCurvedDiscGeo(irisRx, irisRy, headCurve), irisMat);
       irisMesh.position.set(irisOffX, irisOffY, 0.011);
@@ -687,10 +708,11 @@
     }
 
     const cy = 256 * 0.52;
-    const mouthEy = cy + (species.id === 'gengar' ? 24 : 23);
+    const headCurve = 0.52 / Math.max(0.24, avgRad);
+    const mouthEy = cy + (species.id === 'gengar' ? 14 : species.id === 'ditto' ? 12 : 23);
     const surf = sampleHeadSurface(headGeo, headScale, 256, mouthEy, originY);
     const anchor = new THREE.Group();
-    anchor.position.copy(surf.pos).addScaledVector(surf.norm, 0.003);
+    anchor.position.copy(surf.pos).addScaledVector(surf.norm, 0.005);
     orientToSurfaceNormal(anchor, surf.norm);
 
     const lipMat = getFeatureStdMat('#1e293b', 0.42, 0.02);
@@ -769,30 +791,30 @@
         }
       }
     } else if (mouthType === 'gengarGrin') {
-      const halfW = avgRad * 0.46;
-      const depthH = avgRad * 0.24;
+      const halfW = avgRad * 0.48;
+      const depthH = avgRad * 0.26;
       const shape = new THREE.Shape();
-      shape.moveTo(-halfW, depthH * 0.35);
-      shape.quadraticCurveTo(0, -depthH * 1.15, halfW, depthH * 0.35);
-      shape.quadraticCurveTo(0, -depthH * 0.18, -halfW, depthH * 0.35);
+      shape.moveTo(-halfW, depthH * 0.36);
+      shape.quadraticCurveTo(0, -depthH * 1.18, halfW, depthH * 0.36);
+      shape.quadraticCurveTo(0, -depthH * 0.14, -halfW, depthH * 0.36);
       const rim = new THREE.Mesh(
-        createCurvedShapeGeo(shape, `gengarGrinRim|${halfW.toFixed(3)}`, 0.008, 1.4),
+        createCurvedShapeGeo(shape, `gengarGrinRim2|${halfW.toFixed(3)}|${headCurve.toFixed(2)}`, 0.008, headCurve),
         lipMat
       );
       rim.scale.setScalar(1.06);
-      rim.position.z = 0.001;
+      rim.position.z = 0.002;
       anchor.add(rim);
       const teeth = new THREE.Mesh(
-        createCurvedShapeGeo(shape, `gengarGrinTeeth|${halfW.toFixed(3)}`, 0.011, 1.4),
+        createCurvedShapeGeo(shape, `gengarGrinTeeth2|${halfW.toFixed(3)}|${headCurve.toFixed(2)}`, 0.011, headCurve),
         toothMat
       );
-      teeth.position.z = 0.004;
+      teeth.position.z = 0.005;
       anchor.add(teeth);
       for (let i = -2; i <= 2; i++) {
         const x = i * halfW * 0.31;
         const pts = [
-          new THREE.Vector3(x, depthH * 0.1, 0.015 - x * x * 1.3),
-          new THREE.Vector3(x, -depthH * 0.46, 0.015 - x * x * 1.3),
+          new THREE.Vector3(x, depthH * 0.1, 0.016 - x * x * headCurve),
+          new THREE.Vector3(x, -depthH * 0.46, 0.016 - x * x * headCurve),
         ];
         anchor.add(new THREE.Mesh(createTaperedTube(pts, tubeR * 0.72, 4, 6), lipMat));
       }

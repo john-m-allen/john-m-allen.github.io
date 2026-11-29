@@ -1,6 +1,9 @@
 // High-Detail Pokédex-Fidelity 3D Pokémon & Poké Ball Builder (pure vanilla JS, Three.js global)
 (function (root) {
   const THREE = root.THREE;
+  if (!THREE || !root.ParkTextures || !root.PokemonFeatures || !root.ParkRules) {
+    return;
+  }
   const {
     getAppleSkinTexture,
     getBlobShadowTexture,
@@ -171,9 +174,8 @@
         // Broad horizontal-oval face (Snorlax, Meowth, Mimikyu, Metagross)
         x *= 1.14;
         y *= 0.84;
-        if (y < 0 && z > 0) {
-          z *= 1.08;
-        }
+        const lowerMask = smoothstep(0.18, -0.45, y) * smoothstep(0.0, 0.72, z);
+        z += lowerMask * 0.07;
       } else {
         // Smooth round head
         if (y < 0.05 && z > 0) {
@@ -1340,10 +1342,11 @@
     }
   }
 
-  function buildPokemon3D(species, isShiny, nature, isDark) {
+  function buildPokemon3D(species, isShiny, nature, isDark, options) {
     const geo = getSharedGeo();
     const rig = createRigContainer(species.id);
     const group = rig.root;
+    group.name = 'proceduralBody';
     const nat = nature || NATURES[0];
     const shiny = Boolean(isShiny);
 
@@ -1564,12 +1567,21 @@
         rig.head.position.set(0, 1.06, 0.56);
         const wyrmHead = addPart(rig.head, geo.headDragon, wyrmMat, [0, 0, 0], [0, 0, 0], [0.3, 0.28, 0.3]);
         wyrmHead.name = 'headMesh';
-        rig.eyes = build3DEyesGroup(species, shiny, nat.name, geo.headDragon, [0.3, 0.28, 0.3]);
+        rig.eyes = new THREE.Group();
+        rig.eyes.name = 'eyes';
         rig.mouth = build3DMouthGroup(species, shiny, nat.name, geo.headDragon, [0.3, 0.28, 0.3]);
         rig.head.add(rig.eyes, rig.mouth);
+        const eyeBlackMat = getGlossEyeMat('#111827', 0.05);
+        const eyeCatchMat = getGlossEyeMat('#ffffff', 0.02, '#ffffff', 0.25);
         for (const s of [-1, 1]) {
           addPart(rig.horns, geo.cyl, bellyMat, toHeadLocal([s * 0.12, 1.38, 0.54]), [0, 0, -s * 0.18], [0.036, 0.26, 0.036]);
-          addPart(rig.horns, geo.sphereLow, getGlossEyeMat('#111827', 0.06), toHeadLocal([s * 0.15, 1.51, 0.56]), [0, 0, 0], [0.052, 0.052, 0.052]);
+          const stalkEye = new THREE.Group();
+          stalkEye.name = s > 0 ? 'eyeLeft' : 'eyeRight';
+          stalkEye.position.set(s * 0.15, 1.51 - 1.06, 0.0);
+          addPart(stalkEye, geo.sphereLow, eyeBlackMat, [0, 0, 0], [0, 0, 0], [0.054, 0.054, 0.054]);
+          const catchM = addPart(stalkEye, geo.sphereLow, eyeCatchMat, [-0.016, 0.018, 0.044], [0, 0, 0], [0.016, 0.016, 0.01]);
+          catchM.userData.isEyeCatchlight = true;
+          rig.eyes.add(stalkEye);
         }
         addPart(rig.tail, geo.cone, bellyMat, [0, 0.44, -0.74], [-1.0, 0, 0], [0.14, 0.38, 0.14]);
         break;
@@ -1779,11 +1791,12 @@
         addPart(rig.torso, geo.finBlade, detailMat, [0, 0.96, 0.22], [0.4, Math.PI * 0.5, 0], [0.44, 0.52, 0.44]);
         addPart(rig.torso, geo.finBlade, detailMat, [0, 1.0, -0.22], [-0.4, -Math.PI * 0.5, 0], [0.38, 0.46, 0.38]);
         addPart(rig.torso, geo.cyl, whiteMat, [0, 1.24, 0.02], [0.04, 0, 0], [0.11, 0.2, 0.11]);
-        mountHead([0, 1.44, 0.05], [0.36, 0.4, 0.38], [0, 0, 0], geo.headHuman);
-        addPart(rig.horns, geo.hemi, accentMat, toHeadLocal([0, 1.48, -0.02]), [-0.26, 0, 0], [0.38, 0.36, 0.4]);
+        mountHead([0, 1.44, 0.05], [0.31, 0.37, 0.33], [0, 0, 0], geo.headHuman);
+        addPart(rig.horns, geo.hemi, accentMat, toHeadLocal([0, 1.48, -0.01]), [-0.26, 0, 0], [0.33, 0.34, 0.35]);
         for (const s of [-1, 1]) {
-          addPart(rig.horns, geo.curvedHorn, accentMat, toHeadLocal([s * 0.25, 1.38, 0.08]), [0.3, 0, s * 0.38], [0.34, 0.62, 0.34]);
-          addBentArm(rig.arms, s, accentMat, whiteMat, whiteMat, [s * 0.24, 1.12, 0.02], [s * 0.4, 0.92, 0.08], [s * 0.34, 0.72, 0.26], 0.052, false);
+          addPart(rig.horns, geo.curvedHorn, accentMat, toHeadLocal([s * 0.22, 1.4, 0.08]), [0.28, 0, s * 0.32], [0.28, 0.66, 0.28]);
+          addPart(rig.horns, geo.cone, whiteMat, toHeadLocal([s * 0.22, 1.24, 0.14]), [0.15, 0, -s * 0.36], [0.09, 0.22, 0.09]);
+          addBentArm(rig.arms, s, accentMat, whiteMat, whiteMat, [s * 0.22, 1.12, 0.02], [s * 0.38, 0.92, 0.08], [s * 0.32, 0.72, 0.26], 0.044, false);
         }
         break;
       }
@@ -1858,8 +1871,8 @@
 
       case 'metagross': {
         mountHead([0, 0.86, 0.02], [0.88, 0.46, 0.82], [0, 0, 0], geo.headFlatWide);
-        // Contoured bevelled steel X-cross hugging the saucer face
-        addPart(rig.head, geo.metagrossX, silverMat, [0, 0.02, 0.72], [-0.1, 0, 0], [0.98, 0.68, 0.9]);
+        // Contoured bevelled steel X-cross sitting proudly flush on the saucer face
+        addPart(rig.head, geo.metagrossX, silverMat, [0, 0.01, 0.875], [-0.12, 0, 0], [1.06, 0.74, 0.92]);
         for (const [lx, lz, name] of [
           [-0.68, 0.46, 'legFrontRight'],
           [0.68, 0.46, 'legFrontLeft'],
@@ -1977,7 +1990,7 @@
         addPart(rig.torso, geo.pearTorso, bodyMat, [0, 0.64, 0], [0, 0, 0], [0.34, 0.36, 0.32]);
         addPart(rig.torso, geo.cyl, bodyMat, [0, 0.98, 0.04], [0, 0, 0], [0.18, 0.16, 0.18]);
         mountHead([0, 1.24, 0.08], [0.46, 0.39, 0.4], [0, 0, 0], geo.headFlatWide);
-        addPart(rig.horns, geo.cyl, goldMat, toHeadLocal([0, 1.42, 0.42]), [Math.PI * 0.45, 0, 0], [0.14, 0.036, 0.18]);
+        addPart(rig.horns, geo.cyl, goldMat, toHeadLocal([0, 1.44, 0.41]), [Math.PI * 0.42, 0, 0], [0.13, 0.036, 0.17]);
         for (const s of [-1, 1]) {
           addPart(rig.ears, geo.cone, detailMat, toHeadLocal([s * 0.38, 1.58, 0.06]), [0, 0, -s * 0.56], [0.22, 0.4, 0.18]);
           for (let w = -1; w <= 1; w++) {
@@ -2002,9 +2015,11 @@
           addPart(rig.horns, geo.finBlade, bellyMat, toHeadLocal([i * 0.11, 1.76, -0.02]), [-0.15, Math.PI * 0.5, -i * 0.16], [0.54, 0.48, 0.42]);
         }
         for (const s of [-1, 1]) {
-          addBentArm(rig.arms, s, bodyMat, bodyMat, bodyMat, [s * 0.48, 1.12, 0.04], [s * 0.78, 1.28, 0.08], [s * 0.74, 1.54, 0.22], 0.115, true, s > 0 ? 'armUpperLeft' : 'armUpperRight');
-          addBentArm(rig.arms, s, bodyMat, bodyMat, bodyMat, [s * 0.44, 0.88, 0.06], [s * 0.72, 0.74, 0.16], [s * 0.64, 0.58, 0.36], 0.11, true, s > 0 ? 'armLowerLeft' : 'armLowerRight');
-          addMuscularLeg(rig.legs, s, bodyMat, bodyMat, bodyMat, bodyMat, [s * 0.24, 0.42, 0.0], [s * 0.3, 0.24, 0.1], [s * 0.28, 0.08, 0.06], 0.13, true);
+          const upperArm = addBentArm(rig.arms, s, bodyMat, bodyMat, bodyMat, [s * 0.48, 1.12, 0.04], [s * 0.78, 1.28, 0.08], [s * 0.74, 1.54, 0.22], 0.115, false, s > 0 ? 'armUpperLeft' : 'armUpperRight');
+          addPart(upperArm, geo.sphereLow, bodyMat, [s * 0.26, 0.42, 0.18], [0, 0, 0], [0.125, 0.125, 0.125]);
+          const lowerArm = addBentArm(rig.arms, s, bodyMat, bodyMat, bodyMat, [s * 0.44, 0.88, 0.06], [s * 0.72, 0.74, 0.16], [s * 0.64, 0.58, 0.36], 0.11, false, s > 0 ? 'armLowerLeft' : 'armLowerRight');
+          addPart(lowerArm, geo.sphereLow, bodyMat, [s * 0.2, -0.3, 0.3], [0, 0, 0], [0.12, 0.12, 0.12]);
+          addMuscularLeg(rig.legs, s, bodyMat, bodyMat, bodyMat, bodyMat, [s * 0.24, 0.42, 0.0], [s * 0.3, 0.24, 0.1], [s * 0.28, 0.08, 0.06], 0.13, false);
         }
         break;
       }
@@ -2056,7 +2071,7 @@
       }
 
       case 'ditto': {
-        mountHead([0, 0.02, 0], [0.9, 1.0, 0.9], [0, 0, 0], geo.dittoBlob, 0.374);
+        mountHead([0, 0.02, 0], [0.94, 0.94, 0.94], [0, 0, 0], geo.dittoBlob, 0.374);
         for (const s of [-1, 1]) {
           const arm = new THREE.Group();
           arm.name = s > 0 ? 'armLeft' : 'armRight';
@@ -2130,9 +2145,9 @@
       case 'lugia': {
         addPart(rig.torso, geo.torsoAvian, bodyMat, [0, 0.7, -0.02], [0.12, 0, 0], [0.54, 0.56, 0.52]);
         addPart(rig.torso, geo.sphere, bellyMat, [0, 0.68, 0.28], [0, 0, 0], [0.36, 0.42, 0.24]);
-        addPart(rig.torso, geo.cyl, bodyMat, [0, 1.18, 0.06], [0.16, 0, 0], [0.22, 0.48, 0.22]);
-        mountHead([0, 1.5, 0.14], [0.43, 0.4, 0.5], [0, 0, 0], geo.headDragon);
-        addPart(rig.horns, geo.finBlade, bodyMat, toHeadLocal([0, 1.78, -0.08]), [-0.4, Math.PI * 0.5, 0], [0.6, 0.54, 0.58]);
+        addPart(rig.torso, geo.cyl, bodyMat, [0, 1.22, 0.08], [0.16, 0, 0], [0.19, 0.54, 0.19]);
+        mountHead([0, 1.56, 0.16], [0.35, 0.36, 0.48], [0, 0, 0], geo.headDragon);
+        addPart(rig.horns, geo.finBlade, bodyMat, toHeadLocal([0, 1.84, -0.06]), [-0.4, Math.PI * 0.5, 0], [0.56, 0.52, 0.52]);
         for (let i = 0; i < 4; i++) {
           addPart(rig.torso, geo.finBlade, accentMat, [0, 1.14 - i * 0.2, -0.26 - i * 0.06], [-0.4, Math.PI * 0.5, 0], [0.42, 0.36, 0.34]);
         }
@@ -2208,14 +2223,14 @@
       case 'totodile': {
         addPart(rig.torso, geo.torsoDragon, bodyMat, [0, 0.6, 0], [0, 0, 0], [0.5, 0.46, 0.48]);
         addPart(rig.torso, geo.chevronV, bellyMat, [0, 0.62, 0.43], [-0.08, 0, 0], [0.85, 0.85, 0.85]);
-        mountHead([0, 1.24, 0.06], [0.37, 0.36, 0.56], [0, 0, 0], geo.headCroc);
-        addPart(rig.mouth, geo.capsule, bodyMat, toHeadLocal([0, 1.15, 0.45]), [Math.PI * 0.5, 0, 0], [0.31, 0.34, 0.13]);
-        addPart(rig.mouth, geo.capsule, bodyMat, toHeadLocal([0, 1.0, 0.46]), [Math.PI * 0.5, 0, 0], [0.3, 0.34, 0.11]);
+        mountHead([0, 1.24, 0.06], [0.39, 0.38, 0.54], [0, 0, 0], geo.headCroc);
+        addPart(rig.mouth, geo.capsule, bodyMat, toHeadLocal([0, 1.13, 0.37]), [Math.PI * 0.5, 0, 0], [0.35, 0.36, 0.16]);
+        addPart(rig.mouth, geo.capsule, bodyMat, toHeadLocal([0, 1.01, 0.38]), [Math.PI * 0.5, 0, 0], [0.33, 0.34, 0.12]);
         for (const s of [-1, 1]) {
-          addPart(rig.horns, geo.sphereLow, accentMat, toHeadLocal([s * 0.16, 1.43, 0.24]), [0, 0, -s * 0.18], [0.095, 0.075, 0.11]);
-          addPart(rig.mouth, geo.sphereLow, darkMat, toHeadLocal([s * 0.08, 1.21, 0.72]), [0, 0, 0], [0.024, 0.022, 0.02]);
-          addPart(rig.mouth, geo.cone, whiteMat, toHeadLocal([s * 0.14, 1.09, 0.68]), [0.12, 0, 0], [0.044, 0.1, 0.044]);
-          addPart(rig.mouth, geo.cone, whiteMat, toHeadLocal([s * 0.21, 1.09, 0.54]), [0.12, 0, 0], [0.04, 0.09, 0.04]);
+          addPart(rig.horns, geo.sphereLow, accentMat, toHeadLocal([s * 0.16, 1.44, 0.24]), [0, 0, -s * 0.18], [0.095, 0.075, 0.11]);
+          addPart(rig.mouth, geo.sphereLow, darkMat, toHeadLocal([s * 0.08, 1.21, 0.65]), [0, 0, 0], [0.024, 0.022, 0.02]);
+          addPart(rig.mouth, geo.cone, whiteMat, toHeadLocal([s * 0.14, 1.09, 0.62]), [0.12, 0, 0], [0.044, 0.1, 0.044]);
+          addPart(rig.mouth, geo.cone, whiteMat, toHeadLocal([s * 0.21, 1.09, 0.48]), [0.12, 0, 0], [0.04, 0.09, 0.04]);
           addBentArm(rig.arms, s, bodyMat, bodyMat, whiteMat, [s * 0.36, 0.84, 0.08], [s * 0.52, 0.72, 0.18], [s * 0.44, 0.6, 0.34], 0.08, true);
           addMuscularLeg(rig.legs, s, bodyMat, bodyMat, bodyMat, whiteMat, [s * 0.24, 0.36, 0.02], [s * 0.26, 0.2, 0.08], [s * 0.25, 0.08, 0.06], 0.11, true);
         }
@@ -2245,19 +2260,19 @@
       }
 
       case 'torchic': {
-        addPart(rig.torso, geo.torsoAvian, bodyMat, [0, 0.58, 0], [0.08, 0, 0], [0.46, 0.44, 0.46]);
+        addPart(rig.torso, geo.torsoAvian, bodyMat, [0, 0.54, 0], [0.08, 0, 0], [0.46, 0.4, 0.46]);
         for (let i = 0; i < 8; i++) {
           const a = (i / 8) * Math.PI * 2;
-          addPart(rig.torso, geo.sphereLow, accentMat, [Math.cos(a) * 0.28, 0.9, Math.sin(a) * 0.26], [0, 0, 0], [0.15, 0.14, 0.15]);
+          addPart(rig.torso, geo.sphereLow, accentMat, [Math.cos(a) * 0.28, 0.86, Math.sin(a) * 0.26], [0, 0, 0], [0.15, 0.14, 0.15]);
         }
-        mountHead([0, 1.24, 0.08], [0.43, 0.43, 0.43], [0, 0, 0], geo.headAvian);
-        addPart(rig.mouth, geo.cone, goldMat, toHeadLocal([0, 1.16, 0.52]), [Math.PI * 0.52, 0, 0], [0.12, 0.2, 0.12]);
+        mountHead([0, 1.22, 0.08], [0.46, 0.45, 0.45], [0, 0, 0], geo.headSphere);
+        addPart(rig.mouth, geo.cone, goldMat, toHeadLocal([0, 1.14, 0.54]), [Math.PI * 0.52, 0, 0], [0.12, 0.2, 0.12]);
         for (let i = -1; i <= 1; i++) {
           addPart(rig.horns, geo.cone, accentMat, toHeadLocal([i * 0.09, 1.72, 0.06]), [0, 0, -i * 0.28], [0.11, 0.34, 0.11]);
         }
         for (const s of [-1, 1]) {
           const wg = makeWingGroup(s);
-          addPart(wg, geo.sphereLow, bodyMat, [s * 0.42, 0.68, 0], [0, 0, -s * 0.3], [0.11, 0.18, 0.14]);
+          addPart(wg, geo.sphereLow, bodyMat, [s * 0.42, 0.64, 0], [0, 0, -s * 0.3], [0.11, 0.18, 0.14]);
         }
         addBirdTalons(rig.legs, accentMat, 0.2, 0.04);
         break;
@@ -2272,7 +2287,7 @@
         for (const s of [-1, 1]) {
           addBentArm(rig.arms, s, bodyMat, bodyMat, bodyMat, [s * 0.26, 0.9, 0.04], [s * 0.42, 0.76, 0.14], [s * 0.36, 0.62, 0.28], 0.065, true);
           addMuscularLeg(rig.legs, s, bodyMat, bodyMat, bodyMat, bodyMat, [s * 0.18, 0.4, 0.0], [s * 0.24, 0.24, 0.1], [s * 0.22, 0.08, 0.06], 0.085, true);
-          addPart(rig.tail, geo.leafBlade, detailMat, [s * 0.14, 0.58, -0.34], [-0.32, Math.PI * 0.5 + s * 0.42, -s * 0.22], [1.18, 1.08, 1.08]);
+          addPart(rig.tail, geo.leafBlade, detailMat, [s * 0.18, 0.48, -0.34], [-0.24, Math.PI * 0.5 + s * 0.55, -s * 0.25], [1.26, 1.15, 1.15]);
         }
         break;
       }
@@ -2299,9 +2314,9 @@
         addPart(rig.torso, geo.sphere, bellyMat, [0, 0.58, 0.33], [0, 0, 0], [0.46, 0.4, 0.32]);
         addPart(rig.mouth, geo.cone, detailMat, toHeadLocal([0, 0.84, 0.64]), [Math.PI * 0.6, 0, 0], [0.1, 0.16, 0.1]);
         addPart(rig.mouth, geo.sphereLow, bellyMat, toHeadLocal([0, 0.9, 0.62]), [0, 0, 0], [0.065, 0.055, 0.06]);
-        addPart(rig.torso, geo.sphereLow, accentMat, [0, 0.64, 0.62], [0, 0, 0], [0.055, 0.055, 0.036]);
+        addPart(rig.torso, geo.sphereLow, accentMat, [0, 0.62, 0.66], [0, 0, 0], [0.056, 0.056, 0.036]);
         for (const s of [-1, 1]) {
-          addPart(rig.torso, geo.leafBlade, accentMat, [s * 0.03, 0.64, 0.61], [0.1, s === -1 ? Math.PI - 0.18 : 0.18, s * 0.14], [0.24, 0.34, 0.24]);
+          addPart(rig.torso, geo.leafBlade, accentMat, [s * 0.025, 0.62, 0.665], [0.05, s === -1 ? Math.PI + 0.16 : -0.16, s * 0.08], [0.25, 0.36, 0.25]);
           const wg = makeWingGroup(s);
           addPart(wg, geo.sphereLow, bodyMat, [s * 0.61, 0.82, -0.02], [0, 0, -s * 0.22], [0.14, 0.36, 0.34]);
         }
@@ -2317,15 +2332,17 @@
         addPart(rig.torso, geo.cone, dressMat, [0, 0.36, 0], [0, 0, 0], [0.52, 0.44, 0.48]);
         addPart(rig.torso, geo.cyl, bodyMat, [0, 0.96, 0.04], [0, 0, 0], [0.15, 0.14, 0.15]);
         mountHead([0, 1.2, 0.08], [0.42, 0.4, 0.39], [0, 0, 0], geo.headSphere);
+        addPart(rig.horns, geo.cone, bodyMat, toHeadLocal([0, 1.56, 0.32]), [0.42, 0, 0], [0.14, 0.22, 0.1]);
         for (const s of [-1, 1]) {
+          addPart(rig.horns, geo.cone, bodyMat, toHeadLocal([s * 0.13, 1.53, 0.29]), [0.38, 0, -s * 0.28], [0.12, 0.2, 0.09]);
           addPart(rig.ears, geo.sphere, bodyMat, toHeadLocal([s * 0.46, 1.4, -0.06]), [0, 0, -s * 0.35], [0.25, 0.3, 0.24]);
           addPart(rig.ears, geo.sphereLow, bodyMat, toHeadLocal([s * 0.62, 1.24, -0.08]), [0, 0, 0], [0.16, 0.2, 0.16]);
           if (s === 1) {
             const rightArm = addBentArm(rig.arms, s, bellyMat, bellyMat, bellyMat, [0.28, 0.84, 0.04], [0.48, 0.94, 0.12], [0.56, 1.04, 0.2], 0.068, false);
-            addPart(rightArm, geo.cyl, hammerDarkMat, [0.36, 0.22, 0.18], [0, 0, -0.28], [0.065, 1.15, 0.065]);
-            addPart(rightArm, geo.cyl, silverMat, [0.52, 0.72, 0.18], [0, 0, Math.PI * 0.5 - 0.28], [0.42, 0.82, 0.42]);
+            addPart(rightArm, geo.cyl, hammerDarkMat, [0.297, 0.278, 0.16], [0, 0, -0.22], [0.065, 1.12, 0.065]);
+            addPart(rightArm, geo.cyl, silverMat, [0.415, 0.805, 0.16], [0, 0, Math.PI * 0.5 - 0.22], [0.42, 0.82, 0.42]);
             for (const endS of [-1, 1]) {
-              addPart(rightArm, geo.torus, hammerDarkMat, [0.52 + endS * 0.38, 0.72 - endS * 0.1, 0.18], [0, Math.PI * 0.5, -0.28], [0.44, 0.44, 0.26]);
+              addPart(rightArm, geo.torus, hammerDarkMat, [0.415 + endS * 0.37, 0.805 - endS * 0.083, 0.16], [0, Math.PI * 0.5, -0.22], [0.44, 0.44, 0.26]);
             }
           } else {
             addBentArm(rig.arms, s, bellyMat, bellyMat, bellyMat, [-0.28, 0.84, 0.04], [-0.44, 0.68, 0.1], [-0.36, 0.52, 0.2], 0.068, false);
@@ -2349,6 +2366,7 @@
         addPart(rig.horns, geo.finBlade, accentMat, toHeadLocal([0, 1.98, -0.08]), [-0.42, Math.PI * 0.5, 0], [1.05, 1.38, 0.9]);
         addPart(rig.horns, geo.finBlade, bladeGlowMat, toHeadLocal([0, 1.9, -0.02]), [-0.42, Math.PI * 0.5, 0], [0.72, 0.94, 0.64]);
         for (const s of [-1, 1]) {
+          addPart(rig.head, geo.finBlade, bodyMat, toHeadLocal([s * 0.26, 1.34, 0.14]), [0.22, s === -1 ? Math.PI + 0.18 : -0.18, s * 0.32], [0.36, 0.44, 0.32]);
           const arm = addBentArm(rig.arms, s, bodyMat, bellyMat, bellyMat, [s * 0.34, 1.06, 0.02], [s * 0.46, 0.88, 0.08], [s * 0.54, 0.8, 0.24], 0.082, false);
           addPart(arm, geo.finBlade, bladeGlowMat, [s * 0.24, -0.28, 0.3], [0.78, Math.PI * 0.5, -s * 0.16], [1.34, 1.14, 0.68]);
           addPart(arm, geo.finBlade, accentMat, [s * 0.24, -0.28, 0.27], [0.78, Math.PI * 0.5, -s * 0.16], [1.4, 0.72, 0.54]);
@@ -2406,7 +2424,15 @@
     }
 
     group.scale.setScalar(species.scale || 1.0);
-    return group;
+    const outerGroup = new THREE.Group();
+    outerGroup.name = `pokemon_${species.id}`;
+    outerGroup.userData.speciesId = species.id;
+    outerGroup.add(group);
+
+    if (!(options && options.skipGlb) && root.PokemonModelLoader) {
+      root.PokemonModelLoader.upgradePokemonGroup(outerGroup, species, shiny, Boolean(isDark), options);
+    }
+    return outerGroup;
   }
 
   function buildPokeball3D(type) {
@@ -2647,7 +2673,7 @@
     const innerMat = getFourStarAuraShaderMat('inner');
     const outerMat = getFourStarAuraShaderMat('outer');
 
-    const innerShell = buildPokemon3D(species, isShiny, nature);
+    const innerShell = buildPokemon3D(species, isShiny, nature, false, { skipGlb: true });
     innerShell.traverse((child) => {
       if (child.isMesh) {
         if (child.userData && child.userData.isEyeCatchlight) {
@@ -2660,7 +2686,7 @@
     });
     auraContainer.add(innerShell);
 
-    const outerShell = buildPokemon3D(species, isShiny, nature);
+    const outerShell = buildPokemon3D(species, isShiny, nature, false, { skipGlb: true });
     outerShell.traverse((child) => {
       if (child.isMesh) {
         if (child.userData && child.userData.isEyeCatchlight) {
@@ -2673,24 +2699,61 @@
     });
     auraContainer.add(outerShell);
 
-    // Subtle rising golden energy motes drifting upward close to the body silhouette (zero halo ring)
+    const goldRingMat = getBasicMat('#fde047', 0.65, THREE.DoubleSide);
+    const goldRing = new THREE.Mesh(geo.ring, goldRingMat);
+    goldRing.rotation.x = -Math.PI / 2;
+    goldRing.position.y = 0.03;
+    goldRing.scale.setScalar(0.88 * ((species && species.scale) || 1));
+    goldRing.visible = false;
+    auraContainer.add(goldRing);
+
+    // Subtle rising golden energy motes drifting upward close to the body silhouette
     const motes = [];
     const moteMat = getBasicMat('#fde047', 0.88);
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
       const mote = new THREE.Mesh(geo.octa, moteMat);
-      const angle = (i / 8) * Math.PI * 2;
+      const angle = (i / 10) * Math.PI * 2;
       const rad = 0.58 + (i % 3) * 0.1;
-      mote.position.set(Math.cos(angle) * rad, 0.25 + (i / 8) * 1.35, Math.sin(angle) * rad * 0.45);
-      mote.scale.setScalar(0.052);
+      mote.position.set(Math.cos(angle) * rad, 0.25 + (i / 10) * 1.35, Math.sin(angle) * rad * 0.45);
+      mote.scale.setScalar(0.056);
       auraContainer.add(mote);
       motes.push({ mesh: mote, angle, rad, phase: i * 0.78 });
     }
 
+    const _goldTint = new THREE.Color('#facc15');
     targetGroup.add(auraContainer);
     return {
       update(t) {
-        innerMat.uniforms.uTime.value = t;
-        outerMat.uniforms.uTime.value = t;
+        let activeGlbHolder = targetGroup.userData && targetGroup.userData.isGlb ? targetGroup : null;
+        if (!activeGlbHolder) {
+          for (const ch of targetGroup.children) {
+            if (ch.userData && ch.userData.isGlb) {
+              activeGlbHolder = ch;
+              break;
+            }
+          }
+        }
+        const usingGlb = Boolean(activeGlbHolder);
+        innerShell.visible = !usingGlb;
+        outerShell.visible = !usingGlb;
+        goldRing.visible = usingGlb;
+
+        if (!usingGlb) {
+          innerMat.uniforms.uTime.value = t;
+          outerMat.uniforms.uTime.value = t;
+        } else {
+          const pulse = 0.5 + 0.5 * Math.sin(t * 4.2);
+          goldRing.scale.setScalar((0.86 + pulse * 0.1) * ((species && species.scale) || 1));
+          const mats = activeGlbHolder.userData.glbMaterials;
+          if (mats) {
+            for (const m of mats) {
+              if (m && m.emissive && !m.emissiveMap) {
+                m.emissive.copy(_goldTint);
+                m.emissiveIntensity = 0.08 + pulse * 0.14;
+              }
+            }
+          }
+        }
         for (const m of motes) {
           m.mesh.position.y = 0.22 + ((t * 0.65 + m.phase) % 1.65);
           m.mesh.rotation.y = t * 3 + m.phase;

@@ -1,6 +1,8 @@
 // Reusable Interactive 3D Stage Turntable for Reveal & Poké Box modals (pure vanilla JS)
 (function (root) {
   const THREE = root.THREE;
+  if (!THREE || !root.PokemonBuilder) return;
+
   const {
     attachEdgeOnlyFourStarAura,
     attachShinySparkleAura,
@@ -19,10 +21,51 @@
       this.userYaw = 0.22;
       this.auraUpdater = null;
       this.shinyUpdater = null;
+      this.activeModel = null;
+      this.lastTickMs = performance.now();
       this.frameId = 0;
+      this.renderer = null;
+      this.envTexture = null;
+
+      try {
+        this.renderer = new THREE.WebGLRenderer({
+          canvas,
+          alpha: true,
+          antialias: !this.isSoftware,
+          powerPreference: 'default',
+        });
+      } catch {
+        try {
+          this.renderer = new THREE.WebGLRenderer({
+            canvas,
+            alpha: true,
+            antialias: false,
+            failIfMajorPerformanceCaveat: false,
+            powerPreference: 'default',
+          });
+        } catch {
+          this.renderer = null;
+        }
+      }
+
+      if (!this.renderer) {
+        return;
+      }
 
       const geo = getSharedGeo();
       this.scene = new THREE.Scene();
+      if (root.RoomEnvironment) {
+        try {
+          const pmrem = new THREE.PMREMGenerator(this.renderer);
+          const roomEnv = new root.RoomEnvironment();
+          this.envTexture = pmrem.fromScene(roomEnv, 0.04).texture;
+          this.scene.environment = this.envTexture;
+          roomEnv.dispose();
+          pmrem.dispose();
+        } catch {
+          // Optional studio reflections
+        }
+      }
       this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 30);
       this.camera.position.set(0, 1.38, 3.85);
       this.camera.lookAt(0, 1.0, 0);
@@ -43,16 +86,14 @@
       this.holder = new THREE.Group();
       this.scene.add(this.holder);
 
-      this.renderer = new THREE.WebGLRenderer({
-        canvas,
-        alpha: true,
-        antialias: !this.isSoftware,
-      });
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 0.98;
       this.renderer.setPixelRatio(this.isSoftware ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 
+      this.onContextLost = (e) => {
+        e.preventDefault();
+      };
       this.onPointerDown = (e) => {
         this.dragging = true;
         this.lastX = e.clientX;
@@ -66,6 +107,7 @@
         this.dragging = false;
       };
 
+      canvas.addEventListener('webglcontextlost', this.onContextLost, false);
       canvas.addEventListener('pointerdown', this.onPointerDown);
       window.addEventListener('pointermove', this.onPointerMove);
       window.addEventListener('pointerup', this.onPointerUp);
@@ -75,6 +117,11 @@
     }
 
     setRecord(record) {
+      if (!this.holder) return;
+      if (this.activeModel) {
+        this.activeModel.userData.disposed = true;
+        this.activeModel = null;
+      }
       while (this.holder.children.length > 0) {
         this.holder.remove(this.holder.children[0]);
       }
@@ -83,7 +130,10 @@
       this.userYaw = 0.22;
 
       if (!record) return;
-      const model = buildPokemon3D(record.species, record.isShiny, record.nature, record.isDark);
+      const model = buildPokemon3D(record.species, record.isShiny, record.nature, record.isDark, {
+        onGlbReady: () => this.renderOnce(),
+      });
+      this.activeModel = model;
       this.holder.add(model);
       if (record.isShiny) {
         this.shinyUpdater = attachShinySparkleAura(model, { radiusScale: 0.96 });
@@ -100,7 +150,7 @@
     }
 
     renderOnce() {
-      if (this.destroyed) return;
+      if (this.destroyed || !this.renderer) return;
       const rect = this.canvas.getBoundingClientRect();
       if (rect.width >= 10 && rect.height >= 10) {
         const w = Math.floor(rect.width);
@@ -116,7 +166,11 @@
     }
 
     renderTick() {
-      if (this.destroyed) return;
+      if (this.destroyed || !this.renderer) return;
+      const nowMs = performance.now();
+      const dt = Math.min(0.1, Math.max(0.001, (nowMs - this.lastTickMs) * 0.001));
+      this.lastTickMs = nowMs;
+
       const rect = this.canvas.getBoundingClientRect();
       if (rect.width >= 10 && rect.height >= 10) {
         const w = Math.floor(rect.width);
@@ -128,7 +182,10 @@
         }
         if (!this.dragging) this.userYaw += this.isSoftware ? 0.03 : 0.012;
         this.holder.rotation.y = this.userYaw;
-        const nowSec = performance.now() * 0.001;
+        const nowSec = nowMs * 0.001;
+        if (this.activeModel && this.activeModel.userData && this.activeModel.userData.glbMixer) {
+          this.activeModel.userData.glbMixer.update(dt);
+        }
         if (this.auraUpdater) {
           this.auraUpdater.update(nowSec);
         }
@@ -149,10 +206,30 @@
       this.destroyed = true;
       cancelAnimationFrame(this.frameId);
       clearTimeout(this.frameId);
-      this.canvas.removeEventListener('pointerdown', this.onPointerDown);
-      window.removeEventListener('pointermove', this.onPointerMove);
-      window.removeEventListener('pointerup', this.onPointerUp);
-      this.renderer.dispose();
+      if (this.activeModel) {
+        this.activeModel.userData.disposed = true;
+        this.activeModel = null;
+      }
+      if (this.envTexture) {
+        this.envTexture.dispose();
+        this.envTexture = null;
+      }
+      if (this.onContextLost) {
+        this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+      }
+      if (this.onPointerDown) {
+        this.canvas.removeEventListener('pointerdown', this.onPointerDown);
+      }
+      if (this.onPointerMove) {
+        window.removeEventListener('pointermove', this.onPointerMove);
+      }
+      if (this.onPointerUp) {
+        window.removeEventListener('pointerup', this.onPointerUp);
+      }
+      if (this.renderer) {
+        this.renderer.dispose();
+        this.renderer = null;
+      }
     }
   }
 

@@ -490,7 +490,7 @@ window.POKEMON_SPECIES = [
     accent: '#facc15',
     belly: '#fffbeb',
     detail: '#78350f',
-    iris: '#451a03',
+    iris: '#b45309',
     shinyBody: '#fde68a',
     shinyAccent: '#fb923c',
     shinyBelly: '#fef9c3',

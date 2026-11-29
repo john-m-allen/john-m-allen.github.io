@@ -16,6 +16,9 @@ const {
   computeEffectiveCatchRate,
   darkenHexColor,
   getTypeColor,
+  formatTypeName,
+  getTypeAdvantageSummary,
+  getRocketBattleBonus,
   rollRandomBerryKey,
   resolveActiveBallSelection,
   resolvePwaInstallUiState,
@@ -27,6 +30,11 @@ const {
   shouldShowFourStarAura,
   computeSwipeThrowParamsPure,
   computeBuddyFollowStep,
+  computeBattleFramingPure,
+  SPECIES_DEX_MAP,
+  getPokemonGlbSpec,
+  computeGlbFitTransformPure,
+  pickBestGlbAnimationClipName,
   isPointOpenInPark,
 } = globalThis.ParkRules;
 
@@ -321,6 +329,66 @@ test('resolveRocketBattleOutcome enforces type advantage and 70% win rate when n
   assert.equal(wins, 70);
 });
 
+test('dark pokemon (+5%) and star ratings (+1/2/3/5%) boost Rocket battle win rates including losing matchups', () => {
+  assert.equal(getRocketBattleBonus({ isDark: false, stars: 0 }).totalBonus, 0);
+  assert.equal(getRocketBattleBonus({ isDark: true, stars: 0 }).totalBonus, 0.05);
+  assert.equal(getRocketBattleBonus({ isDark: false, stars: 1 }).totalBonus, 0.01);
+  assert.equal(getRocketBattleBonus({ isDark: false, stars: 2 }).totalBonus, 0.02);
+  assert.equal(getRocketBattleBonus({ isDark: false, stars: 3 }).totalBonus, 0.03);
+  assert.equal(getRocketBattleBonus({ isDark: false, stars: 4 }).totalBonus, 0.05);
+  assert.equal(getRocketBattleBonus({ isDark: true, stars: 4 }).totalBonus, 0.10);
+
+  // Dark 4* Pokémon in a losing matchup (Grass vs Fire) has 10% (1/10) chance to win
+  const losingLowRoll = resolveRocketBattleOutcome(['grass'], ['fire'], () => 0.09, {
+    isDark: true,
+    stars: 4,
+  });
+  assert.equal(losingLowRoll.reason, 'type-disadvantage');
+  assert.equal(losingLowRoll.winChance, 0.10);
+  assert.equal(losingLowRoll.playerWon, true);
+
+  const losingHighRoll = resolveRocketBattleOutcome(['grass'], ['fire'], () => 0.10, {
+    isDark: true,
+    stars: 4,
+  });
+  assert.equal(losingHighRoll.playerWon, false);
+
+  // Neutral matchup gets boosted too (70% + 5% + 3% = 78%)
+  const neutralBoost = resolveRocketBattleOutcome(['normal'], ['normal'], () => 0.77, {
+    isDark: true,
+    stars: 3,
+  });
+  assert.equal(neutralBoost.winChance, 0.78);
+  assert.equal(neutralBoost.playerWon, true);
+});
+
+test('getTypeAdvantageSummary and computeBattleFramingPure report Box advantages and non-clipped Android phone framing', () => {
+  const waterInfo = getTypeAdvantageSummary(['water']);
+  assert.equal(formatTypeName('water'), 'Water');
+  assert.equal(waterInfo.strongAgainst.includes('fire'), true);
+  assert.equal(waterInfo.strongAgainst.includes('rock'), true);
+  assert.match(waterInfo.description, /Strong vs .*Fire/);
+
+  const normalInfo = getTypeAdvantageSummary(['normal']);
+  assert.equal(normalInfo.strongAgainst.length, 0);
+  assert.match(normalInfo.description, /neutral/i);
+
+  // Android portrait screens (360x780, 390x844, 412x915) keep both fighters inside horizontal frustum
+  for (const [w, h] of [
+    [360, 780],
+    [390, 844],
+    [412, 915],
+  ]) {
+    const f = computeBattleFramingPure(w, h);
+    assert.equal(f.isPortrait, true);
+    assert.ok(f.baseScale < 0.8, 'shrinks models for narrow portrait battle');
+    assert.ok(
+      f.fighterOffsetX + f.targetSpanLimit * 0.5 < f.halfHorizontalSpan,
+      `fighters stay unclipped on ${w}x${h}`
+    );
+  }
+});
+
 test('advancePersistedWorldState preserves spawns and map berries across reload and advances elapsed time', () => {
   const fakeSpecies = [
     { id: 'pikachu', name: 'Pikachu' },
@@ -371,3 +439,53 @@ test('advancePersistedWorldState preserves spawns and map berries across reload 
   );
   assert.equal(balloonReturn.balloonDue, true);
 });
+
+test('all 50 species map to National Dex GLB URLs with shiny fallback & bounding normalization', () => {
+  assert.equal(Object.keys(SPECIES_DEX_MAP).length, 50);
+
+  const sqReg = getPokemonGlbSpec('squirtle', false);
+  assert.equal(sqReg.dex, 7);
+  assert.match(sqReg.url, /\/regular\/7\.glb$/);
+  assert.equal(sqReg.isDedicatedShiny, false);
+  assert.equal(sqReg.needsShinyTint, false);
+
+  const sqShiny = getPokemonGlbSpec('squirtle', true);
+  assert.match(sqShiny.url, /\/shiny\/7\.glb$/);
+  assert.equal(sqShiny.isDedicatedShiny, true);
+  assert.equal(sqShiny.needsShinyTint, false);
+
+  // Gengar (94) has no dedicated shiny GLB in repo -> uses regular + shiny tint fallback
+  const gengarShiny = getPokemonGlbSpec('gengar', true);
+  assert.equal(gengarShiny.dex, 94);
+  assert.match(gengarShiny.url, /\/regular\/94\.glb$/);
+  assert.equal(gengarShiny.isDedicatedShiny, false);
+  assert.equal(gengarShiny.needsShinyTint, true);
+
+  assert.equal(getPokemonGlbSpec('unknown-mon', false), null);
+
+  // Oversized uncentered bounding box (like Snorlax 143) normalizes onto ground (y=0) and centered (0,0)
+  const fit = computeGlbFitTransformPure(
+    { x: -10, y: -5, z: -8 },
+    { x: 14, y: 25, z: 8 },
+    1.5,
+    1.8
+  );
+  assert.ok(Math.abs(fit.scale - 0.05) < 1e-6);
+  assert.ok(Math.abs(fit.offsetX - -0.1) < 1e-6);
+  assert.ok(Math.abs(fit.offsetY - 0.25) < 1e-6);
+  assert.ok(Math.abs(fit.offsetZ - 0) < 1e-6);
+
+  // Wide winged Pokémon constrained by maxHorizontalSpan
+  const wideFit = computeGlbFitTransformPure(
+    { x: -5, y: 0, z: -1 },
+    { x: 5, y: 2, z: 1 },
+    1.5,
+    1.8
+  );
+  assert.ok(Math.abs(wideFit.scale - 0.18) < 1e-6);
+
+  assert.equal(pickBestGlbAnimationClipName(['Chariard_dizzy', 'Impactrueno']), null);
+  assert.equal(pickBestGlbAnimationClipName(['Attack_01', 'Idle_01']), 'Idle_01');
+  assert.equal(pickBestGlbAnimationClipName(['Hover_loop']), 'Hover_loop');
+});
+

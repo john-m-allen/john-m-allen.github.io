@@ -248,37 +248,106 @@
     return bestMult;
   }
 
-  function resolveRocketBattleOutcome(playerTypes, enemyTypes, rng) {
-    const fn = rng || Math.random;
+  function formatTypeName(typeName) {
+    if (typeof typeName !== 'string' || !typeName) return 'Normal';
+    const lower = typeName.toLowerCase();
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  }
+
+  function getTypeAdvantageSummary(types) {
+    const typeList = Array.isArray(types) && types.length > 0 ? types : ['normal'];
+    const strongSet = new Set();
+    const weakSet = new Set();
+    const allTypes = Object.keys(TYPE_CHART);
+
+    for (const t of typeList) {
+      const chart = TYPE_CHART[t] || {};
+      for (const [defType, mult] of Object.entries(chart)) {
+        if (mult > 1) {
+          strongSet.add(defType);
+        }
+      }
+      for (const atkType of allTypes) {
+        const atkChart = TYPE_CHART[atkType] || {};
+        if ((atkChart[t] || 1) > 1) {
+          weakSet.add(atkType);
+        }
+      }
+    }
+
+    const strongAgainst = Array.from(strongSet);
+    const weakAgainst = Array.from(weakSet);
+    const description =
+      strongAgainst.length > 0
+        ? `Strong vs ${strongAgainst.map(formatTypeName).join(', ')}`
+        : 'Even neutral coverage (no 2× advantage)';
+
+    return {
+      types: typeList.slice(),
+      strongAgainst,
+      weakAgainst,
+      description,
+    };
+  }
+
+  function getRocketBattleBonus(options) {
+    const opts = options || {};
+    const darkBonus = opts.isDark ? 0.05 : 0;
+    const rawStars = typeof opts.stars === 'number' ? Math.round(opts.stars) : 0;
+    const starBonus =
+      rawStars >= 4
+        ? 0.05
+        : rawStars === 3
+          ? 0.03
+          : rawStars === 2
+            ? 0.02
+            : rawStars === 1
+              ? 0.01
+              : 0;
+    const totalBonus = Math.round((darkBonus + starBonus) * 1000) / 1000;
+    return { darkBonus, starBonus, totalBonus };
+  }
+
+  function resolveRocketBattleOutcome(playerTypes, enemyTypes, rngOrOptions, maybeOptions) {
+    let fn = Math.random;
+    let options = {};
+    if (typeof rngOrOptions === 'function') {
+      fn = rngOrOptions;
+      options = maybeOptions || {};
+    } else if (rngOrOptions && typeof rngOrOptions === 'object') {
+      options = rngOrOptions;
+    }
+
     const playerEff = computeTypeEffectiveness(playerTypes, enemyTypes);
     const enemyEff = computeTypeEffectiveness(enemyTypes, playerTypes);
     const playerAdvantage = playerEff > 1;
     const enemyAdvantage = enemyEff > 1;
+    const bonusInfo = getRocketBattleBonus(options);
 
+    let reason = 'neutral';
+    let baseChance = 0.7;
     if (playerAdvantage && !enemyAdvantage) {
-      return {
-        playerWon: true,
-        reason: 'type-advantage',
-        winChance: 1.0,
-        playerEff,
-        enemyEff,
-      };
+      reason = 'type-advantage';
+      baseChance = 1.0;
+    } else if (enemyAdvantage && !playerAdvantage) {
+      reason = 'type-disadvantage';
+      baseChance = 0.0;
     }
-    if (enemyAdvantage && !playerAdvantage) {
-      return {
-        playerWon: false,
-        reason: 'type-disadvantage',
-        winChance: 0.0,
-        playerEff,
-        enemyEff,
-      };
-    }
-    // Neutral / tied advantage: player wins 70% of the time
-    const winChance = 0.7;
+
+    const winChance = Math.max(
+      0,
+      Math.min(1, Math.round((baseChance + bonusInfo.totalBonus) * 1000) / 1000)
+    );
+    const playerWon = winChance >= 1 ? true : winChance <= 0 ? false : fn() < winChance;
+
     return {
-      playerWon: fn() < winChance,
-      reason: 'neutral',
+      playerWon,
+      reason,
       winChance,
+      baseChance,
+      bonus: bonusInfo.totalBonus,
+      darkBonus: bonusInfo.darkBonus,
+      starBonus: bonusInfo.starBonus,
       playerEff,
       enemyEff,
     };
@@ -621,6 +690,148 @@
     };
   }
 
+  function computeBattleFramingPure(width, height) {
+    const safeW = Math.max(280, typeof width === 'number' ? width : 390);
+    const safeH = Math.max(420, typeof height === 'number' ? height : 844);
+    const aspect = Math.max(0.32, safeW / safeH);
+    const isPortrait = aspect < 0.85;
+
+    const fov = isPortrait ? 48 : 44;
+    const camZ = isPortrait ? Math.min(16.0, Math.max(11.6, 5.8 / aspect)) : 9.8;
+    const camY = isPortrait ? 3.55 : 3.0;
+    const lookAtY = isPortrait ? 1.25 : 1.35;
+    const fighterOffsetX = isPortrait ? 1.22 : 2.05;
+    const baseScale = isPortrait ? 0.62 : 0.92;
+    const targetSpanLimit = isPortrait ? 1.65 : 2.6;
+    const halfHorizontalSpan = Math.tan((fov * Math.PI) / 360) * camZ * aspect;
+
+    return {
+      isPortrait,
+      aspect,
+      fov,
+      camY,
+      camZ,
+      lookAtY,
+      fighterOffsetX,
+      baseScale,
+      targetSpanLimit,
+      halfHorizontalSpan,
+    };
+  }
+
+  const POKEMON_3D_ASSET_BASE_URL =
+    'https://raw.githubusercontent.com/Pokemon-3D-api/assets/main/models/opt';
+
+  const SPECIES_DEX_MAP = {
+    squirtle: 7,
+    pikachu: 25,
+    eevee: 133,
+    espeon: 196,
+    mew: 151,
+    gengar: 94,
+    blastoise: 9,
+    applin: 840,
+    zapdos: 145,
+    fuecoco: 909,
+    charizard: 6,
+    venusaur: 3,
+    snorlax: 143,
+    lucario: 448,
+    greninja: 658,
+    dragonite: 149,
+    gyarados: 130,
+    rayquaza: 384,
+    gardevoir: 282,
+    mimikyu: 778,
+    arcanine: 59,
+    tyranitar: 248,
+    metagross: 376,
+    salamence: 373,
+    garchomp: 445,
+    togepi: 175,
+    jigglypuff: 39,
+    psyduck: 54,
+    meowth: 52,
+    machamp: 68,
+    alakazam: 65,
+    lapras: 131,
+    ditto: 132,
+    aerodactyl: 142,
+    articuno: 144,
+    moltres: 146,
+    mewtwo: 150,
+    cyndaquil: 155,
+    totodile: 158,
+    lugia: 249,
+    'ho-oh': 250,
+    mudkip: 258,
+    torchic: 255,
+    treecko: 252,
+    piplup: 393,
+    rowlet: 722,
+    tinkaton: 959,
+    ceruledge: 937,
+    scizor: 212,
+    absol: 359,
+  };
+
+  // Verified shiny GLB files currently hosted in Pokemon-3D-api/assets/models/opt/shiny
+  const SHINY_GLB_DEX_SET = new Set([
+    3, 6, 7, 9, 25, 39, 52, 54, 59, 131, 132, 143, 144, 149, 150, 151, 196, 249, 250, 282, 376,
+    384, 448, 658, 909,
+  ]);
+
+  function getPokemonGlbSpec(speciesId, isShiny) {
+    const dex = SPECIES_DEX_MAP[speciesId] || null;
+    if (!dex) return null;
+    const hasDedicatedShiny = Boolean(isShiny) && SHINY_GLB_DEX_SET.has(dex);
+    const folder = hasDedicatedShiny ? 'shiny' : 'regular';
+    return {
+      dex,
+      url: `${POKEMON_3D_ASSET_BASE_URL}/${folder}/${dex}.glb`,
+      isDedicatedShiny: hasDedicatedShiny,
+      needsShinyTint: Boolean(isShiny) && !hasDedicatedShiny,
+    };
+  }
+
+  function computeGlbFitTransformPure(boundsMin, boundsMax, targetHeight, maxHorizontalSpan) {
+    const tH = typeof targetHeight === 'number' && targetHeight > 0 ? targetHeight : 1.5;
+    const maxW = typeof maxHorizontalSpan === 'number' && maxHorizontalSpan > 0 ? maxHorizontalSpan : 1.85;
+    if (!boundsMin || !boundsMax) {
+      return { scale: 1, offsetX: 0, offsetY: 0, offsetZ: 0 };
+    }
+    const sizeX = Math.max(0.0001, (boundsMax.x || 0) - (boundsMin.x || 0));
+    const sizeY = Math.max(0.0001, (boundsMax.y || 0) - (boundsMin.y || 0));
+    const sizeZ = Math.max(0.0001, (boundsMax.z || 0) - (boundsMin.z || 0));
+
+    const scaleByH = tH / sizeY;
+    const maxHoriz = Math.max(sizeX, sizeZ);
+    const scaleByW = maxW / maxHoriz;
+    const rawScale = Math.min(scaleByH, scaleByW);
+    const scale = Number.isFinite(rawScale) && rawScale > 0 ? rawScale : 1;
+
+    const centerX = ((boundsMin.x || 0) + (boundsMax.x || 0)) * 0.5;
+    const centerZ = ((boundsMin.z || 0) + (boundsMax.z || 0)) * 0.5;
+    const minY = boundsMin.y || 0;
+
+    return {
+      scale,
+      offsetX: -centerX * scale,
+      offsetY: -minY * scale,
+      offsetZ: -centerZ * scale,
+    };
+  }
+
+  function pickBestGlbAnimationClipName(clipNames) {
+    if (!Array.isArray(clipNames) || clipNames.length === 0) return null;
+    const preferred = [/idle/i, /stand/i, /wait/i, /hover/i, /fly/i, /float/i, /breath/i, /loop/i];
+    for (const pat of preferred) {
+      const hit = clipNames.find((name) => typeof name === 'string' && pat.test(name));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
   const api = {
     NATURES,
     BALL_CONFIG,
@@ -642,6 +853,9 @@
     BALL_REST_COORDS,
     POKEMON_HIT_COORDS,
     TYPE_CHART,
+    POKEMON_3D_ASSET_BASE_URL,
+    SPECIES_DEX_MAP,
+    SHINY_GLB_DEX_SET,
     rollNature,
     rollStarRating,
     formatStars,
@@ -654,6 +868,9 @@
     createInitialBerryState,
     rollRandomBerryKey,
     getTypeColor,
+    formatTypeName,
+    getTypeAdvantageSummary,
+    getRocketBattleBonus,
     computeEffectiveCatchRate,
     darkenHexColor,
     computeTypeEffectiveness,
@@ -664,6 +881,10 @@
     isPointOpenInPark,
     computeSwipeThrowParamsPure,
     computeBuddyFollowStep,
+    computeBattleFramingPure,
+    getPokemonGlbSpec,
+    computeGlbFitTransformPure,
+    pickBestGlbAnimationClipName,
   };
 
   root.ParkRules = api;
