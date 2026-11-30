@@ -31,7 +31,12 @@
     createTaperedTube,
     getGlossEyeMat,
   } = root.PokemonFeatures;
-  const { NATURES, BERRY_CONFIG } = root.ParkRules;
+  const {
+    NATURES,
+    BERRY_CONFIG,
+    getSpeciesOverworldScale,
+    getSpeciesShowcaseScale,
+  } = root.ParkRules;
 
   let geoCache = null;
   const matCache = new Map();
@@ -2423,10 +2428,22 @@
       });
     }
 
-    group.scale.setScalar(species.scale || 1.0);
+    const scaleContext = (options && options.scaleContext) || 'overworld';
+    const isShowcaseCtx =
+      scaleContext === 'showcase' ||
+      scaleContext === 'catch' ||
+      scaleContext === 'battle' ||
+      scaleContext === 'box' ||
+      scaleContext === 'reveal';
+    const procScale = isShowcaseCtx
+      ? (typeof getSpeciesShowcaseScale === 'function' ? getSpeciesShowcaseScale(species) : (species.scale || 1.0))
+      : (typeof getSpeciesOverworldScale === 'function' ? getSpeciesOverworldScale(species) : (species.scale || 1.0));
+    group.scale.setScalar(procScale);
     const outerGroup = new THREE.Group();
     outerGroup.name = `pokemon_${species.id}`;
     outerGroup.userData.speciesId = species.id;
+    outerGroup.userData.species = species;
+    outerGroup.userData.scaleContext = scaleContext;
     outerGroup.add(group);
 
     if (!(options && options.skipGlb) && root.PokemonModelLoader) {
@@ -2847,6 +2864,86 @@
     return { update };
   }
 
+  function attachSupremeLightningAura(targetGroup, opts) {
+    const auraGroup = new THREE.Group();
+    auraGroup.name = 'supremeLightningAura';
+
+    const baseScale = opts && typeof opts.scale === 'number' ? Math.max(0.75, opts.scale) : 1.0;
+    const radiusBase = Math.min(2.6, 0.72 * Math.pow(baseScale, 0.55));
+    const heightSpan = Math.min(4.8, 1.45 * Math.pow(baseScale, 0.65));
+
+    const palette = ['#67e8f9', '#c084fc', '#fef08a'];
+    const segCount = 6;
+    const boltData = [];
+
+    for (let i = 0; i < 4; i++) {
+      const positions = new Float32Array((segCount + 1) * 3);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: palette[i % palette.length],
+        transparent: true,
+        opacity: 0.72,
+      });
+      const line = new THREE.Line(geo, mat);
+      line.frustumCulled = false;
+      auraGroup.add(line);
+      boltData.push({
+        line,
+        geo,
+        mat,
+        positions,
+        baseAngle: (i / 4) * Math.PI * 2 + 0.35,
+        phase: i * 1.47,
+      });
+    }
+
+    targetGroup.add(auraGroup);
+
+    let lastStep = -1;
+    const regenerate = (t) => {
+      for (let i = 0; i < boltData.length; i++) {
+        const b = boltData[i];
+        const flicker = Math.sin(t * 9.5 + b.phase);
+        b.line.visible = flicker > -0.35;
+        b.mat.opacity = 0.38 + Math.max(0, flicker) * 0.45;
+        if (!b.line.visible) continue;
+
+        const ang = b.baseAngle + Math.sin(t * 1.9 + b.phase) * 0.45;
+        const r = radiusBase * (0.85 + 0.3 * Math.abs(Math.cos(t * 2.7 + b.phase)));
+        const yBottom = Math.max(0.08, heightSpan * (0.06 + (i % 2) * 0.14));
+        const yTop = heightSpan * (0.72 + ((i + 1) % 2) * 0.24);
+        const cx = Math.cos(ang) * r;
+        const cz = Math.sin(ang) * r;
+
+        for (let s = 0; s <= segCount; s++) {
+          const frac = s / segCount;
+          const jitterAmp = s === 0 || s === segCount ? 0.02 : 0.16 * Math.min(1.6, Math.sqrt(baseScale));
+          const jx = Math.sin(t * 31 + s * 4.7 + b.phase) * jitterAmp;
+          const jy = Math.cos(t * 23 + s * 3.1 + b.phase) * jitterAmp * 0.4;
+          const jz = Math.cos(t * 29 + s * 5.3 + b.phase) * jitterAmp;
+          const idx3 = s * 3;
+          b.positions[idx3] = cx + jx;
+          b.positions[idx3 + 1] = yBottom + (yTop - yBottom) * frac + jy;
+          b.positions[idx3 + 2] = cz + jz;
+        }
+        b.geo.attributes.position.needsUpdate = true;
+      }
+    };
+
+    const update = (t) => {
+      const step = Math.floor(t * 12);
+      if (step !== lastStep) {
+        lastStep = step;
+        regenerate(t);
+      }
+      auraGroup.rotation.y = Math.sin(t * 0.7) * 0.15;
+    };
+
+    regenerate(0.4);
+    return { update };
+  }
+
   root.PokemonBuilder = {
     getSharedGeo,
     getStdMat,
@@ -2860,5 +2957,6 @@
     buildRocketBalloon3D,
     attachEdgeOnlyFourStarAura,
     attachShinySparkleAura,
+    attachSupremeLightningAura,
   };
 })(window);

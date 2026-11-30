@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import './species.js';
 import './rules.js';
 
 const {
@@ -9,6 +10,7 @@ const {
   BALLOON_CLICK_WINDOW_SEC,
   BERRY_AUTO_SPAWN_SEC,
   MAX_BERRIES_ON_MAP,
+  MAX_POKEMON_LEVEL,
   MAX_WILD_ON_MAP,
   createInitialBallState,
   createInitialBerryState,
@@ -18,6 +20,13 @@ const {
   getTypeColor,
   formatTypeName,
   getTypeAdvantageSummary,
+  normalizePokemonLevel,
+  isSupremePokemon,
+  formatLevelUpPrompt,
+  formatEvolutionConfirmText,
+  getEvolutionOptionsPure,
+  pickWeightedWildSpecies,
+  rollMegaEncounter,
   getRocketBattleBonus,
   rollRandomBerryKey,
   resolveActiveBallSelection,
@@ -30,13 +39,21 @@ const {
   shouldShowFourStarAura,
   computeSwipeThrowParamsPure,
   computeBuddyFollowStep,
+  getSpeciesOverworldScale,
+  getSpeciesShowcaseScale,
+  computeGlbNormalizeTarget,
   computeBattleFramingPure,
   SPECIES_DEX_MAP,
+  SHINY_GLB_DEX_SET,
+  MEGA_GLB_MAP,
   getPokemonGlbSpec,
   computeGlbFitTransformPure,
   pickBestGlbAnimationClipName,
+  clipNeedsPingPongLoopPure,
+  classifyProceduralMotionStylePure,
   isPointOpenInPark,
 } = globalThis.ParkRules;
+const POKEMON_SPECIES = globalThis.POKEMON_SPECIES;
 
 test('rollStarRating covers all weighted tiers deterministically', () => {
   assert.equal(rollStarRating(() => 0.1), 0);
@@ -440,8 +457,11 @@ test('advancePersistedWorldState preserves spawns and map berries across reload 
   assert.equal(balloonReturn.balloonDue, true);
 });
 
-test('all 50 species map to National Dex GLB URLs with shiny fallback & bounding normalization', () => {
-  assert.equal(Object.keys(SPECIES_DEX_MAP).length, 50);
+test('expanded 202 species pool (181 wild + 21 Mega, 150 shiny GLBs) maps to GLB URLs & normalizes bounds', () => {
+  assert.equal(Object.keys(SPECIES_DEX_MAP).length, 181);
+  assert.equal(SHINY_GLB_DEX_SET.size, 150);
+  assert.equal(Object.keys(MEGA_GLB_MAP).length, 21);
+  assert.equal(POKEMON_SPECIES.length, 202);
 
   const sqReg = getPokemonGlbSpec('squirtle', false);
   assert.equal(sqReg.dex, 7);
@@ -453,6 +473,21 @@ test('all 50 species map to National Dex GLB URLs with shiny fallback & bounding
   assert.match(sqShiny.url, /\/shiny\/7\.glb$/);
   assert.equal(sqShiny.isDedicatedShiny, true);
   assert.equal(sqShiny.needsShinyTint, false);
+
+  // Mega Rayquaza (384) maps to mega / megaShiny folders
+  const mRayReg = getPokemonGlbSpec('mega-rayquaza', false);
+  assert.equal(mRayReg.dex, 384);
+  assert.equal(mRayReg.isMega, true);
+  assert.match(mRayReg.url, /\/mega\/384\.glb$/);
+
+  const mRayShiny = getPokemonGlbSpec('mega-rayquaza', true);
+  assert.equal(mRayShiny.isDedicatedShiny, true);
+  assert.match(mRayShiny.url, /\/megaShiny\/384\.glb$/);
+
+  // Mega Garchomp Z & Mega Raichu X/Y
+  assert.match(getPokemonGlbSpec('mega-garchomp-z', true).url, /\/sza\/445\.glb$/);
+  assert.match(getPokemonGlbSpec('mega-raichu-x', true).url, /\/sx\/26\.glb$/);
+  assert.match(getPokemonGlbSpec('mega-raichu-y', false).url, /\/y\/26\.glb$/);
 
   // Gengar (94) has no dedicated shiny GLB in repo -> uses regular + shiny tint fallback
   const gengarShiny = getPokemonGlbSpec('gengar', true);
@@ -488,4 +523,182 @@ test('all 50 species map to National Dex GLB URLs with shiny fallback & bounding
   assert.equal(pickBestGlbAnimationClipName(['Attack_01', 'Idle_01']), 'Idle_01');
   assert.equal(pickBestGlbAnimationClipName(['Hover_loop']), 'Hover_loop');
 });
+
+test('unlimited berries, weighted wild spawns excluding Megas, and 1/20 Mega ambush (1/400 shiny)', () => {
+  assert.equal(BERRY_CONFIG.oran.maxCount, Infinity);
+  assert.equal(BERRY_CONFIG.golden.maxCount, Infinity);
+
+  // Sample wild spawns never emit Megas and weight Original 50 higher than additions
+  let origCount = 0;
+  let newCount = 0;
+  for (let i = 0; i < 400; i++) {
+    const pick = pickWeightedWildSpecies(POKEMON_SPECIES, () => i / 400);
+    assert.equal(Boolean(pick.isMega), false);
+    if (pick.isOriginal50) origCount++;
+    else newCount++;
+  }
+  assert.ok(origCount > 0 && newCount > 0);
+  // 50 originals * weight 2 = 100; 131 non-originals * weight 1 = 131 -> ~43.3% original share
+  assert.ok(origCount > 150, `original 50 boosted share (${origCount}/400)`);
+
+  const ray = POKEMON_SPECIES.find((s) => s.id === 'rayquaza');
+  assert.ok(ray && ray.megaIds.includes('mega-rayquaza'));
+  assert.equal(rollMegaEncounter(ray, POKEMON_SPECIES, () => 0.05).isMegaEncounter, false);
+
+  let seqCalls = 0;
+  const shinyMega = rollMegaEncounter(ray, POKEMON_SPECIES, () => {
+    seqCalls += 1;
+    // 1st call < 0.05 (1/20 mega), 2nd call 0.0 (mega choice), 3rd call < 0.05 (1/20 shiny)
+    if (seqCalls === 1) return 0.02;
+    if (seqCalls === 2) return 0.0;
+    return 0.01;
+  });
+  assert.equal(shinyMega.isMegaEncounter, true);
+  assert.equal(shinyMega.megaSpecies.id, 'mega-rayquaza');
+  assert.equal(shinyMega.isShiny, true);
+
+  const nonMegaBase = POKEMON_SPECIES.find((s) => s.id === 'pikachu');
+  assert.equal(rollMegaEncounter(nonMegaBase, POKEMON_SPECIES, () => 0.0).isMegaEncounter, false);
+});
+
+test('levels 1-10 boost Team Rocket (+1%/lvl, +10% Mega), unlock Lv.10 Evolutions, and tag Supreme Pokemon', () => {
+  assert.equal(MAX_POKEMON_LEVEL, 10);
+  assert.equal(normalizePokemonLevel(undefined), 1);
+  assert.equal(normalizePokemonLevel(0), 1);
+  assert.equal(normalizePokemonLevel(15), 10);
+
+  assert.equal(
+    formatLevelUpPrompt('Pikachu', 1, 2),
+    'Pikachu has increased from level 1 to 2!'
+  );
+  assert.equal(
+    formatEvolutionConfirmText('Raichu'),
+    'this pokemon will evolve into Raichu and revert to level 1, are you sure you want to proceed'
+  );
+
+  // Level 10 (+10%) + Mega (+10%) + Dark (+5%) + 4* (+5%) = +30% combined bonus
+  const maxBonus = getRocketBattleBonus({ isDark: true, stars: 4, level: 10, isMega: true });
+  assert.equal(maxBonus.levelBonus, 0.1);
+  assert.equal(maxBonus.megaBonus, 0.1);
+  assert.equal(maxBonus.totalBonus, 0.3);
+
+  const sq = POKEMON_SPECIES.find((s) => s.id === 'squirtle');
+  assert.equal(getEvolutionOptionsPure(sq, 9, POKEMON_SPECIES).canEvolve, false);
+  const sqLv10 = getEvolutionOptionsPure(sq, 10, POKEMON_SPECIES);
+  assert.equal(sqLv10.canEvolve, true);
+  assert.equal(sqLv10.evolveTargets[0].id, 'wartortle');
+
+  const blastoise = POKEMON_SPECIES.find((s) => s.id === 'blastoise');
+  const blastoiseLv10 = getEvolutionOptionsPure(blastoise, 10, POKEMON_SPECIES);
+  assert.equal(blastoiseLv10.canEvolve, true);
+  assert.equal(blastoiseLv10.megaTargets[0].id, 'mega-blastoise');
+
+  const megaRay = POKEMON_SPECIES.find((s) => s.id === 'mega-rayquaza');
+  assert.equal(
+    isSupremePokemon({ species: megaRay, isDark: true, stars: 4, isShiny: true }),
+    true
+  );
+  assert.equal(
+    isSupremePokemon({ species: megaRay, isDark: false, stars: 4, isShiny: true }),
+    false
+  );
+  assert.equal(
+    isSupremePokemon({ species: rayFrom(POKEMON_SPECIES), isDark: true, stars: 4, isShiny: true }),
+    false
+  );
+});
+
+function rayFrom(list) {
+  return list.find((s) => s.id === 'rayquaza');
+}
+
+test('true-scale overworld (1.5x/2x) vs showcase/catch (up to 5x) and unclipped portrait Rayquaza battle framing', () => {
+  const ray = POKEMON_SPECIES.find((s) => s.id === 'rayquaza');
+  const pikachu = POKEMON_SPECIES.find((s) => s.id === 'pikachu');
+  const dragonite = POKEMON_SPECIES.find((s) => s.id === 'dragonite');
+
+  assert.equal(getSpeciesShowcaseScale(ray), 5.0);
+  assert.ok(getSpeciesShowcaseScale(pikachu) < 1.0);
+  assert.ok(getSpeciesOverworldScale(dragonite) >= 1.5);
+  assert.ok(getSpeciesOverworldScale(ray) >= 2.0);
+
+  const rayOver = computeGlbNormalizeTarget(ray, 'overworld');
+  const rayCatch = computeGlbNormalizeTarget(ray, 'catch');
+  assert.ok(rayCatch.targetHeight > rayOver.targetHeight);
+  assert.ok(rayCatch.maxHorizontalSpan >= rayCatch.targetHeight * 2);
+
+  // Even a 5x giant inside a 390x844 mobile Rocket battle enlarges camera framing instead of clipping
+  const giantFraming = computeBattleFramingPure(390, 844, 5.0);
+  assert.ok(giantFraming.sizeRelief > 1.5);
+  assert.ok(
+    giantFraming.fighterOffsetX + giantFraming.targetSpanLimit * 0.5 < giantFraming.halfHorizontalSpan
+  );
+});
+
+test('1-day offline absence recovers full 10 wild spawns, full Pokeballs, berries, and Rocket balloon', () => {
+  const ballState = createInitialBallState();
+  for (const k of Object.keys(ballState.counts)) {
+    ballState.counts[k] = 0;
+  }
+  tickBallRespawnsPure(ballState, 86400);
+  assert.deepEqual(ballState.counts, { poke: 10, great: 10, ultra: 10, master: 10 });
+
+  const oneDayWorld = advancePersistedWorldState(
+    {
+      savedAt: 1000,
+      autoSpawnTimer: 0,
+      berrySpawnTimer: 0,
+      balloonTimer: 0,
+      wildSpawns: [],
+      berrySpawns: [],
+    },
+    1000 + 86400 * 1000,
+    POKEMON_SPECIES,
+    () => 0.25
+  );
+  assert.equal(oneDayWorld.wildSpawns.length, MAX_WILD_ON_MAP);
+  assert.equal(oneDayWorld.berrySpawns.length, MAX_BERRIES_ON_MAP);
+  assert.equal(oneDayWorld.balloonDue, true);
+  for (const w of oneDayWorld.wildSpawns) {
+    const sp = POKEMON_SPECIES.find((s) => s.id === w.speciesId);
+    assert.equal(Boolean(sp && sp.isMega), false);
+  }
+});
+
+test('GLB clip selector accepts whole-body action clips, skips bad loops, and classifies procedural styles', () => {
+  assert.equal(pickBestGlbAnimationClipName(['Chariard_dizzy', 'Impactrueno']), null);
+  assert.equal(pickBestGlbAnimationClipName(['ArmatureAction']), 'ArmatureAction');
+  assert.equal(pickBestGlbAnimationClipName(['Take 001']), 'Take 001');
+  assert.equal(pickBestGlbAnimationClipName(['Animation']), 'Animation');
+  assert.equal(pickBestGlbAnimationClipName(['Dancing']), 'Dancing');
+  assert.equal(pickBestGlbAnimationClipName(['ba02_roar01']), 'ba02_roar01');
+  // Moltres/Wigglytuff: exclude appearloop / sleeploop in favor of real whole-body appear / taa clips
+  assert.equal(
+    pickBestGlbAnimationClipName(['PT_head|bd_appearloop|Base Layer', 'bd_appear']),
+    'bd_appear'
+  );
+  assert.equal(
+    pickBestGlbAnimationClipName(['bd_ev103_sleeploop', 'bd_ev103_taa']),
+    'bd_ev103_taa'
+  );
+
+  assert.equal(clipNeedsPingPongLoopPure('bd_appear'), true);
+  assert.equal(clipNeedsPingPongLoopPure('ba02_roar01'), true);
+  assert.equal(clipNeedsPingPongLoopPure('bd_ev103_taa'), true);
+  assert.equal(clipNeedsPingPongLoopPure('ArmatureAction'), false);
+  assert.equal(clipNeedsPingPongLoopPure('Idle_01'), false);
+
+  const findSp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+  assert.equal(classifyProceduralMotionStylePure(findSp('ekans')), 'cobra');
+  assert.equal(classifyProceduralMotionStylePure(findSp('arbok')), 'cobra');
+  assert.equal(classifyProceduralMotionStylePure(findSp('caterpie')), 'caterpillar');
+  assert.equal(classifyProceduralMotionStylePure(findSp('weedle')), 'caterpillar');
+  assert.equal(classifyProceduralMotionStylePure(findSp('rayquaza')), 'skyserpent');
+  assert.equal(classifyProceduralMotionStylePure(findSp('mega-rayquaza')), 'skyserpent');
+  assert.equal(classifyProceduralMotionStylePure(findSp('zapdos')), 'flyer');
+  assert.equal(classifyProceduralMotionStylePure(findSp('butterfree')), 'flyer');
+  assert.equal(classifyProceduralMotionStylePure(findSp('noivern')), 'flyer');
+  assert.equal(classifyProceduralMotionStylePure(findSp('machamp')), 'biped');
+});
+
 

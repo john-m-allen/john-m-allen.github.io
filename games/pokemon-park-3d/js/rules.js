@@ -20,10 +20,10 @@
   const BALL_ORDER = ['poke', 'great', 'ultra', 'master'];
 
   const BERRY_CONFIG = {
-    oran: { key: 'oran', label: 'Oran', bonus: 0.05, color: '#38bdf8', maxCount: 10, weight: 40 },
-    razz: { key: 'razz', label: 'Razz', bonus: 0.10, color: '#fb7185', maxCount: 10, weight: 30 },
-    pinap: { key: 'pinap', label: 'Pinap', bonus: 0.15, color: '#facc15', maxCount: 10, weight: 20 },
-    golden: { key: 'golden', label: 'Golden', bonus: 0.20, color: '#f59e0b', maxCount: 10, weight: 10 },
+    oran: { key: 'oran', label: 'Oran', bonus: 0.05, color: '#38bdf8', maxCount: Infinity, weight: 40 },
+    razz: { key: 'razz', label: 'Razz', bonus: 0.10, color: '#fb7185', maxCount: Infinity, weight: 30 },
+    pinap: { key: 'pinap', label: 'Pinap', bonus: 0.15, color: '#facc15', maxCount: Infinity, weight: 20 },
+    golden: { key: 'golden', label: 'Golden', bonus: 0.20, color: '#f59e0b', maxCount: Infinity, weight: 10 },
   };
 
   const BERRY_ORDER = ['oran', 'razz', 'pinap', 'golden'];
@@ -290,6 +290,90 @@
     };
   }
 
+  const MAX_POKEMON_LEVEL = 10;
+
+  function normalizePokemonLevel(level) {
+    if (typeof level !== 'number' || !Number.isFinite(level)) return 1;
+    return Math.max(1, Math.min(MAX_POKEMON_LEVEL, Math.floor(level)));
+  }
+
+  function isSupremePokemon(record) {
+    if (!record || !record.species) return false;
+    return Boolean(
+      record.isDark &&
+      record.species.isMega &&
+      record.stars === 4 &&
+      record.isShiny
+    );
+  }
+
+  function formatLevelUpPrompt(pokemonName, prevLevel, nextLevel) {
+    return `${pokemonName} has increased from level ${prevLevel} to ${nextLevel}!`;
+  }
+
+  function formatEvolutionConfirmText(targetSpeciesName) {
+    return `this pokemon will evolve into ${targetSpeciesName} and revert to level 1, are you sure you want to proceed`;
+  }
+
+  function getEvolutionOptionsPure(species, level, speciesList) {
+    if (!species || normalizePokemonLevel(level) < MAX_POKEMON_LEVEL) {
+      return { canEvolve: false, evolveTargets: [], megaTargets: [] };
+    }
+    const list = Array.isArray(speciesList) ? speciesList : [];
+    const byId = new Map(list.map((s) => [s.id, s]));
+    const evolveTargets = (Array.isArray(species.evolvesTo) ? species.evolvesTo : [])
+      .map((id) => byId.get(id))
+      .filter(Boolean);
+    const megaTargets = (Array.isArray(species.megaIds) ? species.megaIds : [])
+      .map((id) => byId.get(id))
+      .filter(Boolean);
+    return {
+      canEvolve: evolveTargets.length > 0 || megaTargets.length > 0,
+      evolveTargets,
+      megaTargets,
+    };
+  }
+
+  function pickWeightedWildSpecies(speciesList, rng) {
+    const fn = rng || Math.random;
+    const list = Array.isArray(speciesList) ? speciesList : [];
+    const eligible = list.filter((s) => s && !s.isMega);
+    const pool = eligible.length > 0 ? eligible : list;
+    if (pool.length === 0) return null;
+    let totalWeight = 0;
+    for (const s of pool) {
+      totalWeight += s.isOriginal50 ? 2.0 : 1.0;
+    }
+    let roll = fn() * totalWeight;
+    for (const s of pool) {
+      roll -= s.isOriginal50 ? 2.0 : 1.0;
+      if (roll <= 0) return s;
+    }
+    return pool[pool.length - 1];
+  }
+
+  function rollMegaEncounter(baseSpecies, speciesList, rng) {
+    const fn = rng || Math.random;
+    if (!baseSpecies || !Array.isArray(baseSpecies.megaIds) || baseSpecies.megaIds.length === 0) {
+      return { isMegaEncounter: false, megaSpecies: null, isShiny: false };
+    }
+    if (fn() >= 0.05) {
+      return { isMegaEncounter: false, megaSpecies: null, isShiny: false };
+    }
+    const list = Array.isArray(speciesList) ? speciesList : [];
+    const megaId =
+      baseSpecies.megaIds[Math.min(baseSpecies.megaIds.length - 1, Math.floor(fn() * baseSpecies.megaIds.length))];
+    const megaSpecies = list.find((s) => s && s.id === megaId) || null;
+    if (!megaSpecies) {
+      return { isMegaEncounter: false, megaSpecies: null, isShiny: false };
+    }
+    return {
+      isMegaEncounter: true,
+      megaSpecies,
+      isShiny: fn() < 0.05,
+    };
+  }
+
   function getRocketBattleBonus(options) {
     const opts = options || {};
     const darkBonus = opts.isDark ? 0.05 : 0;
@@ -304,8 +388,14 @@
             : rawStars === 1
               ? 0.01
               : 0;
-    const totalBonus = Math.round((darkBonus + starBonus) * 1000) / 1000;
-    return { darkBonus, starBonus, totalBonus };
+    const rawLevel =
+      typeof opts.level === 'number' && Number.isFinite(opts.level) && opts.level >= 1
+        ? Math.min(MAX_POKEMON_LEVEL, Math.floor(opts.level))
+        : 0;
+    const levelBonus = rawLevel * 0.01;
+    const megaBonus = opts.isMega ? 0.10 : 0;
+    const totalBonus = Math.round((darkBonus + starBonus + levelBonus + megaBonus) * 1000) / 1000;
+    return { darkBonus, starBonus, levelBonus, megaBonus, totalBonus };
   }
 
   function resolveRocketBattleOutcome(playerTypes, enemyTypes, rngOrOptions, maybeOptions) {
@@ -374,7 +464,30 @@
     const spawnCount = Math.floor(totalAutoTime / AUTO_SPAWN_SEC);
     const nextAutoSpawnTimer = totalAutoTime % AUTO_SPAWN_SEC;
 
-    if (spawnCount > 0 && list.length > 0) {
+    if (list.length > 0 && elapsedSec >= MAX_WILD_ON_MAP * AUTO_SPAWN_SEC) {
+      // Extended absence (e.g. closed for hours or a day): fill park to full 10 wild spawns with staggered fresh timers
+      let idxCounter = 0;
+      while (surviving.length < MAX_WILD_ON_MAP) {
+        const species = pickWeightedWildSpecies(list, fn);
+        if (!species) break;
+        const ageSec = (idxCounter * 7) % 60;
+        surviving.push({
+          id: `${species.id}_${Math.round(nowMs)}_full_${idxCounter}_${Math.floor(fn() * 10000)}`,
+          speciesId: species.id,
+          isShiny: fn() < 0.05,
+          isDark: false,
+          natureName: rollNature(fn).name,
+          stars: rollStarRating(fn),
+          maxAttempts: 2 + Math.floor(fn() * 4),
+          attemptsUsed: 0,
+          ageSec,
+          x: null,
+          z: null,
+          heading: fn() * Math.PI * 2,
+        });
+        idxCounter += 1;
+      }
+    } else if (spawnCount > 0 && list.length > 0) {
       const maxRelevant = Math.ceil(WILD_DESPAWN_SEC / AUTO_SPAWN_SEC) + 2;
       const startIdx = Math.max(0, spawnCount - maxRelevant);
       for (let i = startIdx; i < spawnCount; i++) {
@@ -383,7 +496,8 @@
         while (surviving.length >= MAX_WILD_ON_MAP) {
           surviving.shift();
         }
-        const species = list[Math.floor(fn() * list.length)];
+        const species = pickWeightedWildSpecies(list, fn);
+        if (!species) continue;
         const isShiny = fn() < 0.05;
         const nature = rollNature(fn);
         const stars = rollStarRating(fn);
@@ -421,7 +535,20 @@
     const berrySpawnCount = Math.floor(totalBerryTime / BERRY_AUTO_SPAWN_SEC);
     const nextBerrySpawnTimer = totalBerryTime % BERRY_AUTO_SPAWN_SEC;
 
-    if (berrySpawnCount > 0) {
+    if (elapsedSec >= MAX_WILD_ON_MAP * AUTO_SPAWN_SEC) {
+      let bIdx = 0;
+      while (survivingBerries.length < MAX_BERRIES_ON_MAP) {
+        const berryKey = rollRandomBerryKey(fn);
+        survivingBerries.push({
+          id: `berry_${berryKey}_${Math.round(nowMs)}_full_${bIdx}_${Math.floor(fn() * 10000)}`,
+          berryKey,
+          ageSec: (bIdx * 8) % 55,
+          x: null,
+          z: null,
+        });
+        bIdx += 1;
+      }
+    } else if (berrySpawnCount > 0) {
       const maxRelevantB = Math.ceil(BERRY_DESPAWN_SEC / BERRY_AUTO_SPAWN_SEC) + 2;
       const startB = Math.max(0, berrySpawnCount - maxRelevantB);
       for (let i = startB; i < berrySpawnCount; i++) {
@@ -690,19 +817,58 @@
     };
   }
 
-  function computeBattleFramingPure(width, height) {
+  function getSpeciesOverworldScale(species) {
+    if (!species) return 1.0;
+    if (typeof species.overworldScale === 'number' && species.overworldScale > 0) {
+      return species.overworldScale;
+    }
+    const base = species.scale || 1.0;
+    if (species.sizeClass === 'xl') return Math.round(base * 2.0 * 100) / 100;
+    if (species.sizeClass === 'lg') return Math.round(base * 1.5 * 100) / 100;
+    if (species.sizeClass === 'sm') return Math.round(base * 0.85 * 100) / 100;
+    return Math.round(base * 0.92 * 100) / 100;
+  }
+
+  function getSpeciesShowcaseScale(species) {
+    if (!species) return 1.0;
+    if (typeof species.showcaseScale === 'number' && species.showcaseScale > 0) {
+      return Math.min(5.0, Math.max(0.5, species.showcaseScale));
+    }
+    const h = typeof species.heightM === 'number' && species.heightM > 0 ? species.heightM : 1.0;
+    return Math.round(Math.max(0.68, Math.min(5.0, 0.52 + h * 0.68)) * 100) / 100;
+  }
+
+  function computeGlbNormalizeTarget(species, context) {
+    const isOverworld = context === 'overworld' || context === 'buddy';
+    const scaleFactor = isOverworld
+      ? getSpeciesOverworldScale(species)
+      : getSpeciesShowcaseScale(species);
+    const targetHeight = 1.42 * scaleFactor;
+    // Allow serpentine/dragon/large models generous horizontal span so coiled Rayquaza/Gyarados aren't shrunk vertically
+    const isLongForm =
+      species &&
+      (species.archetype === 'serpent' || species.sizeClass === 'xl' || species.sizeClass === 'lg');
+    const maxHorizontalSpan = targetHeight * (isLongForm ? 2.25 : 1.38);
+    return { targetHeight, maxHorizontalSpan, scaleFactor };
+  }
+
+  function computeBattleFramingPure(width, height, maxFighterScale) {
     const safeW = Math.max(280, typeof width === 'number' ? width : 390);
     const safeH = Math.max(420, typeof height === 'number' ? height : 844);
     const aspect = Math.max(0.32, safeW / safeH);
     const isPortrait = aspect < 0.85;
+    const sizeRelief =
+      typeof maxFighterScale === 'number' && maxFighterScale > 1.4
+        ? Math.min(1.85, 1 + (maxFighterScale - 1.4) * 0.22)
+        : 1.0;
 
     const fov = isPortrait ? 48 : 44;
-    const camZ = isPortrait ? Math.min(16.0, Math.max(11.6, 5.8 / aspect)) : 9.8;
-    const camY = isPortrait ? 3.55 : 3.0;
+    const camZ = (isPortrait ? Math.min(16.0, Math.max(11.6, 5.8 / aspect)) : 9.8) * sizeRelief;
+    const camY = (isPortrait ? 3.55 : 3.0) * (1 + (sizeRelief - 1) * 0.55);
     const lookAtY = isPortrait ? 1.25 : 1.35;
-    const fighterOffsetX = isPortrait ? 1.22 : 2.05;
+    const fighterOffsetX = (isPortrait ? 1.22 : 2.05) * (1 + (sizeRelief - 1) * 0.65);
     const baseScale = isPortrait ? 0.62 : 0.92;
-    const targetSpanLimit = isPortrait ? 1.65 : 2.6;
+    const targetSpanLimit = (isPortrait ? 1.65 : 2.6) * sizeRelief;
     const halfHorizontalSpan = Math.tan((fov * Math.PI) / 360) * camZ * aspect;
 
     return {
@@ -716,72 +882,33 @@
       baseScale,
       targetSpanLimit,
       halfHorizontalSpan,
+      sizeRelief,
     };
   }
 
   const POKEMON_3D_ASSET_BASE_URL =
     'https://raw.githubusercontent.com/Pokemon-3D-api/assets/main/models/opt';
 
-  const SPECIES_DEX_MAP = {
-    squirtle: 7,
-    pikachu: 25,
-    eevee: 133,
-    espeon: 196,
-    mew: 151,
-    gengar: 94,
-    blastoise: 9,
-    applin: 840,
-    zapdos: 145,
-    fuecoco: 909,
-    charizard: 6,
-    venusaur: 3,
-    snorlax: 143,
-    lucario: 448,
-    greninja: 658,
-    dragonite: 149,
-    gyarados: 130,
-    rayquaza: 384,
-    gardevoir: 282,
-    mimikyu: 778,
-    arcanine: 59,
-    tyranitar: 248,
-    metagross: 376,
-    salamence: 373,
-    garchomp: 445,
-    togepi: 175,
-    jigglypuff: 39,
-    psyduck: 54,
-    meowth: 52,
-    machamp: 68,
-    alakazam: 65,
-    lapras: 131,
-    ditto: 132,
-    aerodactyl: 142,
-    articuno: 144,
-    moltres: 146,
-    mewtwo: 150,
-    cyndaquil: 155,
-    totodile: 158,
-    lugia: 249,
-    'ho-oh': 250,
-    mudkip: 258,
-    torchic: 255,
-    treecko: 252,
-    piplup: 393,
-    rowlet: 722,
-    tinkaton: 959,
-    ceruledge: 937,
-    scizor: 212,
-    absol: 359,
-  };
+  const SPECIES_DEX_MAP = {"squirtle":7,"pikachu":25,"eevee":133,"espeon":196,"mew":151,"gengar":94,"blastoise":9,"applin":840,"zapdos":145,"fuecoco":909,"charizard":6,"venusaur":3,"snorlax":143,"lucario":448,"greninja":658,"dragonite":149,"gyarados":130,"rayquaza":384,"gardevoir":282,"mimikyu":778,"arcanine":59,"tyranitar":248,"metagross":376,"salamence":373,"garchomp":445,"togepi":175,"jigglypuff":39,"psyduck":54,"meowth":52,"machamp":68,"alakazam":65,"lapras":131,"ditto":132,"aerodactyl":142,"articuno":144,"moltres":146,"mewtwo":150,"cyndaquil":155,"totodile":158,"lugia":249,"ho-oh":250,"mudkip":258,"torchic":255,"treecko":252,"piplup":393,"rowlet":722,"tinkaton":959,"ceruledge":937,"scizor":212,"absol":359,"bulbasaur":1,"ivysaur":2,"charmander":4,"charmeleon":5,"wartortle":8,"caterpie":10,"metapod":11,"butterfree":12,"weedle":13,"kakuna":14,"beedrill":15,"rattata":19,"raticate":20,"spearow":21,"fearow":22,"ekans":23,"arbok":24,"raichu":26,"nidoran-f":29,"nidoqueen":31,"clefairy":35,"clefable":36,"ninetales":38,"wigglytuff":40,"golbat":42,"oddish":43,"gloom":44,"vileplume":45,"paras":46,"parasect":47,"venomoth":49,"diglett":50,"dugtrio":51,"persian":53,"golduck":55,"growlithe":58,"poliwag":60,"poliwhirl":61,"poliwrath":62,"magnemite":81,"onix":95,"electabuzz":125,"magikarp":129,"vaporeon":134,"jolteon":135,"feraligatr":160,"sentret":161,"bellossom":182,"politoed":186,"wooper":194,"umbreon":197,"unown":201,"steelix":208,"granbull":210,"skarmory":227,"donphan":232,"celebi":251,"blaziken":257,"swampert":260,"lotad":270,"vigoroth":288,"manectric":310,"flygon":330,"corphish":341,"chimecho":358,"snorunt":361,"deoxys":386,"tangrowth":465,"manaphy":490,"darkrai":491,"audino":531,"solosis":577,"duosion":578,"reuniclus":579,"landorus":645,"fennekin":653,"braixen":654,"delphox":655,"floette":670,"malamar":687,"sylveon":700,"phantump":708,"noivern":715,"zygarde":718,"torracat":726,"pikipek":731,"trumbeak":732,"toucannon":733,"lycanroc":745,"mareanie":747,"araquanid":752,"silvally":773,"tapu-fini":788,"cosmoem":790,"marshadow":802,"poipole":803,"naganadel":804,"zeraora":807,"melmetal":809,"thwackey":811,"raboot":814,"thievul":828,"coalossal":839,"sandaconda":844,"arrokuda":846,"toxel":848,"obstagoon":862,"falinks":870,"pincurchin":871,"eiscue":875,"drakloak":886,"overqwil":904,"crocalor":910,"nacli":932,"naclstack":933,"garganacl":934,"bramblin":946,"brambleghast":947,"cyclizar":967,"annihilape":979,"farigiraf":981,"kingambit":983,"great-tusk":984,"gimmighoul":999,"gholdengo":1000,"wo-chien":1001,"chien-pao":1002,"ting-lu":1003,"chi-yu":1004,"koraidon":1007,"miraidon":1008};
 
-  // Verified shiny GLB files currently hosted in Pokemon-3D-api/assets/models/opt/shiny
-  const SHINY_GLB_DEX_SET = new Set([
-    3, 6, 7, 9, 25, 39, 52, 54, 59, 131, 132, 143, 144, 149, 150, 151, 196, 249, 250, 282, 376,
-    384, 448, 658, 909,
-  ]);
+  // All 150 verified shiny GLB files currently hosted in Pokemon-3D-api/assets/models/opt/shiny
+  const SHINY_GLB_DEX_SET = new Set([1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,19,20,21,22,23,24,25,26,29,31,35,36,38,39,40,42,43,44,45,46,47,49,50,51,52,53,54,55,58,59,60,61,62,81,95,125,129,131,132,134,135,143,144,149,150,151,160,161,182,186,194,196,197,201,208,210,232,249,250,251,257,260,270,282,288,330,341,358,361,376,384,386,448,465,490,531,577,578,579,645,653,654,655,658,700,708,715,718,726,731,732,733,745,747,752,773,788,790,802,803,804,809,811,814,828,839,844,846,848,862,870,871,875,886,904,909,910,932,933,934,946,947,967,979,981,983,984,999,1000,1001,1002,1003,1004,1007,1008]);
+
+  // All 21 Mega forms with verified shiny & regular GLB files
+  const MEGA_GLB_MAP = {"mega-blastoise":{"dex":9,"regFolder":"y","shinyFolder":"megaShiny"},"mega-raichu-x":{"dex":26,"regFolder":"x","shinyFolder":"sx"},"mega-raichu-y":{"dex":26,"regFolder":"y","shinyFolder":"sy"},"mega-feraligatr":{"dex":160,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-scizor":{"dex":212,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-skarmory":{"dex":227,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-blaziken":{"dex":257,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-swampert":{"dex":260,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-gardevoir":{"dex":282,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-manectric":{"dex":310,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-absol":{"dex":359,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-rayquaza":{"dex":384,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-garchomp-z":{"dex":445,"regFolder":"za","shinyFolder":"sza"},"mega-lucario-z":{"dex":448,"regFolder":"za","shinyFolder":"sza"},"mega-darkrai":{"dex":491,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-delphox":{"dex":655,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-greninja":{"dex":658,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-floette":{"dex":670,"regFolder":"mega","shinyFolder":"megaShiny"},"mega-malamar":{"dex":687,"regFolder":"za","shinyFolder":"sza"},"mega-marshadow":{"dex":802,"regFolder":"za","shinyFolder":"sza"},"mega-zeraora":{"dex":807,"regFolder":"mega","shinyFolder":"megaShiny"}};
 
   function getPokemonGlbSpec(speciesId, isShiny) {
+    const megaInfo = MEGA_GLB_MAP[speciesId] || null;
+    if (megaInfo) {
+      const folder = isShiny ? megaInfo.shinyFolder : megaInfo.regFolder;
+      return {
+        dex: megaInfo.dex,
+        url: `${POKEMON_3D_ASSET_BASE_URL}/${folder}/${megaInfo.dex}.glb`,
+        isDedicatedShiny: Boolean(isShiny),
+        needsShinyTint: false,
+        isMega: true,
+      };
+    }
     const dex = SPECIES_DEX_MAP[speciesId] || null;
     if (!dex) return null;
     const hasDedicatedShiny = Boolean(isShiny) && SHINY_GLB_DEX_SET.has(dex);
@@ -791,6 +918,7 @@
       url: `${POKEMON_3D_ASSET_BASE_URL}/${folder}/${dex}.glb`,
       isDedicatedShiny: hasDedicatedShiny,
       needsShinyTint: Boolean(isShiny) && !hasDedicatedShiny,
+      isMega: false,
     };
   }
 
@@ -822,14 +950,123 @@
     };
   }
 
+  const EXCLUDED_GLB_CLIP_PATTERN =
+    /dizzy|impactrueno|appearloop|sleeploop|eye\d+|mouth\d+|stun|down\d+|_ko\b|damage|hate|faint|lose|die|death|dead|sleep/i;
+
   function pickBestGlbAnimationClipName(clipNames) {
     if (!Array.isArray(clipNames) || clipNames.length === 0) return null;
-    const preferred = [/idle/i, /stand/i, /wait/i, /hover/i, /fly/i, /float/i, /breath/i, /loop/i];
-    for (const pat of preferred) {
-      const hit = clipNames.find((name) => typeof name === 'string' && pat.test(name));
+    const eligible = clipNames.filter(
+      (name) => typeof name === 'string' && name.trim().length > 0 && !EXCLUDED_GLB_CLIP_PATTERN.test(name)
+    );
+    if (eligible.length === 0) return null;
+
+    const primaryPreferred = [
+      /idle/i,
+      /wait/i,
+      /stand/i,
+      /hover/i,
+      /fly/i,
+      /float/i,
+      /breath/i,
+    ];
+    for (const pat of primaryPreferred) {
+      const hit = eligible.find((name) => pat.test(name));
+      if (hit) return hit;
+    }
+
+    const loopHit = eligible.find((name) => /loop/i.test(name));
+    if (loopHit) return loopHit;
+
+    const wholeBodyFallbacks = [
+      /^bd_appear$/i,
+      /bd_appear/i,
+      /bd_ev\d+_taa/i,
+      /^armatureaction$/i,
+      /armatureaction/i,
+      /^take\s*\d+/i,
+      /^animation$/i,
+      /danc/i,
+      /roar\d*/i,
+    ];
+    for (const pat of wholeBodyFallbacks) {
+      const hit = eligible.find((name) => pat.test(name));
       if (hit) return hit;
     }
     return null;
+  }
+
+  function clipNeedsPingPongLoopPure(clipName) {
+    if (typeof clipName !== 'string' || !clipName) return false;
+    if (/idle|wait|hover|fly|float|breath|loop|stand|danc|armatureaction|take|animation/i.test(clipName)) {
+      return false;
+    }
+    return /appear|roar|attack|taa/i.test(clipName);
+  }
+
+  const SKYSERPENT_IDS = new Set([
+    'rayquaza',
+    'mega-rayquaza',
+    'gyarados',
+    'steelix',
+    'onix',
+    'drakloak',
+    'sandaconda',
+  ]);
+  const HOVER_FLYER_IDS = new Set([
+    'butterfree',
+    'beedrill',
+    'venomoth',
+    'golbat',
+    'magnemite',
+    'mew',
+    'mewtwo',
+    'articuno',
+    'zapdos',
+    'moltres',
+    'lugia',
+    'ho-oh',
+    'unown',
+    'celebi',
+    'flygon',
+    'chimecho',
+    'latios',
+    'latias',
+    'manaphy',
+    'darkrai',
+    'solosis',
+    'duosion',
+    'reuniclus',
+    'landorus',
+    'floette',
+    'mega-floette',
+    'noivern',
+    'pikipek',
+    'trumbeak',
+    'toucannon',
+    'tapu-fini',
+    'cosmoem',
+    'poipole',
+    'naganadel',
+    'bramblin',
+    'brambleghast',
+    'chi-yu',
+    'miraidon',
+    'gholdengo',
+    'gimmighoul',
+  ]);
+
+  function classifyProceduralMotionStylePure(species) {
+    if (!species || !species.id) return 'biped';
+    const id = species.id;
+    if (id === 'ekans' || id === 'arbok') return 'cobra';
+    if (id === 'caterpie' || id === 'weedle') return 'caterpillar';
+    if (SKYSERPENT_IDS.has(id)) return 'skyserpent';
+    if (species.archetype === 'bird' || species.archetype === 'fairy' || HOVER_FLYER_IDS.has(id)) {
+      return 'flyer';
+    }
+    if (species.archetype === 'quadruped') return 'quadruped';
+    if (species.archetype === 'blob') return 'blob';
+    return 'biped';
   }
 
   const api = {
@@ -853,9 +1090,11 @@
     BALL_REST_COORDS,
     POKEMON_HIT_COORDS,
     TYPE_CHART,
+    MAX_POKEMON_LEVEL,
     POKEMON_3D_ASSET_BASE_URL,
     SPECIES_DEX_MAP,
     SHINY_GLB_DEX_SET,
+    MEGA_GLB_MAP,
     rollNature,
     rollStarRating,
     formatStars,
@@ -870,6 +1109,13 @@
     getTypeColor,
     formatTypeName,
     getTypeAdvantageSummary,
+    normalizePokemonLevel,
+    isSupremePokemon,
+    formatLevelUpPrompt,
+    formatEvolutionConfirmText,
+    getEvolutionOptionsPure,
+    pickWeightedWildSpecies,
+    rollMegaEncounter,
     getRocketBattleBonus,
     computeEffectiveCatchRate,
     darkenHexColor,
@@ -881,10 +1127,15 @@
     isPointOpenInPark,
     computeSwipeThrowParamsPure,
     computeBuddyFollowStep,
+    getSpeciesOverworldScale,
+    getSpeciesShowcaseScale,
+    computeGlbNormalizeTarget,
     computeBattleFramingPure,
     getPokemonGlbSpec,
     computeGlbFitTransformPure,
     pickBestGlbAnimationClipName,
+    clipNeedsPingPongLoopPure,
+    classifyProceduralMotionStylePure,
   };
 
   root.ParkRules = api;

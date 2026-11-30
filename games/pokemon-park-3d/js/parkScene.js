@@ -27,6 +27,7 @@
     NATURES,
     PARK_RADIUS,
     PLAYER_RADIUS,
+    POKEMON_HIT_COORDS,
     WILD_DESPAWN_SEC,
     computeBattleFramingPure,
     computeBuddyFollowStep,
@@ -41,11 +42,17 @@
     rollStarRating,
     shouldShowFourStarAura,
     tickBallRespawnsPure,
+    pickWeightedWildSpecies,
+    rollMegaEncounter,
+    getSpeciesOverworldScale,
+    getSpeciesShowcaseScale,
+    isSupremePokemon,
   } = root.ParkRules;
   const {
     addPart,
     attachEdgeOnlyFourStarAura,
     attachShinySparkleAura,
+    attachSupremeLightningAura,
     buildBerry3D,
     buildPokeball3D,
     buildPokemon3D,
@@ -129,6 +136,10 @@
       this.playerHeading = 0;
 
       this.catchShinyUpdater = null;
+      this.catchSupremeUpdater = null;
+      this.catchBallRestVec = BALL_REST_VEC.clone();
+      this.catchStageVec = POKEMON_STAGE_VEC.clone();
+      this.catchHitVec = POKEMON_HIT_VEC.clone();
       this.berryPopParticles = [];
       this.trajectoryDots = [];
 
@@ -160,6 +171,7 @@
 
       this.frameId = 0;
       this.lastFrameMs = performance.now();
+      this.lastClockMs = Date.now();
       this.destroyed = false;
 
       this.onPointerDown = this.onPointerDown.bind(this);
@@ -168,6 +180,7 @@
       this.onKeyDown = this.onKeyDown.bind(this);
       this.onKeyUp = this.onKeyUp.bind(this);
       this.clearInputs = this.clearInputs.bind(this);
+      this.onVisibilityResume = this.onVisibilityResume.bind(this);
       this.onResize = this.onResize.bind(this);
       this.tick = this.tick.bind(this);
 
@@ -686,16 +699,19 @@
       if (!record) return;
 
       const geo = getSharedGeo();
+      const ovScale = getSpeciesOverworldScale(record.species);
       const holder = new THREE.Group();
-      holder.add(makeBlobShadow(0.76 * (record.species.scale || 1)));
+      holder.add(makeBlobShadow(0.76 * ovScale));
 
       const buddyRing = new THREE.Mesh(geo.ring, getBasicMat('#fde047', 0.55, THREE.DoubleSide));
       buddyRing.rotation.x = -Math.PI / 2;
       buddyRing.position.y = 0.025;
-      buddyRing.scale.setScalar(0.75 * (record.species.scale || 1));
+      buddyRing.scale.setScalar(0.75 * ovScale);
       holder.add(buddyRing);
 
-      const model = buildPokemon3D(record.species, record.isShiny, record.nature, record.isDark);
+      const model = buildPokemon3D(record.species, record.isShiny, record.nature, record.isDark, {
+        scaleContext: 'overworld',
+      });
       holder.add(model);
 
       let auraUpdater = null;
@@ -703,12 +719,15 @@
         auraUpdater = attachEdgeOnlyFourStarAura(model, record.species, record.isShiny, record.nature);
       }
       const shinyUpdater = record.isShiny
-        ? attachShinySparkleAura(model, { radiusScale: 0.95 })
+        ? attachShinySparkleAura(model, { radiusScale: 0.95 * Math.pow(ovScale, 0.52) })
+        : null;
+      const supremeUpdater = isSupremePokemon(record)
+        ? attachSupremeLightningAura(model, { scale: ovScale })
         : null;
 
       const hitbox = new THREE.Mesh(geo.sphereLow, new THREE.MeshBasicMaterial({ visible: false }));
-      hitbox.position.y = 0.95;
-      hitbox.scale.setScalar(1.2);
+      hitbox.position.y = Math.max(0.95, ovScale * 0.72);
+      hitbox.scale.setScalar(Math.max(1.2, ovScale * 0.95));
       holder.add(hitbox);
 
       const px = this.playerGroup.position.x;
@@ -726,6 +745,7 @@
         model,
         auraUpdater,
         shinyUpdater,
+        supremeUpdater,
         heading: this.playerHeading,
         hopPhase: 0,
         cheerTimer: 0.9,
@@ -766,7 +786,7 @@
         if (this.catchBallGroup) {
           this.catchBallGroup.visible = true;
           if (this.throwCtrl.phase === 'idle' && !this.throwCtrl.dragging) {
-            this.catchBallGroup.position.copy(BALL_REST_VEC);
+            this.catchBallGroup.position.copy(this.catchBallRestVec || BALL_REST_VEC);
             this.catchBallGroup.rotation.set(0, 0, 0);
             this.catchBallGroup.scale.setScalar(1.08);
           }
@@ -793,7 +813,7 @@
       if (this.catchBallGroup) {
         this.catchBallGroup.visible = true;
         if (this.throwCtrl.phase === 'idle' && !this.throwCtrl.dragging) {
-          this.catchBallGroup.position.copy(BALL_REST_VEC);
+          this.catchBallGroup.position.copy(this.catchBallRestVec || BALL_REST_VEC);
           this.catchBallGroup.rotation.set(0, 0, 0);
           this.catchBallGroup.scale.setScalar(0.72);
         }
@@ -945,7 +965,7 @@
       const species =
         (persistedData && persistedData.species) ||
         forcedSpecies ||
-        POKEMON_SPECIES[Math.floor(Math.random() * POKEMON_SPECIES.length)];
+        pickWeightedWildSpecies(POKEMON_SPECIES);
       const isShiny = persistedData
         ? Boolean(persistedData.isShiny)
         : forcedSpecies
@@ -969,18 +989,18 @@
       const ageSec =
         persistedData && typeof persistedData.ageSec === 'number' ? persistedData.ageSec : 0;
 
+      const ovScale = getSpeciesOverworldScale(species);
       const holder = new THREE.Group();
-      holder.add(makeBlobShadow(0.75 * (species.scale || 1)));
+      holder.add(makeBlobShadow(0.75 * ovScale));
 
-      const model = buildPokemon3D(species, isShiny, nature, isDark);
-      const shinyUpdater = isShiny
-        ? attachShinySparkleAura(model, { radiusScale: 0.95 })
-        : null;
+      // Wild uncaught shiny Pokémon intentionally render as non-shiny on the overworld until caught/engaged
+      const model = buildPokemon3D(species, false, nature, isDark, { scaleContext: 'overworld' });
+      const shinyUpdater = null;
       holder.add(model);
 
       const tapHitbox = new THREE.Mesh(geo.sphereLow, new THREE.MeshBasicMaterial({ visible: false }));
-      tapHitbox.position.y = 0.95;
-      tapHitbox.scale.setScalar(1.25);
+      tapHitbox.position.y = Math.max(0.95, ovScale * 0.72);
+      tapHitbox.scale.setScalar(Math.max(1.25, ovScale * 0.95));
       holder.add(tapHitbox);
 
       let spot = null;
@@ -1024,7 +1044,7 @@
         group: holder,
         model,
         shinyUpdater,
-        radius: species.radius || 0.78,
+        radius: Math.max(0.68, (species.radius || 0.78) * Math.max(0.85, Math.min(1.55, ovScale * 0.8))),
         speed: 1.5 + Math.random() * 0.65,
         heading: initHeading,
         vx: Math.sin(initHeading) * 1.55,
@@ -1121,17 +1141,11 @@
       return entry;
     }
 
-    collectMapBerry(entry, silentFull) {
+    collectMapBerry(entry) {
       if (!entry) return false;
       const cfg = BERRY_CONFIG[entry.berryKey];
       if (!cfg) return false;
       const cur = this.berryState.counts[entry.berryKey] || 0;
-      if (cur >= cfg.maxCount) {
-        if (!silentFull) {
-          this.callbacks.onToast(`${cfg.label} Berry pouch is full (${cfg.maxCount}/${cfg.maxCount})!`, 1500);
-        }
-        return false;
-      }
       this.berryState.counts[entry.berryKey] = cur + 1;
       this.spawnGroundRipple(entry.group.position.x, entry.group.position.z);
       this.removeMapBerryById(entry.id);
@@ -1146,7 +1160,7 @@
 
     spawnRocketBalloon() {
       if (this.rocketBalloon) return;
-      const enemySpecies = POKEMON_SPECIES[Math.floor(Math.random() * POKEMON_SPECIES.length)];
+      const enemySpecies = pickWeightedWildSpecies(POKEMON_SPECIES);
       const enemyCandidate = {
         species: enemySpecies,
         isShiny: Math.random() < 0.05,
@@ -1215,25 +1229,40 @@
       return this.rocketBalloon ? this.rocketBalloon.enemyCandidate : null;
     }
 
-    fitBattleModelScale(holder, baseScale, targetSpanLimit) {
-      if (!holder || holder.children.length === 0) return baseScale;
-      holder.scale.setScalar(1);
-      holder.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(holder);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      const maxWidthSpan = Math.max(0.8, size.x, size.z);
-      const maxHeightSpan = Math.max(0.8, size.y);
-      const fitByWidth = targetSpanLimit / maxWidthSpan;
-      const fitByHeight = (targetSpanLimit * 1.35) / maxHeightSpan;
-      return Math.max(0.32, Math.min(baseScale, fitByWidth, fitByHeight));
+    computeSharedBattleArenaScale(holders, framing) {
+      let maxHorizExtent = 0.8;
+      let maxHeightExtent = 0.8;
+      for (const h of holders) {
+        if (!h || h.children.length === 0) continue;
+        h.scale.setScalar(1);
+        h.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(h);
+        if (!box.isEmpty()) {
+          const size = new THREE.Vector3();
+          box.getSize(size);
+          maxHorizExtent = Math.max(maxHorizExtent, size.x, size.z);
+          maxHeightExtent = Math.max(maxHeightExtent, size.y);
+        }
+      }
+      // Keep relative true-scale ratios between both fighters while ensuring even 5x XL fighters stay unclipped
+      const sideAllowance = framing.isPortrait
+        ? Math.max(1.8, (framing.halfHorizontalSpan - framing.fighterOffsetX * 0.45) * 1.45)
+        : Math.max(2.6, framing.targetSpanLimit * 1.45);
+      const heightAllowance = framing.isPortrait
+        ? Math.max(2.6, framing.targetSpanLimit * 1.9)
+        : Math.max(3.4, framing.targetSpanLimit * 1.65);
+      const fitW = sideAllowance / maxHorizExtent;
+      const fitH = heightAllowance / maxHeightExtent;
+      return Math.max(0.28, Math.min(framing.baseScale, fitW, fitH));
     }
 
     updateBattleFraming() {
       if (!this.battleCamera) return;
       const w = Math.max(1, this.container.clientWidth || window.innerWidth);
       const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-      const framing = computeBattleFramingPure(w, h);
+      const pScale = this.battleCtrl ? getSpeciesShowcaseScale(this.battleCtrl.playerRecord.species) : 1.0;
+      const eScale = this.battleCtrl ? getSpeciesShowcaseScale(this.battleCtrl.enemyCandidate.species) : 1.0;
+      const framing = computeBattleFramingPure(w, h, Math.max(pScale, eScale));
 
       this.battleCamera.fov = framing.fov;
       this.battleCamera.aspect = w / h;
@@ -1244,28 +1273,25 @@
       this.battleFighterOffsetX = framing.fighterOffsetX;
 
       if (this.battleBgBalloon) {
-        this.battleBgBalloon.position.set(0, framing.isPortrait ? 4.1 : 3.6, -9.5);
-        this.battleBgBalloon.scale.setScalar(framing.isPortrait ? 0.58 : 0.75);
+        this.battleBgBalloon.position.set(0, (framing.isPortrait ? 4.1 : 3.6) * framing.sizeRelief, -11.0 * framing.sizeRelief);
+        this.battleBgBalloon.scale.setScalar((framing.isPortrait ? 0.58 : 0.75) * Math.min(1.5, framing.sizeRelief));
       }
+
+      const arenaScale = this.computeSharedBattleArenaScale(
+        [this.battlePlayerHolder, this.battleEnemyHolder],
+        framing
+      );
 
       if (this.battlePlayerHolder) {
         this.battlePlayerHolder.position.set(-framing.fighterOffsetX, 0, 0.2);
-        this.battlePlayerBaseScale = this.fitBattleModelScale(
-          this.battlePlayerHolder,
-          framing.baseScale,
-          framing.targetSpanLimit
-        );
-        this.battlePlayerHolder.scale.setScalar(this.battlePlayerBaseScale);
+        this.battlePlayerBaseScale = arenaScale;
+        this.battlePlayerHolder.scale.setScalar(arenaScale);
       }
 
       if (this.battleEnemyHolder) {
         this.battleEnemyHolder.position.set(framing.fighterOffsetX, 0, -0.2);
-        this.battleEnemyBaseScale = this.fitBattleModelScale(
-          this.battleEnemyHolder,
-          framing.baseScale,
-          framing.targetSpanLimit
-        );
-        this.battleEnemyHolder.scale.setScalar(this.battleEnemyBaseScale);
+        this.battleEnemyBaseScale = arenaScale;
+        this.battleEnemyHolder.scale.setScalar(arenaScale);
       }
     }
 
@@ -1304,15 +1330,21 @@
         }
       };
 
+      const pScale = getSpeciesShowcaseScale(battleConfig.playerRecord.species);
+      const eScale = getSpeciesShowcaseScale(battleConfig.enemyCandidate.species);
+
       const pModel = buildPokemon3D(
         battleConfig.playerRecord.species,
         battleConfig.playerRecord.isShiny,
         battleConfig.playerRecord.nature,
         battleConfig.playerRecord.isDark,
-        { onGlbReady: onBattleModelReady }
+        { scaleContext: 'showcase', onGlbReady: onBattleModelReady }
       );
       const playerShinyUpdater = battleConfig.playerRecord.isShiny
-        ? attachShinySparkleAura(pModel, { radiusScale: 0.95 })
+        ? attachShinySparkleAura(pModel, { radiusScale: 0.95 * Math.pow(pScale, 0.55) })
+        : null;
+      const playerSupremeUpdater = isSupremePokemon(battleConfig.playerRecord)
+        ? attachSupremeLightningAura(pModel, { scale: pScale })
         : null;
       pModel.rotation.y = Math.PI * 0.45;
       this.battlePlayerHolder.rotation.set(0, 0, 0);
@@ -1323,16 +1355,17 @@
         battleConfig.enemyCandidate.isShiny,
         battleConfig.enemyCandidate.nature,
         true,
-        { onGlbReady: onBattleModelReady }
+        { scaleContext: 'showcase', onGlbReady: onBattleModelReady }
       );
       const enemyShinyUpdater = battleConfig.enemyCandidate.isShiny
-        ? attachShinySparkleAura(eModel, { radiusScale: 0.95 })
+        ? attachShinySparkleAura(eModel, { radiusScale: 0.95 * Math.pow(eScale, 0.55) })
+        : null;
+      const enemySupremeUpdater = isSupremePokemon(Object.assign({ isDark: true }, battleConfig.enemyCandidate))
+        ? attachSupremeLightningAura(eModel, { scale: eScale })
         : null;
       eModel.rotation.y = -Math.PI * 0.45;
       this.battleEnemyHolder.rotation.set(0, 0, 0);
       this.battleEnemyHolder.add(eModel);
-
-      this.updateBattleFraming();
 
       this.battleOrb.visible = false;
       this.battleBurst.material.opacity = 0;
@@ -1346,9 +1379,13 @@
         lastStepIdx: -1,
         playerShinyUpdater,
         enemyShinyUpdater,
+        playerSupremeUpdater,
+        enemySupremeUpdater,
         pModel,
         eModel,
       };
+
+      this.updateBattleFraming();
 
       SFX.tapPokemon();
       this.renderer.render(this.battleScene, this.battleCamera);
@@ -1502,6 +1539,44 @@
       me.group.rotation.y = me.heading;
     }
 
+    updateCatchFraming(species) {
+      if (!this.catchCamera) return;
+      const w = Math.max(1, this.container.clientWidth || window.innerWidth);
+      const h = Math.max(1, this.container.clientHeight || window.innerHeight);
+      const aspect = Math.max(0.35, w / h);
+      const sScale = getSpeciesShowcaseScale(species);
+      const extraDist = sScale > 1.35 ? Math.min(9.5, (sScale - 1.35) * 2.15) : 0;
+      const portraitExtra = aspect < 0.75 && sScale > 1.8 ? (sScale - 1.8) * 0.65 : 0;
+      const totalExtra = extraDist + portraitExtra;
+
+      const camZ = 9.5 + totalExtra;
+      const camY = 2.75 + totalExtra * 0.28;
+      const lookY = 1.82 + Math.min(1.65, totalExtra * 0.16);
+
+      this.catchCamera.fov = aspect < 0.75 && sScale > 2.2 ? 49 : 44;
+      this.catchCamera.aspect = aspect;
+      this.catchCamera.position.set(0, camY, camZ);
+      this.catchCamera.lookAt(0, lookY, 0);
+      this.catchCamera.updateProjectionMatrix();
+
+      this.catchStageVec.set(POKEMON_STAGE_VEC.x, POKEMON_STAGE_VEC.y, POKEMON_STAGE_VEC.z);
+      this.catchHitVec.set(
+        POKEMON_HIT_COORDS.x,
+        Math.min(4.2, POKEMON_HIT_COORDS.y + Math.max(0, sScale - 1.2) * 0.48),
+        POKEMON_HIT_COORDS.z
+      );
+      this.catchBallRestVec.set(0, Math.max(BALL_REST_COORDS.y, camY - 1.01), camZ - 4.65);
+
+      if (this.catchFlashSphere) {
+        this.catchFlashSphere.position.copy(this.catchHitVec);
+      }
+    }
+
+    confirmMegaEncounter(megaEntry) {
+      if (!megaEntry) return;
+      this.enterCatchMiniGame(megaEntry);
+    }
+
     enterCatchMiniGame(wildEntry) {
       this.gameMode = 'catch';
       this.activeEncounter = wildEntry;
@@ -1516,32 +1591,38 @@
         this.catchTargetHolder.remove(ch);
       }
 
+      const showScale = getSpeciesShowcaseScale(wildEntry.species);
       const model = buildPokemon3D(
         wildEntry.species,
         wildEntry.isShiny,
         wildEntry.nature,
         wildEntry.isDark,
         {
+          scaleContext: 'showcase',
           onGlbReady: () => {
             if (this.gameMode === 'catch') {
+              this.updateCatchFraming(wildEntry.species);
               this.renderer.render(this.catchScene, this.catchCamera);
             }
           },
         }
       );
       this.catchActiveModel = model;
-      model.scale.multiplyScalar(0.92);
       if (shouldShowFourStarAura(wildEntry.stars, 'catch')) {
         attachEdgeOnlyFourStarAura(model, wildEntry.species, wildEntry.isShiny, wildEntry.nature);
       }
       this.catchTargetHolder.add(model);
       this.catchTargetHolder.visible = true;
       this.catchTargetHolder.scale.setScalar(1);
-      this.catchTargetHolder.position.copy(POKEMON_STAGE_VEC);
+
+      this.updateCatchFraming(wildEntry.species);
+      this.catchTargetHolder.position.copy(this.catchStageVec);
 
       this.clearCatchSparkles();
       if (wildEntry.isShiny) {
-        this.catchShinyUpdater = attachShinySparkleAura(model, { radiusScale: 1.05 });
+        this.catchShinyUpdater = attachShinySparkleAura(model, {
+          radiusScale: 1.05 * Math.pow(showScale, 0.58),
+        });
         SFX.shiny();
         this.callbacks.onToast(
           `✨ A Shiny ${wildEntry.isDark ? 'Dark ' : ''}${wildEntry.species.name} appeared!`,
@@ -1552,6 +1633,10 @@
         this.callbacks.onToast(`Catch Dark ${wildEntry.species.name}!`, 2000);
       } else {
         SFX.tapPokemon();
+      }
+
+      if (isSupremePokemon(wildEntry)) {
+        this.catchSupremeUpdater = attachSupremeLightningAura(model, { scale: showScale });
       }
 
       this.throwCtrl.dragging = false;
@@ -1566,6 +1651,7 @@
         isShiny: wildEntry.isShiny,
         isDark: Boolean(wildEntry.isDark),
         isBalloonReward: Boolean(wildEntry.isBalloonReward),
+        isMegaEncounter: Boolean(wildEntry.isMegaEncounter),
         nature: wildEntry.nature,
         stars: wildEntry.stars,
         attemptsUsed: wildEntry.attemptsUsed,
@@ -1585,6 +1671,9 @@
       this.throwCtrl.samples = [];
       this.throwCtrl.curveAccumX = 0;
       this.throwItem = { kind: 'ball', key: resolveActiveBallSelection(this.ballState) || 'poke' };
+      this.catchBallRestVec.copy(BALL_REST_VEC);
+      this.catchStageVec.copy(POKEMON_STAGE_VEC);
+      this.catchHitVec.copy(POKEMON_HIT_VEC);
       this.hideTrajectoryGuide();
       this.clearCatchSparkles();
       this.resetBallToRest();
@@ -1604,7 +1693,7 @@
         this.catchBallGroup = buildPokeball3D(key);
         this.catchBallGroup.scale.setScalar(0.72);
       }
-      this.catchBallGroup.position.copy(BALL_REST_VEC);
+      this.catchBallGroup.position.copy(this.catchBallRestVec || BALL_REST_VEC);
       this.catchScene.add(this.catchBallGroup);
     }
 
@@ -1614,6 +1703,7 @@
 
     clearCatchSparkles() {
       this.catchShinyUpdater = null;
+      this.catchSupremeUpdater = null;
       for (const p of this.berryPopParticles) this.catchScene.remove(p.mesh);
       this.berryPopParticles = [];
     }
@@ -1621,6 +1711,7 @@
     spawnBerryHitSplash(berryColor) {
       const geo = getSharedGeo();
       const tint = berryColor || '#fb7185';
+      const hitPos = this.catchHitVec || POKEMON_HIT_VEC;
       for (let i = 0; i < 10; i++) {
         const angle = (i / 10) * Math.PI * 2 + Math.random() * 0.35;
         const speed = 1.6 + Math.random() * 1.4;
@@ -1629,9 +1720,9 @@
           getBasicMat(i % 2 === 0 ? tint : '#bbf7d0')
         );
         mesh.position.set(
-          POKEMON_HIT_VEC.x + Math.cos(angle) * 0.25,
-          POKEMON_HIT_VEC.y + 0.05,
-          POKEMON_HIT_VEC.z + 0.15
+          hitPos.x + Math.cos(angle) * 0.25,
+          hitPos.y + 0.05,
+          hitPos.z + 0.15
         );
         mesh.scale.setScalar(0.085);
         this.catchScene.add(mesh);
@@ -1651,7 +1742,7 @@
       this.hideTrajectoryGuide();
       this.syncSelectedBallAndVisual();
       if (this.catchBallGroup) {
-        this.catchBallGroup.position.copy(BALL_REST_VEC);
+        this.catchBallGroup.position.copy(this.catchBallRestVec || BALL_REST_VEC);
         this.catchBallGroup.rotation.set(0, 0, 0);
         this.catchBallGroup.scale.setScalar(this.throwItem.kind === 'berry' ? 1.08 : 0.72);
       }
@@ -1723,6 +1814,24 @@
         }
         const matched = this.wildSpawns.find((w) => w.id === (obj && obj.userData && obj.userData.wildId));
         if (matched) {
+          const megaRoll = rollMegaEncounter(matched.species, POKEMON_SPECIES);
+          if (megaRoll.isMegaEncounter && megaRoll.megaSpecies && this.callbacks.onMegaEncounter) {
+            this.playerTargetPos = null;
+            SFX.shiny();
+            this.callbacks.onMegaEncounter({
+              id: matched.id,
+              species: megaRoll.megaSpecies,
+              baseSpecies: matched.species,
+              isShiny: megaRoll.isShiny,
+              isDark: Boolean(matched.isDark),
+              isMegaEncounter: true,
+              nature: matched.nature,
+              stars: matched.stars,
+              attemptsUsed: 0,
+              maxAttempts: Math.max(4, matched.maxAttempts),
+            });
+            return;
+          }
           this.enterCatchMiniGame(matched);
           return;
         }
@@ -1773,14 +1882,15 @@
       this.throwCtrl.samples.push({ x: e.clientX, y: e.clientY, t: performance.now() });
       if (this.throwCtrl.samples.length > 20) this.throwCtrl.samples.shift();
 
+      const restVec = this.catchBallRestVec || BALL_REST_VEC;
       const dragScale = 5.8 / viewH;
       const centerDx = e.clientX - (rect.left + rect.width * 0.5);
       const blendedDx = dx * 0.45 + centerDx * 0.55;
       const clampedWorldX = Math.max(-2.1, Math.min(2.1, blendedDx * dragScale));
       const clampedUpWorld = Math.max(-0.35, Math.min(1.45, -dy * dragScale * 0.65));
-      this.catchBallGroup.position.x = BALL_REST_VEC.x + clampedWorldX;
-      this.catchBallGroup.position.y = BALL_REST_VEC.y + clampedUpWorld;
-      this.catchBallGroup.position.z = BALL_REST_VEC.z - Math.max(0, clampedUpWorld) * 0.72;
+      this.catchBallGroup.position.x = restVec.x + clampedWorldX;
+      this.catchBallGroup.position.y = restVec.y + clampedUpWorld;
+      this.catchBallGroup.position.z = restVec.z - Math.max(0, clampedUpWorld) * 0.72;
       this.catchBallGroup.rotation.z = Math.max(-0.6, Math.min(0.6, -stepDx * 0.015));
       this.catchBallGroup.rotation.x -= Math.max(0, -dy) * 0.0005;
 
@@ -1802,7 +1912,8 @@
       if (previewParams.upwardFlick <= 18 && !isMasterThrow) {
         this.hideTrajectoryGuide();
       } else {
-        const endP = new THREE.Vector3(previewParams.landingX, previewParams.landingY, previewParams.landingZ);
+        const hitYOffset = (this.catchHitVec ? this.catchHitVec.y : POKEMON_HIT_COORDS.y) - POKEMON_HIT_COORDS.y;
+        const endP = new THREE.Vector3(previewParams.landingX, previewParams.landingY + hitYOffset, previewParams.landingZ);
         const dotMat = previewParams.willHit ? this.trajectoryDotMatHit : this.trajectoryDotMatMiss;
         for (let i = 0; i < this.trajectoryDots.length; i++) {
           const p = (i + 1) / (this.trajectoryDots.length + 1);
@@ -1838,11 +1949,12 @@
       });
 
       if (params.upwardFlick > 20 || (effectiveBallKey === 'master' && params.willHit)) {
+        const hitYOffset = (this.catchHitVec ? this.catchHitVec.y : POKEMON_HIT_COORDS.y) - POKEMON_HIT_COORDS.y;
         this.throwCtrl.phase = 'flying';
         this.throwCtrl.phaseTime = 0;
         this.throwCtrl.flightDuration = Math.max(0.42, Math.min(0.68, 0.62 - params.upwardFlick * 0.00055));
         this.throwCtrl.startPos.copy(this.catchBallGroup.position);
-        this.throwCtrl.endPos.set(params.landingX, params.landingY, params.landingZ);
+        this.throwCtrl.endPos.set(params.landingX, params.landingY + hitYOffset, params.landingZ);
         this.throwCtrl.bendCurveX = params.bendCurveX;
         this.throwCtrl.arcPeak = params.arcPeak;
         this.throwCtrl.willHit = params.willHit;
@@ -1866,13 +1978,30 @@
       this.keysPressed.clear();
     }
 
+    onVisibilityResume() {
+      this.clearInputs();
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        const nowClock = Date.now();
+        const elapsed = Math.max(0, (nowClock - this.lastClockMs) / 1000);
+        this.lastClockMs = nowClock;
+        if (elapsed > 0.05) {
+          this.advanceWorldTimers(elapsed);
+          this.emitHudTick();
+        }
+      }
+    }
+
     onResize() {
       const w = Math.max(1, this.container.clientWidth || window.innerWidth);
       const h = Math.max(1, this.container.clientHeight || window.innerHeight);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
-      this.catchCamera.aspect = w / h;
-      this.catchCamera.updateProjectionMatrix();
+      if (this.activeEncounter && this.gameMode === 'catch') {
+        this.updateCatchFraming(this.activeEncounter.species);
+      } else {
+        this.catchCamera.aspect = w / h;
+        this.catchCamera.updateProjectionMatrix();
+      }
       this.updateBattleFraming();
       this.renderer.setSize(w, h);
       // Immediately render resized frame so buffer never flashes blank
@@ -1895,7 +2024,7 @@
       window.addEventListener('keydown', this.onKeyDown);
       window.addEventListener('keyup', this.onKeyUp);
       window.addEventListener('blur', this.clearInputs);
-      document.addEventListener('visibilitychange', this.clearInputs);
+      document.addEventListener('visibilitychange', this.onVisibilityResume);
       window.addEventListener('resize', this.onResize);
     }
 
@@ -2032,7 +2161,15 @@
           b.model.rotation.z = 0;
         }
 
-        if (b.model.userData && b.model.userData.glbMixer) {
+        if (
+          window.PokemonModelLoader &&
+          typeof window.PokemonModelLoader.animatePokemonGroup === 'function'
+        ) {
+          window.PokemonModelLoader.animatePokemonGroup(b.model, nowSec, dt, {
+            isMoving: step.isMoving,
+            phaseOffset: 0.4,
+          });
+        } else if (b.model.userData && b.model.userData.glbMixer) {
           b.model.userData.glbMixer.update(dt);
         }
         if (b.auraUpdater) {
@@ -2040,6 +2177,9 @@
         }
         if (b.shinyUpdater) {
           b.shinyUpdater.update(nowSec);
+        }
+        if (b.supremeUpdater) {
+          b.supremeUpdater.update(nowSec);
         }
       }
 
@@ -2055,25 +2195,8 @@
         this.playerGroup.position.z + CAM_LOOK_OFFSET.z
       );
 
-      this.autoSpawnTimer += stepSec;
-      if (this.autoSpawnTimer >= AUTO_SPAWN_SEC) {
-        this.autoSpawnTimer -= AUTO_SPAWN_SEC;
-        this.spawnWildPokemon(false);
-      }
-
-      this.berrySpawnTimer += stepSec;
-      if (this.berrySpawnTimer >= BERRY_AUTO_SPAWN_SEC) {
-        this.berrySpawnTimer -= BERRY_AUTO_SPAWN_SEC;
-        this.spawnMapBerry(false);
-      }
-
       for (let i = this.berrySpawns.length - 1; i >= 0; i--) {
         const b = this.berrySpawns[i];
-        b.ageSec += stepSec;
-        if (b.ageSec >= BERRY_DESPAWN_SEC) {
-          this.removeMapBerryById(b.id);
-          continue;
-        }
         b.model.position.y = 0.34 + Math.sin(nowSec * 3.1 + b.phase) * 0.08;
         b.model.rotation.y += dt * 1.4;
         if (
@@ -2086,36 +2209,19 @@
         }
       }
 
-      if (!this.rocketBalloon) {
-        this.balloonTimer += stepSec;
-        if (this.balloonTimer >= BALLOON_INTERVAL_SEC) {
-          this.balloonTimer = 0;
-          this.spawnRocketBalloon();
-        }
-      } else {
+      if (this.rocketBalloon) {
         const rb = this.rocketBalloon;
-        rb.elapsed += stepSec;
-        const p = rb.elapsed / rb.duration;
-        if (p >= 1) {
-          this.removeRocketBalloon();
-        } else {
-          const x = rb.startX + (rb.endX - rb.startX) * p;
-          const y = 2.65 + Math.sin(p * Math.PI) * 0.45 + Math.sin(nowSec * 2.2) * 0.18;
-          rb.group.position.set(x, y, rb.laneZ);
-          rb.group.rotation.y = Math.sin(nowSec * 0.9) * 0.18;
-          rb.group.rotation.z = Math.sin(nowSec * 1.4) * 0.06;
-          rb.shadow.position.set(x, 0.03, rb.laneZ);
-        }
+        const p = Math.min(1, rb.elapsed / rb.duration);
+        const x = rb.startX + (rb.endX - rb.startX) * p;
+        const y = 2.65 + Math.sin(p * Math.PI) * 0.45 + Math.sin(nowSec * 2.2) * 0.18;
+        rb.group.position.set(x, y, rb.laneZ);
+        rb.group.rotation.y = Math.sin(nowSec * 0.9) * 0.18;
+        rb.group.rotation.z = Math.sin(nowSec * 1.4) * 0.06;
+        rb.shadow.position.set(x, 0.03, rb.laneZ);
       }
 
       for (let i = this.wildSpawns.length - 1; i >= 0; i--) {
         const w = this.wildSpawns[i];
-        w.ageSec += stepSec;
-        if (w.ageSec >= WILD_DESPAWN_SEC) {
-          this.removeWildPokemonById(w.id);
-          continue;
-        }
-
         this.computePredictiveSteering(w, dt);
         w.watchdogTimer += dt;
         if (w.watchdogTimer >= 3.0) {
@@ -2142,13 +2248,98 @@
         w.hopPhase += dt * (5.2 + w.speed * 1.4);
         w.model.position.y = Math.abs(Math.sin(w.hopPhase)) * 0.16;
         w.model.rotation.z = Math.sin(w.hopPhase * 0.5) * 0.065;
-        if (w.model.userData && w.model.userData.glbMixer) {
+        if (
+          window.PokemonModelLoader &&
+          typeof window.PokemonModelLoader.animatePokemonGroup === 'function'
+        ) {
+          window.PokemonModelLoader.animatePokemonGroup(w.model, nowSec, dt, {
+            isMoving: (w.speed || 0) > 0.05,
+            phaseOffset: (w.hopPhase || 0) * 0.1,
+          });
+        } else if (w.model.userData && w.model.userData.glbMixer) {
           w.model.userData.glbMixer.update(dt);
         }
         if (w.shinyUpdater) {
           w.shinyUpdater.update(nowSec);
         }
       }
+    }
+
+    advanceWorldTimers(stepSec) {
+      if (!(stepSec > 0)) return false;
+      const ballRespawned = tickBallRespawnsPure(this.ballState, stepSec);
+      if (ballRespawned && this.gameMode === 'catch' && this.throwCtrl.phase === 'idle') {
+        this.syncSelectedBallAndVisual();
+      }
+
+      const activeId = this.gameMode === 'catch' && this.activeEncounter ? this.activeEncounter.id : null;
+
+      // Age & despawn wild Pokémon (keep current encounter target intact if actively catching)
+      for (let i = this.wildSpawns.length - 1; i >= 0; i--) {
+        const w = this.wildSpawns[i];
+        w.ageSec += stepSec;
+        if (w.ageSec >= WILD_DESPAWN_SEC && w.id !== activeId) {
+          this.removeWildPokemonById(w.id);
+        }
+      }
+
+      for (let i = this.berrySpawns.length - 1; i >= 0; i--) {
+        const b = this.berrySpawns[i];
+        b.ageSec += stepSec;
+        if (b.ageSec >= BERRY_DESPAWN_SEC) {
+          this.removeMapBerryById(b.id);
+        }
+      }
+
+      if (stepSec >= MAX_WILD_ON_MAP * AUTO_SPAWN_SEC) {
+        // Extended out-of-app or background sleep: fill park cleanly to 10 Pokémon, 8 berries & balloon
+        let idx = 0;
+        while (this.wildSpawns.length < MAX_WILD_ON_MAP) {
+          const spawned = this.spawnWildPokemon(false);
+          if (!spawned) break;
+          spawned.ageSec = (idx * 7) % 60;
+          idx += 1;
+        }
+        this.autoSpawnTimer = (this.autoSpawnTimer + stepSec) % AUTO_SPAWN_SEC;
+
+        let bIdx = 0;
+        while (this.berrySpawns.length < MAX_BERRIES_ON_MAP) {
+          const b = this.spawnMapBerry(false);
+          if (!b) break;
+          b.ageSec = (bIdx * 8) % 55;
+          bIdx += 1;
+        }
+        this.berrySpawnTimer = (this.berrySpawnTimer + stepSec) % BERRY_AUTO_SPAWN_SEC;
+      } else {
+        this.autoSpawnTimer += stepSec;
+        while (this.autoSpawnTimer >= AUTO_SPAWN_SEC) {
+          this.autoSpawnTimer -= AUTO_SPAWN_SEC;
+          this.spawnWildPokemon(false);
+        }
+
+        this.berrySpawnTimer += stepSec;
+        while (this.berrySpawnTimer >= BERRY_AUTO_SPAWN_SEC) {
+          this.berrySpawnTimer -= BERRY_AUTO_SPAWN_SEC;
+          this.spawnMapBerry(false);
+        }
+      }
+
+      if (this.gameMode !== 'battle') {
+        if (!this.rocketBalloon) {
+          this.balloonTimer += stepSec;
+          if (this.balloonTimer >= BALLOON_INTERVAL_SEC) {
+            this.balloonTimer = 0;
+            this.spawnRocketBalloon();
+          }
+        } else {
+          this.rocketBalloon.elapsed += stepSec;
+          if (this.rocketBalloon.elapsed >= this.rocketBalloon.duration) {
+            this.removeRocketBalloon();
+          }
+        }
+      }
+
+      return ballRespawned;
     }
 
     updateBattleScene(dt) {
@@ -2158,14 +2349,28 @@
       const t = b.elapsed;
       const p = Math.min(1, t / b.duration);
 
-      if (b.pModel && b.pModel.userData && b.pModel.userData.glbMixer) {
-        b.pModel.userData.glbMixer.update(dt);
-      }
-      if (b.eModel && b.eModel.userData && b.eModel.userData.glbMixer) {
-        b.eModel.userData.glbMixer.update(dt);
+      if (
+        window.PokemonModelLoader &&
+        typeof window.PokemonModelLoader.animatePokemonGroup === 'function'
+      ) {
+        if (b.pModel) {
+          window.PokemonModelLoader.animatePokemonGroup(b.pModel, t, dt, { phaseOffset: 0.1 });
+        }
+        if (b.eModel) {
+          window.PokemonModelLoader.animatePokemonGroup(b.eModel, t, dt, { phaseOffset: 1.7 });
+        }
+      } else {
+        if (b.pModel && b.pModel.userData && b.pModel.userData.glbMixer) {
+          b.pModel.userData.glbMixer.update(dt);
+        }
+        if (b.eModel && b.eModel.userData && b.eModel.userData.glbMixer) {
+          b.eModel.userData.glbMixer.update(dt);
+        }
       }
       if (b.playerShinyUpdater) b.playerShinyUpdater.update(t);
       if (b.enemyShinyUpdater) b.enemyShinyUpdater.update(t);
+      if (b.playerSupremeUpdater) b.playerSupremeUpdater.update(t);
+      if (b.enemySupremeUpdater) b.enemySupremeUpdater.update(t);
 
       if (this.battleBgBalloon) {
         this.battleBgBalloon.position.y = 3.6 + Math.sin(t * 1.8) * 0.22;
@@ -2260,9 +2465,11 @@
       if (t >= b.duration) {
         const won = b.outcome.playerWon;
         const cand = b.enemyCandidate;
+        const playerRec = b.playerRecord;
         this.battleCtrl = null;
         if (won) {
           SFX.catchFanfare(cand.stars);
+          this.callbacks.onBattleWin?.(playerRec);
           this.enterCatchMiniGame({
             id: `dark_${cand.species.id}_${Date.now()}`,
             species: cand.species,
@@ -2285,7 +2492,16 @@
     updateCatchMiniGame(dt) {
       if (this.gameMode !== 'catch' || !this.activeEncounter) return;
 
+      const catchNowSec = performance.now() * 0.001;
       if (
+        this.catchActiveModel &&
+        window.PokemonModelLoader &&
+        typeof window.PokemonModelLoader.animatePokemonGroup === 'function'
+      ) {
+        window.PokemonModelLoader.animatePokemonGroup(this.catchActiveModel, catchNowSec, dt, {
+          phaseOffset: 0.3,
+        });
+      } else if (
         this.catchActiveModel &&
         this.catchActiveModel.userData &&
         this.catchActiveModel.userData.glbMixer
@@ -2293,7 +2509,10 @@
         this.catchActiveModel.userData.glbMixer.update(dt);
       }
       if (this.catchShinyUpdater) {
-        this.catchShinyUpdater.update(performance.now() * 0.001);
+        this.catchShinyUpdater.update(catchNowSec);
+      }
+      if (this.catchSupremeUpdater) {
+        this.catchSupremeUpdater.update(catchNowSec);
       }
 
       for (let i = this.berryPopParticles.length - 1; i >= 0; i--) {
@@ -2314,7 +2533,9 @@
 
       if (this.catchTargetHolder.visible && this.throwCtrl.phase === 'idle') {
         const t = performance.now() * 0.0042;
-        this.catchTargetHolder.position.y = POKEMON_STAGE_VEC.y + Math.abs(Math.sin(t)) * 0.14;
+        this.catchTargetHolder.position.y =
+          (this.catchStageVec ? this.catchStageVec.y : POKEMON_STAGE_VEC.y) +
+          Math.abs(Math.sin(t)) * 0.14;
       }
 
       if (this.throwCtrl.phase === 'flying') {
@@ -2385,7 +2606,7 @@
                 this.activeEncounter.activeBerryBonus || 0
               );
               this.throwCtrl.willCatch = Math.random() < effectiveRate;
-              this.catchBallGroup.position.copy(POKEMON_HIT_VEC);
+              this.catchBallGroup.position.copy(this.catchHitVec || POKEMON_HIT_VEC);
               this.catchBallGroup.rotation.set(0, 0, 0);
               SFX.absorb();
             } else {
@@ -2420,7 +2641,8 @@
         this.catchFlashSphere.material.opacity = Math.sin(p * Math.PI) * 0.85;
         this.catchFlashSphere.scale.setScalar(0.7 + p * 0.8);
         this.catchTargetHolder.scale.setScalar(Math.max(0.01, 1 - p));
-        this.catchTargetHolder.position.y = POKEMON_STAGE_VEC.y + p * 0.65;
+        const baseY = this.catchStageVec ? this.catchStageVec.y : POKEMON_STAGE_VEC.y;
+        this.catchTargetHolder.position.y = baseY + p * 0.65;
 
         if (p >= 1) {
           this.catchTargetHolder.visible = false;
@@ -2456,6 +2678,7 @@
               isDark: Boolean(caught.isDark),
               nature: caught.nature,
               stars: caught.stars,
+              level: 1,
               caughtAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             };
             SFX.catchFanfare(record.stars);
@@ -2471,7 +2694,7 @@
             });
             this.catchTargetHolder.visible = true;
             this.catchTargetHolder.scale.setScalar(1);
-            this.catchTargetHolder.position.copy(POKEMON_STAGE_VEC);
+            this.catchTargetHolder.position.copy(this.catchStageVec || POKEMON_STAGE_VEC);
             if (this.activeEncounter.attemptsUsed >= this.activeEncounter.maxAttempts) {
               this.triggerPokemonFlee();
             } else {
@@ -2525,31 +2748,34 @@
       this.lastFrameMs = now;
       const nowSec = now * 0.001;
 
-      const timerDt = Math.min(0.5, rawDt);
-      const respawnStep = rawDt > 1 ? dt : timerDt;
-      const ballRespawned = tickBallRespawnsPure(this.ballState, respawnStep);
-      if (ballRespawned && this.gameMode === 'catch' && this.throwCtrl.phase === 'idle') {
-        this.syncSelectedBallAndVisual();
+      const nowClock = Date.now();
+      const realElapsedSec = Math.max(0.001, (nowClock - this.lastClockMs) / 1000);
+      this.lastClockMs = nowClock;
+      const ballRespawned = this.advanceWorldTimers(realElapsedSec);
+
+      if (this.gameMode === 'overworld') {
+        this.updateOverworld(dt, nowSec, realElapsedSec);
+      } else if (this.gameMode === 'battle') {
+        this.updateBattleScene(catchDt);
+      } else {
+        this.updateCatchMiniGame(catchDt);
       }
 
       if (this.gameMode === 'overworld') {
-        this.updateOverworld(dt, nowSec, timerDt);
         this.renderer.render(this.scene, this.camera);
       } else if (this.gameMode === 'battle') {
-        this.updateBattleScene(catchDt);
         this.renderer.render(this.battleScene, this.battleCamera);
       } else {
-        this.updateCatchMiniGame(catchDt);
         this.renderer.render(this.catchScene, this.catchCamera);
       }
 
-      this.hudSyncTimer += timerDt;
+      this.hudSyncTimer += realElapsedSec;
       if (ballRespawned || this.hudSyncTimer >= 0.45) {
         this.hudSyncTimer = 0;
         this.emitHudTick();
       }
 
-      this.worldSaveTimer += timerDt;
+      this.worldSaveTimer += realElapsedSec;
       if (this.worldSaveTimer >= 2.0) {
         this.worldSaveTimer = 0;
         this.callbacks.onWorldDirty?.(this.getWorldSnapshot());
@@ -2574,7 +2800,7 @@
       window.removeEventListener('keydown', this.onKeyDown);
       window.removeEventListener('keyup', this.onKeyUp);
       window.removeEventListener('blur', this.clearInputs);
-      document.removeEventListener('visibilitychange', this.clearInputs);
+      document.removeEventListener('visibilitychange', this.onVisibilityResume);
       window.removeEventListener('resize', this.onResize);
 
       if (this.studioEnvTexture) {

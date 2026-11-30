@@ -27,19 +27,19 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=13" />
+    <link rel="stylesheet" href="./styles.css?v=15" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
-    <script defer src="./js/species.js?v=13"></script>
-    <script defer src="./js/rules.js?v=13"></script>
-    <script defer src="./js/audio.js?v=13"></script>
-    <script defer src="./js/textures.js?v=13"></script>
-    <script defer src="./js/pokemonFeatures.js?v=13"></script>
-    <script defer src="./js/pokemonBuilder.js?v=13"></script>
-    <script defer src="./js/pokemonModelLoader.js?v=13"></script>
-    <script defer src="./js/stage3d.js?v=13"></script>
-    <script defer src="./js/parkScene.js?v=13"></script>
-    <script defer src="./js/app.js?v=13"></script>
+    <script defer src="./js/species.js?v=15"></script>
+    <script defer src="./js/rules.js?v=15"></script>
+    <script defer src="./js/audio.js?v=15"></script>
+    <script defer src="./js/textures.js?v=15"></script>
+    <script defer src="./js/pokemonFeatures.js?v=15"></script>
+    <script defer src="./js/pokemonBuilder.js?v=15"></script>
+    <script defer src="./js/pokemonModelLoader.js?v=15"></script>
+    <script defer src="./js/stage3d.js?v=15"></script>
+    <script defer src="./js/parkScene.js?v=15"></script>
+    <script defer src="./js/app.js?v=15"></script>
   </head>
   <body data-state="overworld">
     <main class="app-main">
@@ -48,6 +48,15 @@
 
       <!-- Toast Notification Banner -->
       <div id="toast-banner" role="status" aria-live="polite" class="toast-banner hidden"></div>
+
+      <!-- Level-Up Prompt Banner -->
+      <div
+        id="levelup-prompt"
+        data-testid="levelup-prompt"
+        role="status"
+        aria-live="polite"
+        class="levelup-prompt hidden"
+      ></div>
 
       <!-- Overworld HUD -->
       <div id="overworld-hud" class="hud-layer">
@@ -112,7 +121,7 @@
               </svg>
               <div class="btn-box-text">
                 <div class="btn-box-title font-display">Poké Box</div>
-                <div id="box-btn-sub" class="btn-box-sub tabular-nums">0 · 0/50</div>
+                <div id="box-btn-sub" class="btn-box-sub tabular-nums">0 · 0/202</div>
               </div>
             </button>
           </div>
@@ -201,8 +210,10 @@
             <div class="encounter-card">
               <div class="encounter-name-row">
                 <span id="encounter-name" class="encounter-name font-display">Squirtle</span>
+                <span id="encounter-mega" class="mega-tag hidden">Mega</span>
                 <span id="encounter-dark" class="dark-tag hidden">· Dark</span>
                 <span id="encounter-shiny" class="shiny-tag hidden">· Shiny</span>
+                <span id="encounter-supreme" class="supreme-tag hidden">Supreme</span>
               </div>
               <div id="encounter-sub" class="encounter-sub">Wild Encounter</div>
               <div id="encounter-berry-active" class="berry-active-pill hidden"></div>
@@ -235,7 +246,10 @@
       >
         <div id="reveal-card" class="modal-pop reveal-card">
           <div id="reveal-kicker" class="reveal-kicker">Gotcha!</div>
-          <h2 id="reveal-title" class="reveal-title font-display">Squirtle</h2>
+          <div class="reveal-title-row">
+            <h2 id="reveal-title" class="reveal-title font-display">Squirtle</h2>
+            <span id="reveal-supreme" class="supreme-tag hidden">Supreme</span>
+          </div>
 
           <div class="reveal-stage-wrap">
             <div class="reveal-stage-frame">
@@ -327,8 +341,11 @@
               <div class="showcase-meta">
                 <div class="showcase-name-row">
                   <h3 id="showcase-name" class="showcase-name font-display">No Pokémon Yet</h3>
+                  <span id="showcase-level" class="level-tag hidden">Lv. 1</span>
+                  <span id="showcase-mega" class="mega-tag hidden">Mega</span>
                   <span id="showcase-dark" class="dark-tag hidden">· Dark</span>
                   <span id="showcase-shiny" class="shiny-tag hidden">· Shiny</span>
+                  <span id="showcase-supreme" class="supreme-tag hidden">Supreme</span>
                 </div>
                 <div id="showcase-types" class="showcase-types"></div>
                 <div id="showcase-stars" class="showcase-stars">☆☆☆☆</div>
@@ -341,6 +358,7 @@
                     data-testid="showcase-follow-btn"
                     class="btn-showcase-follow hidden"
                   ></button>
+                  <div id="showcase-evolve-actions" class="showcase-evolve-actions hidden"></div>
                 </div>
               </div>
             </div>
@@ -351,9 +369,66 @@
             <button type="button" data-filter="4star" class="filter-tab">4★ Perfect</button>
             <button type="button" data-filter="shiny" class="filter-tab">Shiny</button>
             <button type="button" data-filter="dark" class="filter-tab">Dark</button>
+            <button type="button" data-filter="mega" class="filter-tab">Mega</button>
+            <button type="button" data-filter="supreme" class="filter-tab">Supreme</button>
           </div>
 
           <div id="box-grid" class="box-scroll"></div>
+        </div>
+      </div>
+
+      <!-- Special Mega Encounter Popup Modal -->
+      <div
+        id="mega-encounter-modal"
+        data-testid="mega-encounter-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Special Mega Encounter"
+        class="modal-backdrop hidden"
+      >
+        <div id="mega-encounter-card" class="modal-pop mega-encounter-card">
+          <div class="mega-kicker">Special Mega Encounter!</div>
+          <div class="mega-title-row">
+            <h2 id="mega-encounter-title" class="mega-encounter-title font-display">Mega Rayquaza</h2>
+            <span id="mega-encounter-shiny" class="shiny-tag hidden">Shiny</span>
+          </div>
+          <div id="mega-encounter-types" class="showcase-types mega-types-center"></div>
+          <div class="reveal-stage-wrap">
+            <div class="reveal-stage-frame mega-stage-frame">
+              <canvas id="mega-stage-canvas" class="stage-canvas"></canvas>
+            </div>
+          </div>
+          <div id="mega-encounter-note" class="mega-encounter-note">
+            Mega Boost: +10% Win Chance in Team Rocket Battles!
+          </div>
+          <div class="reveal-actions">
+            <button type="button" id="btn-mega-catch" class="btn-mega-catch">
+              Encounter &amp; Catch Mega!
+            </button>
+            <button type="button" id="btn-mega-dismiss" class="btn-mega-dismiss">
+              Return to Park
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Evolution / Mega Evolution Confirmation Modal -->
+      <div
+        id="evolve-confirm-modal"
+        data-testid="evolve-confirm-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Confirm Evolution"
+        class="modal-backdrop hidden"
+      >
+        <div class="modal-pop evolve-confirm-card">
+          <div class="mega-kicker">Level 10 Evolution</div>
+          <h3 id="evolve-confirm-title" class="evolve-confirm-title font-display">Ready to Evolve?</h3>
+          <p id="evolve-confirm-text" class="evolve-confirm-text"></p>
+          <div class="evolve-confirm-actions">
+            <button type="button" id="btn-evolve-cancel" class="btn-done">Cancel</button>
+            <button type="button" id="btn-evolve-confirm" class="btn-evolve-proceed">Proceed</button>
+          </div>
         </div>
       </div>
 

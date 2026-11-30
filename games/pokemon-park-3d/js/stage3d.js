@@ -1,15 +1,21 @@
-// Reusable Interactive 3D Stage Turntable for Reveal & Poké Box modals (pure vanilla JS)
+// Reusable Interactive 3D Stage Turntable for Reveal, Mega & Poké Box modals (pure vanilla JS)
 (function (root) {
   const THREE = root.THREE;
-  if (!THREE || !root.PokemonBuilder) return;
+  if (!THREE || !root.PokemonBuilder || !root.ParkRules) return;
 
   const {
     attachEdgeOnlyFourStarAura,
     attachShinySparkleAura,
+    attachSupremeLightningAura,
     buildPokemon3D,
     getSharedGeo,
     getStdMat,
   } = root.PokemonBuilder;
+  const {
+    shouldShowFourStarAura,
+    getSpeciesShowcaseScale,
+    isSupremePokemon,
+  } = root.ParkRules;
 
   class Stage3D {
     constructor(canvas) {
@@ -21,7 +27,9 @@
       this.userYaw = 0.22;
       this.auraUpdater = null;
       this.shinyUpdater = null;
+      this.supremeUpdater = null;
       this.activeModel = null;
+      this.activeSpecies = null;
       this.lastTickMs = performance.now();
       this.frameId = 0;
       this.renderer = null;
@@ -66,7 +74,7 @@
           // Optional studio reflections
         }
       }
-      this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 30);
+      this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 80);
       this.camera.position.set(0, 1.38, 3.85);
       this.camera.lookAt(0, 1.0, 0);
 
@@ -116,6 +124,33 @@
       this.renderTick();
     }
 
+    updateShowcaseFraming(species) {
+      if (!this.camera) return;
+      const sScale = getSpeciesShowcaseScale(species);
+      let fitExtent = Math.max(2.6, sScale * 1.75);
+      let centerY = Math.max(0.72, sScale * 0.72);
+
+      if (this.activeModel) {
+        this.activeModel.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(this.activeModel);
+        if (!box.isEmpty() && Number.isFinite(box.min.y) && Number.isFinite(box.max.y)) {
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
+          const horiz = Math.max(size.x, size.z);
+          fitExtent = Math.max(2.6, size.y * 1.25, horiz * 1.15);
+          centerY = Math.max(0.55, center.y);
+        }
+      }
+
+      const camZ = Math.max(3.85, fitExtent * 1.44);
+      const camY = centerY + Math.max(0.38, camZ * 0.14);
+      this.camera.position.set(0, camY, camZ);
+      this.camera.lookAt(0, centerY * 0.92, 0);
+      this.camera.updateProjectionMatrix();
+    }
+
     setRecord(record) {
       if (!this.holder) return;
       if (this.activeModel) {
@@ -127,18 +162,28 @@
       }
       this.auraUpdater = null;
       this.shinyUpdater = null;
+      this.supremeUpdater = null;
+      this.activeSpecies = record ? record.species : null;
       this.userYaw = 0.22;
 
       if (!record) return;
+      const showcaseScale = getSpeciesShowcaseScale(record.species);
       const model = buildPokemon3D(record.species, record.isShiny, record.nature, record.isDark, {
-        onGlbReady: () => this.renderOnce(),
+        scaleContext: 'showcase',
+        onGlbReady: () => {
+          this.updateShowcaseFraming(record.species);
+          this.renderOnce();
+        },
       });
       this.activeModel = model;
       this.holder.add(model);
+
       if (record.isShiny) {
-        this.shinyUpdater = attachShinySparkleAura(model, { radiusScale: 0.96 });
+        this.shinyUpdater = attachShinySparkleAura(model, {
+          radiusScale: 0.96 * Math.pow(showcaseScale, 0.58),
+        });
       }
-      if (root.ParkRules.shouldShowFourStarAura(record.stars, 'box')) {
+      if (shouldShowFourStarAura(record.stars, 'box')) {
         this.auraUpdater = attachEdgeOnlyFourStarAura(
           this.holder,
           record.species,
@@ -146,6 +191,10 @@
           record.nature
         );
       }
+      if (isSupremePokemon(record) && typeof attachSupremeLightningAura === 'function') {
+        this.supremeUpdater = attachSupremeLightningAura(model, { scale: showcaseScale });
+      }
+      this.updateShowcaseFraming(record.species);
       this.renderOnce();
     }
 
@@ -183,14 +232,26 @@
         if (!this.dragging) this.userYaw += this.isSoftware ? 0.03 : 0.012;
         this.holder.rotation.y = this.userYaw;
         const nowSec = nowMs * 0.001;
-        if (this.activeModel && this.activeModel.userData && this.activeModel.userData.glbMixer) {
-          this.activeModel.userData.glbMixer.update(dt);
+        if (this.activeModel) {
+          if (
+            root.PokemonModelLoader &&
+            typeof root.PokemonModelLoader.animatePokemonGroup === 'function'
+          ) {
+            root.PokemonModelLoader.animatePokemonGroup(this.activeModel, nowSec, dt, {
+              phaseOffset: 0.25,
+            });
+          } else if (this.activeModel.userData && this.activeModel.userData.glbMixer) {
+            this.activeModel.userData.glbMixer.update(dt);
+          }
         }
         if (this.auraUpdater) {
           this.auraUpdater.update(nowSec);
         }
         if (this.shinyUpdater) {
           this.shinyUpdater.update(nowSec);
+        }
+        if (this.supremeUpdater) {
+          this.supremeUpdater.update(nowSec);
         }
         this.renderer.render(this.scene, this.camera);
       }

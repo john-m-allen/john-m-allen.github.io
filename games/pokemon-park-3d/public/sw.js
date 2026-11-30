@@ -1,9 +1,10 @@
 // Pokémon Park 3D - Service Worker
-const CACHE_NAME = 'pokepark-v13';
+const CACHE_NAME = 'pokepark-v15';
+const MODEL_CACHE_NAME = 'pokepark-models-v1';
 const APP_SCOPE = self.registration.scope;
 const PRECACHE_ASSETS = [
   'index.html',
-  'styles.css?v=13',
+  'styles.css?v=15',
   'manifest.webmanifest',
   'manifest.json',
   'icon.svg',
@@ -16,16 +17,16 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/species.js?v=13',
-  'js/rules.js?v=13',
-  'js/audio.js?v=13',
-  'js/textures.js?v=13',
-  'js/pokemonFeatures.js?v=13',
-  'js/pokemonBuilder.js?v=13',
-  'js/pokemonModelLoader.js?v=13',
-  'js/stage3d.js?v=13',
-  'js/parkScene.js?v=13',
-  'js/app.js?v=13'
+  'js/species.js?v=15',
+  'js/rules.js?v=15',
+  'js/audio.js?v=15',
+  'js/textures.js?v=15',
+  'js/pokemonFeatures.js?v=15',
+  'js/pokemonBuilder.js?v=15',
+  'js/pokemonModelLoader.js?v=15',
+  'js/stage3d.js?v=15',
+  'js/parkScene.js?v=15',
+  'js/app.js?v=15'
 ].map((asset) => new URL(asset, APP_SCOPE).href);
 
 const appUrl = (path) => new URL(path, APP_SCOPE).href;
@@ -55,7 +56,7 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => Promise.all(
         keys
-          .filter((key) => key.startsWith('pokepark-') && key !== CACHE_NAME)
+          .filter((key) => key.startsWith('pokepark-') && key !== CACHE_NAME && key !== MODEL_CACHE_NAME)
           .map((key) => caches.delete(key))
       ))
       .then(() => self.clients.claim())
@@ -67,6 +68,25 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+  if (
+    url.origin === 'https://raw.githubusercontent.com' &&
+    url.pathname.startsWith('/Pokemon-3D-api/assets/') &&
+    /\.glb$/i.test(url.pathname)
+  ) {
+    event.respondWith(
+      caches.open(MODEL_CACHE_NAME).then(async (cache) => {
+        const cached = await cache.match(request.url);
+        if (cached) return cached;
+        const networkResponse = await fetch(request);
+        if (networkResponse && networkResponse.ok) {
+          cache.put(request.url, networkResponse.clone()).catch(() => {});
+        }
+        return networkResponse;
+      })
+    );
+    return;
+  }
+
   if (url.origin !== self.location.origin || !url.href.startsWith(APP_SCOPE)) return;
 
   if (request.mode === 'navigate') {
