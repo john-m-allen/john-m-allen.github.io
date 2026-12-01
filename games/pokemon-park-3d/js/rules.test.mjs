@@ -52,6 +52,18 @@ const {
   clipNeedsPingPongLoopPure,
   classifyProceduralMotionStylePure,
   isPointOpenInPark,
+  POKEMON_TYPES,
+  SHOP_CONFIG,
+  createInitialShopState,
+  buyShopItemPure,
+  applyBottleCapPure,
+  purifyDarkPokemonPure,
+  consumeIncenseSpawnPure,
+  getPokemonMovesPure,
+  selectBattleMovePure,
+  recommendRocketCounterPure,
+  rollEliteFourRewardEncounterPure,
+  filterAndSortBoxCollectionPure,
 } = globalThis.ParkRules;
 const POKEMON_SPECIES = globalThis.POKEMON_SPECIES;
 
@@ -672,10 +684,14 @@ test('GLB clip selector accepts whole-body action clips, skips bad loops, and cl
   assert.equal(pickBestGlbAnimationClipName(['Animation']), 'Animation');
   assert.equal(pickBestGlbAnimationClipName(['Dancing']), 'Dancing');
   assert.equal(pickBestGlbAnimationClipName(['ba02_roar01']), 'ba02_roar01');
-  // Moltres/Wigglytuff: exclude appearloop / sleeploop in favor of real whole-body appear / taa clips
+  // Moltres/Wigglytuff: exclude appearloop / sleeploop & collapsed faiyaa_10|bd_appear in favor of full-wingspan flap or taa clips
   assert.equal(
     pickBestGlbAnimationClipName(['PT_head|bd_appearloop|Base Layer', 'bd_appear']),
     'bd_appear'
+  );
+  assert.equal(
+    pickBestGlbAnimationClipName(['faiyaa_10|bd_appear|Base Layer', 'PT_head|bd_appearloop|Base Layer']),
+    null
   );
   assert.equal(
     pickBestGlbAnimationClipName(['bd_ev103_sleeploop', 'bd_ev103_taa']),
@@ -698,7 +714,175 @@ test('GLB clip selector accepts whole-body action clips, skips bad loops, and cl
   assert.equal(classifyProceduralMotionStylePure(findSp('zapdos')), 'flyer');
   assert.equal(classifyProceduralMotionStylePure(findSp('butterfree')), 'flyer');
   assert.equal(classifyProceduralMotionStylePure(findSp('noivern')), 'flyer');
+  assert.equal(classifyProceduralMotionStylePure(findSp('arcanine')), 'quadruped');
+  assert.equal(classifyProceduralMotionStylePure(findSp('absol')), 'quadruped');
+  assert.equal(classifyProceduralMotionStylePure(findSp('ditto')), 'blob');
+  assert.equal(classifyProceduralMotionStylePure(findSp('jigglypuff')), 'blob');
+  assert.equal(classifyProceduralMotionStylePure(findSp('granbull')), 'biped');
   assert.equal(classifyProceduralMotionStylePure(findSp('machamp')), 'biped');
 });
+
+test('shop purchases (incense 25, bottle cap 50, orb 100, e4 pass 100), typed incense spawns, bottle cap & purification orb', () => {
+  assert.equal(POKEMON_TYPES.length, 18);
+  assert.equal(SHOP_CONFIG.incense.cost, 25);
+  assert.equal(SHOP_CONFIG.bottleCap.cost, 50);
+  assert.equal(SHOP_CONFIG.purificationOrb.cost, 100);
+  assert.equal(SHOP_CONFIG.eliteFourPass.cost, 100);
+
+  let shop = createInitialShopState();
+  shop.coins = 300;
+
+  // Buy Fire Incense (25 coins -> 10 spawns)
+  const incRes = buyShopItemPure(shop, 'incense', 'fire');
+  assert.equal(incRes.ok, true);
+  shop = incRes.shopState;
+  assert.equal(shop.coins, 275);
+  assert.deepEqual(shop.activeIncense, { type: 'fire', remaining: 10 });
+
+  // Buy Bottle Cap (50), Purification Orb (100), Elite Four Pass (100)
+  shop = buyShopItemPure(shop, 'bottleCap').shopState;
+  shop = buyShopItemPure(shop, 'purificationOrb').shopState;
+  shop = buyShopItemPure(shop, 'eliteFourPass').shopState;
+  assert.equal(shop.coins, 25);
+  assert.equal(shop.bottleCaps, 1);
+  assert.equal(shop.purificationOrbs, 1);
+  assert.equal(shop.eliteFourPasses, 1);
+
+  // Insufficient coins check for another orb (100 > 25)
+  const failOrb = buyShopItemPure(shop, 'purificationOrb');
+  assert.equal(failOrb.ok, false);
+  assert.equal(failOrb.reason, 'insufficient-coins');
+
+  // Consume all 10 Fire Incense spawns and verify every spawn has Fire type
+  for (let i = 0; i < 10; i++) {
+    const pick = consumeIncenseSpawnPure(shop, POKEMON_SPECIES, () => ((i * 0.17) % 1));
+    assert.equal(pick.usedType, 'fire');
+    assert.ok(pick.species.types.includes('fire'), `${pick.species.id} is fire type`);
+    shop = pick.shopState;
+  }
+  assert.equal(shop.activeIncense, null);
+
+  // Use Bottle Cap to raise stars 3 -> 4
+  const megaRay = POKEMON_SPECIES.find((s) => s.id === 'mega-rayquaza');
+  let rec = { uid: 'u1', species: megaRay, isDark: true, isLight: false, isShiny: true, stars: 3, level: 1 };
+  const capRes = applyBottleCapPure(rec, shop);
+  assert.equal(capRes.ok, true);
+  rec = capRes.record;
+  shop = capRes.shopState;
+  assert.equal(rec.stars, 4);
+  assert.equal(shop.bottleCaps, 0);
+
+  // Purify Dark -> Light: grants same +5% battle boost and Supreme qualification
+  const orbRes = purifyDarkPokemonPure(rec, shop);
+  assert.equal(orbRes.ok, true);
+  rec = orbRes.record;
+  shop = orbRes.shopState;
+  assert.equal(rec.isDark, false);
+  assert.equal(rec.isLight, true);
+  assert.equal(shop.purificationOrbs, 0);
+  assert.equal(isSupremePokemon(rec), true);
+  const lightBonus = getRocketBattleBonus({ isDark: false, isLight: true, stars: 4, level: 1, isMega: true });
+  assert.equal(lightBonus.affinityBonus, 0.05);
+  assert.equal(lightBonus.darkBonus, 0.05);
+});
+
+test('iconic signature moves and dual-type secondary selection rule', () => {
+  const sp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+
+  assert.equal(getPokemonMovesPure(sp('charizard')).primary.name, 'Flamethrower');
+  assert.equal(getPokemonMovesPure(sp('charizard')).secondary.name, 'Wing Attack');
+  assert.equal(getPokemonMovesPure(sp('blastoise')).primary.name, 'Hydro Pump');
+  assert.equal(getPokemonMovesPure(sp('venusaur')).primary.name, 'Vine Whip');
+  assert.equal(getPokemonMovesPure(sp('articuno')).primary.name, 'Blizzard');
+
+  // Charizard (fire/flying):
+  // - vs Grass (primary Fire is 2x): uses Flamethrower
+  assert.equal(selectBattleMovePure(sp('charizard'), ['grass']).name, 'Flamethrower');
+  // - vs Fighting (primary Fire is 1x <= 1, secondary Flying is 2x > 1): uses Wing Attack
+  const vsFighting = selectBattleMovePure(sp('charizard'), ['fighting']);
+  assert.equal(vsFighting.name, 'Wing Attack');
+  assert.equal(vsFighting.isSecondary, true);
+  // - vs Water (primary Fire 0.5x, secondary Flying 1x <= 1): still uses primary Flamethrower
+  assert.equal(selectBattleMovePure(sp('charizard'), ['water']).name, 'Flamethrower');
+});
+
+test('recommendRocketCounterPure ranks highest win rate, then non-Lv10, Mega-capable, and normal evo', () => {
+  const sp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+  // Vs Fire balloon: Water Pokémon beat Fire. Tie between:
+  // A) Squirtle Lv 10 (no mega)
+  // B) Blastoise Lv 5 (has Mega!)
+  // C) Squirtle Lv 5 (normal evo only)
+  // D) Feraligatr Lv 10 (has Mega but Lv 10)
+  const box = [
+    { uid: 'sq10', species: sp('squirtle'), stars: 0, level: 10, isDark: false, isLight: false },
+    { uid: 'fer10', species: sp('feraligatr'), stars: 0, level: 10, isDark: false, isLight: false },
+    { uid: 'sq5', species: sp('squirtle'), stars: 0, level: 5, isDark: false, isLight: false },
+    { uid: 'bl5', species: sp('blastoise'), stars: 0, level: 5, isDark: false, isLight: false },
+  ];
+
+  // Make all have identical win rate if Blastoise wasn't higher; here let's align stars/level for exact winChance tie test:
+  const tiedBox = [
+    { uid: 'blas10', species: sp('blastoise'), stars: 0, level: 10, isDark: false, isLight: false },
+    { uid: 'lapras5', species: sp('lapras'), stars: 3, level: 7, isDark: false, isLight: false }, // Lv 7 (7%) + 3* (3%) = 10% boost -> winChance 1.0 already capped!
+    { uid: 'sq5', species: sp('squirtle'), stars: 0, level: 5, isDark: false, isLight: false },
+    { uid: 'blas5', species: sp('blastoise'), stars: 0, level: 5, isDark: false, isLight: false },
+  ];
+  // Because base advantage vs Fire is already 1.0 winChance, all Water picks tie at winChance = 1.0!
+  // Winner must be non-Lv10 + has Mega -> blas5!
+  const best1 = recommendRocketCounterPure(tiedBox, ['fire']);
+  assert.equal(best1.record.uid, 'blas5');
+
+  // Remove blas5: remaining non-Lv10 are lapras5 (no evo/mega) and sq5 (normal evo squirtle->wartortle) -> sq5 wins!
+  const best2 = recommendRocketCounterPure(
+    tiedBox.filter((r) => r.uid !== 'blas5'),
+    ['fire']
+  );
+  assert.equal(best2.record.uid, 'sq5');
+  assert.ok(box.length === 4);
+});
+
+test('Elite Four reward rolls guaranteed 4-star, 1/10 shiny, 1/10 mega, and Box sort/search works', () => {
+  let step = 0;
+  // First 2 rolls < 0.1 -> Mega + Shiny!
+  const megaShinyReward = rollEliteFourRewardEncounterPure(POKEMON_SPECIES, () => {
+    step += 1;
+    if (step === 1) return 0.05; // < 0.1 -> mega
+    if (step === 2) return 0.5;  // pick mid mega
+    if (step === 3) return 0.04; // < 0.1 -> shiny
+    return 0.5;
+  });
+  assert.equal(megaShinyReward.stars, 4);
+  assert.equal(megaShinyReward.isShiny, true);
+  assert.equal(megaShinyReward.species.isMega, true);
+
+  const sp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+  const coll = [
+    { uid: '1', species: sp('zapdos'), stars: 2, isShiny: false, isDark: false, isLight: true, isChampion: true, caughtTs: 300 },
+    { uid: '2', species: sp('bulbasaur'), stars: 4, isShiny: true, isDark: true, isLight: false, isChampion: false, caughtTs: 100 },
+    { uid: '3', species: sp('charizard'), stars: 1, isShiny: false, isDark: false, isLight: false, isChampion: true, caughtTs: 200 },
+  ];
+
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(coll, { sortBy: 'name-asc' }).map((r) => r.species.id),
+    ['bulbasaur', 'charizard', 'zapdos']
+  );
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(coll, { sortBy: 'caught-asc' }).map((r) => r.uid),
+    ['2', '3', '1']
+  );
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(coll, { searchQuery: 'zard' }).map((r) => r.species.id),
+    ['charizard']
+  );
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(coll, { filter: 'light' }).map((r) => r.uid),
+    ['1']
+  );
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(coll, { filter: 'champion' }).map((r) => r.uid),
+    ['1', '3']
+  );
+});
+
 
 

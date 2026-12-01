@@ -53,6 +53,19 @@
     'tangrowth',
     'reuniclus',
     'snorlax',
+    'granbull',
+    'audino',
+    'obstagoon',
+    'annihilape',
+    'nidoqueen',
+    'poliwrath',
+    'swampert',
+    'blaziken',
+    'delphox',
+    'raboot',
+    'thwackey',
+    'crocalor',
+    'melmetal',
   ]);
 
   let modelCachePromise = null;
@@ -124,9 +137,82 @@
     return promise;
   }
 
-  function cloneAndStyleMaterial(mat, species, isDark, needsShinyTint) {
+  const textureAlphaCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  function textureHasTransparency(tex) {
+    if (!tex || !tex.image || typeof document === 'undefined') return true;
+    if (textureAlphaCache && textureAlphaCache.has(tex)) {
+      return textureAlphaCache.get(tex);
+    }
+    let hasAlpha = true;
+    try {
+      const img = tex.image;
+      const w = Math.min(24, img.width || 0);
+      const h = Math.min(24, img.height || 0);
+      if (w > 0 && h > 0) {
+        const cv = document.createElement('canvas');
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          const data = ctx.getImageData(0, 0, w, h).data;
+          hasAlpha = false;
+          for (let i = 3; i < data.length; i += 4) {
+            if (data[i] < 245) {
+              hasAlpha = true;
+              break;
+            }
+          }
+        }
+      }
+    } catch {
+      hasAlpha = true;
+    }
+    if (textureAlphaCache) textureAlphaCache.set(tex, hasAlpha);
+    return hasAlpha;
+  }
+
+  function cloneAndStyleMaterial(mat, species, isDark, needsShinyTint, isLight) {
     if (!mat || typeof mat.clone !== 'function') return mat;
     const cloned = mat.clone();
+
+    if (cloned.transparent && cloned.opacity >= 0.99 && cloned.map && !textureHasTransparency(cloned.map)) {
+      cloned.transparent = false;
+      cloned.depthWrite = true;
+    } else if (cloned.transparent) {
+      cloned.alphaTest = Math.max(cloned.alphaTest || 0, 0.02);
+      if (/fire|flame/i.test(cloned.name || '')) {
+        if (cloned.emissive && cloned.emissive.r === 0 && cloned.emissive.g === 0 && cloned.emissive.b === 0) {
+          cloned.emissive.set('#f97316');
+          cloned.emissiveIntensity = 0.24;
+        }
+        cloned.userData = Object.assign({}, cloned.userData, { isTranslucentFx: true });
+      } else {
+        // Transparent overlay decals (e.g. Wartortle Iris1) must render cleanly over coplanar sclera without z-fighting
+        cloned.polygonOffset = true;
+        cloned.polygonOffsetFactor = -4;
+        cloned.polygonOffsetUnits = -4;
+        if (typeof cloned.metalness === 'number') {
+          cloned.metalness = Math.min(cloned.metalness, 0.05);
+        }
+        if (typeof cloned.roughness === 'number') {
+          cloned.roughness = Math.max(cloned.roughness, 0.35);
+        }
+        cloned.userData = Object.assign({}, cloned.userData, { isTranslucentOverlay: true });
+      }
+    }
+
+    if (
+      cloned.map &&
+      /eye|iris/i.test(cloned.map.name || cloned.name || '') &&
+      typeof cloned.metalness === 'number'
+    ) {
+      cloned.metalness = Math.min(cloned.metalness, 0.05);
+      if (typeof cloned.roughness === 'number') {
+        cloned.roughness = Math.max(cloned.roughness, 0.38);
+      }
+    }
 
     if (needsShinyTint && cloned.color) {
       cloned.color.offsetHSL(0.18, 0.1, 0.04);
@@ -141,6 +227,18 @@
       cloned.color.setRGB(_tmpRgb.r * 0.7, _tmpRgb.g * 0.7, _tmpRgb.b * 0.7, THREE.SRGBColorSpace);
       if (cloned.emissive) {
         cloned.emissive.set('#3b0764');
+        cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
+      }
+    } else if (isLight && cloned.color) {
+      cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+      cloned.color.setRGB(
+        Math.min(1, _tmpRgb.r * 1.12 + 0.04),
+        Math.min(1, _tmpRgb.g * 1.12 + 0.04),
+        Math.min(1, _tmpRgb.b * 1.12 + 0.03),
+        THREE.SRGBColorSpace
+      );
+      if (cloned.emissive) {
+        cloned.emissive.set('#fef3c7');
         cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
       }
     }
@@ -386,7 +484,11 @@
 
   function hasTrueWings(species) {
     if (!species) return false;
-    return species.archetype === 'bird' || WINGED_SPECIES_IDS.has(species.id);
+    return (
+      species.archetype === 'avian' ||
+      species.archetype === 'bird' ||
+      WINGED_SPECIES_IDS.has(species.id)
+    );
   }
 
   function collectSkeletonRig(clonedScene, species) {
@@ -404,6 +506,10 @@
       rightArmRoots: [],
       leftForeArms: [],
       rightForeArms: [],
+      leftUpperArmRoots: [],
+      rightUpperArmRoots: [],
+      leftUpperForeArms: [],
+      rightUpperForeArms: [],
       leftWingBones: [],
       rightWingBones: [],
       leftLegs: [],
@@ -439,23 +545,31 @@
         rig.tailBones.push(b);
       } else if (/^(PG_)?Neck\d*$/i.test(cn) && !rig.neckBone) {
         rig.neckBone = b;
-      } else if (/^Head$/i.test(cn) && !rig.headBone) {
+      } else if (/^Head\d*$/i.test(cn) && !rig.headBone) {
         rig.headBone = b;
-      } else if (/^(LShoulder\d*|L_?UpperArm|LArm\d*)$/i.test(cn)) {
+      } else if (id === 'machamp' && /^L(Shoulder|Arm)2$/i.test(cn)) {
+        rig.leftUpperArmRoots.push(b);
+      } else if (id === 'machamp' && /^R(Shoulder|Arm)2$/i.test(cn)) {
+        rig.rightUpperArmRoots.push(b);
+      } else if (id === 'machamp' && /^LForeArm2$/i.test(cn)) {
+        rig.leftUpperForeArms.push(b);
+      } else if (id === 'machamp' && /^RForeArm2$/i.test(cn)) {
+        rig.rightUpperForeArms.push(b);
+      } else if (/^((L|Left_?)(Shoulder|Upper_?Arm|Arm|Clavicle)\d*)$/i.test(cn)) {
         rig.leftArmRoots.push(b);
-      } else if (/^(RShoulder\d*|R_?UpperArm|RArm\d*)$/i.test(cn)) {
+      } else if (/^((R|Right_?)(Shoulder|Upper_?Arm|Arm|Clavicle)\d*)$/i.test(cn)) {
         rig.rightArmRoots.push(b);
-      } else if (/^(L_?Forearm\d*|LForeArm\d*)$/i.test(cn)) {
+      } else if (/^((L|Left_?)(Fore_?arm|Lower_?Arm)\d*)$/i.test(cn)) {
         rig.leftForeArms.push(b);
-      } else if (/^(R_?Forearm\d*|RForeArm\d*)$/i.test(cn)) {
+      } else if (/^((R|Right_?)(Fore_?arm|Lower_?Arm)\d*)$/i.test(cn)) {
         rig.rightForeArms.push(b);
       } else if (id === 'deoxys' && /^(tr)?LFeeler[AB]1$/i.test(cn)) {
         rig.leftArmRoots.push(b);
       } else if (id === 'deoxys' && /^(tr)?RFeeler[AB]1$/i.test(cn)) {
         rig.rightArmRoots.push(b);
-      } else if (/^LThigh$/i.test(cn)) {
+      } else if (/^((L|Left_?)(Thigh|HindLeg|FrontLeg|Leg)\d*)$/i.test(cn)) {
         rig.leftLegs.push(b);
-      } else if (/^RThigh$/i.test(cn)) {
+      } else if (/^((R|Right_?)(Thigh|HindLeg|FrontLeg|Leg)\d*)$/i.test(cn)) {
         rig.rightLegs.push(b);
       } else if (id === 'butterfree' && /^LFeelerC1$/i.test(cn)) {
         rig.leftWingBones.push(b);
@@ -729,6 +843,65 @@
     relaxArmList(rig.leftArmRoots, rig.leftForeArms, 1);
     relaxArmList(rig.rightArmRoots, rig.rightForeArms, -1);
 
+    // Machamp: Keep lower arms down in guard stance, lift upper arms heroically UP
+    if (id === 'machamp') {
+      const liftUpperArm = (upperRoots, upperForeArms, sideSign) => {
+        for (const ua of upperRoots) {
+          const isShoulder = /Shoulder/i.test(canonBoneName(ua.name));
+          let child = getChainChild(ua, /Arm|ForeArm|Hand/i);
+          while (child) {
+            ua.getWorldPosition(_vA);
+            child.getWorldPosition(_vB);
+            _vB.sub(_vA);
+            if (_vB.lengthSq() > 1e-4) break;
+            child = getChainChild(child, /Arm|ForeArm|Hand/i);
+          }
+          if (!child || _vB.lengthSq() <= 1e-4) continue;
+          const targetDir = isShoulder
+            ? new THREE.Vector3(sideSign * 0.78, 0.56, -0.04)
+            : new THREE.Vector3(sideSign * 0.66, 0.73, 0.18);
+          alignBoneToWorldDir(ua, child, targetDir, 0.96);
+        }
+        for (const ufa of upperForeArms) {
+          rotateBoneAroundWorldAxis(ufa, _worldForward, sideSign * 0.24);
+          rotateBoneAroundWorldAxis(ufa, _worldRight, -0.32);
+        }
+      };
+      liftUpperArm(rig.leftUpperArmRoots, rig.leftUpperForeArms, 1);
+      liftUpperArm(rig.rightUpperArmRoots, rig.rightUpperForeArms, -1);
+    }
+
+    // Wartortle: Lift tail slightly so feet rest cleanly on ground & tilt head gently forward so eyes are clearly visible
+    if (id === 'wartortle') {
+      if (rig.tailBones.length > 0) {
+        rotateBoneAroundWorldAxis(rig.tailBones[0], _worldRight, 0.45);
+        for (let i = 1; i < rig.tailBones.length; i++) {
+          rotateBoneAroundWorldAxis(rig.tailBones[i], _worldRight, 0.15);
+        }
+      }
+      if (rig.headBone) {
+        rotateBoneAroundWorldAxis(rig.headBone, _worldRight, 0.24);
+      }
+    }
+
+    // Pikachu fallback upright check if bind pose is lying horizontally along Z
+    if (id === 'pikachu' && rig.headBone) {
+      const waist = rig.bones.find((b) => /^Waist/i.test(canonBoneName(b.name)));
+      if (waist) {
+        waist.getWorldPosition(_vA);
+        rig.headBone.getWorldPosition(_vB);
+        if (_vB.y - _vA.y < 0.25) {
+          const rootJoint =
+            rig.bones.find((b) => /^Pikachu/i.test(b.name)) ||
+            rig.bones.find((b) => /^Origin/i.test(canonBoneName(b.name))) ||
+            waist;
+          if (rootJoint) {
+            rotateBoneAroundWorldAxis(rootJoint, _worldRight, -Math.PI * 0.5);
+          }
+        }
+      }
+    }
+
     if (id === 'deoxys') {
       for (const b of rig.bones) {
         const cn = canonBoneName(b.name);
@@ -921,6 +1094,12 @@
       resetBones(rig.rightWingBones);
       resetBones(rig.leftArmRoots);
       resetBones(rig.rightArmRoots);
+      resetBones(rig.leftForeArms);
+      resetBones(rig.rightForeArms);
+      resetBones(rig.leftUpperArmRoots);
+      resetBones(rig.rightUpperArmRoots);
+      resetBones(rig.leftUpperForeArms);
+      resetBones(rig.rightUpperForeArms);
       resetBones(rig.leftLegs);
       resetBones(rig.rightLegs);
       if (rig.neckBone) {
@@ -985,19 +1164,35 @@
         }
       }
 
-      // Natural arm sway + walk stride
+      // Natural arm sway + walk stride (skip clavicle/shoulder parent if Arm child is also present)
       const armAmp = isMoving ? 0.32 : 0.085;
       const armSpeed = isMoving ? 7.0 : 2.5;
+      const hasLeftArmChild = rig.leftArmRoots.some((b) => /^Arm/i.test(canonBoneName(b.name)));
+      const hasRightArmChild = rig.rightArmRoots.some((b) => /^Arm/i.test(canonBoneName(b.name)));
       for (const la of rig.leftArmRoots) {
         if (anim.leftArmRootsSkipWing && rig.leftWingBones.includes(la)) continue;
         if (rig.leftWingBones.includes(la)) continue;
+        if (hasLeftArmChild && /Shoulder/i.test(canonBoneName(la.name))) continue;
         rotateBoneAroundWorldAxis(la, _worldRight, Math.sin(t * armSpeed) * armAmp);
         rotateBoneAroundWorldAxis(la, _worldForward, Math.sin(t * 2.1) * 0.04);
       }
       for (const ra of rig.rightArmRoots) {
         if (rig.rightWingBones.includes(ra)) continue;
+        if (hasRightArmChild && /Shoulder/i.test(canonBoneName(ra.name))) continue;
         rotateBoneAroundWorldAxis(ra, _worldRight, -Math.sin(t * armSpeed) * armAmp);
         rotateBoneAroundWorldAxis(ra, _worldForward, -Math.sin(t * 2.1) * 0.04);
+      }
+
+      // Machamp upper flexed arms gentle victory pump
+      for (const lua of rig.leftUpperArmRoots) {
+        if (/Shoulder/i.test(canonBoneName(lua.name))) continue;
+        rotateBoneAroundWorldAxis(lua, _worldForward, Math.sin(t * 2.8) * 0.11 * moveBoost);
+        rotateBoneAroundWorldAxis(lua, _worldRight, Math.cos(t * 2.3) * 0.08);
+      }
+      for (const rua of rig.rightUpperArmRoots) {
+        if (/Shoulder/i.test(canonBoneName(rua.name))) continue;
+        rotateBoneAroundWorldAxis(rua, _worldForward, -Math.sin(t * 2.8) * 0.11 * moveBoost);
+        rotateBoneAroundWorldAxis(rua, _worldRight, Math.cos(t * 2.3 + 0.4) * 0.08);
       }
 
       if (isMoving) {
@@ -1016,10 +1211,16 @@
     // 2. Grounded breathing squash-stretch & hover/sway on bodyNode (drives 0-bone static GLBs & procedural meshes!)
     if (!anim.hasMixer) {
       const body = anim.bodyNode;
-      const breathSpeed = anim.style === 'flyer' ? 3.2 : 2.6;
+      const isBlob = anim.style === 'blob';
+      const isQuad = anim.style === 'quadruped';
+      const breathSpeed = anim.style === 'flyer' ? 3.2 : isBlob ? 3.4 : 2.6;
       const breathWave = Math.sin(t * breathSpeed);
-      const breathY = breathWave * (anim.rig ? 0.022 : 0.042);
-      const breathXZ = -breathWave * (anim.rig ? 0.012 : 0.024);
+      const breathY = isBlob
+        ? breathWave * (isMoving ? 0.085 : 0.055)
+        : breathWave * (anim.rig ? 0.022 : isQuad ? 0.036 : 0.044);
+      const breathXZ = isBlob
+        ? -breathY * 0.65
+        : -breathWave * (anim.rig ? 0.012 : 0.024);
 
       body.scale.set(
         anim.baseScaleX * (1 + breathXZ),
@@ -1030,6 +1231,8 @@
       let hoverY = 0;
       if (!disableHover && (anim.style === 'flyer' || anim.style === 'skyserpent')) {
         hoverY = 0.09 + Math.sin(t * 2.7) * 0.075;
+      } else if (!disableHover && isBlob && isMoving) {
+        hoverY = Math.abs(Math.sin(t * 5.2)) * 0.085;
       }
 
       // Pin baseOffsetY proportional to scaleY so grounded feet never sink below or float above y = 0
@@ -1047,6 +1250,14 @@
         body.rotation.y = Math.sin(t * 1.5) * 0.065;
         body.rotation.z = Math.sin(t * 2.1) * 0.045;
         body.rotation.x = Math.sin(t * 2.7) * 0.04;
+      } else if (isQuad) {
+        body.rotation.y = Math.sin(t * 1.6) * 0.05;
+        body.rotation.z = Math.sin(t * (isMoving ? 6.8 : 2.1)) * (isMoving ? 0.042 : 0.018);
+        body.rotation.x = Math.sin(t * (isMoving ? 6.8 : 2.4)) * (isMoving ? 0.05 : 0.022);
+      } else if (isBlob) {
+        body.rotation.y = Math.sin(t * 1.8) * 0.08;
+        body.rotation.z = Math.sin(t * 3.1) * (isMoving ? 0.08 : 0.045);
+        body.rotation.x = Math.cos(t * 2.9) * 0.045;
       } else {
         body.rotation.y = Math.sin(t * 1.4) * 0.055;
         body.rotation.z = Math.sin(t * (isMoving ? 6.5 : 2.2)) * (isMoving ? 0.055 : 0.028);
@@ -1058,6 +1269,7 @@
   function instantiateNormalizedGlb(gltf, species, spec, isDark, options) {
     const clonedScene = SkeletonUtils.clone(gltf.scene);
     const glbMaterials = [];
+    const isLight = Boolean(options && options.isLight);
 
     clonedScene.traverse((child) => {
       if (child.isMesh) {
@@ -1067,14 +1279,24 @@
 
         if (Array.isArray(child.material)) {
           child.material = child.material.map((m) => {
-            const styled = cloneAndStyleMaterial(m, species, isDark, spec.needsShinyTint);
+            const styled = cloneAndStyleMaterial(m, species, isDark, spec.needsShinyTint, isLight);
             if (styled && !glbMaterials.includes(styled)) glbMaterials.push(styled);
+            if (styled && styled.userData && styled.userData.isTranslucentFx) {
+              child.renderOrder = 2;
+            } else if (styled && styled.userData && styled.userData.isTranslucentOverlay) {
+              child.renderOrder = 3;
+            }
             return styled;
           });
         } else if (child.material) {
-          const styled = cloneAndStyleMaterial(child.material, species, isDark, spec.needsShinyTint);
+          const styled = cloneAndStyleMaterial(child.material, species, isDark, spec.needsShinyTint, isLight);
           child.material = styled;
           if (styled) glbMaterials.push(styled);
+          if (styled && styled.userData && styled.userData.isTranslucentFx) {
+            child.renderOrder = 2;
+          } else if (styled && styled.userData && styled.userData.isTranslucentOverlay) {
+            child.renderOrder = 3;
+          }
         }
       }
     });
@@ -1139,6 +1361,20 @@
             mixer.setTime(0.016);
           }
         }
+      }
+    }
+
+    // Pikachu's 25.glb bind pose is horizontal along +Z; apply frame 0 of Impactrueno to stand upright on feet cleanly
+    if (!mixer && species && species.id === 'pikachu' && animations.length > 0) {
+      const standClip = animations[0];
+      if (standClip) {
+        const standMixer = new THREE.AnimationMixer(clonedScene);
+        const standAction = standMixer.clipAction(standClip);
+        standAction.play();
+        standMixer.setTime(0.0);
+        updateSkinnedBounds(clonedScene);
+        standAction.stop();
+        standMixer.uncacheRoot(clonedScene);
       }
     }
 

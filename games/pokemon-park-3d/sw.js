@@ -1,5 +1,5 @@
 // Pokémon Park 3D - Service Worker
-const CACHE_NAME = 'pokepark-v15';
+const CACHE_NAME = 'pokepark-v16';
 const MODEL_CACHE_NAME = 'pokepark-models-v1';
 const APP_SCOPE = self.registration.scope;
 const PRECACHE_ASSETS = [

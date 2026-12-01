@@ -41,6 +41,7 @@
   let geoCache = null;
   const matCache = new Map();
   const darkMatCache = new Map();
+  const lightMatCache = new Map();
   const _tmpRgb = { r: 0, g: 0, b: 0 };
 
   function getDarkMaterial(origMat) {
@@ -58,6 +59,26 @@
       cloned.emissive.setRGB(_tmpRgb.r * 0.7, _tmpRgb.g * 0.7, _tmpRgb.b * 0.7, THREE.SRGBColorSpace);
     }
     darkMatCache.set(key, cloned);
+    return cloned;
+  }
+
+  function getLightMaterial(origMat) {
+    if (!origMat || !origMat.color) return origMat;
+    const key = origMat.uuid;
+    if (lightMatCache.has(key)) return lightMatCache.get(key);
+    const cloned = origMat.clone();
+    cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+    cloned.color.setRGB(
+      Math.min(1, _tmpRgb.r * 1.15 + 0.14),
+      Math.min(1, _tmpRgb.g * 1.15 + 0.13),
+      Math.min(1, _tmpRgb.b * 1.12 + 0.08),
+      THREE.SRGBColorSpace
+    );
+    if (cloned.emissive) {
+      cloned.emissive.set('#fef3c7');
+      cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
+    }
+    lightMatCache.set(key, cloned);
     return cloned;
   }
 
@@ -2420,10 +2441,17 @@
       }
     }
 
+    const isLight = Boolean(options && options.isLight);
     if (isDark) {
       group.traverse((child) => {
         if (child.isMesh && child.material && !child.material.isShaderMaterial) {
           child.material = getDarkMaterial(child.material);
+        }
+      });
+    } else if (isLight) {
+      group.traverse((child) => {
+        if (child.isMesh && child.material && !child.material.isShaderMaterial) {
+          child.material = getLightMaterial(child.material);
         }
       });
     }
@@ -2944,6 +2972,51 @@
     return { update };
   }
 
+  function attachLightHaloAura(targetGroup, opts) {
+    const geo = getSharedGeo();
+    const scale = opts && typeof opts.scale === 'number' ? Math.max(0.75, opts.scale) : 1.0;
+    const auraGroup = new THREE.Group();
+    auraGroup.name = 'lightHaloAura';
+
+    const ring = new THREE.Mesh(
+      geo.torus,
+      new THREE.MeshBasicMaterial({ color: '#fde68a', transparent: true, opacity: 0.62 })
+    );
+    ring.rotation.x = Math.PI * 0.5;
+    ring.scale.setScalar(0.68 * Math.pow(scale, 0.52));
+    ring.position.y = 0.08;
+    auraGroup.add(ring);
+
+    const motes = [];
+    const moteMat = getBasicMat('#fef9c3', 0.85);
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(geo.octa, moteMat);
+      m.scale.setScalar(0.055 * Math.pow(scale, 0.4));
+      auraGroup.add(m);
+      motes.push({
+        mesh: m,
+        angle: (i / 12) * Math.PI * 2,
+        phase: i * 0.62,
+        radius: (0.55 + (i % 3) * 0.14) * Math.pow(scale, 0.55),
+      });
+    }
+
+    targetGroup.add(auraGroup);
+
+    const update = (t) => {
+      ring.rotation.z = t * 0.8;
+      ring.material.opacity = 0.42 + 0.25 * Math.sin(t * 2.8);
+      for (const m of motes) {
+        const a = m.angle + t * 0.9;
+        const yCycle = (t * 0.55 + m.phase) % 1.45;
+        m.mesh.position.set(Math.cos(a) * m.radius, 0.14 + yCycle, Math.sin(a) * m.radius);
+        m.mesh.rotation.y = t * 2.5;
+      }
+    };
+    update(0.3);
+    return { update };
+  }
+
   root.PokemonBuilder = {
     getSharedGeo,
     getStdMat,
@@ -2958,5 +3031,6 @@
     attachEdgeOnlyFourStarAura,
     attachShinySparkleAura,
     attachSupremeLightningAura,
+    attachLightHaloAura,
   };
 })(window);

@@ -27,19 +27,19 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=15" />
+    <link rel="stylesheet" href="./styles.css?v=16" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
-    <script defer src="./js/species.js?v=15"></script>
-    <script defer src="./js/rules.js?v=15"></script>
-    <script defer src="./js/audio.js?v=15"></script>
-    <script defer src="./js/textures.js?v=15"></script>
-    <script defer src="./js/pokemonFeatures.js?v=15"></script>
-    <script defer src="./js/pokemonBuilder.js?v=15"></script>
-    <script defer src="./js/pokemonModelLoader.js?v=15"></script>
-    <script defer src="./js/stage3d.js?v=15"></script>
-    <script defer src="./js/parkScene.js?v=15"></script>
-    <script defer src="./js/app.js?v=15"></script>
+    <script defer src="./js/species.js?v=16"></script>
+    <script defer src="./js/rules.js?v=16"></script>
+    <script defer src="./js/audio.js?v=16"></script>
+    <script defer src="./js/textures.js?v=16"></script>
+    <script defer src="./js/pokemonFeatures.js?v=16"></script>
+    <script defer src="./js/pokemonBuilder.js?v=16"></script>
+    <script defer src="./js/pokemonModelLoader.js?v=16"></script>
+    <script defer src="./js/stage3d.js?v=16"></script>
+    <script defer src="./js/parkScene.js?v=16"></script>
+    <script defer src="./js/app.js?v=16"></script>
   </head>
   <body data-state="overworld">
     <main class="app-main">
@@ -73,7 +73,10 @@
                 <span id="balloon-countdown" data-testid="balloon-countdown" class="balloon-countdown-text">Rocket Balloon: 2:00</span>
                 <span aria-hidden="true" class="dot-sep">·</span>
                 <span id="map-berry-count" data-testid="map-berry-count" class="map-berry-text">Berries: 5/8</span>
+                <span aria-hidden="true" class="dot-sep">·</span>
+                <span id="hud-coins" data-testid="hud-coins" class="hud-coins-text">0 Coins</span>
               </div>
+              <div id="hud-incense" data-testid="hud-incense" class="hud-incense-pill hidden"></div>
             </div>
           </div>
 
@@ -102,6 +105,28 @@
             </button>
 
             <button type="button" id="btn-sound" class="btn-sound" aria-label="Mute sound"></button>
+
+            <button type="button" id="btn-open-elite4" data-testid="btn-open-elite4" class="btn-e4-hud hidden" aria-label="Enter Elite Four Challenge">
+              <span class="font-display">Elite 4</span>
+            </button>
+
+            <button type="button" id="btn-open-shop" data-testid="btn-open-shop" class="btn-shop" aria-label="Open Poké Shop">
+              <svg
+                class="icon-md"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+                <path d="M3 6h18" />
+                <path d="M16 10a4 4 0 0 1-8 0" />
+              </svg>
+              <span class="btn-shop-title font-display">Shop</span>
+            </button>
 
             <button type="button" id="btn-open-box" class="btn-box" aria-label="Open Poké Box">
               <svg
@@ -163,7 +188,7 @@
           </div>
 
           <div class="battle-vs-card">
-            <div class="battle-kicker">Team Rocket</div>
+            <div id="battle-kicker" class="battle-kicker">Team Rocket</div>
             <div id="battle-timer" class="battle-timer tabular-nums">10s</div>
             <div id="battle-matchup-badge" class="battle-matchup-badge">Even Matchup</div>
           </div>
@@ -212,6 +237,7 @@
                 <span id="encounter-name" class="encounter-name font-display">Squirtle</span>
                 <span id="encounter-mega" class="mega-tag hidden">Mega</span>
                 <span id="encounter-dark" class="dark-tag hidden">· Dark</span>
+                <span id="encounter-light" class="light-tag hidden">Light</span>
                 <span id="encounter-shiny" class="shiny-tag hidden">· Shiny</span>
                 <span id="encounter-supreme" class="supreme-tag hidden">Supreme</span>
               </div>
@@ -344,8 +370,10 @@
                   <span id="showcase-level" class="level-tag hidden">Lv. 1</span>
                   <span id="showcase-mega" class="mega-tag hidden">Mega</span>
                   <span id="showcase-dark" class="dark-tag hidden">· Dark</span>
+                  <span id="showcase-light" class="light-tag hidden">Light</span>
                   <span id="showcase-shiny" class="shiny-tag hidden">· Shiny</span>
                   <span id="showcase-supreme" class="supreme-tag hidden">Supreme</span>
+                  <span id="showcase-champion" class="champion-tag hidden">Champion</span>
                 </div>
                 <div id="showcase-types" class="showcase-types"></div>
                 <div id="showcase-stars" class="showcase-stars">☆☆☆☆</div>
@@ -359,9 +387,44 @@
                     class="btn-showcase-follow hidden"
                   ></button>
                   <div id="showcase-evolve-actions" class="showcase-evolve-actions hidden"></div>
+                  <div id="showcase-item-actions" class="showcase-item-actions hidden">
+                    <button type="button" id="btn-use-bottlecap" data-testid="btn-use-bottlecap" class="btn-item-cap hidden">
+                      Use Bottle Cap (+1★)
+                    </button>
+                    <button type="button" id="btn-use-purify" data-testid="btn-use-purify" class="btn-item-purify hidden">
+                      Use Purification Orb
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
+          </div>
+
+          <div id="box-recommended-banner" data-testid="box-recommended-banner" class="box-recommended-banner hidden">
+            <div class="recommended-text">
+              <span class="recommended-badge">Recommended</span>
+              <span id="box-recommended-label" class="recommended-label"></span>
+            </div>
+            <button type="button" id="btn-box-recommended-follow" data-testid="btn-box-recommended-follow" class="btn-recommended-use">
+              Select &amp; Follow
+            </button>
+          </div>
+
+          <div class="box-toolbar">
+            <input
+              type="search"
+              id="box-search-input"
+              data-testid="box-search-input"
+              class="box-search-input"
+              placeholder="Search Pokémon by name..."
+              aria-label="Search Poké Box by name"
+            />
+            <select id="box-sort-select" data-testid="box-sort-select" class="box-sort-select" aria-label="Sort Poké Box">
+              <option value="caught-desc">Newest Caught</option>
+              <option value="caught-asc">Oldest Caught</option>
+              <option value="name-asc">Name (A–Z)</option>
+              <option value="name-desc">Name (Z–A)</option>
+            </select>
           </div>
 
           <div id="box-filter-tabs" class="box-filters">
@@ -369,8 +432,10 @@
             <button type="button" data-filter="4star" class="filter-tab">4★ Perfect</button>
             <button type="button" data-filter="shiny" class="filter-tab">Shiny</button>
             <button type="button" data-filter="dark" class="filter-tab">Dark</button>
+            <button type="button" data-filter="light" class="filter-tab">Light</button>
             <button type="button" data-filter="mega" class="filter-tab">Mega</button>
             <button type="button" data-filter="supreme" class="filter-tab">Supreme</button>
+            <button type="button" data-filter="champion" class="filter-tab">Champion</button>
           </div>
 
           <div id="box-grid" class="box-scroll"></div>
@@ -428,6 +493,169 @@
           <div class="evolve-confirm-actions">
             <button type="button" id="btn-evolve-cancel" class="btn-done">Cancel</button>
             <button type="button" id="btn-evolve-confirm" class="btn-evolve-proceed">Proceed</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Evolution Cutscene Animation Modal -->
+      <div
+        id="evolve-cutscene-modal"
+        data-testid="evolve-cutscene-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Evolution Cutscene"
+        class="modal-backdrop hidden"
+      >
+        <div class="modal-pop evolve-cutscene-card">
+          <div class="mega-kicker">Evolution</div>
+          <div class="reveal-stage-wrap">
+            <div id="evolve-cutscene-stage-frame" class="reveal-stage-frame evolve-stage-frame">
+              <canvas id="evolve-cutscene-canvas" class="stage-canvas"></canvas>
+            </div>
+          </div>
+          <h3 id="evolve-cutscene-text" class="evolve-cutscene-text font-display">What? Pokémon is evolving!</h3>
+          <button type="button" id="btn-evolve-cutscene-done" class="btn-continue hidden">
+            Awesome! Continue
+          </button>
+        </div>
+      </div>
+
+      <!-- Poké Shop Modal -->
+      <div
+        id="shop-modal"
+        data-testid="shop-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Poké Shop"
+        class="modal-backdrop hidden"
+      >
+        <div class="modal-pop shop-dialog">
+          <div class="box-header">
+            <div>
+              <h2 class="box-title font-display">Poké Shop</h2>
+              <div class="box-sub tabular-nums">
+                Balance: <strong id="shop-coins" data-testid="shop-coins" class="coin-gold">0 Poké Coins</strong>
+                <span class="dot-sep">·</span>
+                <span>Earn +1 Coin per catch</span>
+              </div>
+            </div>
+            <button type="button" id="btn-shop-done" class="btn-done">Done</button>
+          </div>
+
+          <div class="shop-items-grid">
+            <div class="shop-card">
+              <div class="shop-card-top">
+                <div>
+                  <div class="shop-item-name font-display">Typed Incense</div>
+                  <div class="shop-item-cost tabular-nums">25 Coins</div>
+                </div>
+                <span class="shop-tag">10 Spawns</span>
+              </div>
+              <p class="shop-item-desc">Next 10 wild Pokémon spawns are guaranteed to have the chosen type.</p>
+              <div id="shop-incense-active" class="shop-active-note hidden"></div>
+              <div class="shop-buy-row">
+                <select id="shop-incense-type" data-testid="shop-incense-type" class="shop-select" aria-label="Select Incense Type"></select>
+                <button type="button" data-buy-item="incense" data-testid="btn-buy-incense" class="btn-shop-buy">Buy (25)</button>
+              </div>
+            </div>
+
+            <div class="shop-card">
+              <div class="shop-card-top">
+                <div>
+                  <div class="shop-item-name font-display">Bottle Cap</div>
+                  <div class="shop-item-cost tabular-nums">50 Coins</div>
+                </div>
+                <span id="shop-qty-bottleCap" class="shop-qty-badge tabular-nums">Owned: 0</span>
+              </div>
+              <p class="shop-item-desc">Use in your Poké Box to boost a Pokémon by +1★ up to 4★.</p>
+              <div class="shop-buy-row">
+                <button type="button" data-buy-item="bottleCap" data-testid="btn-buy-bottlecap" class="btn-shop-buy full">Buy Bottle Cap (50)</button>
+              </div>
+            </div>
+
+            <div class="shop-card">
+              <div class="shop-card-top">
+                <div>
+                  <div class="shop-item-name font-display">Purification Orb</div>
+                  <div class="shop-item-cost tabular-nums">100 Coins</div>
+                </div>
+                <span id="shop-qty-purificationOrb" class="shop-qty-badge tabular-nums">Owned: 0</span>
+              </div>
+              <p class="shop-item-desc">Turns a Dark Pokémon into a Light Pokémon. Retains Dark perks &amp; Supreme eligibility!</p>
+              <div class="shop-buy-row">
+                <button type="button" data-buy-item="purificationOrb" data-testid="btn-buy-purify" class="btn-shop-buy full">Buy Purification Orb (100)</button>
+              </div>
+            </div>
+
+            <div class="shop-card shop-card-e4">
+              <div class="shop-card-top">
+                <div>
+                  <div class="shop-item-name font-display">Elite Four Pass</div>
+                  <div class="shop-item-cost tabular-nums">100 Coins</div>
+                </div>
+                <span id="shop-qty-eliteFourPass" class="shop-qty-badge tabular-nums">Owned: 0</span>
+              </div>
+              <p class="shop-item-desc">Pick 4 Pokémon &amp; battle 4 challengers. Win for Champion tags &amp; a 4★ encounter (50 Coins refunded on loss).</p>
+              <div class="shop-buy-row">
+                <button type="button" data-buy-item="eliteFourPass" data-testid="btn-buy-e4" class="btn-shop-buy">Buy (100)</button>
+                <button type="button" id="btn-shop-enter-e4" data-testid="btn-shop-enter-e4" class="btn-e4-enter">Challenge E4</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Elite Four Challenge Team Picker Modal -->
+      <div
+        id="elite4-modal"
+        data-testid="elite4-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Elite Four Challenge"
+        class="modal-backdrop hidden"
+      >
+        <div class="modal-pop shop-dialog e4-dialog">
+          <div class="box-header">
+            <div>
+              <h2 class="box-title font-display">Elite Four Challenge</h2>
+              <div class="box-sub tabular-nums">
+                Select 4 Pokémon · <strong id="e4-passes-left">Passes: 0</strong>
+              </div>
+            </div>
+            <button type="button" id="btn-e4-cancel" class="btn-done">Cancel</button>
+          </div>
+
+          <div class="e4-team-bar">
+            <div id="e4-team-slots" class="e4-team-slots"></div>
+            <button type="button" id="btn-e4-start" data-testid="btn-e4-start" class="btn-e4-start" disabled>
+              Battle Elite Four (Use 1 Pass)
+            </button>
+          </div>
+
+          <div id="e4-picker-grid" class="box-scroll"></div>
+        </div>
+      </div>
+
+      <!-- Elite Four Result Modal -->
+      <div
+        id="elite4-result-modal"
+        data-testid="elite4-result-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Elite Four Result"
+        class="modal-backdrop hidden"
+      >
+        <div class="modal-pop e4-result-card">
+          <div id="e4-result-kicker" class="mega-kicker">Elite Four Complete</div>
+          <h3 id="e4-result-title" class="evolve-confirm-title font-display">Champion Victory!</h3>
+          <p id="e4-result-body" class="evolve-confirm-text"></p>
+          <div class="e4-result-actions">
+            <button type="button" id="btn-e4-reward-catch" data-testid="btn-e4-reward-catch" class="btn-mega-catch hidden">
+              Encounter 4★ Reward!
+            </button>
+            <button type="button" id="btn-e4-result-close" data-testid="btn-e4-result-close" class="btn-continue">
+              Back to Park
+            </button>
           </div>
         </div>
       </div>

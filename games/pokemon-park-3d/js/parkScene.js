@@ -47,10 +47,12 @@
     getSpeciesOverworldScale,
     getSpeciesShowcaseScale,
     isSupremePokemon,
+    selectBattleMovePure,
   } = root.ParkRules;
   const {
     addPart,
     attachEdgeOnlyFourStarAura,
+    attachLightHaloAura,
     attachShinySparkleAura,
     attachSupremeLightningAura,
     buildBerry3D,
@@ -137,6 +139,7 @@
 
       this.catchShinyUpdater = null;
       this.catchSupremeUpdater = null;
+      this.catchLightUpdater = null;
       this.catchBallRestVec = BALL_REST_VEC.clone();
       this.catchStageVec = POKEMON_STAGE_VEC.clone();
       this.catchHitVec = POKEMON_HIT_VEC.clone();
@@ -550,7 +553,7 @@
 
       const w = Math.max(1, this.container.clientWidth || window.innerWidth);
       const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-      this.catchCamera = new THREE.PerspectiveCamera(44, w / h, 0.1, 60);
+      this.catchCamera = new THREE.PerspectiveCamera(44, w / h, 0.1, 120);
       this.catchCamera.position.set(0, 2.75, 9.5);
       this.catchCamera.lookAt(0, 1.82, 0);
 
@@ -661,6 +664,7 @@
       arenaRing.position.set(0, 0.02, 0);
       arenaRing.scale.setScalar(4.2);
       this.battleScene.add(arenaRing);
+      this.battleArenaRing = arenaRing;
 
       const bgBalloon = buildRocketBalloon3D();
       bgBalloon.position.set(0, 3.6, -9.5);
@@ -674,13 +678,30 @@
       this.battleEnemyHolder = new THREE.Group();
       this.battleScene.add(this.battleEnemyHolder);
 
-      this.battleOrb = new THREE.Mesh(
-        geo.sphereLow,
-        new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.95 })
-      );
-      this.battleOrb.scale.setScalar(0.28);
-      this.battleOrb.visible = false;
-      this.battleScene.add(this.battleOrb);
+      // Pooled 3D Signature Move VFX rig (zero per-frame allocations)
+      this.battleVfxGroup = new THREE.Group();
+      this.battleScene.add(this.battleVfxGroup);
+
+      const mkPoolMesh = (geom) => {
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide,
+        });
+        const m = new THREE.Mesh(geom, mat);
+        m.visible = false;
+        this.battleVfxGroup.add(m);
+        return m;
+      };
+
+      this.battleVfxPool = {
+        orbs: Array.from({ length: 8 }, () => mkPoolMesh(geo.sphereLow)),
+        beams: Array.from({ length: 3 }, () => mkPoolMesh(geo.cyl)),
+        rings: Array.from({ length: 4 }, () => mkPoolMesh(geo.torus)),
+        blades: Array.from({ length: 4 }, () => mkPoolMesh(geo.octa)),
+        shards: Array.from({ length: 6 }, () => mkPoolMesh(geo.cone)),
+      };
 
       this.battleBurst = new THREE.Mesh(
         geo.sphereLow,
@@ -688,6 +709,328 @@
       );
       this.battleBurst.scale.setScalar(0.8);
       this.battleScene.add(this.battleBurst);
+    }
+
+    hideBattleVfxPool() {
+      if (!this.battleVfxPool) return;
+      for (const list of Object.values(this.battleVfxPool)) {
+        for (const m of list) {
+          m.visible = false;
+          m.rotation.set(0, 0, 0);
+        }
+      }
+    }
+
+    renderSignatureMoveVfx(vfxType, fromX, toX, orbP, hitP, isPlayerAttacking, t, sizeMult) {
+      this.hideBattleVfxPool();
+      const pool = this.battleVfxPool;
+      if (!pool) return;
+
+      const dirSign = toX >= fromX ? 1 : -1;
+      const span = toX - fromX;
+      const sc = sizeMult || 1.0;
+      const isProjPhase = orbP !== null;
+      const p = isProjPhase ? orbP : hitP;
+
+      if (vfxType === 'flamethrower') {
+        if (isProjPhase) {
+          for (let i = 0; i < 6; i++) {
+            const frac = Math.max(0, Math.min(1, p * 1.35 - i * 0.08));
+            if (frac <= 0) continue;
+            const m = pool.orbs[i];
+            m.visible = true;
+            m.position.set(
+              fromX + span * frac,
+              0.95 + Math.sin(frac * Math.PI) * 0.25 + Math.sin(t * 24 + i * 1.4) * 0.12 * sc,
+              Math.cos(t * 19 + i * 1.9) * 0.14 * sc
+            );
+            m.scale.setScalar((0.18 + frac * 0.28 - i * 0.015) * sc);
+            m.material.color.set(i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#f97316' : '#ef4444');
+            m.material.opacity = 0.92;
+          }
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * Math.PI * 2 + t * 5.0;
+            const c = pool.shards[i];
+            c.visible = true;
+            c.position.set(
+              toX + Math.cos(ang) * (0.25 + p * 0.65) * sc,
+              0.7 + p * 1.15 * sc,
+              Math.sin(ang) * (0.25 + p * 0.55) * sc
+            );
+            c.rotation.set(0, ang, -0.35);
+            c.scale.setScalar((0.26 * (1 - p * 0.65)) * sc);
+            c.material.color.set(i % 2 === 0 ? '#f97316' : '#fde047');
+            c.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      if (vfxType === 'hydropump') {
+        if (isProjPhase) {
+          const beamLen = Math.max(0.2, Math.abs(span) * Math.min(1, p * 1.25));
+          const beam = pool.beams[0];
+          beam.visible = true;
+          beam.position.set(fromX + dirSign * beamLen * 0.5, 1.0, 0);
+          beam.rotation.set(0, 0, Math.PI * 0.5);
+          beam.scale.set(0.32 * sc, beamLen, 0.32 * sc);
+          beam.material.color.set('#0284c7');
+          beam.material.opacity = 0.86;
+
+          const core = pool.beams[1];
+          core.visible = true;
+          core.position.copy(beam.position);
+          core.rotation.set(0, 0, Math.PI * 0.5);
+          core.scale.set(0.15 * sc, beamLen, 0.15 * sc);
+          core.material.color.set('#e0f2fe');
+          core.material.opacity = 0.95;
+
+          for (let i = 0; i < 3; i++) {
+            const ring = pool.rings[i];
+            const rp = (p * 1.4 - i * 0.22 + 1) % 1;
+            ring.visible = true;
+            ring.position.set(fromX + dirSign * beamLen * rp, 1.0, 0);
+            ring.rotation.set(0, Math.PI * 0.5, 0);
+            ring.scale.setScalar((0.26 + Math.sin(t * 20 + i) * 0.06) * sc);
+            ring.material.color.set('#bae6fd');
+            ring.material.opacity = 0.85;
+          }
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * Math.PI * 2 + t * 4;
+            const m = pool.orbs[i];
+            m.visible = true;
+            m.position.set(
+              toX + Math.cos(ang) * p * 0.9 * sc,
+              1.0 + Math.sin(p * Math.PI) * 0.7 * sc,
+              Math.sin(ang) * p * 0.8 * sc
+            );
+            m.scale.setScalar((0.22 * (1 - p * 0.6)) * sc);
+            m.material.color.set(i % 2 === 0 ? '#38bdf8' : '#ffffff');
+            m.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      if (vfxType === 'vinewhip') {
+        if (isProjPhase) {
+          const curSpan = Math.abs(span) * Math.min(1, p * 1.25);
+          for (let v = 0; v < 2; v++) {
+            const vine = pool.beams[v];
+            const yOff = v === 0 ? 0.95 : 1.22;
+            const zOff = v === 0 ? 0.18 : -0.18;
+            vine.visible = true;
+            vine.position.set(fromX + dirSign * curSpan * 0.5, yOff + Math.sin(p * Math.PI * 2 + v) * 0.22, zOff);
+            vine.rotation.set(0, 0, Math.PI * 0.5 + Math.sin(p * Math.PI * 3 + v) * 0.25);
+            vine.scale.set(0.09 * sc, curSpan, 0.09 * sc);
+            vine.material.color.set(v === 0 ? '#16a34a' : '#22c55e');
+            vine.material.opacity = 0.95;
+
+            const leaf = pool.blades[v];
+            leaf.visible = true;
+            leaf.position.set(fromX + dirSign * curSpan, yOff + Math.sin(p * Math.PI * 2 + v) * 0.35, zOff);
+            leaf.rotation.set(t * 9, t * 7, 0.4);
+            leaf.scale.setScalar(0.24 * sc);
+            leaf.material.color.set('#4ade80');
+            leaf.material.opacity = 0.95;
+          }
+        } else {
+          for (let i = 0; i < 4; i++) {
+            const leaf = pool.blades[i];
+            const ang = (i / 4) * Math.PI * 2 + t * 6;
+            leaf.visible = true;
+            leaf.position.set(toX + Math.cos(ang) * p * 0.8 * sc, 1.0 + Math.sin(p * Math.PI) * 0.5, Math.sin(ang) * p * 0.7 * sc);
+            leaf.rotation.set(t * 10, ang, t * 8);
+            leaf.scale.setScalar(0.24 * (1 - p * 0.4) * sc);
+            leaf.material.color.set('#22c55e');
+            leaf.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      if (vfxType === 'blizzard') {
+        if (isProjPhase) {
+          for (let i = 0; i < 4; i++) {
+            const sh = pool.blades[i];
+            sh.visible = true;
+            const frac = Math.max(0, Math.min(1, p * 1.25 - i * 0.09));
+            sh.position.set(
+              fromX + span * frac,
+              1.0 + Math.sin(t * 16 + i * 1.6) * 0.45 * sc,
+              Math.cos(t * 16 + i * 1.6) * 0.4 * sc
+            );
+            sh.rotation.set(t * 9, t * 7 + i, 0);
+            sh.scale.setScalar(0.26 * sc);
+            sh.material.color.set(i % 2 === 0 ? '#67e8f9' : '#e0f2fe');
+            sh.material.opacity = 0.92;
+          }
+          for (let i = 0; i < 4; i++) {
+            const m = pool.orbs[i];
+            m.visible = true;
+            m.position.set(
+              fromX + span * p + Math.cos(t * 12 + i) * 0.35 * sc,
+              1.0 + Math.sin(t * 10 + i) * 0.35 * sc,
+              Math.sin(t * 12 + i) * 0.3 * sc
+            );
+            m.scale.setScalar(0.2 * sc);
+            m.material.color.set('#cffafe');
+            m.material.opacity = 0.65;
+          }
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const c = pool.shards[i];
+            const ang = (i / 6) * Math.PI * 2 + t * 5;
+            c.visible = true;
+            c.position.set(toX + Math.cos(ang) * 0.65 * sc, 0.55 + p * 0.85 * sc, Math.sin(ang) * 0.65 * sc);
+            c.rotation.set(0.3, ang, 0);
+            c.scale.setScalar((0.28 * (1 - p * 0.45)) * sc);
+            c.material.color.set('#67e8f9');
+            c.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      if (vfxType === 'wingattack' || vfxType === 'slash') {
+        const accentHex = vfxType === 'slash' ? '#84cc16' : '#e0f2fe';
+        const mainHex = vfxType === 'slash' ? '#22c55e' : '#ffffff';
+        if (isProjPhase) {
+          for (let i = 0; i < 2; i++) {
+            const b = pool.blades[i];
+            b.visible = true;
+            b.position.set(
+              fromX + span * p,
+              1.05 + (i === 0 ? 0.24 : -0.18),
+              i === 0 ? 0.16 : -0.16
+            );
+            b.rotation.set(0.25 * (i === 0 ? 1 : -1), 0, dirSign * -0.55);
+            b.scale.set(0.55 * sc, 0.14 * sc, 0.22 * sc);
+            b.material.color.set(i === 0 ? mainHex : accentHex);
+            b.material.opacity = 0.94;
+          }
+        } else {
+          for (let i = 0; i < 2; i++) {
+            const b = pool.blades[i];
+            b.visible = true;
+            b.position.set(toX, 1.05, 0.2);
+            b.rotation.set(0, 0, (i === 0 ? 0.78 : -0.78));
+            b.scale.set(0.95 * (1 + p * 0.3) * sc, 0.1 * sc, 0.12 * sc);
+            b.material.color.set(i === 0 ? mainHex : accentHex);
+            b.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      if (vfxType === 'thunderbolt') {
+        const targetX = isProjPhase ? fromX + span * Math.min(1, p * 1.15) : toX;
+        for (let i = 0; i < 5; i++) {
+          const c = pool.shards[i];
+          c.visible = true;
+          const jitter = Math.sin(t * 42 + i * 3.1) * 0.28 * sc;
+          c.position.set(targetX + jitter, 2.5 - i * 0.4, (i % 2 === 0 ? 0.1 : -0.1));
+          c.rotation.set(0, 0, jitter * 1.2 + Math.PI);
+          c.scale.set(0.11 * sc, 0.65 * sc, 0.11 * sc);
+          c.material.color.set(i % 2 === 0 ? '#facc15' : '#fef9c3');
+          c.material.opacity = isProjPhase ? 0.95 : Math.max(0, 1 - p);
+        }
+        const shock = pool.rings[0];
+        shock.visible = true;
+        shock.position.set(targetX, 0.55, 0);
+        shock.rotation.set(Math.PI * 0.5, 0, 0);
+        shock.scale.setScalar((0.35 + p * 0.7) * sc);
+        shock.material.color.set('#fde047');
+        shock.material.opacity = isProjPhase ? 0.7 : Math.max(0, 1 - p);
+        return;
+      }
+
+      if (vfxType === 'rock' || vfxType === 'earth') {
+        const rockColor = vfxType === 'earth' ? '#b45309' : '#78716c';
+        const hiColor = vfxType === 'earth' ? '#f59e0b' : '#d6d3d1';
+        if (isProjPhase) {
+          for (let i = 0; i < 5; i++) {
+            const sh = pool.shards[i];
+            sh.visible = true;
+            const frac = Math.max(0, Math.min(1, p * 1.25 - i * 0.08));
+            sh.position.set(
+              fromX + span * frac,
+              0.55 + Math.sin(frac * Math.PI) * (0.9 + i * 0.12) * sc,
+              (i - 2) * 0.18 * sc
+            );
+            sh.rotation.set(t * 5 + i, t * 4, i);
+            sh.scale.setScalar(0.26 * sc);
+            sh.material.color.set(i % 2 === 0 ? rockColor : hiColor);
+            sh.material.opacity = 0.95;
+          }
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const sh = pool.shards[i];
+            const ang = (i / 6) * Math.PI * 2;
+            sh.visible = true;
+            sh.position.set(toX + Math.cos(ang) * 0.75 * sc, 0.2 + Math.sin(p * Math.PI) * 0.65 * sc, Math.sin(ang) * 0.75 * sc);
+            sh.rotation.set(0, ang, 0);
+            sh.scale.set(0.24 * sc, 0.75 * Math.sin(p * Math.PI) * sc, 0.24 * sc);
+            sh.material.color.set(i % 2 === 0 ? rockColor : hiColor);
+            sh.material.opacity = Math.max(0, 1 - p * 0.85);
+          }
+        }
+        return;
+      }
+
+      // Elemental energy orbs + concentric aura rings (psychic, fairy, aura, sludge, shadow, dark, dragon, steel, beam)
+      const paletteMap = {
+        sludge: ['#9333ea', '#c084fc'],
+        shadow: ['#4c1d95', '#a855f7'],
+        dark: ['#1e1b4b', '#7c3aed'],
+        psychic: ['#ec4899', '#f9a8d4'],
+        fairy: ['#f472b6', '#fef08a'],
+        aura: ['#0284c7', '#7dd3fc'],
+        dragon: ['#4338ca', '#818cf8'],
+        steel: ['#94a3b8', '#f8fafc'],
+        beam: ['#f59e0b', '#fef08a'],
+      };
+      const [cMain, cGlow] = paletteMap[vfxType] || ['#38bdf8', '#bae6fd'];
+
+      if (isProjPhase) {
+        const core = pool.orbs[0];
+        core.visible = true;
+        core.position.set(fromX + span * p, 1.0 + Math.sin(p * Math.PI) * 0.45, 0);
+        core.scale.setScalar((0.36 + Math.sin(t * 18) * 0.06) * sc);
+        core.material.color.set(cMain);
+        core.material.opacity = 0.96;
+
+        for (let i = 0; i < 2; i++) {
+          const ring = pool.rings[i];
+          ring.visible = true;
+          ring.position.copy(core.position);
+          ring.rotation.set(t * 6 + i, t * 5, i * 1.1);
+          ring.scale.setScalar((0.46 + i * 0.14) * sc);
+          ring.material.color.set(cGlow);
+          ring.material.opacity = 0.85;
+        }
+        for (let i = 1; i < 5; i++) {
+          const trail = pool.orbs[i];
+          const tp = Math.max(0, p - i * 0.07);
+          trail.visible = true;
+          trail.position.set(fromX + span * tp, 1.0 + Math.sin(tp * Math.PI) * 0.45, 0);
+          trail.scale.setScalar((0.26 - i * 0.045) * sc);
+          trail.material.color.set(cGlow);
+          trail.material.opacity = 0.65;
+        }
+      } else {
+        for (let i = 0; i < 3; i++) {
+          const ring = pool.rings[i];
+          ring.visible = true;
+          ring.position.set(toX, 1.0, 0);
+          ring.rotation.set(i * 0.6 + t * 3, t * 4, 0);
+          ring.scale.setScalar((0.35 + p * (0.65 + i * 0.25)) * sc);
+          ring.material.color.set(i % 2 === 0 ? cMain : cGlow);
+          ring.material.opacity = Math.max(0, 1 - p);
+        }
+      }
     }
 
     setBuddyFollower(record) {
@@ -711,6 +1054,7 @@
 
       const model = buildPokemon3D(record.species, record.isShiny, record.nature, record.isDark, {
         scaleContext: 'overworld',
+        isLight: Boolean(record.isLight),
       });
       holder.add(model);
 
@@ -721,6 +1065,10 @@
       const shinyUpdater = record.isShiny
         ? attachShinySparkleAura(model, { radiusScale: 0.95 * Math.pow(ovScale, 0.52) })
         : null;
+      const lightUpdater =
+        record.isLight && typeof attachLightHaloAura === 'function'
+          ? attachLightHaloAura(model, { scale: ovScale })
+          : null;
       const supremeUpdater = isSupremePokemon(record)
         ? attachSupremeLightningAura(model, { scale: ovScale })
         : null;
@@ -745,6 +1093,7 @@
         model,
         auraUpdater,
         shinyUpdater,
+        lightUpdater,
         supremeUpdater,
         heading: this.playerHeading,
         hopPhase: 0,
@@ -965,13 +1314,16 @@
       const species =
         (persistedData && persistedData.species) ||
         forcedSpecies ||
-        pickWeightedWildSpecies(POKEMON_SPECIES);
+        (typeof this.callbacks.onConsumeWildSpecies === 'function'
+          ? this.callbacks.onConsumeWildSpecies()
+          : pickWeightedWildSpecies(POKEMON_SPECIES));
       const isShiny = persistedData
         ? Boolean(persistedData.isShiny)
         : forcedSpecies
           ? false
           : Math.random() < 0.05;
       const isDark = persistedData ? Boolean(persistedData.isDark) : false;
+      const isLight = persistedData ? Boolean(persistedData.isLight) : false;
       const nature =
         (persistedData && persistedData.nature) || (forcedSpecies ? NATURES[0] : rollNature());
       const stars =
@@ -994,7 +1346,10 @@
       holder.add(makeBlobShadow(0.75 * ovScale));
 
       // Wild uncaught shiny Pokémon intentionally render as non-shiny on the overworld until caught/engaged
-      const model = buildPokemon3D(species, false, nature, isDark, { scaleContext: 'overworld' });
+      const model = buildPokemon3D(species, false, nature, isDark, {
+        scaleContext: 'overworld',
+        isLight,
+      });
       const shinyUpdater = null;
       holder.add(model);
 
@@ -1296,8 +1651,11 @@
     }
 
     enterRocketBattle(battleConfig) {
-      if (this.gameMode !== 'overworld') return;
-      this.removeRocketBalloon();
+      const mode = (battleConfig && battleConfig.mode) || 'rocket';
+      if (this.gameMode !== 'overworld' && mode !== 'elite4') return;
+      if (mode !== 'elite4') {
+        this.removeRocketBalloon();
+      }
       this.gameMode = 'battle';
       this.playerTargetPos = null;
       this.clearInputs();
@@ -1308,9 +1666,15 @@
       const typeColor = getTypeColor(enemyType);
       if (this.battleBgBalloon) {
         this.battleScene.remove(this.battleBgBalloon);
+        this.battleBgBalloon = null;
       }
-      this.battleBgBalloon = buildRocketBalloon3D(typeColor);
-      this.battleScene.add(this.battleBgBalloon);
+      if (mode !== 'elite4') {
+        this.battleBgBalloon = buildRocketBalloon3D(typeColor);
+        this.battleScene.add(this.battleBgBalloon);
+      }
+      if (this.battleArenaRing && this.battleArenaRing.material) {
+        this.battleArenaRing.material.color.set(mode === 'elite4' ? 0xfacc15 : 0xef4444);
+      }
 
       while (this.battlePlayerHolder.children.length > 0) {
         const ch = this.battlePlayerHolder.children[0];
@@ -1338,11 +1702,19 @@
         battleConfig.playerRecord.isShiny,
         battleConfig.playerRecord.nature,
         battleConfig.playerRecord.isDark,
-        { scaleContext: 'showcase', onGlbReady: onBattleModelReady }
+        {
+          scaleContext: 'showcase',
+          isLight: Boolean(battleConfig.playerRecord.isLight),
+          onGlbReady: onBattleModelReady,
+        }
       );
       const playerShinyUpdater = battleConfig.playerRecord.isShiny
         ? attachShinySparkleAura(pModel, { radiusScale: 0.95 * Math.pow(pScale, 0.55) })
         : null;
+      const playerLightUpdater =
+        battleConfig.playerRecord.isLight && typeof attachLightHaloAura === 'function'
+          ? attachLightHaloAura(pModel, { scale: pScale })
+          : null;
       const playerSupremeUpdater = isSupremePokemon(battleConfig.playerRecord)
         ? attachSupremeLightningAura(pModel, { scale: pScale })
         : null;
@@ -1350,35 +1722,66 @@
       this.battlePlayerHolder.rotation.set(0, 0, 0);
       this.battlePlayerHolder.add(pModel);
 
+      const enemyIsDark =
+        mode === 'rocket'
+          ? battleConfig.enemyCandidate.isDark !== false
+          : Boolean(battleConfig.enemyCandidate.isDark);
       const eModel = buildPokemon3D(
         battleConfig.enemyCandidate.species,
         battleConfig.enemyCandidate.isShiny,
         battleConfig.enemyCandidate.nature,
-        true,
-        { scaleContext: 'showcase', onGlbReady: onBattleModelReady }
+        enemyIsDark,
+        {
+          scaleContext: 'showcase',
+          isLight: Boolean(battleConfig.enemyCandidate.isLight),
+          onGlbReady: onBattleModelReady,
+        }
       );
       const enemyShinyUpdater = battleConfig.enemyCandidate.isShiny
         ? attachShinySparkleAura(eModel, { radiusScale: 0.95 * Math.pow(eScale, 0.55) })
         : null;
-      const enemySupremeUpdater = isSupremePokemon(Object.assign({ isDark: true }, battleConfig.enemyCandidate))
+      const enemyLightUpdater =
+        battleConfig.enemyCandidate.isLight && typeof attachLightHaloAura === 'function'
+          ? attachLightHaloAura(eModel, { scale: eScale })
+          : null;
+      const enemySupremeUpdater = isSupremePokemon(
+        Object.assign({}, battleConfig.enemyCandidate, { isDark: enemyIsDark })
+      )
         ? attachSupremeLightningAura(eModel, { scale: eScale })
         : null;
       eModel.rotation.y = -Math.PI * 0.45;
       this.battleEnemyHolder.rotation.set(0, 0, 0);
       this.battleEnemyHolder.add(eModel);
 
-      this.battleOrb.visible = false;
+      this.hideBattleVfxPool();
       this.battleBurst.material.opacity = 0;
 
+      const playerMove = selectBattleMovePure(
+        battleConfig.playerRecord.species,
+        battleConfig.enemyCandidate.species.types
+      );
+      const enemyMove = selectBattleMovePure(
+        battleConfig.enemyCandidate.species,
+        battleConfig.playerRecord.species.types
+      );
+
       this.battleCtrl = {
+        mode,
+        roundIndex: battleConfig.roundIndex || 0,
+        totalRounds: battleConfig.totalRounds || 1,
+        enemyIsDark,
         elapsed: 0,
-        duration: BATTLE_DURATION_SEC,
+        duration: battleConfig.duration || BATTLE_DURATION_SEC,
         playerRecord: battleConfig.playerRecord,
         enemyCandidate: battleConfig.enemyCandidate,
         outcome: battleConfig.outcome,
+        playerMove,
+        enemyMove,
         lastStepIdx: -1,
         playerShinyUpdater,
         enemyShinyUpdater,
+        playerLightUpdater,
+        enemyLightUpdater,
         playerSupremeUpdater,
         enemySupremeUpdater,
         pModel,
@@ -1389,7 +1792,9 @@
 
       SFX.tapPokemon();
       this.renderer.render(this.battleScene, this.battleCamera);
-      this.callbacks.onBattleStart?.(battleConfig);
+      this.callbacks.onBattleStart?.(
+        Object.assign({}, battleConfig, { mode, playerMove, enemyMove, enemyIsDark })
+      );
       this.callbacks.onModeChange('battle', null);
     }
 
@@ -1545,30 +1950,103 @@
       const h = Math.max(1, this.container.clientHeight || window.innerHeight);
       const aspect = Math.max(0.35, w / h);
       const sScale = getSpeciesShowcaseScale(species);
-      const extraDist = sScale > 1.35 ? Math.min(9.5, (sScale - 1.35) * 2.15) : 0;
-      const portraitExtra = aspect < 0.75 && sScale > 1.8 ? (sScale - 1.8) * 0.65 : 0;
-      const totalExtra = extraDist + portraitExtra;
 
-      const camZ = 9.5 + totalExtra;
-      const camY = 2.75 + totalExtra * 0.28;
-      const lookY = 1.82 + Math.min(1.65, totalExtra * 0.16);
+      let sizeX = 1.65 * sScale;
+      let sizeY = 1.65 * sScale;
+      let sizeZ = 1.45 * sScale;
+      let centerY = POKEMON_STAGE_VEC.y + sizeY * 0.5;
 
-      this.catchCamera.fov = aspect < 0.75 && sScale > 2.2 ? 49 : 44;
+      if (this.catchTargetHolder && this.catchActiveModel) {
+        const prevScale = this.catchTargetHolder.scale.x;
+        const prevY = this.catchTargetHolder.position.y;
+        this.catchTargetHolder.scale.setScalar(1);
+        this.catchTargetHolder.position.copy(POKEMON_STAGE_VEC);
+        this.catchTargetHolder.updateMatrixWorld(true);
+
+        const box = new THREE.Box3();
+        this.catchActiveModel.traverse((child) => {
+          if (!child.isMesh || child.visible === false || child.userData.ignoreBounds) return;
+          // Exclude decorative floating aura/sparkle rings when measuring physical Pokémon bounds
+          let cur = child.parent;
+          while (cur && cur !== this.catchActiveModel) {
+            if (
+              cur.name === 'shinySparkleAura' ||
+              cur.name === 'supremeLightningAura' ||
+              cur.name === 'lightHaloAura'
+            ) {
+              return;
+            }
+            cur = cur.parent;
+          }
+          box.expandByObject(child);
+        });
+
+        this.catchTargetHolder.scale.setScalar(prevScale);
+        this.catchTargetHolder.position.y = prevY;
+        this.catchTargetHolder.updateMatrixWorld(true);
+
+        if (!box.isEmpty() && Number.isFinite(box.min.y) && Number.isFinite(box.max.y)) {
+          const bSize = new THREE.Vector3();
+          const bCenter = new THREE.Vector3();
+          box.getSize(bSize);
+          box.getCenter(bCenter);
+          sizeX = Math.max(0.9, bSize.x);
+          sizeY = Math.max(0.9, bSize.y);
+          sizeZ = Math.max(0.9, bSize.z);
+          centerY = bCenter.y;
+        }
+      }
+
+      const fov = aspect < 0.75 ? 50 : 44;
+      const vTan = Math.tan((fov * Math.PI) / 360);
+      const hTan = vTan * aspect;
+      const usableHeightFrac = aspect < 0.75 ? 0.48 : 0.48;
+      const usableWidthFrac = aspect < 0.75 ? 0.80 : 0.78;
+
+      const reqDistV = (sizeY * 0.5) / (vTan * usableHeightFrac);
+      const reqDistH = (Math.max(sizeX, sizeZ * 0.75) * 0.5) / (hTan * usableWidthFrac);
+      const distFromFront = Math.max(9.4, reqDistV, reqDistH) + sizeZ * 0.42;
+      const camZ = POKEMON_STAGE_VEC.z + distFromFront;
+      const halfHAtTarget = distFromFront * vTan;
+      const centerBiasFrac = aspect < 0.75 ? 0.18 : 0.21;
+      const lookY = Math.max(1.15, centerY - halfHAtTarget * centerBiasFrac);
+
+      const isWideFlyer =
+        Boolean(species && (species.archetype === 'avian' || species.archetype === 'bird')) ||
+        sizeX > sizeY * 1.45;
+      const pitchSlope = isWideFlyer ? 0.40 : 0.13;
+      const camY = lookY + Math.max(0.85, distFromFront * pitchSlope);
+
+      this.catchCamera.fov = fov;
       this.catchCamera.aspect = aspect;
       this.catchCamera.position.set(0, camY, camZ);
-      this.catchCamera.lookAt(0, lookY, 0);
+      this.catchCamera.lookAt(0, lookY, POKEMON_STAGE_VEC.z);
       this.catchCamera.updateProjectionMatrix();
+
+      const camPos = this.catchCamera.position;
+      const lookTarget = new THREE.Vector3(0, lookY, POKEMON_STAGE_VEC.z);
+      const camForward = lookTarget.sub(camPos).normalize();
+      const camUp = new THREE.Vector3(0, -camForward.z, camForward.y).normalize();
+      const ballDist = Math.min(5.0, Math.max(4.35, distFromFront * 0.42));
+      const halfHAtBall = ballDist * vTan;
+      const ndcBallY = aspect < 0.75 ? -0.35 : -0.36;
 
       this.catchStageVec.set(POKEMON_STAGE_VEC.x, POKEMON_STAGE_VEC.y, POKEMON_STAGE_VEC.z);
       this.catchHitVec.set(
         POKEMON_HIT_COORDS.x,
-        Math.min(4.2, POKEMON_HIT_COORDS.y + Math.max(0, sScale - 1.2) * 0.48),
+        Math.min(5.4, Math.max(1.92, centerY)),
         POKEMON_HIT_COORDS.z
       );
-      this.catchBallRestVec.set(0, Math.max(BALL_REST_COORDS.y, camY - 1.01), camZ - 4.65);
+      this.catchBallRestVec
+        .copy(camPos)
+        .addScaledVector(camForward, ballDist)
+        .addScaledVector(camUp, ndcBallY * halfHAtBall);
 
       if (this.catchFlashSphere) {
         this.catchFlashSphere.position.copy(this.catchHitVec);
+      }
+      if (this.catchBallGroup && this.throwCtrl.phase === 'idle' && !this.throwCtrl.dragging) {
+        this.catchBallGroup.position.copy(this.catchBallRestVec);
       }
     }
 
@@ -1599,6 +2077,7 @@
         wildEntry.isDark,
         {
           scaleContext: 'showcase',
+          isLight: Boolean(wildEntry.isLight),
           onGlbReady: () => {
             if (this.gameMode === 'catch') {
               this.updateCatchFraming(wildEntry.species);
@@ -1615,9 +2094,6 @@
       this.catchTargetHolder.visible = true;
       this.catchTargetHolder.scale.setScalar(1);
 
-      this.updateCatchFraming(wildEntry.species);
-      this.catchTargetHolder.position.copy(this.catchStageVec);
-
       this.clearCatchSparkles();
       if (wildEntry.isShiny) {
         this.catchShinyUpdater = attachShinySparkleAura(model, {
@@ -1625,19 +2101,28 @@
         });
         SFX.shiny();
         this.callbacks.onToast(
-          `✨ A Shiny ${wildEntry.isDark ? 'Dark ' : ''}${wildEntry.species.name} appeared!`,
+          `✨ A Shiny ${wildEntry.isDark ? 'Dark ' : wildEntry.isLight ? 'Light ' : ''}${wildEntry.species.name} appeared!`,
           2400
         );
       } else if (wildEntry.isDark) {
         SFX.tapPokemon();
         this.callbacks.onToast(`Catch Dark ${wildEntry.species.name}!`, 2000);
+      } else if (wildEntry.isEliteFourReward) {
+        SFX.shiny();
+        this.callbacks.onToast(`🏆 Champion Reward: 4★ ${wildEntry.species.name}!`, 2600);
       } else {
         SFX.tapPokemon();
       }
 
+      if (wildEntry.isLight && typeof attachLightHaloAura === 'function') {
+        this.catchLightUpdater = attachLightHaloAura(model, { scale: showScale });
+      }
       if (isSupremePokemon(wildEntry)) {
         this.catchSupremeUpdater = attachSupremeLightningAura(model, { scale: showScale });
       }
+
+      this.updateCatchFraming(wildEntry.species);
+      this.catchTargetHolder.position.copy(this.catchStageVec);
 
       this.throwCtrl.dragging = false;
       this.throwCtrl.samples = [];
@@ -1650,8 +2135,10 @@
         species: wildEntry.species,
         isShiny: wildEntry.isShiny,
         isDark: Boolean(wildEntry.isDark),
+        isLight: Boolean(wildEntry.isLight),
         isBalloonReward: Boolean(wildEntry.isBalloonReward),
         isMegaEncounter: Boolean(wildEntry.isMegaEncounter),
+        isEliteFourReward: Boolean(wildEntry.isEliteFourReward),
         nature: wildEntry.nature,
         stars: wildEntry.stars,
         attemptsUsed: wildEntry.attemptsUsed,
@@ -1703,6 +2190,7 @@
 
     clearCatchSparkles() {
       this.catchShinyUpdater = null;
+      this.catchLightUpdater = null;
       this.catchSupremeUpdater = null;
       for (const p of this.berryPopParticles) this.catchScene.remove(p.mesh);
       this.berryPopParticles = [];
@@ -1753,10 +2241,12 @@
       if (!this.activeEncounter) return;
       const fledName = this.activeEncounter.species.name;
       const fledId = this.activeEncounter.id;
-      const isReward = Boolean(this.activeEncounter.isBalloonReward);
+      const isSpecialReward =
+        Boolean(this.activeEncounter.isBalloonReward) ||
+        Boolean(this.activeEncounter.isEliteFourReward);
       SFX.flee();
       this.callbacks.onToast(`💨 Oh no! ${this.activeEncounter.isDark ? 'Dark ' : ''}${fledName} ran away!`, 2300);
-      if (!isReward) {
+      if (!isSpecialReward) {
         this.removeWildPokemonById(fledId);
       }
       this.returnToOverworld();
@@ -2178,6 +2668,9 @@
         if (b.shinyUpdater) {
           b.shinyUpdater.update(nowSec);
         }
+        if (b.lightUpdater) {
+          b.lightUpdater.update(nowSec);
+        }
         if (b.supremeUpdater) {
           b.supremeUpdater.update(nowSec);
         }
@@ -2369,6 +2862,8 @@
       }
       if (b.playerShinyUpdater) b.playerShinyUpdater.update(t);
       if (b.enemyShinyUpdater) b.enemyShinyUpdater.update(t);
+      if (b.playerLightUpdater) b.playerLightUpdater.update(t);
+      if (b.enemyLightUpdater) b.enemyLightUpdater.update(t);
       if (b.playerSupremeUpdater) b.playerSupremeUpdater.update(t);
       if (b.enemySupremeUpdater) b.enemySupremeUpdater.update(t);
 
@@ -2377,18 +2872,22 @@
         this.battleBgBalloon.rotation.y = Math.sin(t * 0.7) * 0.15;
       }
 
-      // Dramatic 10-second battle choreography
-      const stepIdx = Math.floor(t / 2.0);
-      if (stepIdx !== b.lastStepIdx && stepIdx < 5) {
+      const cycleDur = b.duration >= 6 ? 2.0 : 1.05;
+      const stepIdx = Math.floor(t / cycleDur);
+      if (stepIdx !== b.lastStepIdx) {
         b.lastStepIdx = stepIdx;
         if (stepIdx % 2 === 0) SFX.throwBall();
         else SFX.bounce();
       }
 
-      const cycle = t % 2.0;
+      const cycle = t % cycleDur;
       const isPlayerAttacking = stepIdx % 2 === 0;
       const playerName = b.playerRecord.species.name;
-      const enemyName = `Dark ${b.enemyCandidate.species.name}`;
+      const enemyName = `${b.enemyIsDark ? 'Dark ' : ''}${b.enemyCandidate.species.name}`;
+      const activeMove = isPlayerAttacking ? b.playerMove : b.enemyMove;
+      const moveName = (activeMove && activeMove.name) || 'Attack';
+      const moveVfx = (activeMove && activeMove.vfx) || 'beam';
+      const moveEff = (activeMove && activeMove.effectiveness) || 1;
 
       let playerHp = 100;
       let enemyHp = 100;
@@ -2397,7 +2896,8 @@
       const offsetX = this.battleFighterOffsetX || 2.05;
       const pBaseScale = this.battlePlayerBaseScale || 1;
       const eBaseScale = this.battleEnemyBaseScale || 1;
-      const orbSpanX = offsetX * 0.82;
+      const spanX = offsetX * 0.85;
+      const vfxScale = Math.max(0.75, Math.min(1.45, offsetX / 1.9));
 
       if (p < 0.85) {
         const dmgProgress = p / 0.85;
@@ -2409,46 +2909,57 @@
           enemyHp = Math.round(100 - dmgProgress * 55);
         }
 
-        if (cycle < 1.1) {
-          this.battleOrb.visible = true;
-          const orbP = cycle / 1.1;
-          this.battleOrb.material.color.set(isPlayerAttacking ? '#38bdf8' : '#a855f7');
-          const fromX = isPlayerAttacking ? -orbSpanX : orbSpanX;
-          const toX = isPlayerAttacking ? offsetX * 0.9 : -offsetX * 0.9;
-          this.battleOrb.position.set(
-            fromX + (toX - fromX) * orbP,
-            1.0 + Math.sin(orbP * Math.PI) * 0.5,
-            0
-          );
+        const projEnd = cycleDur * 0.56;
+        const fromX = isPlayerAttacking ? -spanX : spanX;
+        const toX = isPlayerAttacking ? offsetX * 0.92 : -offsetX * 0.92;
+        let pLungeX = 0;
+        let eLungeX = 0;
+
+        if (cycle < projEnd) {
+          const orbP = cycle / projEnd;
+          this.renderSignatureMoveVfx(moveVfx, fromX, toX, orbP, 0, isPlayerAttacking, t, vfxScale);
           this.battleBurst.material.opacity = 0;
-          banner = isPlayerAttacking
-            ? `${playerName} launches an attack!`
-            : `${enemyName} strikes back!`;
+          const lunge = Math.sin(orbP * Math.PI) * 0.28;
+          if (isPlayerAttacking) pLungeX = lunge;
+          else eLungeX = -lunge;
+          banner = `${isPlayerAttacking ? playerName : enemyName} uses ${moveName}!`;
         } else {
-          this.battleOrb.visible = false;
-          const hitP = (cycle - 1.1) / 0.9;
+          const hitP = (cycle - projEnd) / (cycleDur - projEnd);
+          this.renderSignatureMoveVfx(moveVfx, fromX, toX, null, hitP, isPlayerAttacking, t, vfxScale);
           this.battleBurst.position.set(isPlayerAttacking ? offsetX : -offsetX, 1.0, 0);
-          this.battleBurst.material.opacity = Math.sin(hitP * Math.PI) * 0.7;
-          this.battleBurst.scale.setScalar((0.55 + hitP * 0.8) * Math.min(1, offsetX / 1.8));
-          banner = isPlayerAttacking ? `Direct hit on ${enemyName}!` : `${playerName} braces for impact!`;
+          this.battleBurst.material.color.set(getTypeColor(activeMove && activeMove.type));
+          this.battleBurst.material.opacity = Math.sin(hitP * Math.PI) * 0.55;
+          this.battleBurst.scale.setScalar((0.55 + hitP * 0.75) * Math.min(1.15, offsetX / 1.8));
+          const recoil = Math.sin(hitP * Math.PI * 3) * 0.14 * (1 - hitP);
+          if (isPlayerAttacking) eLungeX = recoil;
+          else pLungeX = recoil;
+          banner =
+            moveEff > 1
+              ? `${moveName} — It's super effective!`
+              : isPlayerAttacking
+                ? `${playerName}'s ${moveName} hits ${enemyName}!`
+                : `${enemyName}'s ${moveName} hits ${playerName}!`;
         }
 
-        this.battlePlayerHolder.position.y = Math.abs(Math.sin(t * 4.5)) * 0.14;
-        this.battleEnemyHolder.position.y = Math.abs(Math.sin(t * 4.5 + 1.2)) * 0.14;
+        this.battlePlayerHolder.position.set(-offsetX + pLungeX, Math.abs(Math.sin(t * 4.5)) * 0.14, 0.2);
+        this.battleEnemyHolder.position.set(offsetX + eLungeX, Math.abs(Math.sin(t * 4.5 + 1.2)) * 0.14, -0.2);
       } else {
-        this.battleOrb.visible = false;
+        this.hideBattleVfxPool();
+        this.battleBurst.material.opacity = 0;
         const finP = (p - 0.85) / 0.15;
         if (b.outcome.playerWon) {
           playerHp = 45;
           enemyHp = Math.max(0, Math.round(18 * (1 - finP)));
-          this.battlePlayerHolder.position.y = Math.abs(Math.sin(t * 9)) * 0.3;
+          this.battlePlayerHolder.position.set(-offsetX, Math.abs(Math.sin(t * 9)) * 0.3, 0.2);
+          this.battleEnemyHolder.position.set(offsetX, 0, -0.2);
           this.battleEnemyHolder.scale.setScalar(eBaseScale * Math.max(0.2, 1 - finP * 0.65));
           this.battleEnemyHolder.rotation.z = finP * 0.6;
           banner = `${playerName} defeated ${enemyName}!`;
         } else {
           playerHp = Math.max(0, Math.round(18 * (1 - finP)));
           enemyHp = 45;
-          this.battleEnemyHolder.position.y = Math.abs(Math.sin(t * 9)) * 0.3;
+          this.battleEnemyHolder.position.set(offsetX, Math.abs(Math.sin(t * 9)) * 0.3, -0.2);
+          this.battlePlayerHolder.position.set(-offsetX, 0, 0.2);
           this.battlePlayerHolder.scale.setScalar(pBaseScale * Math.max(0.2, 1 - finP * 0.65));
           this.battlePlayerHolder.rotation.z = -finP * 0.6;
           banner = `${enemyName} overwhelmed ${playerName}!`;
@@ -2466,7 +2977,30 @@
         const won = b.outcome.playerWon;
         const cand = b.enemyCandidate;
         const playerRec = b.playerRecord;
+        const mode = b.mode || 'rocket';
+        const roundIndex = b.roundIndex || 0;
+        const totalRounds = b.totalRounds || 1;
+        this.hideBattleVfxPool();
         this.battleCtrl = null;
+
+        if (mode === 'elite4') {
+          if (won) SFX.buddyCheer();
+          else SFX.flee();
+          if (typeof this.callbacks.onBattleComplete === 'function') {
+            this.callbacks.onBattleComplete({
+              won,
+              playerRecord: playerRec,
+              enemyCandidate: cand,
+              mode,
+              roundIndex,
+              totalRounds,
+            });
+          } else {
+            this.returnToOverworld();
+          }
+          return;
+        }
+
         if (won) {
           SFX.catchFanfare(cand.stars);
           this.callbacks.onBattleWin?.(playerRec);
@@ -2510,6 +3044,9 @@
       }
       if (this.catchShinyUpdater) {
         this.catchShinyUpdater.update(catchNowSec);
+      }
+      if (this.catchLightUpdater) {
+        this.catchLightUpdater.update(catchNowSec);
       }
       if (this.catchSupremeUpdater) {
         this.catchSupremeUpdater.update(catchNowSec);
@@ -2668,7 +3205,7 @@
           this.catchBallGroup.rotation.z = 0;
           if (this.throwCtrl.willCatch) {
             const caught = this.activeEncounter;
-            if (!caught.isBalloonReward) {
+            if (!caught.isBalloonReward && !caught.isEliteFourReward) {
               this.removeWildPokemonById(caught.id);
             }
             const record = {
@@ -2676,9 +3213,12 @@
               species: caught.species,
               isShiny: caught.isShiny,
               isDark: Boolean(caught.isDark),
+              isLight: Boolean(caught.isLight),
+              isChampion: false,
               nature: caught.nature,
               stars: caught.stars,
               level: 1,
+              caughtTs: Date.now(),
               caughtAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             };
             SFX.catchFanfare(record.stars);

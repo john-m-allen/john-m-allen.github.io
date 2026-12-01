@@ -297,10 +297,174 @@
     return Math.max(1, Math.min(MAX_POKEMON_LEVEL, Math.floor(level)));
   }
 
+  const POKEMON_TYPES = [
+    'normal',
+    'fire',
+    'water',
+    'electric',
+    'grass',
+    'ice',
+    'fighting',
+    'poison',
+    'ground',
+    'flying',
+    'psychic',
+    'bug',
+    'rock',
+    'ghost',
+    'dragon',
+    'dark',
+    'steel',
+    'fairy',
+  ];
+
+  const SHOP_CONFIG = {
+    incense: { key: 'incense', name: 'Typed Incense', cost: 25, charges: 10 },
+    bottleCap: { key: 'bottleCap', name: 'Bottle Cap', cost: 50 },
+    purificationOrb: { key: 'purificationOrb', name: 'Purification Orb', cost: 100 },
+    eliteFourPass: { key: 'eliteFourPass', name: 'Elite Four Pass', cost: 100 },
+  };
+
+  function createInitialShopState() {
+    return {
+      coins: 0,
+      bottleCaps: 0,
+      purificationOrbs: 0,
+      eliteFourPasses: 0,
+      activeIncense: null,
+    };
+  }
+
+  function normalizeShopState(raw) {
+    const base = createInitialShopState();
+    if (!raw || typeof raw !== 'object') return base;
+    base.coins = typeof raw.coins === 'number' && Number.isFinite(raw.coins) ? Math.max(0, Math.floor(raw.coins)) : 0;
+    base.bottleCaps = typeof raw.bottleCaps === 'number' && Number.isFinite(raw.bottleCaps) ? Math.max(0, Math.floor(raw.bottleCaps)) : 0;
+    base.purificationOrbs = typeof raw.purificationOrbs === 'number' && Number.isFinite(raw.purificationOrbs) ? Math.max(0, Math.floor(raw.purificationOrbs)) : 0;
+    base.eliteFourPasses = typeof raw.eliteFourPasses === 'number' && Number.isFinite(raw.eliteFourPasses) ? Math.max(0, Math.floor(raw.eliteFourPasses)) : 0;
+    if (
+      raw.activeIncense &&
+      typeof raw.activeIncense === 'object' &&
+      typeof raw.activeIncense.type === 'string' &&
+      POKEMON_TYPES.includes(raw.activeIncense.type.toLowerCase()) &&
+      typeof raw.activeIncense.remaining === 'number' &&
+      raw.activeIncense.remaining > 0
+    ) {
+      base.activeIncense = {
+        type: raw.activeIncense.type.toLowerCase(),
+        remaining: Math.floor(raw.activeIncense.remaining),
+      };
+    }
+    return base;
+  }
+
+  function buyShopItemPure(shopState, itemKey, incenseType) {
+    const state = normalizeShopState(shopState);
+    const cfg = SHOP_CONFIG[itemKey];
+    if (!cfg) {
+      return { ok: false, reason: 'unknown-item', shopState: state };
+    }
+    if (state.coins < cfg.cost) {
+      return { ok: false, reason: 'insufficient-coins', shopState: state };
+    }
+    if (itemKey === 'incense') {
+      const t = typeof incenseType === 'string' ? incenseType.trim().toLowerCase() : '';
+      if (!POKEMON_TYPES.includes(t)) {
+        return { ok: false, reason: 'invalid-type', shopState: state };
+      }
+      state.coins -= cfg.cost;
+      if (state.activeIncense && state.activeIncense.type === t) {
+        state.activeIncense = { type: t, remaining: state.activeIncense.remaining + cfg.charges };
+      } else {
+        state.activeIncense = { type: t, remaining: cfg.charges };
+      }
+      return { ok: true, itemKey, incenseType: t, shopState: state };
+    }
+    state.coins -= cfg.cost;
+    if (itemKey === 'bottleCap') state.bottleCaps += 1;
+    else if (itemKey === 'purificationOrb') state.purificationOrbs += 1;
+    else if (itemKey === 'eliteFourPass') state.eliteFourPasses += 1;
+    return { ok: true, itemKey, shopState: state };
+  }
+
+  function applyBottleCapPure(record, shopState) {
+    const shop = normalizeShopState(shopState);
+    if (!record || !record.species) {
+      return { ok: false, reason: 'invalid-record', record, shopState: shop };
+    }
+    if (shop.bottleCaps <= 0) {
+      return { ok: false, reason: 'no-bottle-caps', record, shopState: shop };
+    }
+    const curStars = typeof record.stars === 'number' ? Math.max(0, Math.min(4, Math.round(record.stars))) : 0;
+    if (curStars >= 4) {
+      return { ok: false, reason: 'already-max-stars', record, shopState: shop };
+    }
+    shop.bottleCaps -= 1;
+    const nextRecord = Object.assign({}, record, { stars: curStars + 1 });
+    return { ok: true, record: nextRecord, shopState: shop };
+  }
+
+  function purifyDarkPokemonPure(record, shopState) {
+    const shop = normalizeShopState(shopState);
+    if (!record || !record.species) {
+      return { ok: false, reason: 'invalid-record', record, shopState: shop };
+    }
+    if (shop.purificationOrbs <= 0) {
+      return { ok: false, reason: 'no-orbs', record, shopState: shop };
+    }
+    if (!record.isDark || record.isLight) {
+      return { ok: false, reason: 'not-dark', record, shopState: shop };
+    }
+    shop.purificationOrbs -= 1;
+    const nextRecord = Object.assign({}, record, { isDark: false, isLight: true });
+    return { ok: true, record: nextRecord, shopState: shop };
+  }
+
+  function pickWildSpeciesForType(speciesList, targetType, rng) {
+    const fn = rng || Math.random;
+    const list = Array.isArray(speciesList) ? speciesList : [];
+    const norm = typeof targetType === 'string' ? targetType.toLowerCase() : '';
+    const nonMegaTyped = list.filter(
+      (s) => s && !s.isMega && Array.isArray(s.types) && s.types.includes(norm)
+    );
+    const pool =
+      nonMegaTyped.length > 0
+        ? nonMegaTyped
+        : list.filter((s) => s && Array.isArray(s.types) && s.types.includes(norm));
+    if (pool.length === 0) return pickWeightedWildSpecies(list, fn);
+    let totalWeight = 0;
+    for (const s of pool) {
+      totalWeight += s.isOriginal50 ? 2.0 : 1.0;
+    }
+    let roll = fn() * totalWeight;
+    for (const s of pool) {
+      roll -= s.isOriginal50 ? 2.0 : 1.0;
+      if (roll <= 0) return s;
+    }
+    return pool[pool.length - 1];
+  }
+
+  function consumeIncenseSpawnPure(shopState, speciesList, rng) {
+    const fn = rng || Math.random;
+    const shop = normalizeShopState(shopState);
+    if (shop.activeIncense && shop.activeIncense.remaining > 0) {
+      const usedType = shop.activeIncense.type;
+      const species = pickWildSpeciesForType(speciesList, usedType, fn);
+      const nextRem = shop.activeIncense.remaining - 1;
+      shop.activeIncense = nextRem > 0 ? { type: usedType, remaining: nextRem } : null;
+      return { species, usedType, shopState: shop };
+    }
+    return {
+      species: pickWeightedWildSpecies(speciesList, fn),
+      usedType: null,
+      shopState: shop,
+    };
+  }
+
   function isSupremePokemon(record) {
     if (!record || !record.species) return false;
     return Boolean(
-      record.isDark &&
+      (record.isDark || record.isLight) &&
       record.species.isMega &&
       record.stars === 4 &&
       record.isShiny
@@ -376,7 +540,8 @@
 
   function getRocketBattleBonus(options) {
     const opts = options || {};
-    const darkBonus = opts.isDark ? 0.05 : 0;
+    const affinityBonus = opts.isDark || opts.isLight ? 0.05 : 0;
+    const darkBonus = affinityBonus;
     const rawStars = typeof opts.stars === 'number' ? Math.round(opts.stars) : 0;
     const starBonus =
       rawStars >= 4
@@ -394,8 +559,8 @@
         : 0;
     const levelBonus = rawLevel * 0.01;
     const megaBonus = opts.isMega ? 0.10 : 0;
-    const totalBonus = Math.round((darkBonus + starBonus + levelBonus + megaBonus) * 1000) / 1000;
-    return { darkBonus, starBonus, levelBonus, megaBonus, totalBonus };
+    const totalBonus = Math.round((affinityBonus + starBonus + levelBonus + megaBonus) * 1000) / 1000;
+    return { darkBonus, affinityBonus, starBonus, levelBonus, megaBonus, totalBonus };
   }
 
   function resolveRocketBattleOutcome(playerTypes, enemyTypes, rngOrOptions, maybeOptions) {
@@ -443,12 +608,28 @@
     };
   }
 
-  function advancePersistedWorldState(savedState, nowMs, speciesList, rng) {
+  function advancePersistedWorldState(savedState, nowMs, speciesList, rng, options) {
     const fn = rng || Math.random;
+    const opts = options || {};
     const list = Array.isArray(speciesList) ? speciesList : [];
     const safeSaved = savedState || {};
     const savedAt = typeof safeSaved.savedAt === 'number' && safeSaved.savedAt > 0 ? safeSaved.savedAt : nowMs;
     const elapsedSec = Math.max(0, (nowMs - savedAt) / 1000);
+    let workingIncense = opts.activeIncense
+      ? Object.assign({}, opts.activeIncense)
+      : safeSaved.activeIncense
+        ? Object.assign({}, safeSaved.activeIncense)
+        : null;
+
+    const pickNextWild = () => {
+      if (workingIncense && workingIncense.remaining > 0) {
+        const sp = pickWildSpeciesForType(list, workingIncense.type, fn);
+        workingIncense.remaining -= 1;
+        if (workingIncense.remaining <= 0) workingIncense = null;
+        return sp;
+      }
+      return pickWeightedWildSpecies(list, fn);
+    };
 
     const surviving = [];
     const rawSpawns = Array.isArray(safeSaved.wildSpawns) ? safeSaved.wildSpawns : [];
@@ -468,7 +649,7 @@
       // Extended absence (e.g. closed for hours or a day): fill park to full 10 wild spawns with staggered fresh timers
       let idxCounter = 0;
       while (surviving.length < MAX_WILD_ON_MAP) {
-        const species = pickWeightedWildSpecies(list, fn);
+        const species = pickNextWild();
         if (!species) break;
         const ageSec = (idxCounter * 7) % 60;
         surviving.push({
@@ -496,7 +677,7 @@
         while (surviving.length >= MAX_WILD_ON_MAP) {
           surviving.shift();
         }
-        const species = pickWeightedWildSpecies(list, fn);
+        const species = pickNextWild();
         if (!species) continue;
         const isShiny = fn() < 0.05;
         const nature = rollNature(fn);
@@ -581,6 +762,7 @@
       balloonTimer: nextBalloonTimer,
       balloonDue,
       elapsedSec,
+      nextActiveIncense: workingIncense,
     };
   }
 
@@ -951,7 +1133,7 @@
   }
 
   const EXCLUDED_GLB_CLIP_PATTERN =
-    /dizzy|impactrueno|appearloop|sleeploop|eye\d+|mouth\d+|stun|down\d+|_ko\b|damage|hate|faint|lose|die|death|dead|sleep/i;
+    /dizzy|impactrueno|appearloop|sleeploop|faiyaa_10\|bd_appear|eye\d+|mouth\d+|stun|down\d+|_ko\b|damage|hate|faint|lose|die|death|dead|sleep/i;
 
   function pickBestGlbAnimationClipName(clipNames) {
     if (!Array.isArray(clipNames) || clipNames.length === 0) return null;
@@ -1033,6 +1215,7 @@
     'latias',
     'manaphy',
     'darkrai',
+    'mega-darkrai',
     'solosis',
     'duosion',
     'reuniclus',
@@ -1053,24 +1236,503 @@
     'miraidon',
     'gholdengo',
     'gimmighoul',
+    'charizard',
+    'dragonite',
+    'salamence',
+    'aerodactyl',
+    'skarmory',
+    'mega-skarmory',
+    'gardevoir',
+    'mega-gardevoir',
+    'malamar',
+    'mega-malamar',
+  ]);
+  const QUADRUPED_IDS = new Set([
+    'arcanine',
+    'growlithe',
+    'ninetales',
+    'eevee',
+    'espeon',
+    'vaporeon',
+    'jolteon',
+    'umbreon',
+    'sylveon',
+    'absol',
+    'mega-absol',
+    'bulbasaur',
+    'ivysaur',
+    'venusaur',
+    'lapras',
+    'torracat',
+    'lycanroc',
+    'manectric',
+    'mega-manectric',
+    'donphan',
+    'farigiraf',
+    'ting-lu',
+    'chien-pao',
+    'wo-chien',
+    'mudkip',
+    'cyclizar',
+    'rattata',
+    'raticate',
+    'persian',
+    'paras',
+    'parasect',
+    'nidoran-f',
+    'fennekin',
+    'thievul',
+    'coalossal',
+    'great-tusk',
+    'koraidon',
+    'cyndaquil',
+    'metagross',
+    'silvally',
+    'araquanid',
+    'zygarde',
+    'corphish',
+    'lotad',
+    'mareanie',
+  ]);
+  const BLOB_IDS = new Set([
+    'ditto',
+    'jigglypuff',
+    'wigglytuff',
+    'clefairy',
+    'clefable',
+    'oddish',
+    'gloom',
+    'poliwag',
+    'pincurchin',
+    'nacli',
+    'naclstack',
+    'garganacl',
+    'applin',
+    'togepi',
+    'rowlet',
+    'metapod',
+    'kakuna',
+    'diglett',
+    'dugtrio',
+    'snorunt',
+    'wooper',
+    'eiscue',
+    'magikarp',
+    'arrokuda',
+    'overqwil',
+    'bellossom',
+    'vileplume',
+    'snorlax',
+    'tangrowth',
   ]);
 
   function classifyProceduralMotionStylePure(species) {
     if (!species || !species.id) return 'biped';
     const id = species.id;
     if (id === 'ekans' || id === 'arbok') return 'cobra';
-    if (id === 'caterpie' || id === 'weedle') return 'caterpillar';
+    if (id === 'caterpie' || id === 'weedle' || id === 'falinks') return 'caterpillar';
     if (SKYSERPENT_IDS.has(id)) return 'skyserpent';
-    if (species.archetype === 'bird' || species.archetype === 'fairy' || HOVER_FLYER_IDS.has(id)) {
+    if (
+      species.archetype === 'avian' ||
+      species.archetype === 'bird' ||
+      HOVER_FLYER_IDS.has(id)
+    ) {
       return 'flyer';
     }
-    if (species.archetype === 'quadruped') return 'quadruped';
-    if (species.archetype === 'blob') return 'blob';
+    if (species.archetype === 'quadruped' || QUADRUPED_IDS.has(id)) return 'quadruped';
+    if (species.archetype === 'blob' || BLOB_IDS.has(id)) return 'blob';
     return 'biped';
+  }
+
+  // Signature Moves & Type VFX Registry
+  const DEFAULT_MOVE_BY_TYPE = {
+    normal: { name: 'Hyper Beam', type: 'normal', vfx: 'beam' },
+    fire: { name: 'Flamethrower', type: 'fire', vfx: 'flamethrower' },
+    water: { name: 'Hydro Pump', type: 'water', vfx: 'hydropump' },
+    electric: { name: 'Thunderbolt', type: 'electric', vfx: 'thunderbolt' },
+    grass: { name: 'Vine Whip', type: 'grass', vfx: 'vinewhip' },
+    ice: { name: 'Blizzard', type: 'ice', vfx: 'blizzard' },
+    fighting: { name: 'Aura Sphere', type: 'fighting', vfx: 'aura' },
+    poison: { name: 'Sludge Bomb', type: 'poison', vfx: 'sludge' },
+    ground: { name: 'Earthquake', type: 'ground', vfx: 'earth' },
+    flying: { name: 'Wing Attack', type: 'flying', vfx: 'wingattack' },
+    psychic: { name: 'Psychic', type: 'psychic', vfx: 'psychic' },
+    bug: { name: 'X-Scissor', type: 'bug', vfx: 'slash' },
+    rock: { name: 'Stone Edge', type: 'rock', vfx: 'rock' },
+    ghost: { name: 'Shadow Ball', type: 'ghost', vfx: 'shadow' },
+    dragon: { name: 'Dragon Pulse', type: 'dragon', vfx: 'dragon' },
+    dark: { name: 'Dark Pulse', type: 'dark', vfx: 'dark' },
+    steel: { name: 'Flash Cannon', type: 'steel', vfx: 'steel' },
+    fairy: { name: 'Moonblast', type: 'fairy', vfx: 'fairy' },
+  };
+
+  const SIGNATURE_MOVES_BY_SPECIES = {
+    charizard: [
+      { name: 'Flamethrower', type: 'fire', vfx: 'flamethrower' },
+      { name: 'Wing Attack', type: 'flying', vfx: 'wingattack' },
+    ],
+    blastoise: [{ name: 'Hydro Pump', type: 'water', vfx: 'hydropump' }],
+    'mega-blastoise': [{ name: 'Hydro Cannon', type: 'water', vfx: 'hydropump' }],
+    venusaur: [
+      { name: 'Vine Whip', type: 'grass', vfx: 'vinewhip' },
+      { name: 'Sludge Bomb', type: 'poison', vfx: 'sludge' },
+    ],
+    articuno: [
+      { name: 'Blizzard', type: 'ice', vfx: 'blizzard' },
+      { name: 'Wing Attack', type: 'flying', vfx: 'wingattack' },
+    ],
+    zapdos: [
+      { name: 'Thunderbolt', type: 'electric', vfx: 'thunderbolt' },
+      { name: 'Drill Peck', type: 'flying', vfx: 'wingattack' },
+    ],
+    moltres: [
+      { name: 'Fire Blast', type: 'fire', vfx: 'flamethrower' },
+      { name: 'Sky Attack', type: 'flying', vfx: 'wingattack' },
+    ],
+    pikachu: [{ name: 'Thunderbolt', type: 'electric', vfx: 'thunderbolt' }],
+    raichu: [{ name: 'Volt Tackle', type: 'electric', vfx: 'thunderbolt' }],
+    'mega-raichu-x': [
+      { name: 'Thunder Punch', type: 'electric', vfx: 'thunderbolt' },
+      { name: 'Close Combat', type: 'fighting', vfx: 'aura' },
+    ],
+    'mega-raichu-y': [
+      { name: 'Thunderbolt', type: 'electric', vfx: 'thunderbolt' },
+      { name: 'Psychic', type: 'psychic', vfx: 'psychic' },
+    ],
+    squirtle: [{ name: 'Water Gun', type: 'water', vfx: 'hydropump' }],
+    wartortle: [{ name: 'Water Pulse', type: 'water', vfx: 'hydropump' }],
+    bulbasaur: [
+      { name: 'Vine Whip', type: 'grass', vfx: 'vinewhip' },
+      { name: 'Sludge Bomb', type: 'poison', vfx: 'sludge' },
+    ],
+    ivysaur: [
+      { name: 'Razor Leaf', type: 'grass', vfx: 'vinewhip' },
+      { name: 'Sludge Bomb', type: 'poison', vfx: 'sludge' },
+    ],
+    charmander: [{ name: 'Flamethrower', type: 'fire', vfx: 'flamethrower' }],
+    charmeleon: [{ name: 'Flame Burst', type: 'fire', vfx: 'flamethrower' }],
+    gengar: [
+      { name: 'Shadow Ball', type: 'ghost', vfx: 'shadow' },
+      { name: 'Sludge Bomb', type: 'poison', vfx: 'sludge' },
+    ],
+    mewtwo: [{ name: 'Psystrike', type: 'psychic', vfx: 'psychic' }],
+    mew: [{ name: 'Psychic', type: 'psychic', vfx: 'psychic' }],
+    rayquaza: [
+      { name: 'Outrage', type: 'dragon', vfx: 'dragon' },
+      { name: 'Dragon Ascent', type: 'flying', vfx: 'wingattack' },
+    ],
+    'mega-rayquaza': [
+      { name: 'Outrage', type: 'dragon', vfx: 'dragon' },
+      { name: 'Dragon Ascent', type: 'flying', vfx: 'wingattack' },
+    ],
+    gyarados: [
+      { name: 'Hydro Pump', type: 'water', vfx: 'hydropump' },
+      { name: 'Hurricane', type: 'flying', vfx: 'wingattack' },
+    ],
+    dragonite: [
+      { name: 'Dragon Claw', type: 'dragon', vfx: 'dragon' },
+      { name: 'Wing Attack', type: 'flying', vfx: 'wingattack' },
+    ],
+    lucario: [
+      { name: 'Aura Sphere', type: 'fighting', vfx: 'aura' },
+      { name: 'Flash Cannon', type: 'steel', vfx: 'steel' },
+    ],
+    'mega-lucario-z': [
+      { name: 'Aura Sphere', type: 'fighting', vfx: 'aura' },
+      { name: 'Meteor Mash', type: 'steel', vfx: 'steel' },
+    ],
+    greninja: [
+      { name: 'Water Shuriken', type: 'water', vfx: 'hydropump' },
+      { name: 'Dark Pulse', type: 'dark', vfx: 'dark' },
+    ],
+    'mega-greninja': [
+      { name: 'Water Shuriken', type: 'water', vfx: 'hydropump' },
+      { name: 'Night Slash', type: 'dark', vfx: 'dark' },
+    ],
+    arcanine: [{ name: 'Flare Blitz', type: 'fire', vfx: 'flamethrower' }],
+    snorlax: [{ name: 'Body Slam', type: 'normal', vfx: 'beam' }],
+    tyranitar: [
+      { name: 'Stone Edge', type: 'rock', vfx: 'rock' },
+      { name: 'Crunch', type: 'dark', vfx: 'dark' },
+    ],
+    metagross: [
+      { name: 'Meteor Mash', type: 'steel', vfx: 'steel' },
+      { name: 'Zen Headbutt', type: 'psychic', vfx: 'psychic' },
+    ],
+    salamence: [
+      { name: 'Draco Meteor', type: 'dragon', vfx: 'dragon' },
+      { name: 'Fly', type: 'flying', vfx: 'wingattack' },
+    ],
+    garchomp: [
+      { name: 'Dragon Claw', type: 'dragon', vfx: 'dragon' },
+      { name: 'Earthquake', type: 'ground', vfx: 'earth' },
+    ],
+    'mega-garchomp-z': [
+      { name: 'Draco Meteor', type: 'dragon', vfx: 'dragon' },
+      { name: 'Earth Power', type: 'ground', vfx: 'earth' },
+    ],
+    gardevoir: [
+      { name: 'Psychic', type: 'psychic', vfx: 'psychic' },
+      { name: 'Moonblast', type: 'fairy', vfx: 'fairy' },
+    ],
+    'mega-gardevoir': [
+      { name: 'Psychic', type: 'psychic', vfx: 'psychic' },
+      { name: 'Moonblast', type: 'fairy', vfx: 'fairy' },
+    ],
+    scizor: [
+      { name: 'X-Scissor', type: 'bug', vfx: 'slash' },
+      { name: 'Bullet Punch', type: 'steel', vfx: 'steel' },
+    ],
+    'mega-scizor': [
+      { name: 'X-Scissor', type: 'bug', vfx: 'slash' },
+      { name: 'Bullet Punch', type: 'steel', vfx: 'steel' },
+    ],
+    lugia: [
+      { name: 'Psychic', type: 'psychic', vfx: 'psychic' },
+      { name: 'Aeroblast', type: 'flying', vfx: 'wingattack' },
+    ],
+    'ho-oh': [
+      { name: 'Sacred Fire', type: 'fire', vfx: 'flamethrower' },
+      { name: 'Brave Bird', type: 'flying', vfx: 'wingattack' },
+    ],
+    blaziken: [
+      { name: 'Blaze Kick', type: 'fire', vfx: 'flamethrower' },
+      { name: 'Sky Uppercut', type: 'fighting', vfx: 'aura' },
+    ],
+    'mega-blaziken': [
+      { name: 'Blaze Kick', type: 'fire', vfx: 'flamethrower' },
+      { name: 'Close Combat', type: 'fighting', vfx: 'aura' },
+    ],
+    swampert: [
+      { name: 'Muddy Water', type: 'water', vfx: 'hydropump' },
+      { name: 'Earthquake', type: 'ground', vfx: 'earth' },
+    ],
+    'mega-swampert': [
+      { name: 'Hydro Pump', type: 'water', vfx: 'hydropump' },
+      { name: 'Earthquake', type: 'ground', vfx: 'earth' },
+    ],
+    ceruledge: [
+      { name: 'Bitter Blade', type: 'fire', vfx: 'flamethrower' },
+      { name: 'Shadow Claw', type: 'ghost', vfx: 'shadow' },
+    ],
+    tinkaton: [
+      { name: 'Play Rough', type: 'fairy', vfx: 'fairy' },
+      { name: 'Gigaton Hammer', type: 'steel', vfx: 'steel' },
+    ],
+    darkrai: [{ name: 'Dark Void', type: 'dark', vfx: 'dark' }],
+    'mega-darkrai': [{ name: 'Dark Void', type: 'dark', vfx: 'dark' }],
+    zeraora: [{ name: 'Plasma Fists', type: 'electric', vfx: 'thunderbolt' }],
+    'mega-zeraora': [{ name: 'Plasma Fists', type: 'electric', vfx: 'thunderbolt' }],
+    marshadow: [
+      { name: 'Close Combat', type: 'fighting', vfx: 'aura' },
+      { name: 'Spectral Thief', type: 'ghost', vfx: 'shadow' },
+    ],
+    'mega-marshadow': [
+      { name: 'Close Combat', type: 'fighting', vfx: 'aura' },
+      { name: 'Spectral Thief', type: 'ghost', vfx: 'shadow' },
+    ],
+    koraidon: [
+      { name: 'Collision Course', type: 'fighting', vfx: 'aura' },
+      { name: 'Outrage', type: 'dragon', vfx: 'dragon' },
+    ],
+    miraidon: [
+      { name: 'Electro Drift', type: 'electric', vfx: 'thunderbolt' },
+      { name: 'Dragon Pulse', type: 'dragon', vfx: 'dragon' },
+    ],
+    lapras: [
+      { name: 'Surf', type: 'water', vfx: 'hydropump' },
+      { name: 'Ice Beam', type: 'ice', vfx: 'blizzard' },
+    ],
+    machamp: [{ name: 'Dynamic Punch', type: 'fighting', vfx: 'aura' }],
+    alakazam: [{ name: 'Psychic', type: 'psychic', vfx: 'psychic' }],
+    absol: [{ name: 'Night Slash', type: 'dark', vfx: 'dark' }],
+    'mega-absol': [{ name: 'Night Slash', type: 'dark', vfx: 'dark' }],
+    eevee: [{ name: 'Swift', type: 'normal', vfx: 'beam' }],
+    espeon: [{ name: 'Psychic', type: 'psychic', vfx: 'psychic' }],
+    umbreon: [{ name: 'Dark Pulse', type: 'dark', vfx: 'dark' }],
+    sylveon: [{ name: 'Moonblast', type: 'fairy', vfx: 'fairy' }],
+    jolteon: [{ name: 'Thunderbolt', type: 'electric', vfx: 'thunderbolt' }],
+    vaporeon: [{ name: 'Hydro Pump', type: 'water', vfx: 'hydropump' }],
+    mimikyu: [
+      { name: 'Shadow Claw', type: 'ghost', vfx: 'shadow' },
+      { name: 'Play Rough', type: 'fairy', vfx: 'fairy' },
+    ],
+    delphox: [
+      { name: 'Mystical Fire', type: 'fire', vfx: 'flamethrower' },
+      { name: 'Psychic', type: 'psychic', vfx: 'psychic' },
+    ],
+    'mega-delphox': [
+      { name: 'Mystical Fire', type: 'fire', vfx: 'flamethrower' },
+      { name: 'Psyshock', type: 'psychic', vfx: 'psychic' },
+    ],
+    gholdengo: [
+      { name: 'Make It Rain', type: 'steel', vfx: 'steel' },
+      { name: 'Shadow Ball', type: 'ghost', vfx: 'shadow' },
+    ],
+    kingambit: [
+      { name: 'Kowtow Cleave', type: 'dark', vfx: 'dark' },
+      { name: 'Iron Head', type: 'steel', vfx: 'steel' },
+    ],
+  };
+
+  function getPokemonMovesPure(species) {
+    const id = species && species.id ? species.id : '';
+    const types = species && Array.isArray(species.types) && species.types.length > 0 ? species.types : ['normal'];
+    const custom = SIGNATURE_MOVES_BY_SPECIES[id];
+    if (Array.isArray(custom) && custom.length > 0) {
+      const primary = Object.assign({}, custom[0]);
+      let secondary = custom[1] ? Object.assign({}, custom[1]) : null;
+      if (!secondary && types.length > 1 && types[1] && types[1] !== primary.type) {
+        const fb2 = DEFAULT_MOVE_BY_TYPE[types[1]] || DEFAULT_MOVE_BY_TYPE.normal;
+        secondary = Object.assign({}, fb2);
+      }
+      return { primary, secondary };
+    }
+    const primaryType = types[0] || 'normal';
+    const pDef = DEFAULT_MOVE_BY_TYPE[primaryType] || DEFAULT_MOVE_BY_TYPE.normal;
+    const primary = Object.assign({}, pDef);
+    let secondary = null;
+    if (types.length > 1 && types[1] && types[1] !== primaryType) {
+      const sDef = DEFAULT_MOVE_BY_TYPE[types[1]] || DEFAULT_MOVE_BY_TYPE.normal;
+      secondary = Object.assign({}, sDef);
+    }
+    return { primary, secondary };
+  }
+
+  function selectBattleMovePure(attackerSpecies, defenderTypes) {
+    const moves = getPokemonMovesPure(attackerSpecies);
+    const eff1 = computeTypeEffectiveness([moves.primary.type], defenderTypes);
+    if (moves.secondary) {
+      const eff2 = computeTypeEffectiveness([moves.secondary.type], defenderTypes);
+      // Secondary move is used ONLY if it has type advantage (>1) and the primary move does NOT (<=1)
+      if (eff2 > 1 && eff1 <= 1) {
+        return Object.assign({}, moves.secondary, { isSecondary: true, effectiveness: eff2 });
+      }
+    }
+    return Object.assign({}, moves.primary, { isSecondary: false, effectiveness: eff1 });
+  }
+
+  function recommendRocketCounterPure(collection, balloonTypes) {
+    if (!Array.isArray(collection) || collection.length === 0) return null;
+    const enemyTypes =
+      Array.isArray(balloonTypes) && balloonTypes.length > 0 ? balloonTypes : ['normal'];
+
+    let best = null;
+    for (const rec of collection) {
+      if (!rec || !rec.species) continue;
+      const lv = normalizePokemonLevel(rec.level);
+      const outcome = resolveRocketBattleOutcome(rec.species.types, enemyTypes, {
+        isDark: Boolean(rec.isDark),
+        isLight: Boolean(rec.isLight),
+        stars: rec.stars,
+        level: lv,
+        isMega: Boolean(rec.species.isMega),
+      });
+      const candidate = {
+        record: rec,
+        winChance: outcome.winChance,
+        reason: outcome.reason,
+        notMaxLevel: lv < MAX_POKEMON_LEVEL ? 1 : 0,
+        hasMega: Array.isArray(rec.species.megaIds) && rec.species.megaIds.length > 0 ? 1 : 0,
+        hasNormalEvo: Array.isArray(rec.species.evolvesTo) && rec.species.evolvesTo.length > 0 ? 1 : 0,
+        stars: typeof rec.stars === 'number' ? rec.stars : 0,
+        level: lv,
+      };
+      if (!best) {
+        best = candidate;
+        continue;
+      }
+      const winDiff = candidate.winChance - best.winChance;
+      if (winDiff > 1e-6) {
+        best = candidate;
+      } else if (Math.abs(winDiff) <= 1e-6) {
+        if (candidate.notMaxLevel !== best.notMaxLevel) {
+          if (candidate.notMaxLevel > best.notMaxLevel) best = candidate;
+        } else if (candidate.hasMega !== best.hasMega) {
+          if (candidate.hasMega > best.hasMega) best = candidate;
+        } else if (candidate.hasNormalEvo !== best.hasNormalEvo) {
+          if (candidate.hasNormalEvo > best.hasNormalEvo) best = candidate;
+        } else if (candidate.stars !== best.stars) {
+          if (candidate.stars > best.stars) best = candidate;
+        } else if (candidate.level < best.level) {
+          best = candidate;
+        }
+      }
+    }
+    return best;
+  }
+
+  function rollEliteFourRewardEncounterPure(speciesList, rng) {
+    const fn = rng || Math.random;
+    const list = Array.isArray(speciesList) ? speciesList : [];
+    const megaPool = list.filter((s) => s && s.isMega);
+    const wantMega = megaPool.length > 0 && fn() < 0.1;
+    const species = wantMega
+      ? megaPool[Math.min(megaPool.length - 1, Math.floor(fn() * megaPool.length))]
+      : pickWeightedWildSpecies(list, fn);
+    const isShiny = fn() < 0.1;
+    return {
+      species,
+      isShiny,
+      isDark: false,
+      isLight: false,
+      stars: 4,
+      nature: rollNature(fn),
+      maxAttempts: 6,
+      attemptsUsed: 0,
+      isEliteFourReward: true,
+    };
+  }
+
+  function filterAndSortBoxCollectionPure(collection, opts) {
+    const list = Array.isArray(collection) ? collection : [];
+    const options = opts || {};
+    const filter = options.filter || 'all';
+    const q = typeof options.searchQuery === 'string' ? options.searchQuery.trim().toLowerCase() : '';
+    const sortBy = options.sortBy || 'caught-desc';
+
+    const indexed = list
+      .map((rec, idx) => ({ rec, idx }))
+      .filter(({ rec }) => {
+        if (!rec || !rec.species) return false;
+        if (filter === '4star' && rec.stars !== 4) return false;
+        if (filter === 'shiny' && !rec.isShiny) return false;
+        if (filter === 'dark' && !rec.isDark) return false;
+        if (filter === 'light' && !rec.isLight) return false;
+        if (filter === 'mega' && !rec.species.isMega) return false;
+        if (filter === 'supreme' && !isSupremePokemon(rec)) return false;
+        if (filter === 'champion' && !rec.isChampion) return false;
+        if (q && !(rec.species.name || '').toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+    indexed.sort((a, b) => {
+      if (sortBy === 'name-asc') {
+        const cmp = (a.rec.species.name || '').localeCompare(b.rec.species.name || '');
+        return cmp !== 0 ? cmp : a.idx - b.idx;
+      }
+      if (sortBy === 'name-desc') {
+        const cmp = (b.rec.species.name || '').localeCompare(a.rec.species.name || '');
+        return cmp !== 0 ? cmp : a.idx - b.idx;
+      }
+      const tsA = typeof a.rec.caughtTs === 'number' ? a.rec.caughtTs : null;
+      const tsB = typeof b.rec.caughtTs === 'number' ? b.rec.caughtTs : null;
+      if (sortBy === 'caught-asc') {
+        if (tsA !== null && tsB !== null && tsA !== tsB) return tsA - tsB;
+        return b.idx - a.idx;
+      }
+      // caught-desc
+      if (tsA !== null && tsB !== null && tsA !== tsB) return tsB - tsA;
+      return a.idx - b.idx;
+    });
+
+    return indexed.map((item) => item.rec);
   }
 
   const api = {
     NATURES,
+    POKEMON_TYPES,
+    SHOP_CONFIG,
     BALL_CONFIG,
     BALL_ORDER,
     BERRY_CONFIG,
@@ -1095,6 +1757,13 @@
     SPECIES_DEX_MAP,
     SHINY_GLB_DEX_SET,
     MEGA_GLB_MAP,
+    createInitialShopState,
+    normalizeShopState,
+    buyShopItemPure,
+    applyBottleCapPure,
+    purifyDarkPokemonPure,
+    pickWildSpeciesForType,
+    consumeIncenseSpawnPure,
     rollNature,
     rollStarRating,
     formatStars,
@@ -1136,6 +1805,13 @@
     pickBestGlbAnimationClipName,
     clipNeedsPingPongLoopPure,
     classifyProceduralMotionStylePure,
+    DEFAULT_MOVE_BY_TYPE,
+    SIGNATURE_MOVES_BY_SPECIES,
+    getPokemonMovesPure,
+    selectBattleMovePure,
+    recommendRocketCounterPure,
+    rollEliteFourRewardEncounterPure,
+    filterAndSortBoxCollectionPure,
   };
 
   root.ParkRules = api;

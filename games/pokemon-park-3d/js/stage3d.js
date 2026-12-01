@@ -5,6 +5,7 @@
 
   const {
     attachEdgeOnlyFourStarAura,
+    attachLightHaloAura,
     attachShinySparkleAura,
     attachSupremeLightningAura,
     buildPokemon3D,
@@ -28,6 +29,8 @@
       this.auraUpdater = null;
       this.shinyUpdater = null;
       this.supremeUpdater = null;
+      this.lightUpdater = null;
+      this.evolutionSpin = false;
       this.activeModel = null;
       this.activeSpecies = null;
       this.lastTickMs = performance.now();
@@ -139,16 +142,20 @@
           box.getSize(size);
           box.getCenter(center);
           const horiz = Math.max(size.x, size.z);
-          fitExtent = Math.max(2.6, size.y * 1.25, horiz * 1.15);
+          fitExtent = Math.max(2.6, size.y * 1.25, horiz * 1.26);
           centerY = Math.max(0.55, center.y);
         }
       }
 
-      const camZ = Math.max(3.85, fitExtent * 1.44);
-      const camY = centerY + Math.max(0.38, camZ * 0.14);
+      const camZ = Math.max(3.85, fitExtent * 1.5);
+      const camY = centerY + Math.max(0.45, camZ * 0.16);
       this.camera.position.set(0, camY, camZ);
       this.camera.lookAt(0, centerY * 0.92, 0);
       this.camera.updateProjectionMatrix();
+    }
+
+    setEvolutionSpin(active) {
+      this.evolutionSpin = Boolean(active);
     }
 
     setRecord(record) {
@@ -163,6 +170,7 @@
       this.auraUpdater = null;
       this.shinyUpdater = null;
       this.supremeUpdater = null;
+      this.lightUpdater = null;
       this.activeSpecies = record ? record.species : null;
       this.userYaw = 0.22;
 
@@ -170,6 +178,7 @@
       const showcaseScale = getSpeciesShowcaseScale(record.species);
       const model = buildPokemon3D(record.species, record.isShiny, record.nature, record.isDark, {
         scaleContext: 'showcase',
+        isLight: Boolean(record.isLight),
         onGlbReady: () => {
           this.updateShowcaseFraming(record.species);
           this.renderOnce();
@@ -182,6 +191,9 @@
         this.shinyUpdater = attachShinySparkleAura(model, {
           radiusScale: 0.96 * Math.pow(showcaseScale, 0.58),
         });
+      }
+      if (record.isLight && typeof attachLightHaloAura === 'function') {
+        this.lightUpdater = attachLightHaloAura(model, { scale: showcaseScale });
       }
       if (shouldShowFourStarAura(record.stars, 'box')) {
         this.auraUpdater = attachEdgeOnlyFourStarAura(
@@ -229,7 +241,12 @@
           this.camera.aspect = w / h;
           this.camera.updateProjectionMatrix();
         }
-        if (!this.dragging) this.userYaw += this.isSoftware ? 0.03 : 0.012;
+        if (!this.dragging) {
+          const spinStep = this.evolutionSpin
+            ? (this.isSoftware ? 0.34 : 0.14)
+            : (this.isSoftware ? 0.03 : 0.012);
+          this.userYaw += spinStep;
+        }
         this.holder.rotation.y = this.userYaw;
         const nowSec = nowMs * 0.001;
         if (this.activeModel) {
@@ -249,6 +266,9 @@
         }
         if (this.shinyUpdater) {
           this.shinyUpdater.update(nowSec);
+        }
+        if (this.lightUpdater) {
+          this.lightUpdater.update(nowSec);
         }
         if (this.supremeUpdater) {
           this.supremeUpdater.update(nowSec);

@@ -2,7 +2,7 @@
 (function (root) {
   function recoverFromStaleCache(reason) {
     try {
-      const flag = 'pokepark_sw_recovery_v15';
+      const flag = 'pokepark_sw_recovery_v16';
       if (!sessionStorage.getItem(flag)) {
         sessionStorage.setItem(flag, '1');
         const tasks = [];
@@ -62,6 +62,8 @@
     typeof rules.advancePersistedWorldState !== 'function' ||
     typeof rules.getTypeAdvantageSummary !== 'function' ||
     typeof rules.computeBattleFramingPure !== 'function' ||
+    typeof rules.consumeIncenseSpawnPure !== 'function' ||
+    typeof rules.buyShopItemPure !== 'function' ||
     !root.ParkSFX ||
     !root.PokemonFeatures ||
     !root.PokemonBuilder ||
@@ -81,10 +83,17 @@
     MAX_POKEMON_LEVEL,
     MAX_WILD_ON_MAP,
     NATURES,
+    POKEMON_TYPES,
+    SHOP_CONFIG,
+    applyBottleCapPure,
+    buyShopItemPure,
     computeEffectiveCatchRate,
+    consumeIncenseSpawnPure,
     createInitialBallState,
     createInitialBerryState,
+    createInitialShopState,
     darkenHexColor,
+    filterAndSortBoxCollectionPure,
     formatCountdown,
     formatEvolutionConfirmText,
     formatLevelUpPrompt,
@@ -97,10 +106,14 @@
     getTypeColor,
     isSupremePokemon,
     normalizePokemonLevel,
+    normalizeShopState,
     pickWeightedWildSpecies,
+    purifyDarkPokemonPure,
+    recommendRocketCounterPure,
     resolveActiveBallSelection,
     resolvePwaInstallUiState,
     resolveRocketBattleOutcome,
+    rollEliteFourRewardEncounterPure,
     rollNature,
     rollStarRating,
     tickBallRespawnsPure,
@@ -116,6 +129,7 @@
   const BERRY_STORAGE_KEY = 'pokemon_park_3d_berries_v1';
   const WORLD_STORAGE_KEY = 'pokemon_park_3d_world_v1';
   const BUDDY_STORAGE_KEY = 'pokemon_park_3d_buddy_v1';
+  const SHOP_STORAGE_KEY = 'pokemon_park_3d_shop_v1';
 
   // Crisp inline SVG Icons
   const ICONS = {
@@ -217,10 +231,13 @@
           uid: item.uid || `caught_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           species,
           isShiny: Boolean(item.isShiny),
-          isDark: Boolean(item.isDark),
+          isDark: Boolean(item.isDark) && !item.isLight,
+          isLight: Boolean(item.isLight),
+          isChampion: Boolean(item.isChampion),
           nature,
           stars: typeof item.stars === 'number' ? Math.max(0, Math.min(4, item.stars)) : 1,
           level: normalizePokemonLevel(item.level),
+          caughtTs: typeof item.caughtTs === 'number' ? item.caughtTs : null,
           caughtAt: item.caughtAt || 'Earlier',
         });
       }
@@ -236,10 +253,13 @@
         uid: c.uid,
         speciesId: c.species.id,
         isShiny: c.isShiny,
-        isDark: Boolean(c.isDark),
+        isDark: Boolean(c.isDark) && !c.isLight,
+        isLight: Boolean(c.isLight),
+        isChampion: Boolean(c.isChampion),
         natureName: c.nature.name,
         stars: c.stars,
         level: normalizePokemonLevel(c.level),
+        caughtTs: typeof c.caughtTs === 'number' ? c.caughtTs : null,
         caughtAt: c.caughtAt,
       }));
       localStorage.setItem(BOX_STORAGE_KEY, JSON.stringify(payload));
@@ -359,6 +379,24 @@
     }
   }
 
+  function loadInitialShopState() {
+    try {
+      const raw = localStorage.getItem(SHOP_STORAGE_KEY);
+      if (!raw) return createInitialShopState();
+      return normalizeShopState(JSON.parse(raw));
+    } catch {
+      return createInitialShopState();
+    }
+  }
+
+  function saveShopState(shopState) {
+    try {
+      localStorage.setItem(SHOP_STORAGE_KEY, JSON.stringify(normalizeShopState(shopState)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
   function initApp() {
     const collection = loadInitialCollection();
     const initialWorldState = loadInitialWorldState();
@@ -367,6 +405,7 @@
       buddyUid: loadInitialBuddyUid(collection),
       ballState: loadInitialBallState(),
       berryState: loadInitialBerryState(),
+      shopState: loadInitialShopState(),
       gameMode: 'overworld',
       encounter: null,
       balloonVisible: false,
@@ -386,7 +425,15 @@
       pendingEvolution: null,
       boxOpen: false,
       boxFilter: 'all',
+      boxSearch: '',
+      boxSort: 'caught-desc',
       boxSelectedUid: null,
+      shopOpen: false,
+      selectedIncenseType: 'fire',
+      elite4Open: false,
+      elite4TeamUids: [],
+      elite4Run: null,
+      elite4Result: null,
     };
 
     const el = {
@@ -398,9 +445,13 @@
       nextSpawn: document.getElementById('next-spawn'),
       balloonCountdown: document.getElementById('balloon-countdown'),
       mapBerryCount: document.getElementById('map-berry-count'),
+      hudCoins: document.getElementById('hud-coins'),
+      hudIncense: document.getElementById('hud-incense'),
       btnInstallApp: document.getElementById('btn-install-app'),
       btnInstallLabel: document.getElementById('btn-install-label'),
       btnSound: document.getElementById('btn-sound'),
+      btnOpenElite4: document.getElementById('btn-open-elite4'),
+      btnOpenShop: document.getElementById('btn-open-shop'),
       btnOpenBox: document.getElementById('btn-open-box'),
       boxBtnSub: document.getElementById('box-btn-sub'),
       btnBalloonAlert: document.getElementById('btn-balloon-alert'),
@@ -411,6 +462,7 @@
       btnIosInstallClose: document.getElementById('btn-ios-install-close'),
 
       battleOverlay: document.getElementById('battle-overlay'),
+      battleKicker: document.getElementById('battle-kicker'),
       battlePlayerName: document.getElementById('battle-player-name'),
       battlePlayerTypes: document.getElementById('battle-player-types'),
       battlePlayerHp: document.getElementById('battle-player-hp'),
@@ -426,6 +478,7 @@
       encounterName: document.getElementById('encounter-name'),
       encounterMega: document.getElementById('encounter-mega'),
       encounterDark: document.getElementById('encounter-dark'),
+      encounterLight: document.getElementById('encounter-light'),
       encounterShiny: document.getElementById('encounter-shiny'),
       encounterSupreme: document.getElementById('encounter-supreme'),
       encounterSub: document.getElementById('encounter-sub'),
@@ -459,14 +512,24 @@
       showcaseLevel: document.getElementById('showcase-level'),
       showcaseMega: document.getElementById('showcase-mega'),
       showcaseDark: document.getElementById('showcase-dark'),
+      showcaseLight: document.getElementById('showcase-light'),
       showcaseShiny: document.getElementById('showcase-shiny'),
       showcaseSupreme: document.getElementById('showcase-supreme'),
+      showcaseChampion: document.getElementById('showcase-champion'),
       showcaseTypes: document.getElementById('showcase-types'),
       showcaseStars: document.getElementById('showcase-stars'),
       showcaseDetail: document.getElementById('showcase-detail'),
       showcaseBattleInfo: document.getElementById('showcase-battle-info'),
       btnShowcaseFollow: document.getElementById('btn-showcase-follow'),
       showcaseEvolveActions: document.getElementById('showcase-evolve-actions'),
+      showcaseItemActions: document.getElementById('showcase-item-actions'),
+      btnUseBottlecap: document.getElementById('btn-use-bottlecap'),
+      btnUsePurify: document.getElementById('btn-use-purify'),
+      boxRecommendedBanner: document.getElementById('box-recommended-banner'),
+      boxRecommendedLabel: document.getElementById('box-recommended-label'),
+      btnBoxRecommendedFollow: document.getElementById('btn-box-recommended-follow'),
+      boxSearchInput: document.getElementById('box-search-input'),
+      boxSortSelect: document.getElementById('box-sort-select'),
       boxFilterTabs: document.getElementById('box-filter-tabs'),
       boxGrid: document.getElementById('box-grid'),
 
@@ -485,6 +548,36 @@
       evolveConfirmText: document.getElementById('evolve-confirm-text'),
       btnEvolveCancel: document.getElementById('btn-evolve-cancel'),
       btnEvolveConfirm: document.getElementById('btn-evolve-confirm'),
+
+      evolveCutsceneModal: document.getElementById('evolve-cutscene-modal'),
+      evolveCutsceneStageFrame: document.getElementById('evolve-cutscene-stage-frame'),
+      evolveCutsceneCanvas: document.getElementById('evolve-cutscene-canvas'),
+      evolveCutsceneText: document.getElementById('evolve-cutscene-text'),
+      btnEvolveCutsceneDone: document.getElementById('btn-evolve-cutscene-done'),
+
+      shopModal: document.getElementById('shop-modal'),
+      shopCoins: document.getElementById('shop-coins'),
+      btnShopDone: document.getElementById('btn-shop-done'),
+      shopIncenseType: document.getElementById('shop-incense-type'),
+      shopIncenseActive: document.getElementById('shop-incense-active'),
+      shopQtyBottleCap: document.getElementById('shop-qty-bottleCap'),
+      shopQtyPurificationOrb: document.getElementById('shop-qty-purificationOrb'),
+      shopQtyEliteFourPass: document.getElementById('shop-qty-eliteFourPass'),
+      btnShopEnterE4: document.getElementById('btn-shop-enter-e4'),
+
+      elite4Modal: document.getElementById('elite4-modal'),
+      e4PassesLeft: document.getElementById('e4-passes-left'),
+      btnE4Cancel: document.getElementById('btn-e4-cancel'),
+      e4TeamSlots: document.getElementById('e4-team-slots'),
+      btnE4Start: document.getElementById('btn-e4-start'),
+      e4PickerGrid: document.getElementById('e4-picker-grid'),
+
+      elite4ResultModal: document.getElementById('elite4-result-modal'),
+      e4ResultKicker: document.getElementById('e4-result-kicker'),
+      e4ResultTitle: document.getElementById('e4-result-title'),
+      e4ResultBody: document.getElementById('e4-result-body'),
+      btnE4RewardCatch: document.getElementById('btn-e4-reward-catch'),
+      btnE4ResultClose: document.getElementById('btn-e4-result-close'),
     };
 
     let toastTimer = null;
@@ -492,6 +585,9 @@
     let revealStage = null;
     let boxStage = null;
     let megaStage = null;
+    let evolveStage = null;
+    let evolveCutsceneTimer = null;
+    let recommendedCounterUid = null;
 
     function getActiveBuddy() {
       return state.collection.find((c) => c.uid === state.buddyUid) || null;
@@ -555,6 +651,22 @@
       if (el.mapBerryCount) {
         el.mapBerryCount.textContent = `Berries: ${state.balloonMeta.mapBerryCount}/${MAX_BERRIES_ON_MAP}`;
       }
+      if (el.hudCoins) {
+        const c = state.shopState.coins || 0;
+        el.hudCoins.textContent = `${c} Coin${c === 1 ? '' : 's'}`;
+      }
+      if (el.hudIncense) {
+        const inc = state.shopState.activeIncense;
+        el.hudIncense.classList.toggle('hidden', !(inc && inc.remaining > 0));
+        if (inc && inc.remaining > 0) {
+          el.hudIncense.textContent = `${formatTypeName(inc.type)} Incense · ${inc.remaining} left`;
+          el.hudIncense.style.backgroundColor = getTypeColor(inc.type);
+        }
+      }
+      if (el.btnOpenElite4) {
+        const passes = state.shopState.eliteFourPasses || 0;
+        el.btnOpenElite4.classList.toggle('hidden', passes <= 0);
+      }
 
       const uniqueCount = new Set(state.collection.map((c) => c.species.id)).size;
       el.boxBtnSub.textContent = `${state.collection.length} · ${uniqueCount}/${POKEMON_SPECIES.length}`;
@@ -589,10 +701,21 @@
       }
       if (!visible) return;
       const cfg = state.battleConfig;
+      const isElite4 = cfg.mode === 'elite4';
+      const roundIdx = cfg.roundIndex || 0;
+      const totalRounds = cfg.totalRounds || 4;
+      const isDarkEnemy = cfg.enemyIsDark !== false && !isElite4;
       if (!tick) {
+        if (el.battleKicker) {
+          el.battleKicker.textContent = isElite4
+            ? `Elite 4 · Round ${roundIdx + 1}/${totalRounds}`
+            : 'Team Rocket';
+        }
         el.battlePlayerName.textContent = cfg.playerRecord.species.name;
         el.battlePlayerTypes.textContent = (cfg.playerRecord.species.types || []).join(' / ');
-        el.battleEnemyName.textContent = `Dark ${cfg.enemyCandidate.species.name}`;
+        el.battleEnemyName.textContent = isDarkEnemy
+          ? `Dark ${cfg.enemyCandidate.species.name}`
+          : cfg.enemyCandidate.species.name;
         el.battleEnemyTypes.textContent = (cfg.enemyCandidate.species.types || []).join(' / ');
         const winPct = Math.round((cfg.outcome.winChance || 0) * 100);
         el.battleMatchupBadge.textContent =
@@ -603,8 +726,10 @@
               : `Even Fight · ${winPct}%`;
         el.battlePlayerHp.style.width = '100%';
         el.battleEnemyHp.style.width = '100%';
-        el.battleTimer.textContent = '10s';
-        el.battleBanner.textContent = `Team Rocket sent out Dark ${cfg.enemyCandidate.species.name}!`;
+        el.battleTimer.textContent = `${Math.ceil(cfg.duration || 10)}s`;
+        el.battleBanner.textContent = isElite4
+          ? `Elite Four challenger sent out ${cfg.enemyCandidate.species.name}!`
+          : `Team Rocket sent out Dark ${cfg.enemyCandidate.species.name}!`;
         return;
       }
       el.battleTimer.textContent = `${tick.remainingSec}s`;
@@ -627,13 +752,17 @@
       if (el.encounterDark) {
         el.encounterDark.classList.toggle('hidden', !enc.isDark);
       }
+      if (el.encounterLight) {
+        el.encounterLight.classList.toggle('hidden', !enc.isLight);
+      }
       el.encounterShiny.classList.toggle('hidden', !enc.isShiny);
       if (el.encounterSupreme) {
         el.encounterSupreme.classList.toggle('hidden', !isSupreme);
       }
       if (el.encounterSub) {
-        el.encounterSub.textContent =
-          enc.isDark && enc.species.isMega
+        el.encounterSub.textContent = enc.isEliteFourReward
+          ? 'Elite 4 Champion 4★ Reward!'
+          : enc.isDark && enc.species.isMega
             ? 'Team Rocket Dark Mega!'
             : enc.species.isMega
               ? 'Special Mega Encounter!'
@@ -763,42 +892,52 @@
 
       const is4Star = rec.stars === 4;
       const isSupreme = isSupremePokemon(rec);
+      const isLight = Boolean(rec.isLight);
       const isMega = Boolean(rec.species.isMega);
       const lv = normalizePokemonLevel(rec.level);
       const tags = [
         isSupreme ? 'Supreme' : '',
         isMega ? 'Mega' : '',
         rec.isDark ? 'Dark' : '',
+        isLight ? 'Light' : '',
         rec.isShiny ? 'Rare Shiny' : '',
       ].filter(Boolean);
       el.revealModal.classList.remove('hidden');
-      el.revealModal.setAttribute('aria-label', `Caught ${rec.isDark ? 'Dark ' : ''}${rec.species.name}`);
+      el.revealModal.setAttribute(
+        'aria-label',
+        `Caught ${rec.isDark ? 'Dark ' : isLight ? 'Light ' : ''}${rec.species.name}`
+      );
       el.revealCard.classList.toggle('card-4star-rim', is4Star && !isSupreme);
+      el.revealCard.classList.toggle('card-light-rim', isLight && !isSupreme && !is4Star);
       el.revealCard.classList.toggle('card-supreme-rim', isSupreme);
       if (el.revealSupreme) {
         el.revealSupreme.classList.toggle('hidden', !isSupreme);
       }
       el.revealKicker.textContent = tags.length > 0 ? `Gotcha! · ${tags.join(' · ')}` : 'Gotcha!';
-      el.revealTitle.textContent = rec.isDark ? `Dark ${rec.species.name}` : rec.species.name;
+      el.revealTitle.textContent = rec.isDark
+        ? `Dark ${rec.species.name}`
+        : isLight
+          ? `Light ${rec.species.name}`
+          : rec.species.name;
       el.revealStars.textContent = formatStars(rec.stars);
       el.revealStarLabel.textContent = `${getStarLabel(rec.stars)} · Lv. ${lv}`;
       el.revealNatureName.textContent = rec.nature.name;
       el.revealNatureDesc.textContent = rec.nature.desc;
       el.revealPalette.textContent =
-        [isMega ? 'Mega' : '', rec.isDark ? 'Dark Shadow' : '', rec.isShiny ? 'Shiny' : '']
+        [isMega ? 'Mega' : '', rec.isDark ? 'Dark Shadow' : '', isLight ? 'Light Aura' : '', rec.isShiny ? 'Shiny' : '']
           .filter(Boolean)
           .join(' · ') || 'Standard';
       el.revealAppraisalNote.textContent = isSupreme
         ? 'Supreme Electric Aura'
         : is4Star
-          ? '4★ Golden Edge Aura'
+          ? '4★ Golden Edge Aura (+1 Coin!)'
           : isMega
-            ? 'Mega (+10% Rocket Win)'
+            ? 'Mega (+10% Rocket Win · +1 Coin)'
             : rec.isDark
-              ? 'Rescued Dark Pokémon'
+              ? 'Rescued Dark Pokémon (+1 Coin)'
               : rec.isShiny
-                ? 'Rare Shiny Variant'
-                : 'Added to Poké Box (Lv. 1)';
+                ? 'Rare Shiny Variant (+1 Coin)'
+                : '+1 Poké Coin · Added to Box';
 
       if (!revealStage) {
         revealStage = new Stage3D(el.revealCanvas);
@@ -821,28 +960,67 @@
       const uniqueCount = new Set(state.collection.map((r) => r.species.id)).size;
       el.boxSub.innerHTML = `Caught: <strong>${state.collection.length}</strong> · Park Pokédex: <strong class="dex-green">${uniqueCount}</strong>/${POKEMON_SPECIES.length}`;
 
-      const filtered = state.collection.filter((rec) => {
-        if (state.boxFilter === '4star') return rec.stars === 4;
-        if (state.boxFilter === 'shiny') return rec.isShiny;
-        if (state.boxFilter === 'dark') return Boolean(rec.isDark);
-        if (state.boxFilter === 'mega') return Boolean(rec.species.isMega);
-        if (state.boxFilter === 'supreme') return isSupremePokemon(rec);
-        return true;
+      if (el.boxSearchInput && el.boxSearchInput.value !== state.boxSearch) {
+        el.boxSearchInput.value = state.boxSearch;
+      }
+      if (el.boxSortSelect && el.boxSortSelect.value !== state.boxSort) {
+        el.boxSortSelect.value = state.boxSort;
+      }
+
+      const filtered = filterAndSortBoxCollectionPure(state.collection, {
+        filter: state.boxFilter,
+        searchQuery: state.boxSearch,
+        sortBy: state.boxSort,
       });
+
+      const activeEnemy = engine && engine.getActiveRocketEnemyCandidate ? engine.getActiveRocketEnemyCandidate() : null;
+      const rocketTypes = state.balloonVisible
+        ? (activeEnemy && activeEnemy.species && Array.isArray(activeEnemy.species.types) && activeEnemy.species.types.length > 0
+            ? activeEnemy.species.types
+            : state.balloonMeta.balloonType
+              ? [state.balloonMeta.balloonType]
+              : ['dark'])
+        : null;
+      const recCounter =
+        rocketTypes && state.collection.length > 0
+          ? recommendRocketCounterPure(state.collection, rocketTypes)
+          : null;
+      recommendedCounterUid = recCounter && recCounter.record ? recCounter.record.uid : null;
+
+      if (el.boxRecommendedBanner) {
+        el.boxRecommendedBanner.classList.toggle('hidden', !recCounter);
+        if (recCounter && el.boxRecommendedLabel) {
+          const pct = Math.round((recCounter.winChance || 0) * 100);
+          const typeLabel = rocketTypes.map(formatTypeName).join('/');
+          const perks = [];
+          if (recCounter.notMaxLevel) perks.push('Can Level Up');
+          if (recCounter.hasMega) perks.push('Mega Evo');
+          else if (recCounter.hasNormalEvo) perks.push('Evolves');
+          const perkNote = perks.length > 0 ? ` · ${perks.join(' · ')}` : '';
+          el.boxRecommendedLabel.textContent = `vs ${typeLabel} Rocket: ${recCounter.record.species.name} (${pct}% win${perkNote})`;
+        }
+      }
 
       const activeRecord =
         filtered.find((r) => r.uid === state.boxSelectedUid) ||
         filtered[0] ||
+        state.collection.find((r) => r.uid === state.boxSelectedUid) ||
         state.collection[0] ||
         null;
       const activeIsBuddy = Boolean(activeRecord && activeRecord.uid === state.buddyUid);
       const activeLevel = activeRecord ? normalizePokemonLevel(activeRecord.level) : 1;
       const activeSupreme = Boolean(activeRecord && isSupremePokemon(activeRecord));
+      const activeLight = Boolean(activeRecord && activeRecord.isLight);
       const activeMega = Boolean(activeRecord && activeRecord.species.isMega);
+      const activeChampion = Boolean(activeRecord && activeRecord.isChampion);
 
       el.boxStageFrame.classList.toggle(
         'card-4star-rim',
         Boolean(activeRecord && activeRecord.stars === 4 && !activeSupreme)
+      );
+      el.boxStageFrame.classList.toggle(
+        'card-light-rim',
+        Boolean(activeLight && !activeSupreme && activeRecord.stars !== 4)
       );
       el.boxStageFrame.classList.toggle('card-supreme-rim', activeSupreme);
       el.showcaseName.textContent = activeRecord ? activeRecord.species.name : 'No Pokémon Yet';
@@ -859,9 +1037,15 @@
       if (el.showcaseDark) {
         el.showcaseDark.classList.toggle('hidden', !(activeRecord && activeRecord.isDark));
       }
+      if (el.showcaseLight) {
+        el.showcaseLight.classList.toggle('hidden', !activeLight);
+      }
       el.showcaseShiny.classList.toggle('hidden', !(activeRecord && activeRecord.isShiny));
       if (el.showcaseSupreme) {
         el.showcaseSupreme.classList.toggle('hidden', !activeSupreme);
+      }
+      if (el.showcaseChampion) {
+        el.showcaseChampion.classList.toggle('hidden', !activeChampion);
       }
       el.showcaseStars.textContent = activeRecord ? formatStars(activeRecord.stars) : '☆☆☆☆';
       el.showcaseDetail.textContent = activeRecord
@@ -886,6 +1070,7 @@
           const summary = getTypeAdvantageSummary(activeRecord.species.types);
           const bonus = getRocketBattleBonus({
             isDark: Boolean(activeRecord.isDark),
+            isLight: Boolean(activeRecord.isLight),
             stars: activeRecord.stars,
             level: activeLevel,
             isMega: activeMega,
@@ -944,6 +1129,29 @@
         }
       }
 
+      if (el.showcaseItemActions) {
+        const canBottleCap = Boolean(
+          activeRecord && activeRecord.stars < 4 && (state.shopState.bottleCaps || 0) > 0
+        );
+        const canPurify = Boolean(
+          activeRecord &&
+            activeRecord.isDark &&
+            !activeRecord.isLight &&
+            (state.shopState.purificationOrbs || 0) > 0
+        );
+        el.showcaseItemActions.classList.toggle('hidden', !canBottleCap && !canPurify);
+        if (el.btnUseBottlecap) {
+          el.btnUseBottlecap.classList.toggle('hidden', !canBottleCap);
+          el.btnUseBottlecap.textContent = `Use Bottle Cap +1★ (×${state.shopState.bottleCaps || 0})`;
+          el.btnUseBottlecap.dataset.targetUid = activeRecord ? activeRecord.uid : '';
+        }
+        if (el.btnUsePurify) {
+          el.btnUsePurify.classList.toggle('hidden', !canPurify);
+          el.btnUsePurify.textContent = `Use Purification Orb (×${state.shopState.purificationOrbs || 0})`;
+          el.btnUsePurify.dataset.targetUid = activeRecord ? activeRecord.uid : '';
+        }
+      }
+
       if (!boxStage) {
         boxStage = new Stage3D(el.boxStageCanvas);
       }
@@ -968,6 +1176,7 @@
         .map((rec) => {
           const isSelected = activeRecord && activeRecord.uid === rec.uid;
           const isBuddy = state.buddyUid === rec.uid;
+          const isRec = recommendedCounterUid && rec.uid === recommendedCounterUid;
           const is4Star = rec.stars === 4;
           const recSupreme = isSupremePokemon(rec);
           const recLv = normalizePokemonLevel(rec.level);
@@ -980,14 +1189,17 @@
             .join('');
 
           return `
-            <div class="poke-card ${isSelected ? 'selected' : ''} ${recSupreme ? 'card-supreme-rim' : is4Star ? 'card-4star-rim' : ''}">
+            <div class="poke-card ${isSelected ? 'selected' : ''} ${recSupreme ? 'card-supreme-rim' : is4Star ? 'card-4star-rim' : rec.isLight ? 'card-light-rim' : isRec ? 'card-recommended-rim' : ''}">
               <button type="button" class="poke-card-select" data-select-uid="${escapeHTML(rec.uid)}">
                 <div class="poke-card-top">
                   <span class="swatch-dot" style="background-color: ${escapeHTML(swatch)}"></span>
                   <span class="level-tag level-tag-sm">Lv.${recLv}</span>
+                  ${isRec ? '<span class="recommended-tag">Recommended</span>' : ''}
                   ${rec.species.isMega ? '<span class="mega-tag">Mega</span>' : ''}
                   ${rec.isDark ? '<span class="dark-tag">Dark</span>' : ''}
+                  ${rec.isLight ? '<span class="light-tag">Light</span>' : ''}
                   ${rec.isShiny ? '<span class="shiny-tag">Shiny</span>' : ''}
+                  ${rec.isChampion ? '<span class="champion-tag champion-tag-sm">Champion</span>' : ''}
                   ${recSupreme ? '<span class="supreme-tag supreme-tag-sm">Supreme</span>' : ''}
                 </div>
                 <div class="poke-card-name font-display">${escapeHTML(rec.species.name)}</div>
@@ -1071,6 +1283,9 @@
       if (el.evolveConfirmText) {
         el.evolveConfirmText.textContent = formatEvolutionConfirmText(targetSpecies.name);
       }
+      if (root.PokemonModelLoader && typeof root.PokemonModelLoader.preloadSpecies === 'function') {
+        root.PokemonModelLoader.preloadSpecies(targetSpecies.id, Boolean(record.isShiny));
+      }
       el.evolveConfirmModal.classList.remove('hidden');
     }
 
@@ -1079,6 +1294,275 @@
       if (el.evolveConfirmModal) {
         el.evolveConfirmModal.classList.add('hidden');
       }
+    }
+
+    function closeEvolutionCutsceneModal() {
+      if (evolveCutsceneTimer !== null) {
+        clearTimeout(evolveCutsceneTimer);
+        evolveCutsceneTimer = null;
+      }
+      if (el.evolveCutsceneModal) {
+        el.evolveCutsceneModal.classList.add('hidden');
+      }
+      if (evolveStage) {
+        evolveStage.setEvolutionSpin(false);
+        evolveStage.destroy();
+        evolveStage = null;
+      }
+    }
+
+    function openEvolutionCutsceneModal(record, targetSpecies) {
+      if (!record || !targetSpecies || !el.evolveCutsceneModal) return;
+      const oldName = record.species.name;
+      if (evolveCutsceneTimer !== null) {
+        clearTimeout(evolveCutsceneTimer);
+        evolveCutsceneTimer = null;
+      }
+      el.evolveCutsceneModal.classList.remove('hidden');
+      if (el.evolveCutsceneStageFrame) {
+        el.evolveCutsceneStageFrame.classList.remove('evolved');
+      }
+      if (el.evolveCutsceneText) {
+        el.evolveCutsceneText.textContent = `What? ${oldName} is evolving!`;
+      }
+      if (el.btnEvolveCutsceneDone) {
+        el.btnEvolveCutsceneDone.classList.add('hidden');
+      }
+      if (!evolveStage && el.evolveCutsceneCanvas) {
+        evolveStage = new Stage3D(el.evolveCutsceneCanvas);
+      }
+      if (evolveStage) {
+        evolveStage.setRecord(record);
+        evolveStage.setEvolutionSpin(true);
+      }
+      SFX.throwBall();
+
+      evolveCutsceneTimer = window.setTimeout(() => {
+        evolveCutsceneTimer = null;
+        record.species = targetSpecies;
+        record.level = 1;
+        saveCollection(state.collection);
+        if (state.buddyUid === record.uid) {
+          engine.setBuddyFollower(record);
+        }
+        if (el.evolveCutsceneStageFrame) {
+          el.evolveCutsceneStageFrame.classList.add('evolved');
+        }
+        if (evolveStage) {
+          evolveStage.setEvolutionSpin(false);
+          evolveStage.setRecord(record);
+        }
+        SFX.catchFanfare(record.stars);
+        if (el.evolveCutsceneText) {
+          el.evolveCutsceneText.textContent = `${oldName} evolved to ${targetSpecies.name}!`;
+        }
+        if (el.btnEvolveCutsceneDone) {
+          el.btnEvolveCutsceneDone.classList.remove('hidden');
+        }
+        renderOverworldHud();
+        if (state.boxOpen) renderBoxModal();
+      }, 1500);
+    }
+
+    function renderShopModal() {
+      if (!el.shopModal) return;
+      if (!state.shopOpen) {
+        el.shopModal.classList.add('hidden');
+        return;
+      }
+      el.shopModal.classList.remove('hidden');
+      const shop = state.shopState;
+      if (el.shopCoins) {
+        el.shopCoins.textContent = `${shop.coins} Poké Coin${shop.coins === 1 ? '' : 's'}`;
+      }
+      if (el.shopIncenseType && el.shopIncenseType.options.length !== POKEMON_TYPES.length) {
+        el.shopIncenseType.innerHTML = POKEMON_TYPES.map(
+          (t) => `<option value="${escapeHTML(t)}">${escapeHTML(formatTypeName(t))}</option>`
+        ).join('');
+      }
+      if (el.shopIncenseType) {
+        el.shopIncenseType.value = state.selectedIncenseType;
+      }
+      if (el.shopIncenseActive) {
+        const inc = shop.activeIncense;
+        el.shopIncenseActive.classList.toggle('hidden', !(inc && inc.remaining > 0));
+        if (inc && inc.remaining > 0) {
+          el.shopIncenseActive.textContent = `Active: ${formatTypeName(inc.type)} Incense (${inc.remaining} spawns remaining)`;
+        }
+      }
+      if (el.shopQtyBottleCap) {
+        el.shopQtyBottleCap.textContent = `Owned: ${shop.bottleCaps || 0}`;
+      }
+      if (el.shopQtyPurificationOrb) {
+        el.shopQtyPurificationOrb.textContent = `Owned: ${shop.purificationOrbs || 0}`;
+      }
+      if (el.shopQtyEliteFourPass) {
+        el.shopQtyEliteFourPass.textContent = `Owned: ${shop.eliteFourPasses || 0}`;
+      }
+      el.shopModal.querySelectorAll('[data-buy-item]').forEach((btn) => {
+        const itemKey = btn.getAttribute('data-buy-item');
+        const cfg = SHOP_CONFIG[itemKey];
+        btn.disabled = !cfg || shop.coins < cfg.cost;
+      });
+      if (el.btnShopEnterE4) {
+        el.btnShopEnterE4.disabled = (shop.eliteFourPasses || 0) <= 0 || state.collection.length < 4;
+      }
+    }
+
+    function renderElite4Modal() {
+      if (!el.elite4Modal) return;
+      if (!state.elite4Open) {
+        el.elite4Modal.classList.add('hidden');
+        return;
+      }
+      el.elite4Modal.classList.remove('hidden');
+      const passes = state.shopState.eliteFourPasses || 0;
+      if (el.e4PassesLeft) {
+        el.e4PassesLeft.textContent = `Passes: ${passes}`;
+      }
+      state.elite4TeamUids = state.elite4TeamUids.filter((uid) =>
+        state.collection.some((c) => c.uid === uid)
+      );
+      if (el.e4TeamSlots) {
+        const slots = [];
+        for (let i = 0; i < 4; i++) {
+          const uid = state.elite4TeamUids[i] || null;
+          const rec = uid ? state.collection.find((c) => c.uid === uid) : null;
+          slots.push(
+            `<button type="button" class="e4-slot-pill ${rec ? 'filled' : ''}" data-e4-slot-uid="${rec ? escapeHTML(rec.uid) : ''}">${
+              rec ? escapeHTML(rec.species.name) : `Slot ${i + 1}`
+            }</button>`
+          );
+        }
+        el.e4TeamSlots.innerHTML = slots.join('');
+      }
+      if (el.btnE4Start) {
+        el.btnE4Start.disabled = state.elite4TeamUids.length !== 4 || passes <= 0;
+      }
+      if (el.e4PickerGrid) {
+        if (state.collection.length < 4) {
+          el.e4PickerGrid.innerHTML = `
+            <div class="box-empty">
+              <div class="box-empty-title">Catch at least 4 Pokémon!</div>
+              <div class="box-empty-sub">You need 4 Pokémon in your Poké Box to challenge the Elite Four.</div>
+            </div>
+          `;
+        } else {
+          el.e4PickerGrid.innerHTML = state.collection
+            .map((rec) => {
+              const selectedIdx = state.elite4TeamUids.indexOf(rec.uid);
+              const isSelected = selectedIdx >= 0;
+              const swatch = getRecordSwatchColor(rec);
+              const typeHtml = (rec.species.types || [])
+                .map(
+                  (t) =>
+                    `<span class="type-badge type-badge-sm" style="background-color: ${escapeHTML(getTypeColor(t))}">${escapeHTML(formatTypeName(t))}</span>`
+                )
+                .join('');
+              return `
+                <button type="button" class="poke-card poke-card-select ${isSelected ? 'selected' : ''}" data-e4-pick-uid="${escapeHTML(rec.uid)}">
+                  <div class="poke-card-top">
+                    <span class="swatch-dot" style="background-color: ${escapeHTML(swatch)}"></span>
+                    <span class="level-tag level-tag-sm">Lv.${normalizePokemonLevel(rec.level)}</span>
+                    ${rec.isChampion ? '<span class="champion-tag champion-tag-sm">Champion</span>' : ''}
+                    ${isSelected ? `<span class="recommended-tag">#${selectedIdx + 1}</span>` : ''}
+                  </div>
+                  <div class="poke-card-name font-display">${escapeHTML(rec.species.name)}</div>
+                  <div class="poke-card-types">${typeHtml}</div>
+                  <div class="poke-card-stars">${formatStars(rec.stars)}</div>
+                </button>
+              `;
+            })
+            .join('');
+        }
+      }
+    }
+
+    function renderElite4ResultModal() {
+      if (!el.elite4ResultModal) return;
+      const res = state.elite4Result;
+      if (!res) {
+        el.elite4ResultModal.classList.add('hidden');
+        return;
+      }
+      el.elite4ResultModal.classList.remove('hidden');
+      if (el.e4ResultKicker) {
+        el.e4ResultKicker.textContent = res.won ? 'Elite Four Cleared!' : 'Valiant Performance!';
+      }
+      if (el.e4ResultTitle) {
+        el.e4ResultTitle.textContent = res.won ? 'You Are Champion!' : 'So Close — Keep Training!';
+      }
+      if (el.e4ResultBody) {
+        el.e4ResultBody.textContent = res.won
+          ? `${res.teamNames.join(', ')} defeated all 4 Elite Four Pokémon and earned the Champion tag! Catch your guaranteed 4★ reward Pokémon!`
+          : `You fought bravely to Round ${res.roundReached}/4! What a valiant performance — 50 Poké Coins have been refunded to your pouch.`;
+      }
+      if (el.btnE4RewardCatch) {
+        el.btnE4RewardCatch.classList.toggle('hidden', !res.won);
+      }
+    }
+
+    function launchEliteFourRound(run, roundIndex) {
+      const playerRecord = run.team[roundIndex];
+      const enemyCandidate = run.enemies[roundIndex];
+      const outcome = resolveRocketBattleOutcome(
+        playerRecord.species.types,
+        enemyCandidate.species.types,
+        Math.random,
+        {
+          isDark: Boolean(playerRecord.isDark),
+          isLight: Boolean(playerRecord.isLight),
+          stars: playerRecord.stars,
+          level: normalizePokemonLevel(playerRecord.level),
+          isMega: Boolean(playerRecord.species.isMega),
+        }
+      );
+      engine.enterRocketBattle({
+        mode: 'elite4',
+        duration: 4.5,
+        roundIndex,
+        totalRounds: 4,
+        enemyIsDark: false,
+        playerRecord,
+        enemyCandidate,
+        outcome,
+      });
+    }
+
+    function startEliteFourChallenge(teamUids) {
+      if ((state.shopState.eliteFourPasses || 0) <= 0) {
+        showToast('Buy an Elite Four Pass in the Shop first!', 2200);
+        return;
+      }
+      const team = teamUids
+        .map((uid) => state.collection.find((c) => c.uid === uid))
+        .filter(Boolean);
+      if (team.length !== 4) {
+        showToast('Select 4 Pokémon for your Elite Four team.', 2200);
+        return;
+      }
+      state.shopState.eliteFourPasses = Math.max(0, state.shopState.eliteFourPasses - 1);
+      saveShopState(state.shopState);
+
+      const enemies = [];
+      for (let i = 0; i < 4; i++) {
+        enemies.push({
+          species: pickWeightedWildSpecies(POKEMON_SPECIES, Math.random),
+          isShiny: Math.random() < 0.05,
+          isDark: false,
+          isLight: false,
+          nature: rollNature(),
+          stars: 3,
+        });
+      }
+      const run = { team, enemies };
+      state.elite4Run = run;
+      state.elite4Open = false;
+      state.shopOpen = false;
+      renderShopModal();
+      renderElite4Modal();
+      renderOverworldHud();
+      launchEliteFourRound(run, 0);
     }
 
     function setBuddyUid(nextUid) {
@@ -1131,12 +1615,15 @@
         Math.random,
         {
           isDark: Boolean(playerRecord.isDark),
+          isLight: Boolean(playerRecord.isLight),
           stars: playerRecord.stars,
           level: normalizePokemonLevel(playerRecord.level),
           isMega: Boolean(playerRecord.species.isMega),
         }
       );
       engine.enterRocketBattle({
+        mode: 'rocket',
+        enemyIsDark: true,
         playerRecord,
         enemyCandidate,
         outcome,
@@ -1161,6 +1648,18 @@
             renderBattleOverlay();
             renderCatchOverlay();
             syncBodyState();
+          },
+          onConsumeWildSpecies: () => {
+            const consumed = consumeIncenseSpawnPure(
+              state.shopState,
+              POKEMON_SPECIES,
+              Math.random
+            );
+            state.shopState = consumed.shopState;
+            saveShopState(state.shopState);
+            if (state.shopOpen) renderShopModal();
+            if (state.gameMode === 'overworld') renderOverworldHud();
+            return consumed.species;
           },
           onHudTick: (count, nextSec, nextBalls, nextBerries, hudMeta) => {
             state.wildCount = count;
@@ -1218,6 +1717,46 @@
           onBattleTick: (tick) => {
             renderBattleOverlay(tick);
           },
+          onBattleComplete: (info) => {
+            if (!info || info.mode !== 'elite4') return;
+            const run = state.elite4Run;
+            if (!run) {
+              engine.returnToOverworld();
+              return;
+            }
+            if (info.won) {
+              const nextRound = (info.roundIndex || 0) + 1;
+              if (nextRound < 4) {
+                launchEliteFourRound(run, nextRound);
+                return;
+              }
+              // Champion victory!
+              run.team.forEach((member) => {
+                const live = state.collection.find((c) => c.uid === member.uid);
+                if (live) live.isChampion = true;
+              });
+              saveCollection(state.collection);
+              if (state.buddyUid) {
+                const buddy = getActiveBuddy();
+                if (buddy) engine.setBuddyFollower(buddy);
+              }
+              const teamNames = run.team.map((m) => m.species.name);
+              state.elite4Run = null;
+              engine.returnToOverworld();
+              state.elite4Result = { won: true, roundReached: 4, teamNames };
+              renderOverworldHud();
+              renderElite4ResultModal();
+            } else {
+              state.shopState.coins = (state.shopState.coins || 0) + 50;
+              saveShopState(state.shopState);
+              const roundReached = (info.roundIndex || 0) + 1;
+              state.elite4Run = null;
+              engine.returnToOverworld();
+              state.elite4Result = { won: false, roundReached, teamNames: [] };
+              renderOverworldHud();
+              renderElite4ResultModal();
+            }
+          },
           onMegaEncounter: (megaEntry) => {
             openMegaEncounterModal(megaEntry);
           },
@@ -1247,9 +1786,14 @@
           onCatchSuccess: (record) => {
             const normalizedRecord = Object.assign({}, record, {
               level: normalizePokemonLevel(record.level),
+              isLight: Boolean(record.isLight),
+              isChampion: Boolean(record.isChampion),
+              caughtTs: typeof record.caughtTs === 'number' ? record.caughtTs : Date.now(),
             });
             state.collection.unshift(normalizedRecord);
             saveCollection(state.collection);
+            state.shopState.coins = (state.shopState.coins || 0) + 1;
+            saveShopState(state.shopState);
             state.revealRecord = normalizedRecord;
             renderOverworldHud();
             renderRevealModal();
@@ -1264,7 +1808,7 @@
 
     // Clear recovery flag once engine booted successfully
     try {
-      sessionStorage.removeItem('pokepark_sw_recovery_v14');
+      sessionStorage.removeItem('pokepark_sw_recovery_v16');
     } catch {
       // Ignore storage errors
     }
@@ -1298,6 +1842,128 @@
       renderBoxModal();
       syncBodyState();
     });
+
+    if (el.btnOpenShop) {
+      el.btnOpenShop.addEventListener('click', () => {
+        state.shopOpen = true;
+        renderShopModal();
+      });
+    }
+
+    if (el.btnOpenElite4) {
+      el.btnOpenElite4.addEventListener('click', () => {
+        state.elite4Open = true;
+        renderElite4Modal();
+      });
+    }
+
+    if (el.btnShopDone) {
+      el.btnShopDone.addEventListener('click', () => {
+        state.shopOpen = false;
+        renderShopModal();
+      });
+    }
+
+    if (el.shopIncenseType) {
+      el.shopIncenseType.addEventListener('change', (e) => {
+        state.selectedIncenseType = e.target.value || 'fire';
+      });
+    }
+
+    if (el.shopModal) {
+      el.shopModal.addEventListener('click', (e) => {
+        const buyBtn = e.target.closest('[data-buy-item]');
+        if (!buyBtn) return;
+        const itemKey = buyBtn.getAttribute('data-buy-item');
+        const res = buyShopItemPure(state.shopState, itemKey, state.selectedIncenseType);
+        if (!res.ok) {
+          showToast('Not enough Poké Coins!', 2000);
+          return;
+        }
+        state.shopState = res.shopState;
+        saveShopState(state.shopState);
+        SFX.buddyCheer();
+        const cfg = SHOP_CONFIG[itemKey];
+        showToast(
+          itemKey === 'incense'
+            ? `${formatTypeName(res.incenseType)} Incense activated (10 spawns)!`
+            : `Purchased ${cfg ? cfg.name : 'item'}!`,
+          2200
+        );
+        renderOverworldHud();
+        renderShopModal();
+        if (state.boxOpen) renderBoxModal();
+      });
+    }
+
+    if (el.btnShopEnterE4) {
+      el.btnShopEnterE4.addEventListener('click', () => {
+        state.shopOpen = false;
+        renderShopModal();
+        state.elite4Open = true;
+        renderElite4Modal();
+      });
+    }
+
+    if (el.btnE4Cancel) {
+      el.btnE4Cancel.addEventListener('click', () => {
+        state.elite4Open = false;
+        renderElite4Modal();
+      });
+    }
+
+    if (el.e4TeamSlots) {
+      el.e4TeamSlots.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-e4-slot-uid]');
+        if (!btn) return;
+        const uid = btn.getAttribute('data-e4-slot-uid');
+        if (!uid) return;
+        state.elite4TeamUids = state.elite4TeamUids.filter((id) => id !== uid);
+        renderElite4Modal();
+      });
+    }
+
+    if (el.e4PickerGrid) {
+      el.e4PickerGrid.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-e4-pick-uid]');
+        if (!btn) return;
+        const uid = btn.getAttribute('data-e4-pick-uid');
+        if (!uid) return;
+        if (state.elite4TeamUids.includes(uid)) {
+          state.elite4TeamUids = state.elite4TeamUids.filter((id) => id !== uid);
+        } else if (state.elite4TeamUids.length < 4) {
+          state.elite4TeamUids.push(uid);
+        } else {
+          showToast('Team full! Tap a slot above to swap a Pokémon.', 1800);
+          return;
+        }
+        renderElite4Modal();
+      });
+    }
+
+    if (el.btnE4Start) {
+      el.btnE4Start.addEventListener('click', () => {
+        startEliteFourChallenge(state.elite4TeamUids);
+      });
+    }
+
+    if (el.btnE4RewardCatch) {
+      el.btnE4RewardCatch.addEventListener('click', () => {
+        state.elite4Result = null;
+        renderElite4ResultModal();
+        const reward = rollEliteFourRewardEncounterPure(POKEMON_SPECIES, Math.random);
+        if (reward && reward.species) {
+          engine.enterCatchMiniGame(Object.assign({ id: `e4_reward_${Date.now()}` }, reward));
+        }
+      });
+    }
+
+    if (el.btnE4ResultClose) {
+      el.btnE4ResultClose.addEventListener('click', () => {
+        state.elite4Result = null;
+        renderElite4ResultModal();
+      });
+    }
 
     if (el.btnBalloonAlert) {
       el.btnBalloonAlert.addEventListener('click', () => {
@@ -1352,11 +2018,83 @@
       syncBodyState();
     });
 
+    if (el.boxSearchInput) {
+      el.boxSearchInput.addEventListener('input', (e) => {
+        state.boxSearch = e.target.value || '';
+        renderBoxModal();
+      });
+    }
+
+    if (el.boxSortSelect) {
+      el.boxSortSelect.addEventListener('change', (e) => {
+        state.boxSort = e.target.value || 'caught-desc';
+        renderBoxModal();
+      });
+    }
+
+    if (el.btnBoxRecommendedFollow) {
+      el.btnBoxRecommendedFollow.addEventListener('click', () => {
+        if (!recommendedCounterUid) return;
+        const rec = state.collection.find((c) => c.uid === recommendedCounterUid);
+        if (!rec) return;
+        state.boxSelectedUid = rec.uid;
+        if (state.buddyUid !== rec.uid) {
+          setBuddyUid(rec.uid);
+          SFX.buddyCheer();
+          showToast(`${rec.species.name} selected to counter Team Rocket!`, 2000);
+        } else {
+          renderBoxModal();
+        }
+      });
+    }
+
     el.btnShowcaseFollow.addEventListener('click', () => {
       const uid = el.btnShowcaseFollow.dataset.targetUid;
       const rec = state.collection.find((c) => c.uid === uid);
       if (rec) toggleBuddy(rec);
     });
+
+    if (el.btnUseBottlecap) {
+      el.btnUseBottlecap.addEventListener('click', () => {
+        const uid = el.btnUseBottlecap.dataset.targetUid;
+        const idx = state.collection.findIndex((c) => c.uid === uid);
+        if (idx < 0) return;
+        const res = applyBottleCapPure(state.collection[idx], state.shopState);
+        if (!res.ok) return;
+        state.collection[idx] = res.record;
+        state.shopState = res.shopState;
+        saveCollection(state.collection);
+        saveShopState(state.shopState);
+        if (state.buddyUid === res.record.uid) {
+          engine.setBuddyFollower(res.record);
+        }
+        SFX.catchFanfare(res.record.stars);
+        showToast(`${res.record.species.name} upgraded to ${res.record.stars}★!`, 2200);
+        renderOverworldHud();
+        renderBoxModal();
+      });
+    }
+
+    if (el.btnUsePurify) {
+      el.btnUsePurify.addEventListener('click', () => {
+        const uid = el.btnUsePurify.dataset.targetUid;
+        const idx = state.collection.findIndex((c) => c.uid === uid);
+        if (idx < 0) return;
+        const res = purifyDarkPokemonPure(state.collection[idx], state.shopState);
+        if (!res.ok) return;
+        state.collection[idx] = res.record;
+        state.shopState = res.shopState;
+        saveCollection(state.collection);
+        saveShopState(state.shopState);
+        if (state.buddyUid === res.record.uid) {
+          engine.setBuddyFollower(res.record);
+        }
+        SFX.catchFanfare(res.record.stars);
+        showToast(`${res.record.species.name} became a Light Pokémon!`, 2400);
+        renderOverworldHud();
+        renderBoxModal();
+      });
+    }
 
     el.boxFilterTabs.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-filter]');
@@ -1411,18 +2149,13 @@
         const target = pending.targetSpecies;
         closeEvolutionConfirmModal();
         if (!rec || !target) return;
-        rec.species = target;
-        rec.level = 1;
-        saveCollection(state.collection);
-        if (state.buddyUid === rec.uid) {
-          engine.setBuddyFollower(rec);
-        }
-        SFX.buddyCheer();
-        showToast(`${rec.species.name} evolved! Returned to Level 1.`, 2400);
-        renderOverworldHud();
-        if (state.boxOpen) {
-          renderBoxModal();
-        }
+        openEvolutionCutsceneModal(rec, target);
+      });
+    }
+
+    if (el.btnEvolveCutsceneDone) {
+      el.btnEvolveCutsceneDone.addEventListener('click', () => {
+        closeEvolutionCutsceneModal();
       });
     }
 
@@ -1580,6 +2313,8 @@
       if (revealStage) revealStage.destroy();
       if (boxStage) boxStage.destroy();
       if (megaStage) megaStage.destroy();
+      if (evolveStage) evolveStage.destroy();
+      if (evolveCutsceneTimer !== null) clearTimeout(evolveCutsceneTimer);
       engine.destroy();
     });
   }
