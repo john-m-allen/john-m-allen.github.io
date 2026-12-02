@@ -2534,23 +2534,146 @@
     const cfg = (BERRY_CONFIG && BERRY_CONFIG[berryKey]) || { color: '#38bdf8' };
     const g = new THREE.Group();
 
-    const bodyMat = getStdMat(cfg.color, 0.28, 0.08, cfg.color, 0.14);
-    const leafMat = getStdMat(berryKey === 'golden' ? '#fef08a' : '#22c55e', 0.45, 0.04);
+    const bodyMat = getStdMat(
+      cfg.color,
+      berryKey === 'golden' ? 0.16 : 0.30,
+      berryKey === 'golden' ? 0.42 : 0.06,
+      cfg.color,
+      berryKey === 'golden' ? 0.24 : 0.12
+    );
+    const leafMat = getStdMat(berryKey === 'golden' ? '#fef08a' : '#22c55e', 0.42, 0.05);
     const stemMat = getStdMat('#78350f', 0.72, 0.02);
 
-    // Plump sculpted berry fruit
-    addPart(g, geo.sphere, bodyMat, [0, 0, 0], [0, 0, 0], [0.34, 0.31, 0.34]);
-    addPart(g, geo.sphereLow, bodyMat, [0, 0.14, 0], [0, 0, 0], [0.22, 0.18, 0.22]);
-
-    // Stem + dual leaf crown
-    addPart(g, geo.cyl, stemMat, [0, 0.34, 0], [0, 0, 0.12], [0.055, 0.18, 0.055]);
-    addPart(g, geo.leafBlade, leafMat, [0.08, 0.36, 0], [0.25, 0, -0.35], [0.36, 0.36, 0.36]);
-    addPart(g, geo.leafBlade, leafMat, [-0.08, 0.35, 0.02], [-0.22, Math.PI, 0.35], [0.32, 0.32, 0.32]);
-
-    if (berryKey === 'golden') {
-      const sheenMat = getBasicMat('#fef08a', 0.75);
-      addPart(g, geo.octa, sheenMat, [0.16, 0.16, 0.26], [0, 0, 0], [0.07, 0.07, 0.07]);
+    if (berryKey === 'pinap') {
+      // Pinap Berry: Tall oval pineapple body with staggered scaly spikes + towering spiky leaf crown
+      const scaleMat = getStdMat('#eab308', 0.38, 0.05, '#ca8a04', 0.08);
+      addPart(g, geo.sphere, bodyMat, [0, 0.04, 0], [0, 0, 0], [0.25, 0.36, 0.25]);
+      for (let row = 0; row < 3; row++) {
+        const y = -0.11 + row * 0.14;
+        const r = row === 1 ? 0.24 : 0.19;
+        const count = 6;
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2 + row * 0.52;
+          addPart(
+            g,
+            geo.cone,
+            scaleMat,
+            [Math.cos(ang) * r, y, Math.sin(ang) * r],
+            [0.35 * Math.sin(ang), 0, -0.35 * Math.cos(ang)],
+            [0.095, 0.09, 0.095]
+          );
+        }
+      }
+      // Tall 5-frond spiky pineapple crown
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
+        addPart(
+          g,
+          geo.leafBlade,
+          leafMat,
+          [Math.cos(ang) * 0.04, 0.40, Math.sin(ang) * 0.04],
+          [0, -ang, 1.08],
+          [0.44, 0.26, 0.28]
+        );
+      }
+      addPart(g, geo.cone, leafMat, [0, 0.52, 0], [0, 0, 0], [0.11, 0.34, 0.11]);
+    } else if (berryKey === 'razz') {
+      // Razz Berry: Tapered conical raspberry drupelet cluster + ruffled 4-leaf calyx collar
+      const accentMat = getStdMat('#fda4af', 0.24, 0.04, '#fb7185', 0.10);
+      addPart(g, geo.sphereLow, bodyMat, [0, 0.05, 0], [0, 0, 0], [0.22, 0.25, 0.22]);
+      const rings = [
+        { y: 0.17, r: 0.16, n: 6, s: 0.125 },
+        { y: 0.01, r: 0.175, n: 6, s: 0.12 },
+        { y: -0.14, r: 0.11, n: 5, s: 0.105 },
+      ];
+      for (let ri = 0; ri < rings.length; ri++) {
+        const ring = rings[ri];
+        for (let i = 0; i < ring.n; i++) {
+          const ang = (i / ring.n) * Math.PI * 2 + ri * 0.48;
+          addPart(
+            g,
+            geo.sphereLow,
+            (i + ri) % 3 === 0 ? accentMat : bodyMat,
+            [Math.cos(ang) * ring.r, ring.y, Math.sin(ang) * ring.r],
+            [0, 0, 0],
+            [ring.s, ring.s * 0.96, ring.s]
+          );
+        }
+      }
+      addPart(g, geo.sphereLow, bodyMat, [0, -0.23, 0], [0, 0, 0], [0.11, 0.11, 0.11]);
+      addPart(g, geo.cyl, stemMat, [0, 0.33, 0], [0, 0, 0.08], [0.048, 0.14, 0.048]);
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + 0.4;
+        addPart(
+          g,
+          geo.leafBlade,
+          leafMat,
+          [Math.cos(ang) * 0.04, 0.29, Math.sin(ang) * 0.04],
+          [0, -ang, -0.28],
+          [0.36, 0.30, 0.28]
+        );
+      }
+    } else if (berryKey === 'golden') {
+      // Golden Razz Berry: Jeweled fluted teardrop/goblet cluster + upturned golden fronds + star sparkles
+      const shimmerMat = getStdMat('#fde047', 0.12, 0.55, '#facc15', 0.35);
+      const sheenMat = getBasicMat('#fef9c3', 0.92);
+      addPart(g, geo.sphere, bodyMat, [0, -0.05, 0], [0, 0, 0], [0.24, 0.22, 0.24]);
+      addPart(g, geo.cyl, bodyMat, [0, 0.11, 0], [0, 0, 0], [0.28, 0.24, 0.28]);
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2;
+        addPart(
+          g,
+          geo.octa,
+          i % 2 === 0 ? shimmerMat : bodyMat,
+          [Math.cos(ang) * 0.19, 0.0, Math.sin(ang) * 0.19],
+          [0, -ang, 0.25],
+          [0.11, 0.16, 0.11]
+        );
+        addPart(
+          g,
+          geo.sphereLow,
+          shimmerMat,
+          [Math.cos(ang) * 0.15, 0.20, Math.sin(ang) * 0.15],
+          [0, 0, 0],
+          [0.09, 0.09, 0.09]
+        );
+      }
+      addPart(g, geo.cyl, stemMat, [0, 0.32, 0], [0, 0, 0], [0.05, 0.16, 0.05]);
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2;
+        addPart(
+          g,
+          geo.leafBlade,
+          leafMat,
+          [Math.cos(ang) * 0.04, 0.31, Math.sin(ang) * 0.04],
+          [0, -ang, 0.55],
+          [0.36, 0.32, 0.30]
+        );
+      }
+      addPart(g, geo.chestStar4, sheenMat, [0.26, 0.22, 0.20], [0, 0.3, 0.2], [0.42, 0.42, 0.42]);
+      addPart(g, geo.chestStar4, sheenMat, [-0.24, -0.08, 0.24], [0, -0.3, -0.2], [0.34, 0.34, 0.34]);
+    } else {
+      // Oran Berry: Classic plump round bumpy blue citrus with pale cyan dimples & twin neat leaves
+      const bumpMat = getStdMat('#0ea5e9', 0.28, 0.06, '#38bdf8', 0.12);
+      const bellyMat = getStdMat('#bae6fd', 0.25, 0.04, '#7dd3fc', 0.16);
+      addPart(g, geo.sphere, bodyMat, [0, 0, 0], [0, 0, 0], [0.35, 0.29, 0.35]);
+      addPart(g, geo.sphereLow, bellyMat, [0, 0.0, 0.25], [0, 0, 0], [0.13, 0.11, 0.11]);
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2 + 0.65;
+        addPart(
+          g,
+          geo.sphereLow,
+          bumpMat,
+          [Math.cos(ang) * 0.24, -0.04 + (i % 2) * 0.07, Math.sin(ang) * 0.24],
+          [0, 0, 0],
+          [0.12, 0.11, 0.12]
+        );
+      }
+      addPart(g, geo.cyl, stemMat, [0, 0.31, 0], [0, 0, 0.12], [0.05, 0.15, 0.05]);
+      addPart(g, geo.leafBlade, leafMat, [0.06, 0.33, 0], [0.22, 0, -0.28], [0.34, 0.34, 0.34]);
+      addPart(g, geo.leafBlade, leafMat, [-0.06, 0.32, 0.02], [-0.20, Math.PI, 0.28], [0.30, 0.30, 0.30]);
     }
+
     return g;
   }
 

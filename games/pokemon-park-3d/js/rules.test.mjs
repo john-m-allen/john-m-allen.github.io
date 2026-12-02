@@ -51,6 +51,8 @@ const {
   pickBestGlbAnimationClipName,
   clipNeedsPingPongLoopPure,
   classifyProceduralMotionStylePure,
+  hasTrueWingsPure,
+  classifyGlbBoneRolePure,
   isPointOpenInPark,
   POKEMON_TYPES,
   SHOP_CONFIG,
@@ -61,6 +63,8 @@ const {
   consumeIncenseSpawnPure,
   getPokemonMovesPure,
   selectBattleMovePure,
+  shouldUseAerialCatchPitchPure,
+  classifyBattleVfxVariantPure,
   recommendRocketCounterPure,
   rollEliteFourRewardEncounterPure,
   filterAndSortBoxCollectionPure,
@@ -883,6 +887,112 @@ test('Elite Four reward rolls guaranteed 4-star, 1/10 shiny, 1/10 mega, and Box 
     ['1', '3']
   );
 });
+
+test('classifyGlbBoneRolePure identifies Charizard LFeeler wings, Moltres wing chains, Magikarp whiskers, and special extremities', () => {
+  const sp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+
+  const charizard = sp('charizard');
+  assert.equal(hasTrueWingsPure(charizard), true);
+  assert.deepEqual(classifyGlbBoneRolePure('LFeeler1_5', charizard), {
+    role: 'wing',
+    side: 'left',
+    chainKey: 'leftMainWing',
+    order: 1,
+  });
+  assert.deepEqual(classifyGlbBoneRolePure('RFeeler6_6', charizard), {
+    role: 'wing',
+    side: 'right',
+    chainKey: 'rightMainWing',
+    order: 6,
+  });
+  assert.equal(classifyGlbBoneRolePure('LArm_12', charizard).role, 'arm');
+  assert.equal(classifyGlbBoneRolePure('Tongue', charizard).role, 'jaw');
+
+  const moltres = sp('moltres');
+  assert.equal(classifyGlbBoneRolePure('L_UpperArm', moltres).role, 'wing');
+  assert.equal(classifyGlbBoneRolePure('L_Forearm', moltres).role, 'wing');
+  assert.equal(classifyGlbBoneRolePure('L_Hand', moltres).role, 'wing');
+  assert.equal(classifyGlbBoneRolePure('L_Wing_ex', moltres).role, 'wing');
+  assert.ok(
+    classifyGlbBoneRolePure('L_UpperArm', moltres).order <
+      classifyGlbBoneRolePure('L_Forearm', moltres).order &&
+      classifyGlbBoneRolePure('L_Forearm', moltres).order <
+        classifyGlbBoneRolePure('L_Hand', moltres).order &&
+      classifyGlbBoneRolePure('L_Hand', moltres).order <
+        classifyGlbBoneRolePure('L_Wing_ex', moltres).order
+  );
+  assert.equal(classifyGlbBoneRolePure('Head_ex', moltres).role, 'headEx');
+  assert.equal(classifyGlbBoneRolePure('Mouth', moltres).role, 'jaw');
+
+  const magikarp = sp('magikarp');
+  assert.equal(hasTrueWingsPure(magikarp), false);
+  assert.deepEqual(classifyGlbBoneRolePure('LFeeler3', magikarp), {
+    role: 'feeler',
+    side: 'left',
+    chainKey: 'left_Feeler',
+    order: 3,
+  });
+  assert.deepEqual(classifyGlbBoneRolePure('RFeeler5', magikarp), {
+    role: 'feeler',
+    side: 'right',
+    chainKey: 'right_Feeler',
+    order: 5,
+  });
+  assert.equal(classifyGlbBoneRolePure('FeelerA', magikarp).role, 'feeler');
+  assert.equal(classifyGlbBoneRolePure('LArm', magikarp).role, 'arm');
+  assert.equal(classifyGlbBoneRolePure('LowerBeak', magikarp).role, 'jaw');
+
+  const blaz = sp('mega-blaziken');
+  assert.equal(classifyGlbBoneRolePure('L_Fire4', blaz).role, 'feeler');
+  const gard = sp('mega-gardevoir');
+  assert.equal(classifyGlbBoneRolePure('Pelvis_ex7', gard).role, 'skirt');
+  const ninetales = sp('ninetales');
+  assert.equal(classifyGlbBoneRolePure('LTailC2', ninetales).role, 'tail');
+});
+
+test('shouldUseAerialCatchPitchPure keeps Metagross eye-level and classifyBattleVfxVariantPure yields diverse attack archetypes', () => {
+  const sp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+
+  assert.equal(shouldUseAerialCatchPitchPure(sp('metagross'), 3.82, 2.4), false);
+  assert.equal(shouldUseAerialCatchPitchPure(sp('charizard'), 3.5, 2.1), true);
+  assert.equal(shouldUseAerialCatchPitchPure(sp('moltres'), 4.2, 1.9), true);
+
+  const sampleMoves = [
+    { name: 'Flamethrower', vfx: 'flamethrower' },
+    { name: 'Fire Blast', vfx: 'flamethrower' },
+    { name: 'Hydro Pump', vfx: 'hydropump' },
+    { name: 'Water Shuriken', vfx: 'hydropump' },
+    { name: 'Surf', vfx: 'hydropump' },
+    { name: 'Vine Whip', vfx: 'vinewhip' },
+    { name: 'Razor Leaf', vfx: 'vinewhip' },
+    { name: 'Blizzard', vfx: 'blizzard' },
+    { name: 'Ice Beam', vfx: 'blizzard' },
+    { name: 'Wing Attack', vfx: 'wingattack' },
+    { name: 'Aeroblast', vfx: 'wingattack' },
+    { name: 'X-Scissor', vfx: 'slash' },
+    { name: 'Thunderbolt', vfx: 'thunderbolt' },
+    { name: 'Stone Edge', vfx: 'rock' },
+    { name: 'Earthquake', vfx: 'earth' },
+    { name: 'Psychic', vfx: 'psychic' },
+    { name: 'Moonblast', vfx: 'fairy' },
+    { name: 'Aura Sphere', vfx: 'aura' },
+    { name: 'Close Combat', vfx: 'aura' },
+    { name: 'Sludge Bomb', vfx: 'sludge' },
+    { name: 'Shadow Ball', vfx: 'shadow' },
+    { name: 'Dark Pulse', vfx: 'dark' },
+    { name: 'Flash Cannon', vfx: 'steel' },
+    { name: 'Meteor Mash', vfx: 'steel' },
+    { name: 'Make It Rain', vfx: 'steel' },
+    { name: 'Dragon Pulse', vfx: 'dragon' },
+    { name: 'Draco Meteor', vfx: 'dragon' },
+    { name: 'Dragon Claw', vfx: 'dragon' },
+    { name: 'Hyper Beam', vfx: 'beam' },
+  ];
+  const variants = new Set(sampleMoves.map((m) => classifyBattleVfxVariantPure(m)));
+  assert.equal(variants.size, sampleMoves.length);
+});
+
+
 
 
 

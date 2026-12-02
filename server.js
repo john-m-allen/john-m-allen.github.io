@@ -65,6 +65,47 @@ const MIME_TYPES = {
   '.woff2': 'font/woff2',
 };
 
+function attachLifecycle(server) {
+  const shutdown = () => {
+    try {
+      if (typeof server.closeAllConnections === 'function') {
+        server.closeAllConnections();
+      }
+      server.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 500).unref();
+    } catch {
+      process.exit(0);
+    }
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+  process.once('SIGHUP', shutdown);
+}
+
+function listenWithRetry(server, port, host, label, attempt = 0) {
+  return new Promise((resolve, reject) => {
+    const onError = (err) => {
+      server.removeListener('listening', onListening);
+      if (err && err.code === 'EADDRINUSE' && attempt < 40) {
+        setTimeout(() => {
+          listenWithRetry(server, port, host, label, attempt + 1).then(resolve, reject);
+        }, 250);
+        return;
+      }
+      reject(err);
+    };
+    const onListening = () => {
+      server.removeListener('error', onError);
+      attachLifecycle(server);
+      console.log(`${label} listening at http://${host}:${port}`);
+      resolve(server);
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(port, host);
+  });
+}
+
 async function startWithExpress() {
   const { default: express } = await import('express');
   const app = express();
@@ -87,9 +128,13 @@ async function startWithExpress() {
     })
   );
 
-  app.listen(PORT, HOST, () => {
-    console.log(`Static games server listening at http://${HOST}:${PORT}`);
+  app.use((err, _req, res, _next) => {
+    const status = err && err.status ? err.status : 400;
+    res.status(status).send('Bad Request');
   });
+
+  const server = http.createServer(app);
+  await listenWithRetry(server, PORT, HOST, 'Static games server');
 }
 
 function startWithBuiltinHttp() {
@@ -183,11 +228,13 @@ function startWithBuiltinHttp() {
     }
   });
 
-  server.listen(PORT, HOST, () => {
-    console.log(`Static games server (builtin fallback) listening at http://${HOST}:${PORT}`);
-  });
+  return listenWithRetry(server, PORT, HOST, 'Static games server (builtin fallback)');
 }
 
-startWithExpress().catch(() => {
-  startWithBuiltinHttp();
+startWithExpress().catch((err) => {
+  console.warn('Express server startup failed, trying built-in HTTP fallback:', err && err.message ? err.message : err);
+  startWithBuiltinHttp().catch((fallbackErr) => {
+    console.error('Fatal server startup error:', fallbackErr);
+    process.exit(1);
+  });
 });

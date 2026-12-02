@@ -212,6 +212,13 @@
       if (typeof cloned.roughness === 'number') {
         cloned.roughness = Math.max(cloned.roughness, 0.38);
       }
+      if (species && species.id === 'metagross' && /eye/i.test(cloned.map.name || cloned.name || '')) {
+        cloned.emissiveMap = cloned.map;
+        if (cloned.emissive) {
+          cloned.emissive.set(needsShinyTint ? '#fef08a' : '#ffffff');
+          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.65);
+        }
+      }
     }
 
     if (needsShinyTint && cloned.color) {
@@ -483,12 +490,21 @@
   ]);
 
   function hasTrueWings(species) {
-    if (!species) return false;
-    return (
-      species.archetype === 'avian' ||
-      species.archetype === 'bird' ||
-      WINGED_SPECIES_IDS.has(species.id)
-    );
+    return typeof Rules.hasTrueWingsPure === 'function' ? Rules.hasTrueWingsPure(species) : false;
+  }
+
+  function pushToChainMap(map, key, bone, order) {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push({ bone, order: typeof order === 'number' ? order : 0 });
+  }
+
+  function finalizeChainMap(map) {
+    const out = [];
+    for (const entries of map.values()) {
+      entries.sort((a, b) => a.order - b.order);
+      out.push(entries.map((e) => e.bone));
+    }
+    return out;
   }
 
   function collectSkeletonRig(clonedScene, species) {
@@ -500,28 +516,46 @@
       bones,
       spineBones: [],
       tailBones: [],
+      tailChains: [],
       neckBone: null,
+      neckBones: [],
       headBone: null,
+      extraHeadBones: [],
+      headExBones: [],
+      jawBones: [],
+      earBones: [],
+      leftEarBones: [],
+      rightEarBones: [],
       leftArmRoots: [],
       rightArmRoots: [],
       leftForeArms: [],
       rightForeArms: [],
+      leftHands: [],
+      rightHands: [],
       leftUpperArmRoots: [],
       rightUpperArmRoots: [],
       leftUpperForeArms: [],
       rightUpperForeArms: [],
       leftWingBones: [],
       rightWingBones: [],
+      leftWingChains: [],
+      rightWingChains: [],
+      leftFeatherChains: [],
+      rightFeatherChains: [],
+      feelerChains: [],
+      skirtChains: [],
       leftLegs: [],
       rightLegs: [],
+      leftLegChains: [],
+      rightLegChains: [],
     };
 
     const style = Rules.classifyProceduralMotionStylePure
       ? Rules.classifyProceduralMotionStylePure(species)
       : 'biped';
     const id = species ? species.id : '';
+    const winged = hasTrueWings(species);
 
-    // Overall skeleton bounding box for geometric fallback (handles garbled bone names like Manaphy)
     const skelBox = new THREE.Box3();
     for (const b of bones) {
       b.getWorldPosition(_vA);
@@ -537,56 +571,119 @@
       return (ma ? parseInt(ma[1], 10) : 0) - (mb ? parseInt(mb[1], 10) : 0);
     };
 
+    const tailMap = new Map();
+    const leftWingMap = new Map();
+    const rightWingMap = new Map();
+    const leftFeatherMap = new Map();
+    const rightFeatherMap = new Map();
+    const feelerMap = new Map();
+    const skirtMap = new Map();
+    const leftLegMap = new Map();
+    const rightLegMap = new Map();
+
+    const classify =
+      typeof Rules.classifyGlbBoneRolePure === 'function' ? Rules.classifyGlbBoneRolePure : null;
+
     for (const b of bones) {
-      const cn = canonBoneName(b.name);
-      if (/^Spine\d*$/i.test(cn)) {
+      const info = classify ? classify(b.name, species) : { role: 'other', side: 'center', chainKey: b.name, order: 0 };
+      const role = info.role;
+
+      if (role === 'ignore') continue;
+
+      if (role === 'spine') {
         rig.spineBones.push(b);
-      } else if (/^Tail([A-Z]?\d*)$/i.test(cn)) {
+      } else if (role === 'neck') {
+        rig.neckBones.push(b);
+        if (!rig.neckBone) rig.neckBone = b;
+      } else if (role === 'head') {
+        if (!rig.headBone) {
+          rig.headBone = b;
+        } else {
+          rig.extraHeadBones.push(b);
+        }
+      } else if (role === 'headEx') {
+        rig.headExBones.push(b);
+      } else if (role === 'tail') {
         rig.tailBones.push(b);
-      } else if (/^(PG_)?Neck\d*$/i.test(cn) && !rig.neckBone) {
-        rig.neckBone = b;
-      } else if (/^Head\d*$/i.test(cn) && !rig.headBone) {
-        rig.headBone = b;
-      } else if (id === 'machamp' && /^L(Shoulder|Arm)2$/i.test(cn)) {
-        rig.leftUpperArmRoots.push(b);
-      } else if (id === 'machamp' && /^R(Shoulder|Arm)2$/i.test(cn)) {
-        rig.rightUpperArmRoots.push(b);
-      } else if (id === 'machamp' && /^LForeArm2$/i.test(cn)) {
-        rig.leftUpperForeArms.push(b);
-      } else if (id === 'machamp' && /^RForeArm2$/i.test(cn)) {
-        rig.rightUpperForeArms.push(b);
-      } else if (/^((L|Left_?)(Shoulder|Upper_?Arm|Arm|Clavicle)\d*)$/i.test(cn)) {
-        rig.leftArmRoots.push(b);
-      } else if (/^((R|Right_?)(Shoulder|Upper_?Arm|Arm|Clavicle)\d*)$/i.test(cn)) {
-        rig.rightArmRoots.push(b);
-      } else if (/^((L|Left_?)(Fore_?arm|Lower_?Arm)\d*)$/i.test(cn)) {
-        rig.leftForeArms.push(b);
-      } else if (/^((R|Right_?)(Fore_?arm|Lower_?Arm)\d*)$/i.test(cn)) {
-        rig.rightForeArms.push(b);
-      } else if (id === 'deoxys' && /^(tr)?LFeeler[AB]1$/i.test(cn)) {
-        rig.leftArmRoots.push(b);
-      } else if (id === 'deoxys' && /^(tr)?RFeeler[AB]1$/i.test(cn)) {
-        rig.rightArmRoots.push(b);
-      } else if (/^((L|Left_?)(Thigh|HindLeg|FrontLeg|Leg)\d*)$/i.test(cn)) {
-        rig.leftLegs.push(b);
-      } else if (/^((R|Right_?)(Thigh|HindLeg|FrontLeg|Leg)\d*)$/i.test(cn)) {
-        rig.rightLegs.push(b);
-      } else if (id === 'butterfree' && /^LFeelerC1$/i.test(cn)) {
-        rig.leftWingBones.push(b);
-      } else if (id === 'butterfree' && /^RFeelerC1$/i.test(cn)) {
-        rig.rightWingBones.push(b);
+        pushToChainMap(tailMap, info.chainKey || 'Tail', b, info.order);
+      } else if (role === 'jaw') {
+        rig.jawBones.push(b);
+      } else if (role === 'ear') {
+        rig.earBones.push(b);
+        if (info.side === 'left') rig.leftEarBones.push(b);
+        else if (info.side === 'right') rig.rightEarBones.push(b);
+      } else if (role === 'skirt') {
+        pushToChainMap(skirtMap, info.chainKey || 'skirt', b, info.order);
+      } else if (role === 'wing') {
+        if (info.side === 'left') {
+          rig.leftWingBones.push(b);
+          pushToChainMap(leftWingMap, info.chainKey || 'leftWing', b, info.order);
+        } else {
+          rig.rightWingBones.push(b);
+          pushToChainMap(rightWingMap, info.chainKey || 'rightWing', b, info.order);
+        }
+      } else if (role === 'wingFeather') {
+        if (info.side === 'left') {
+          pushToChainMap(leftFeatherMap, info.chainKey || 'leftFeather', b, info.order);
+        } else {
+          pushToChainMap(rightFeatherMap, info.chainKey || 'rightFeather', b, info.order);
+        }
+      } else if (role === 'upperArm') {
+        if (info.side === 'left') rig.leftUpperArmRoots.push(b);
+        else rig.rightUpperArmRoots.push(b);
+      } else if (role === 'upperForeArm') {
+        if (info.side === 'left') rig.leftUpperForeArms.push(b);
+        else rig.rightUpperForeArms.push(b);
+      } else if (role === 'armShoulder' || role === 'arm') {
+        if (info.side === 'left') rig.leftArmRoots.push(b);
+        else rig.rightArmRoots.push(b);
+      } else if (role === 'foreArm') {
+        if (info.side === 'left') rig.leftForeArms.push(b);
+        else rig.rightForeArms.push(b);
+      } else if (role === 'hand') {
+        if (info.side === 'left') rig.leftHands.push(b);
+        else rig.rightHands.push(b);
+      } else if (role === 'leg') {
+        if (info.side === 'left') {
+          rig.leftLegs.push(b);
+          pushToChainMap(leftLegMap, info.chainKey || 'leftLeg', b, info.order);
+        } else {
+          rig.rightLegs.push(b);
+          pushToChainMap(rightLegMap, info.chainKey || 'rightLeg', b, info.order);
+        }
+      } else if (role === 'feeler') {
+        // Deoxys arms are FeelerA1/B1 shoulders
+        if (id === 'deoxys' && info.order === 1 && /Feeler[AB]/i.test(canonBoneName(b.name))) {
+          if (info.side === 'left') rig.leftArmRoots.push(b);
+          else if (info.side === 'right') rig.rightArmRoots.push(b);
+        } else {
+          pushToChainMap(feelerMap, info.chainKey || b.name, b, info.order);
+        }
       }
     }
 
     rig.spineBones.sort(sortBySuffixNum);
     rig.tailBones.sort(sortBySuffixNum);
+    rig.neckBones.sort(sortBySuffixNum);
+    rig.tailChains = finalizeChainMap(tailMap);
+    rig.leftWingChains = finalizeChainMap(leftWingMap);
+    rig.rightWingChains = finalizeChainMap(rightWingMap);
+    rig.leftFeatherChains = finalizeChainMap(leftFeatherMap);
+    rig.rightFeatherChains = finalizeChainMap(rightFeatherMap);
+    rig.feelerChains = finalizeChainMap(feelerMap);
+    rig.skirtChains = finalizeChainMap(skirtMap);
+    rig.leftLegChains = finalizeChainMap(leftLegMap);
+    rig.rightLegChains = finalizeChainMap(rightLegMap);
 
-    if (style === 'flyer' && hasTrueWings(species)) {
+    // Fallback wing hookup if winged flyer only has arm chains (not Charizard whose claws are arms)
+    if (style === 'flyer' && winged && id !== 'charizard') {
       if (rig.leftWingBones.length === 0 && rig.leftArmRoots.length > 0) {
         rig.leftWingBones.push(...rig.leftArmRoots);
+        rig.leftWingChains.push([...rig.leftArmRoots]);
       }
       if (rig.rightWingBones.length === 0 && rig.rightArmRoots.length > 0) {
         rig.rightWingBones.push(...rig.rightArmRoots);
+        rig.rightWingChains.push([...rig.rightArmRoots]);
       }
     }
 
@@ -783,31 +880,35 @@
       return;
     }
 
-    // 4. Winged Flyers: Elegant dihedral wing arch (instead of rigid horizontal plank)
-    if (style === 'flyer' && (rig.leftWingBones.length > 0 || rig.rightWingBones.length > 0)) {
-      const relaxWingSide = (wingList, sideSign) => {
-        for (let i = 0; i < wingList.length; i++) {
-          const wb = wingList[i];
-          const child = getChainChild(wb);
+    // 4. Winged Flyers: Elegant dihedral wing arch on root wing joint (Charizard uses LFeeler1..6 chains!)
+    if (style === 'flyer' && (rig.leftWingChains.length > 0 || rig.rightWingChains.length > 0)) {
+      const relaxWingChains = (chains, sideSign) => {
+        for (const chain of chains) {
+          const wb = chain[0];
+          if (!wb) continue;
+          const child = chain[1] || getChainChild(wb);
           if (!child) continue;
           wb.getWorldPosition(_vA);
           child.getWorldPosition(_vB);
           _vB.sub(_vA).normalize();
-          if (Math.abs(_vB.x) > 0.45 && Math.abs(_vB.y) < 0.25) {
+          if (Math.abs(_vB.x) > 0.42 && Math.abs(_vB.y) < 0.28) {
             rotateBoneAroundWorldAxis(wb, _worldForward, sideSign * 0.24);
           }
         }
       };
-      relaxWingSide(rig.leftWingBones, 1);
-      relaxWingSide(rig.rightWingBones, -1);
-      clonedScene.updateMatrixWorld(true);
-      return;
+      relaxWingChains(rig.leftWingChains, 1);
+      relaxWingChains(rig.rightWingChains, -1);
+      if (id !== 'charizard') {
+        clonedScene.updateMatrixWorld(true);
+        return;
+      }
     }
 
-    // 5. Bipeds & Hovering Creatures (Deoxys, Machamp, Poliwrath, Poliwhirl, Golduck, Celebi, Manaphy, etc.):
-    const relaxArmList = (armRoots, foreArms, fallbackSideSign) => {
+    // 5. Bipeds & Hovering Creatures (Deoxys, Machamp, Poliwrath, Charizard front claws, etc.):
+    const relaxArmList = (armRoots, foreArms, wingSet, fallbackSideSign) => {
       for (let i = 0; i < armRoots.length; i++) {
         const ab = armRoots[i];
+        if (wingSet && wingSet.has(ab)) continue;
         let child = getChainChild(ab, /Arm|ForeArm|Hand|Feeler/i);
         while (child) {
           ab.getWorldPosition(_vA);
@@ -828,6 +929,7 @@
         alignBoneToWorldDir(ab, child, new THREE.Vector3(sideX, lowerSpreadY, fwdZ), 0.92);
       }
       for (const fb of foreArms) {
+        if (wingSet && wingSet.has(fb)) continue;
         const fChild = getChainChild(fb);
         if (!fChild) continue;
         fb.getWorldPosition(_vA);
@@ -840,8 +942,9 @@
       }
     };
 
-    relaxArmList(rig.leftArmRoots, rig.leftForeArms, 1);
-    relaxArmList(rig.rightArmRoots, rig.rightForeArms, -1);
+    const wingSet = new Set([...rig.leftWingBones, ...rig.rightWingBones]);
+    relaxArmList(rig.leftArmRoots, rig.leftForeArms, wingSet, 1);
+    relaxArmList(rig.rightArmRoots, rig.rightForeArms, wingSet, -1);
 
     // Machamp: Keep lower arms down in guard stance, lift upper arms heroically UP
     if (id === 'machamp') {
@@ -965,6 +1068,7 @@
         return;
       }
       child.geometry = child.geometry.clone();
+      child.geometry.userData._staticCloned = true;
       const pos = child.geometry.attributes.position;
       if (!pos) return;
 
@@ -1017,7 +1121,348 @@
     clonedScene.updateMatrixWorld(true);
   }
 
-  function createProceduralAnimator(outerGroup, bodyNode, species, rig, hasMixer) {
+  function createStaticVertexRig(clonedScene, species, style) {
+    if (!clonedScene || !species) return null;
+    clonedScene.updateMatrixWorld(true);
+
+    let totalVerts = 0;
+    const meshes = [];
+    const box = new THREE.Box3();
+    clonedScene.traverse((child) => {
+      if (!child.isMesh || !child.geometry || child.visible === false || child.userData.ignoreBounds) {
+        return;
+      }
+      const pos = child.geometry.attributes && child.geometry.attributes.position;
+      if (!pos || pos.count === 0) return;
+      totalVerts += pos.count;
+      meshes.push(child);
+      box.expandByObject(child);
+    });
+
+    if (meshes.length === 0 || box.isEmpty() || totalVerts > 65000) {
+      return null;
+    }
+
+    const w = Math.max(0.001, box.max.x - box.min.x);
+    const h = Math.max(0.001, box.max.y - box.min.y);
+    const d = Math.max(0.001, box.max.z - box.min.z);
+    const centerX = (box.min.x + box.max.x) * 0.5;
+    const centerY = (box.min.y + box.max.y) * 0.5;
+    const centerZ = (box.min.z + box.max.z) * 0.5;
+    const id = species.id;
+
+    const isWingedStatic = style === 'flyer' && (hasTrueWings(species) || w > h * 0.9);
+    const isElongatedStatic = (style === 'skyserpent' || style === 'caterpillar') && d > h * 1.1;
+
+    let armRatio = 0.19;
+    if (isWingedStatic) armRatio = 0.14;
+    else if (style === 'quadruped') armRatio = 0.27;
+    else if (id === 'electabuzz' || id === 'snorlax' || id === 'politoed' || id === 'tangrowth' || id === 'lapras') armRatio = 0.22;
+    else if (style === 'blob') armRatio = 0.24;
+
+    const armThreshX = w * armRatio;
+    const armRampX = Math.max(0.001, w * (isWingedStatic ? 0.34 : 0.26));
+    const armOuterX = w * 0.30;
+    const armYMinInner = box.min.y + h * (isWingedStatic ? 0.08 : 0.24);
+    const armYMinOuter = box.min.y + h * 0.02;
+    const armYBlendSpan = Math.max(0.001, h * 0.12);
+    const armYMax = box.min.y + h * (isWingedStatic ? 0.96 : 0.88);
+    const shoulderY = box.min.y + h * (isWingedStatic ? 0.54 : 0.60);
+
+    const crownThreshY = box.min.y + h * 0.78;
+    const crownSpanY = Math.max(0.001, h * 0.22);
+    const tailThreshZ = -d * 0.23;
+    const tailSpanZ = Math.max(0.001, d * 0.26);
+
+    const clonedInvRoot = clonedScene.matrixWorld.clone().invert();
+    const parts = [];
+
+    for (const mesh of meshes) {
+      if (!mesh.geometry.userData._staticCloned) {
+        mesh.geometry = mesh.geometry.clone();
+        mesh.geometry.userData._staticCloned = true;
+      }
+      const geom = mesh.geometry;
+      const posAttr = geom.attributes.position;
+      const normAttr = geom.attributes.normal || null;
+
+      const mToScene = new THREE.Matrix4().multiplyMatrices(clonedInvRoot, mesh.matrixWorld);
+      const mToMesh = mToScene.clone().invert();
+
+      const idxList = [];
+      const grpList = [];
+      const sideList = [];
+      const wtList = [];
+
+      for (let i = 0; i < posAttr.count; i++) {
+        _vLocal.fromBufferAttribute(posAttr, i).applyMatrix4(mToScene);
+        const dx = _vLocal.x - centerX;
+        const dxAbs = Math.abs(dx);
+        const dy = _vLocal.y;
+        const dz = _vLocal.z - centerZ;
+
+        if (isElongatedStatic) {
+          idxList.push(i);
+          grpList.push(5);
+          sideList.push(dz >= 0 ? 1 : -1);
+          wtList.push((_vLocal.z - box.min.z) / d);
+          continue;
+        }
+
+        const outerT = Math.min(1, Math.max(0, (dxAbs - armThreshX) / Math.max(0.001, armOuterX - armThreshX)));
+        const outerSmooth = outerT * outerT * (3 - 2 * outerT);
+        const yLow = armYMinInner + (armYMinOuter - armYMinInner) * outerSmooth;
+        if (dxAbs > armThreshX && dy >= yLow && dy <= armYMax) {
+          const xT = Math.min(1, (dxAbs - armThreshX) / armRampX);
+          const wx = xT * xT * (3 - 2 * xT);
+          const yT = Math.min(1, Math.max(0, (dy - yLow) / armYBlendSpan));
+          const wy = yT * yT * (3 - 2 * yT);
+          const wt = wx * wy;
+          if (wt > 0.002) {
+            idxList.push(i);
+            grpList.push(1);
+            sideList.push(dx >= 0 ? 1 : -1);
+            wtList.push(wt);
+            continue;
+          }
+        }
+        if (dy > crownThreshY && dxAbs <= w * 0.26 && dz > -d * 0.24) {
+          const wt = Math.min(1, (dy - crownThreshY) / crownSpanY);
+          idxList.push(i);
+          grpList.push(2);
+          sideList.push(dx >= 0 ? 1 : -1);
+          wtList.push(wt);
+        } else if (dz < tailThreshZ && dy < box.min.y + h * 0.70 && dxAbs < w * 0.30) {
+          const wt = Math.min(1, (tailThreshZ - dz) / tailSpanZ);
+          idxList.push(i);
+          grpList.push(3);
+          sideList.push(1);
+          wtList.push(wt);
+        }
+      }
+
+      if (idxList.length === 0) continue;
+
+      const restPos = new Float32Array(posAttr.array.length);
+      restPos.set(posAttr.array);
+      let restNorm = null;
+      if (normAttr) {
+        restNorm = new Float32Array(normAttr.array.length);
+        restNorm.set(normAttr.array);
+      }
+
+      parts.push({
+        posAttr,
+        normAttr,
+        restPos,
+        restNorm,
+        indices: new Uint32Array(idxList),
+        groups: new Uint8Array(grpList),
+        sides: new Int8Array(sideList),
+        weights: new Float32Array(wtList),
+        mToScene,
+        mToMesh,
+      });
+    }
+
+    if (parts.length === 0) return null;
+
+    return {
+      isWingedStatic,
+      isElongatedStatic,
+      style,
+      w,
+      h,
+      d,
+      centerX,
+      centerY,
+      centerZ,
+      armThreshX,
+      shoulderY,
+      crownThreshY,
+      tailRootZ: centerZ + tailThreshZ,
+      tailRootY: box.min.y + h * 0.32,
+      parts,
+    };
+  }
+
+  function updateStaticVertexRig(vRig, t, isMoving, moveBoost) {
+    if (!vRig || !vRig.parts || vRig.parts.length === 0) return;
+
+    const armSpeed = isMoving ? 6.6 : 2.9;
+    const wingBeat = Math.sin(t * 6.4);
+    const wingSweep = Math.cos(t * 6.4);
+    const armPitchWave = Math.sin(t * armSpeed);
+    const armLiftWave = Math.sin(t * (isMoving ? 6.6 : 2.7));
+    const crownPitchWave = Math.sin(t * 3.5);
+    const crownTiltWave = Math.cos(t * 2.4);
+    const tailYawWave = Math.sin(t * (3.9 * moveBoost));
+    const tailPitchWave = Math.cos(t * 2.8);
+
+    const pShoulderL_X = vRig.centerX + vRig.armThreshX;
+    const pShoulderR_X = vRig.centerX - vRig.armThreshX;
+    const pShoulder_Y = vRig.shoulderY;
+    const pShoulder_Z = vRig.centerZ;
+
+    const pCrown_X = vRig.centerX;
+    const pCrown_Y = vRig.crownThreshY;
+    const pCrown_Z = vRig.centerZ;
+
+    const pTail_X = vRig.centerX;
+    const pTail_Y = vRig.tailRootY;
+    const pTail_Z = vRig.tailRootZ;
+
+    for (let pIdx = 0; pIdx < vRig.parts.length; pIdx++) {
+      const part = vRig.parts[pIdx];
+      const posArr = part.posAttr.array;
+      const normArr = part.normAttr ? part.normAttr.array : null;
+      const restPos = part.restPos;
+      const restNorm = part.restNorm;
+      const indices = part.indices;
+      const groups = part.groups;
+      const sides = part.sides;
+      const weights = part.weights;
+      const ms = part.mToScene.elements;
+      const mm = part.mToMesh.elements;
+
+      for (let k = 0; k < indices.length; k++) {
+        const vi = indices[k] * 3;
+        const grp = groups[k];
+        const side = sides[k];
+        const wt = weights[k];
+
+        const lx = restPos[vi];
+        const ly = restPos[vi + 1];
+        const lz = restPos[vi + 2];
+
+        // Local -> Scene space
+        let sx = ms[0] * lx + ms[4] * ly + ms[8] * lz + ms[12];
+        let sy = ms[1] * lx + ms[5] * ly + ms[9] * lz + ms[13];
+        let sz = ms[2] * lx + ms[6] * ly + ms[10] * lz + ms[14];
+
+        let rx = 0;
+        let ry = 0;
+        let rz = 0;
+        let px = 0;
+        let py = 0;
+        let pz = 0;
+
+        if (grp === 5) {
+          // Serpent / Caterpillar travelling sinusoidal wave along Z
+          const phase = t * (3.2 * moveBoost) - wt * 4.8;
+          sx += Math.sin(phase) * vRig.w * 0.14 * (0.25 + 0.75 * wt);
+          sy += Math.max(0, Math.cos(phase * 1.1)) * vRig.h * 0.08 * (1 - wt * 0.25);
+        } else if (grp === 1) {
+          px = side > 0 ? pShoulderL_X : pShoulderR_X;
+          py = pShoulder_Y;
+          pz = pShoulder_Z;
+          if (vRig.isWingedStatic) {
+            rz = side * wingBeat * 0.44 * wt;
+            ry = -side * wingSweep * 0.14 * wt;
+          } else {
+            rx = side * armPitchWave * (isMoving ? 0.28 : 0.18) * wt;
+            rz = side * (0.04 + armLiftWave * 0.12) * wt;
+          }
+        } else if (grp === 2) {
+          px = pCrown_X;
+          py = pCrown_Y;
+          pz = pCrown_Z;
+          rx = crownPitchWave * 0.14 * wt;
+          rz = crownTiltWave * 0.12 * wt;
+        } else if (grp === 3) {
+          px = pTail_X;
+          py = pTail_Y;
+          pz = pTail_Z;
+          ry = tailYawWave * 0.28 * wt;
+          rx = tailPitchWave * 0.10 * wt;
+        }
+
+        if (grp !== 5) {
+          let vx = sx - px;
+          let vy = sy - py;
+          let vz = sz - pz;
+
+          if (rz !== 0) {
+            const cz = Math.cos(rz);
+            const szz = Math.sin(rz);
+            const nx = vx * cz - vy * szz;
+            const ny = vx * szz + vy * cz;
+            vx = nx;
+            vy = ny;
+          }
+          if (rx !== 0) {
+            const cx = Math.cos(rx);
+            const sxx = Math.sin(rx);
+            const ny = vy * cx - vz * sxx;
+            const nz = vy * sxx + vz * cx;
+            vy = ny;
+            vz = nz;
+          }
+          if (ry !== 0) {
+            const cy = Math.cos(ry);
+            const syy = Math.sin(ry);
+            const nx = vx * cy + vz * syy;
+            const nz = -vx * syy + vz * cy;
+            vx = nx;
+            vz = nz;
+          }
+
+          sx = vx + px;
+          sy = vy + py;
+          sz = vz + pz;
+        }
+
+        // Scene -> Local mesh space
+        posArr[vi] = mm[0] * sx + mm[4] * sy + mm[8] * sz + mm[12];
+        posArr[vi + 1] = mm[1] * sx + mm[5] * sy + mm[9] * sz + mm[13];
+        posArr[vi + 2] = mm[2] * sx + mm[6] * sy + mm[10] * sz + mm[14];
+
+        // Keep lighting normals consistent without allocating
+        if (normArr && restNorm && grp !== 5) {
+          const nlx = restNorm[vi];
+          const nly = restNorm[vi + 1];
+          const nlz = restNorm[vi + 2];
+          let nsx = ms[0] * nlx + ms[4] * nly + ms[8] * nlz;
+          let nsy = ms[1] * nlx + ms[5] * nly + ms[9] * nlz;
+          let nsz = ms[2] * nlx + ms[6] * nly + ms[10] * nlz;
+          if (rz !== 0) {
+            const cz = Math.cos(rz);
+            const szz = Math.sin(rz);
+            const nx = nsx * cz - nsy * szz;
+            const ny = nsx * szz + nsy * cz;
+            nsx = nx;
+            nsy = ny;
+          }
+          if (rx !== 0) {
+            const cx = Math.cos(rx);
+            const sxx = Math.sin(rx);
+            const ny = nsy * cx - nsz * sxx;
+            const nz = nsy * sxx + nsz * cx;
+            nsy = ny;
+            nsz = nz;
+          }
+          if (ry !== 0) {
+            const cy = Math.cos(ry);
+            const syy = Math.sin(ry);
+            const nx = nsx * cy + nsz * syy;
+            const nz = -nsx * syy + nsz * cy;
+            nsx = nx;
+            nsz = nz;
+          }
+          normArr[vi] = mm[0] * nsx + mm[4] * nsy + mm[8] * nsz;
+          normArr[vi + 1] = mm[1] * nsx + mm[5] * nsy + mm[9] * nsz;
+          normArr[vi + 2] = mm[2] * nsx + mm[6] * nsy + mm[10] * nsz;
+        }
+      }
+
+      part.posAttr.needsUpdate = true;
+      if (part.normAttr && restNorm) {
+        part.normAttr.needsUpdate = true;
+      }
+    }
+  }
+
+  function createProceduralAnimator(outerGroup, bodyNode, species, rig, hasMixer, vRig) {
     const style = Rules.classifyProceduralMotionStylePure
       ? Rules.classifyProceduralMotionStylePure(species)
       : 'biped';
@@ -1037,8 +1482,10 @@
 
     return {
       style,
+      speciesId: idStr,
       bodyNode,
       rig: hasMixer ? null : rig,
+      vRig: hasMixer ? null : vRig || null,
       hasMixer: Boolean(hasMixer),
       boneBaseQuats,
       baseScaleX: bodyNode.scale.x,
@@ -1068,7 +1515,8 @@
         targetBody,
         outerGroup.userData.species || null,
         null,
-        Boolean(outerGroup.userData.glbMixer)
+        Boolean(outerGroup.userData.glbMixer),
+        null
       );
       outerGroup.userData.procAnim = anim;
     }
@@ -1078,37 +1526,12 @@
     const disableHover = Boolean(opts && opts.disableHover);
     const moveBoost = isMoving ? 1.55 : 1.0;
 
-    // 1. Skeletal bone animation for rigged GLBs without an active clip
+    // 1. Skeletal bone animation for rigged GLBs without an active clip (animates ALL extremities)
     if (anim.rig && !anim.hasMixer) {
       const rig = anim.rig;
-      const resetBones = (list) => {
-        for (const b of list) {
-          const baseQ = anim.boneBaseQuats.get(b);
-          if (baseQ) b.quaternion.copy(baseQ);
-        }
-      };
-
-      resetBones(rig.spineBones);
-      resetBones(rig.tailBones);
-      resetBones(rig.leftWingBones);
-      resetBones(rig.rightWingBones);
-      resetBones(rig.leftArmRoots);
-      resetBones(rig.rightArmRoots);
-      resetBones(rig.leftForeArms);
-      resetBones(rig.rightForeArms);
-      resetBones(rig.leftUpperArmRoots);
-      resetBones(rig.rightUpperArmRoots);
-      resetBones(rig.leftUpperForeArms);
-      resetBones(rig.rightUpperForeArms);
-      resetBones(rig.leftLegs);
-      resetBones(rig.rightLegs);
-      if (rig.neckBone) {
-        const bq = anim.boneBaseQuats.get(rig.neckBone);
-        if (bq) rig.neckBone.quaternion.copy(bq);
-      }
-      if (rig.headBone) {
-        const bq = anim.boneBaseQuats.get(rig.headBone);
-        if (bq) rig.headBone.quaternion.copy(bq);
+      for (const b of rig.bones) {
+        const baseQ = anim.boneBaseQuats.get(b);
+        if (baseQ) b.quaternion.copy(baseQ);
       }
 
       if (anim.style === 'cobra' || anim.style === 'caterpillar' || anim.style === 'skyserpent') {
@@ -1119,16 +1542,19 @@
           rotateBoneAroundWorldAxis(sb, _worldUp, Math.sin(t * slitherSpeed - i * 0.55) * yawAmp);
           rotateBoneAroundWorldAxis(sb, _worldRight, Math.cos(t * 2.4 - i * 0.45) * 0.045);
         }
-        for (let i = 0; i < Math.min(rig.tailBones.length, 14); i++) {
-          const tb = rig.tailBones[i];
-          const tailAmp = anim.style === 'cobra' ? 0.055 : 0.14;
-          rotateBoneAroundWorldAxis(tb, _worldUp, Math.sin(t * slitherSpeed + i * 0.52) * tailAmp);
-          if (anim.style === 'skyserpent') {
-            rotateBoneAroundWorldAxis(tb, _worldRight, Math.cos(t * 2.6 + i * 0.5) * 0.08);
+        const tChains = rig.tailChains && rig.tailChains.length > 0 ? rig.tailChains : [rig.tailBones];
+        for (let cIdx = 0; cIdx < tChains.length; cIdx++) {
+          const chain = tChains[cIdx];
+          for (let i = 0; i < Math.min(chain.length, 14); i++) {
+            const tb = chain[i];
+            const tailAmp = anim.style === 'cobra' ? 0.055 : 0.14;
+            rotateBoneAroundWorldAxis(tb, _worldUp, Math.sin(t * slitherSpeed + i * 0.52 + cIdx * 0.4) * tailAmp);
+            if (anim.style === 'skyserpent') {
+              rotateBoneAroundWorldAxis(tb, _worldRight, Math.cos(t * 2.6 + i * 0.5 + cIdx * 0.3) * 0.08);
+            }
           }
         }
       } else {
-        // Biped / Quadruped / Flyer spine breath & head look
         for (let i = 0; i < rig.spineBones.length; i++) {
           rotateBoneAroundWorldAxis(
             rig.spineBones[i],
@@ -1136,51 +1562,195 @@
             Math.sin(t * 2.5 + i * 0.3) * 0.045
           );
         }
-        for (let i = 0; i < Math.min(rig.tailBones.length, 6); i++) {
-          rotateBoneAroundWorldAxis(
-            rig.tailBones[i],
-            _worldUp,
-            Math.sin(t * 3.1 - i * 0.45) * 0.10 * moveBoost
-          );
+        // Animate EVERY tail branch independently (e.g. Ninetales 9 tails, Ho-Oh plumes, Magikarp tail)
+        const tailSpeed = anim.speciesId === 'magikarp' ? 5.6 : 3.2;
+        const tChains = rig.tailChains && rig.tailChains.length > 0 ? rig.tailChains : [rig.tailBones];
+        for (let cIdx = 0; cIdx < tChains.length; cIdx++) {
+          const chain = tChains[cIdx];
+          for (let i = 0; i < Math.min(chain.length, 10); i++) {
+            rotateBoneAroundWorldAxis(
+              chain[i],
+              _worldUp,
+              Math.sin(t * tailSpeed - i * 0.45 + cIdx * 0.65) * 0.11 * moveBoost
+            );
+            rotateBoneAroundWorldAxis(
+              chain[i],
+              _worldRight,
+              Math.cos(t * 2.4 - i * 0.35 + cIdx * 0.5) * 0.035
+            );
+          }
         }
       }
 
-      if (rig.neckBone) {
-        rotateBoneAroundWorldAxis(rig.neckBone, _worldRight, Math.sin(t * 2.2) * 0.055);
+      const necks = rig.neckBones && rig.neckBones.length > 0 ? rig.neckBones : rig.neckBone ? [rig.neckBone] : [];
+      for (let i = 0; i < necks.length; i++) {
+        rotateBoneAroundWorldAxis(necks[i], _worldRight, Math.sin(t * 2.2 - i * 0.25) * 0.045);
+        rotateBoneAroundWorldAxis(necks[i], _worldUp, Math.sin(t * 1.15 - i * 0.2) * 0.03);
       }
       if (rig.headBone) {
         rotateBoneAroundWorldAxis(rig.headBone, _worldUp, Math.sin(t * 1.15) * 0.11);
         rotateBoneAroundWorldAxis(rig.headBone, _worldRight, Math.sin(t * 2.3 + 0.5) * 0.055);
       }
-
-      // Wing flapping for winged birds/moths/dragons
-      if (rig.leftWingBones.length > 0 || rig.rightWingBones.length > 0) {
-        const flap = Math.sin(t * 6.4) * 0.42;
-        for (const lwb of rig.leftWingBones) {
-          rotateBoneAroundWorldAxis(lwb, _worldForward, flap);
-        }
-        for (const rwb of rig.rightWingBones) {
-          rotateBoneAroundWorldAxis(rwb, _worldForward, -flap);
+      if (rig.extraHeadBones) {
+        for (let i = 0; i < rig.extraHeadBones.length; i++) {
+          const hb = rig.extraHeadBones[i];
+          rotateBoneAroundWorldAxis(hb, _worldUp, Math.sin(t * 1.4 + i * 1.2) * 0.12);
+          rotateBoneAroundWorldAxis(hb, _worldRight, Math.cos(t * 2.4 + i * 1.0) * 0.07);
         }
       }
 
-      // Natural arm sway + walk stride (skip clavicle/shoulder parent if Arm child is also present)
-      const armAmp = isMoving ? 0.32 : 0.085;
-      const armSpeed = isMoving ? 7.0 : 2.5;
+      // Head crests, trunks (Donphan), Clefable Curl, central Hair tufts
+      if (rig.headExBones) {
+        for (let i = 0; i < rig.headExBones.length; i++) {
+          const hx = rig.headExBones[i];
+          const isTrunk = /Nose/i.test(canonBoneName(hx.name));
+          rotateBoneAroundWorldAxis(
+            hx,
+            _worldRight,
+            Math.sin(t * (isTrunk ? 2.8 : 3.4) - i * 0.4) * (isTrunk ? 0.14 : 0.09)
+          );
+          rotateBoneAroundWorldAxis(hx, _worldUp, Math.cos(t * 2.1 - i * 0.35) * 0.06);
+        }
+      }
+
+      // Jaws / Beaks / Mouths / Tongues (e.g. Moltres Mouth, Magikarp LowerBeak/UpperBeak, Charizard Jaw/Tongue)
+      if (rig.jawBones) {
+        for (let i = 0; i < rig.jawBones.length; i++) {
+          const jb = rig.jawBones[i];
+          const cn = canonBoneName(jb.name);
+          const isUpper = /Upper/i.test(cn);
+          const isTongue = /Tongue/i.test(cn);
+          const openAmt = Math.max(0, Math.sin(t * (anim.speciesId === 'magikarp' ? 4.2 : 2.1) + i * 0.15));
+          if (isTongue) {
+            rotateBoneAroundWorldAxis(jb, _worldRight, openAmt * 0.10);
+          } else {
+            rotateBoneAroundWorldAxis(jb, _worldRight, (isUpper ? -0.05 : 0.14) * openAmt);
+          }
+        }
+      }
+
+      // Ears & Horns
+      if (rig.earBones) {
+        for (let i = 0; i < rig.earBones.length; i++) {
+          const eb = rig.earBones[i];
+          const isLeft = rig.leftEarBones.includes(eb);
+          const sideSign = isLeft ? 1 : rig.rightEarBones.includes(eb) ? -1 : 0;
+          rotateBoneAroundWorldAxis(eb, _worldForward, sideSign * Math.sin(t * 3.4 + (sideSign > 0 ? 0 : 0.7)) * 0.11);
+          rotateBoneAroundWorldAxis(eb, _worldRight, Math.cos(t * 2.6 + i * 0.4) * 0.07);
+        }
+      }
+
+      // Cascading multi-segment wing beat (handles Charizard LFeeler1..6 wings & Moltres UpperArm->Forearm->Hand->Wing_ex!)
+      const animateWingSide = (chains, sideSign) => {
+        for (let cIdx = 0; cIdx < chains.length; cIdx++) {
+          const chain = chains[cIdx];
+          for (let segIdx = 0; segIdx < chain.length; segIdx++) {
+            const wb = chain[segIdx];
+            const phaseLag = segIdx * 0.42 + cIdx * 0.35;
+            const rootAmp = segIdx === 0 ? 0.36 : segIdx === 1 ? 0.16 : 0.11;
+            const flap = Math.sin(t * 6.2 - phaseLag) * rootAmp;
+            rotateBoneAroundWorldAxis(wb, _worldForward, sideSign * flap);
+            if (segIdx <= 1) {
+              rotateBoneAroundWorldAxis(wb, _worldUp, -sideSign * Math.cos(t * 6.2 - phaseLag) * (segIdx === 0 ? 0.08 : 0.05));
+            }
+          }
+        }
+      };
+      if (rig.leftWingChains.length > 0 || rig.rightWingChains.length > 0) {
+        animateWingSide(rig.leftWingChains, 1);
+        animateWingSide(rig.rightWingChains, -1);
+      }
+
+      // Secondary wing feathers & angel wing chains (Zapdos, Ho-Oh, Pikipek, Toucannon, Mega Absol)
+      const animateFeatherSide = (chains, sideSign) => {
+        for (let cIdx = 0; cIdx < chains.length; cIdx++) {
+          const chain = chains[cIdx];
+          for (let segIdx = 0; segIdx < chain.length; segIdx++) {
+            const fb = chain[segIdx];
+            const wave = Math.sin(t * 6.2 - 0.55 - segIdx * 0.38 - cIdx * 0.22);
+            const amp = Math.max(0.06, 0.16 - segIdx * 0.015);
+            rotateBoneAroundWorldAxis(fb, _worldForward, sideSign * wave * amp);
+            rotateBoneAroundWorldAxis(fb, _worldRight, Math.cos(t * 4.5 - segIdx * 0.4) * 0.05);
+          }
+        }
+      };
+      if (rig.leftFeatherChains.length > 0 || rig.rightFeatherChains.length > 0) {
+        animateFeatherSide(rig.leftFeatherChains, 1);
+        animateFeatherSide(rig.rightFeatherChains, -1);
+      }
+
+      // Whiskers (Magikarp LFeeler1..5), Barbels, Side-Hair, Wrist Flames (Mega Blaziken), Ribbons (Mega Rayquaza), Cannons, Petals
+      if (rig.feelerChains && rig.feelerChains.length > 0) {
+        const isFish = anim.speciesId === 'magikarp' || anim.speciesId === 'arrokuda';
+        const feelerSpeed = isFish ? 4.4 : 3.4 * moveBoost;
+        for (let cIdx = 0; cIdx < rig.feelerChains.length; cIdx++) {
+          const chain = rig.feelerChains[cIdx];
+          const len = chain.length;
+          const isPairLeft = /^([LR]|left|right)/i.test(canonBoneName(chain[0].name));
+          const firstName = canonBoneName(chain[0].name);
+          const sideSign = isPairLeft ? (/^(tr)?(L|left)/i.test(firstName) ? 1 : -1) : 1;
+          for (let segIdx = 0; segIdx < len; segIdx++) {
+            const fb = chain[segIdx];
+            const lag = segIdx * 0.48 + cIdx * 0.55;
+            const yawAmp = len === 1 ? 0.14 : Math.max(0.04, Math.min(0.16, 0.42 / len));
+            const pitchAmp = len === 1 ? 0.09 : Math.max(0.03, Math.min(0.11, 0.28 / len));
+            rotateBoneAroundWorldAxis(fb, _worldUp, sideSign * Math.sin(t * feelerSpeed - lag) * yawAmp);
+            rotateBoneAroundWorldAxis(fb, _worldRight, Math.cos(t * (feelerSpeed * 0.8) - lag) * pitchAmp);
+            if (len === 1) {
+              rotateBoneAroundWorldAxis(fb, _worldForward, sideSign * Math.sin(t * feelerSpeed + cIdx) * 0.11);
+            }
+          }
+        }
+      }
+
+      // Dress skirts & floating jelly lobes (Mega Gardevoir Pelvis_ex*, Tinkaton skirt, Solosis LHips*)
+      if (rig.skirtChains && rig.skirtChains.length > 0) {
+        for (let cIdx = 0; cIdx < rig.skirtChains.length; cIdx++) {
+          const chain = rig.skirtChains[cIdx];
+          for (let segIdx = 0; segIdx < chain.length; segIdx++) {
+            const sb = chain[segIdx];
+            const wave = Math.sin(t * 2.8 - segIdx * 0.4 + cIdx * 0.7);
+            rotateBoneAroundWorldAxis(sb, _worldRight, wave * 0.065);
+            rotateBoneAroundWorldAxis(sb, _worldForward, Math.cos(t * 2.3 + cIdx * 0.8) * 0.05);
+          }
+        }
+      }
+
+      // Natural arm sway + forearm flex + hand follow + walk stride (excluding wings)
+      const isPectoralFin = anim.speciesId === 'magikarp';
+      const armAmp = isPectoralFin ? 0.24 : isMoving ? 0.34 : 0.10;
+      const armSpeed = isPectoralFin ? 5.2 : isMoving ? 7.0 : 2.6;
+      const wingSet = new Set([...rig.leftWingBones, ...rig.rightWingBones]);
       const hasLeftArmChild = rig.leftArmRoots.some((b) => /^Arm/i.test(canonBoneName(b.name)));
       const hasRightArmChild = rig.rightArmRoots.some((b) => /^Arm/i.test(canonBoneName(b.name)));
+
       for (const la of rig.leftArmRoots) {
-        if (anim.leftArmRootsSkipWing && rig.leftWingBones.includes(la)) continue;
-        if (rig.leftWingBones.includes(la)) continue;
+        if (wingSet.has(la)) continue;
         if (hasLeftArmChild && /Shoulder/i.test(canonBoneName(la.name))) continue;
-        rotateBoneAroundWorldAxis(la, _worldRight, Math.sin(t * armSpeed) * armAmp);
-        rotateBoneAroundWorldAxis(la, _worldForward, Math.sin(t * 2.1) * 0.04);
+        rotateBoneAroundWorldAxis(la, isPectoralFin ? _worldUp : _worldRight, Math.sin(t * armSpeed) * armAmp);
+        rotateBoneAroundWorldAxis(la, _worldForward, Math.sin(t * 2.3) * 0.06);
       }
       for (const ra of rig.rightArmRoots) {
-        if (rig.rightWingBones.includes(ra)) continue;
+        if (wingSet.has(ra)) continue;
         if (hasRightArmChild && /Shoulder/i.test(canonBoneName(ra.name))) continue;
-        rotateBoneAroundWorldAxis(ra, _worldRight, -Math.sin(t * armSpeed) * armAmp);
-        rotateBoneAroundWorldAxis(ra, _worldForward, -Math.sin(t * 2.1) * 0.04);
+        rotateBoneAroundWorldAxis(ra, isPectoralFin ? _worldUp : _worldRight, -Math.sin(t * armSpeed) * armAmp);
+        rotateBoneAroundWorldAxis(ra, _worldForward, -Math.sin(t * 2.3) * 0.06);
+      }
+      for (const lfa of rig.leftForeArms) {
+        if (wingSet.has(lfa)) continue;
+        rotateBoneAroundWorldAxis(lfa, _worldRight, Math.sin(t * armSpeed - 0.45) * (armAmp * 0.65));
+      }
+      for (const rfa of rig.rightForeArms) {
+        if (wingSet.has(rfa)) continue;
+        rotateBoneAroundWorldAxis(rfa, _worldRight, -Math.sin(t * armSpeed - 0.45) * (armAmp * 0.65));
+      }
+      for (const lh of rig.leftHands) {
+        if (wingSet.has(lh)) continue;
+        rotateBoneAroundWorldAxis(lh, _worldForward, Math.sin(t * 3.1) * 0.08);
+      }
+      for (const rh of rig.rightHands) {
+        if (wingSet.has(rh)) continue;
+        rotateBoneAroundWorldAxis(rh, _worldForward, -Math.sin(t * 3.1) * 0.08);
       }
 
       // Machamp upper flexed arms gentle victory pump
@@ -1195,32 +1765,53 @@
         rotateBoneAroundWorldAxis(rua, _worldRight, Math.cos(t * 2.3 + 0.4) * 0.08);
       }
 
+      // Leg stride (hip -> calf -> foot cascade during walk, subtle idle weight shift)
+      const legChainsL = rig.leftLegChains || [];
+      const legChainsR = rig.rightLegChains || [];
       if (isMoving) {
         const stride = Math.sin(t * 7.0) * 0.28;
-        for (const ll of rig.leftLegs) {
-          rotateBoneAroundWorldAxis(ll, _worldRight, stride);
+        for (const chain of legChainsL) {
+          for (let j = 0; j < chain.length; j++) {
+            rotateBoneAroundWorldAxis(chain[j], _worldRight, j === 0 ? stride : -stride * 0.35);
+          }
         }
-        for (const rl of rig.rightLegs) {
-          rotateBoneAroundWorldAxis(rl, _worldRight, -stride);
+        for (const chain of legChainsR) {
+          for (let j = 0; j < chain.length; j++) {
+            rotateBoneAroundWorldAxis(chain[j], _worldRight, j === 0 ? -stride : stride * 0.35);
+          }
+        }
+      } else {
+        const idleKnee = Math.sin(t * 2.6) * 0.03;
+        for (const chain of legChainsL) {
+          if (chain[0]) rotateBoneAroundWorldAxis(chain[0], _worldRight, idleKnee);
+        }
+        for (const chain of legChainsR) {
+          if (chain[0]) rotateBoneAroundWorldAxis(chain[0], _worldRight, -idleKnee);
         }
       }
 
       anim.bodyNode.updateMatrixWorld(true);
     }
 
-    // 2. Grounded breathing squash-stretch & hover/sway on bodyNode (drives 0-bone static GLBs & procedural meshes!)
+    // 1b. Auto-rigged extremity deformation for 0-bone static GLBs (Electabuzz, Politoed, Golbat, etc.)
+    if (anim.vRig && !anim.hasMixer) {
+      updateStaticVertexRig(anim.vRig, t, isMoving, moveBoost);
+    }
+
+    // 2. Grounded breathing squash-stretch & hover/sway on bodyNode (drives all non-clipped GLBs & procedural meshes!)
     if (!anim.hasMixer) {
       const body = anim.bodyNode;
       const isBlob = anim.style === 'blob';
       const isQuad = anim.style === 'quadruped';
-      const breathSpeed = anim.style === 'flyer' ? 3.2 : isBlob ? 3.4 : 2.6;
+      const isStaticZeroBone = !anim.rig && !anim.hasMixer;
+      const breathSpeed = anim.style === 'flyer' ? 3.2 : isBlob ? 3.6 : 2.8;
       const breathWave = Math.sin(t * breathSpeed);
       const breathY = isBlob
-        ? breathWave * (isMoving ? 0.085 : 0.055)
-        : breathWave * (anim.rig ? 0.022 : isQuad ? 0.036 : 0.044);
+        ? breathWave * (isMoving ? 0.095 : 0.068)
+        : breathWave * (anim.rig ? 0.025 : isQuad ? 0.044 : isStaticZeroBone ? 0.056 : 0.048);
       const breathXZ = isBlob
         ? -breathY * 0.65
-        : -breathWave * (anim.rig ? 0.012 : 0.024);
+        : -breathWave * (anim.rig ? 0.013 : isStaticZeroBone ? 0.032 : 0.026);
 
       body.scale.set(
         anim.baseScaleX * (1 + breathXZ),
@@ -1231,13 +1822,13 @@
       let hoverY = 0;
       if (!disableHover && (anim.style === 'flyer' || anim.style === 'skyserpent')) {
         hoverY = 0.09 + Math.sin(t * 2.7) * 0.075;
-      } else if (!disableHover && isBlob && isMoving) {
-        hoverY = Math.abs(Math.sin(t * 5.2)) * 0.085;
+      } else if (!disableHover && (isBlob || isStaticZeroBone) && isMoving) {
+        hoverY = Math.abs(Math.sin(t * 5.6)) * 0.085;
       }
 
       // Pin baseOffsetY proportional to scaleY so grounded feet never sink below or float above y = 0
       body.position.set(
-        anim.basePosX + (isMoving ? Math.sin(t * 6.5) * 0.022 : 0),
+        anim.basePosX + (isMoving ? Math.sin(t * 6.5) * 0.024 : 0),
         anim.basePosY * (1 + breathY) + hoverY,
         anim.basePosZ
       );
@@ -1246,22 +1837,26 @@
         body.rotation.y = Math.sin(t * 2.6 * moveBoost) * 0.085;
         body.rotation.z = Math.sin(t * 2.6 * moveBoost) * 0.035;
         body.rotation.x = Math.sin(t * 1.9) * 0.03;
+      } else if (anim.speciesId === 'chimecho') {
+        body.rotation.y = Math.sin(t * 1.9) * 0.14;
+        body.rotation.z = Math.sin(t * 2.7) * 0.12;
+        body.rotation.x = Math.cos(t * 2.3) * 0.09;
       } else if (anim.style === 'flyer' || anim.style === 'skyserpent') {
         body.rotation.y = Math.sin(t * 1.5) * 0.065;
         body.rotation.z = Math.sin(t * 2.1) * 0.045;
         body.rotation.x = Math.sin(t * 2.7) * 0.04;
       } else if (isQuad) {
-        body.rotation.y = Math.sin(t * 1.6) * 0.05;
-        body.rotation.z = Math.sin(t * (isMoving ? 6.8 : 2.1)) * (isMoving ? 0.042 : 0.018);
-        body.rotation.x = Math.sin(t * (isMoving ? 6.8 : 2.4)) * (isMoving ? 0.05 : 0.022);
+        body.rotation.y = Math.sin(t * 1.6) * 0.055;
+        body.rotation.z = Math.sin(t * (isMoving ? 6.8 : 2.1)) * (isMoving ? 0.048 : 0.024);
+        body.rotation.x = Math.sin(t * (isMoving ? 6.8 : 2.4)) * (isMoving ? 0.055 : 0.028);
       } else if (isBlob) {
-        body.rotation.y = Math.sin(t * 1.8) * 0.08;
-        body.rotation.z = Math.sin(t * 3.1) * (isMoving ? 0.08 : 0.045);
-        body.rotation.x = Math.cos(t * 2.9) * 0.045;
+        body.rotation.y = Math.sin(t * 2.1) * 0.11;
+        body.rotation.z = Math.sin(t * 3.3) * (isMoving ? 0.10 : 0.065);
+        body.rotation.x = Math.cos(t * 2.9) * 0.06;
       } else {
-        body.rotation.y = Math.sin(t * 1.4) * 0.055;
-        body.rotation.z = Math.sin(t * (isMoving ? 6.5 : 2.2)) * (isMoving ? 0.055 : 0.028);
-        body.rotation.x = Math.sin(t * 2.6) * 0.03;
+        body.rotation.y = Math.sin(t * 1.7) * (isStaticZeroBone ? 0.10 : 0.065);
+        body.rotation.z = Math.sin(t * (isMoving ? 6.5 : 2.4)) * (isMoving ? 0.065 : isStaticZeroBone ? 0.045 : 0.03);
+        body.rotation.x = Math.sin(t * 2.7) * (isStaticZeroBone ? 0.048 : 0.032);
       }
     }
   }
@@ -1379,11 +1974,16 @@
     }
 
     const rig = collectSkeletonRig(clonedScene, species);
+    let vRig = null;
     if (!mixer) {
       if (rig && rig.bones.length > 0) {
         applyProceduralSkeletonRestPose(clonedScene, species, rig);
       } else {
         relaxStaticArmTPose(clonedScene, species);
+        const procStyle = Rules.classifyProceduralMotionStylePure
+          ? Rules.classifyProceduralMotionStylePure(species)
+          : 'biped';
+        vRig = createStaticVertexRig(clonedScene, species, procStyle);
       }
     }
 
@@ -1423,12 +2023,12 @@
     }
 
     normRoot.userData.glbMaterials = glbMaterials;
-    return { normRoot, mixer, rig };
+    return { normRoot, mixer, rig, vRig };
   }
 
   function applyGlbToOuterGroup(outerGroup, gltf, species, spec, isDark, options) {
     if (!outerGroup || outerGroup.userData.disposed) return;
-    const { normRoot, mixer, rig } = instantiateNormalizedGlb(gltf, species, spec, isDark, options);
+    const { normRoot, mixer, rig, vRig } = instantiateNormalizedGlb(gltf, species, spec, isDark, options);
 
     const existingProc = outerGroup.getObjectByName('proceduralBody');
     if (existingProc) {
@@ -1450,7 +2050,8 @@
       normRoot,
       species,
       rig,
-      Boolean(mixer)
+      Boolean(mixer),
+      vRig
     );
 
     if (!mixer) {

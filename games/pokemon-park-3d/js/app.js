@@ -186,17 +186,43 @@
   }
 
   function getBerrySwatchSVG(berryKey) {
-    const colorMap = {
-      oran: { fill: '#38bdf8', stroke: '#0284c7', leaf: '#22c55e' },
-      razz: { fill: '#fb7185', stroke: '#e11d48', leaf: '#22c55e' },
-      pinap: { fill: '#facc15', stroke: '#ca8a04', leaf: '#16a34a' },
-      golden: { fill: '#f59e0b', stroke: '#b45309', leaf: '#fef08a' },
-    };
-    const c = colorMap[berryKey] || colorMap.oran;
+    if (berryKey === 'pinap') {
+      return `<svg viewBox="0 0 32 32" class="berry-swatch-svg" aria-hidden="true">
+        <path d="M16 2.5L13.6 9 9.5 4.6l1.8 6L7 8.5l4.2 3.8h9.6L25 8.5l-4.3 2.1 1.8-6L18.4 9z" fill="#16a34a" stroke="#14532d" stroke-width="1.2" stroke-linejoin="round"/>
+        <ellipse cx="16" cy="20.2" rx="7.6" ry="9.4" fill="#facc15" stroke="#ca8a04" stroke-width="2"/>
+        <path d="M10.5 14.8l11 6.4M10 19.6l11 6.2M21.5 14.8l-11 6.4M22 19.6l-11 6.2" stroke="#ca8a04" stroke-width="1.15" stroke-linecap="round" opacity="0.65"/>
+        <ellipse cx="13" cy="15.5" rx="2" ry="1.2" transform="rotate(-25 13 15.5)" fill="rgba(255,255,255,0.55)"/>
+      </svg>`;
+    }
+    if (berryKey === 'razz') {
+      return `<svg viewBox="0 0 32 32" class="berry-swatch-svg" aria-hidden="true">
+        <path d="M16 4v4M9 8.2c2.2-1.8 5-.8 7 1.4 2-2.2 4.8-3.2 7-1.4-1 2.4-3.6 3.5-7 3.2-3.4.3-6-.8-7-3.2z" fill="#22c55e" stroke="#14532d" stroke-width="1.2" stroke-linejoin="round"/>
+        <circle cx="11.5" cy="14" r="4.2" fill="#fb7185" stroke="#e11d48" stroke-width="1.6"/>
+        <circle cx="20.5" cy="14" r="4.2" fill="#fb7185" stroke="#e11d48" stroke-width="1.6"/>
+        <circle cx="16" cy="13.5" r="4.4" fill="#fda4af" stroke="#e11d48" stroke-width="1.5"/>
+        <circle cx="11.5" cy="20.2" r="4.1" fill="#fb7185" stroke="#e11d48" stroke-width="1.6"/>
+        <circle cx="20.5" cy="20.2" r="4.1" fill="#fb7185" stroke="#e11d48" stroke-width="1.6"/>
+        <circle cx="16" cy="19.5" r="4.4" fill="#fb7185" stroke="#e11d48" stroke-width="1.5"/>
+        <circle cx="16" cy="25.2" r="4.1" fill="#f43f5e" stroke="#e11d48" stroke-width="1.6"/>
+        <circle cx="14.2" cy="12" r="1.3" fill="rgba(255,255,255,0.6)"/>
+      </svg>`;
+    }
+    if (berryKey === 'golden') {
+      return `<svg viewBox="0 0 32 32" class="berry-swatch-svg" aria-hidden="true">
+        <path d="M16 3.2L13 8.8 8.2 5.8l3.5 5.4h8.6l3.5-5.4L19 8.8z" fill="#fef08a" stroke="#b45309" stroke-width="1.2" stroke-linejoin="round"/>
+        <path d="M10.5 11.5h11c2.4 3.4 3.2 8.2 1.2 12.2-1.7 3.5-4.4 5.5-6.7 5.8-2.3-.3-5-2.3-6.7-5.8-2-4-1.2-8.8 1.2-12.2z" fill="#f59e0b" stroke="#b45309" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M16 12.2v15.8M12 13.5c-1 3.8-.5 8.5 1.8 12.6M20 13.5c1 3.8.5 8.5-1.8 12.6" stroke="#fde047" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+        <path d="M6.2 13l1 2.2 2.2 1-2.2 1-1 2.2-1-2.2-2.2-1 2.2-1z" fill="#fef9c3"/>
+        <path d="M25.5 18.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8z" fill="#fef9c3"/>
+      </svg>`;
+    }
     return `<svg viewBox="0 0 32 32" class="berry-swatch-svg" aria-hidden="true">
-      <path d="M16 7c-2-3.5-6-4-7-2.5 1.5 1.8 4 3 7 3.2 3-.2 5.5-1.4 7-3.2-1-1.5-5-1-7 2.5z" fill="${c.leaf}" stroke="#14532d" stroke-width="1.2"/>
-      <circle cx="16" cy="18.5" r="10.2" fill="${c.fill}" stroke="${c.stroke}" stroke-width="2"/>
-      <ellipse cx="12.5" cy="14.5" rx="2.6" ry="1.6" transform="rotate(-28 12.5 14.5)" fill="rgba(255,255,255,0.5)"/>
+      <path d="M16 6.5c-2.4-2.8-6.4-2.8-7.4-1.2 1.6 1.6 4.2 2.5 7.4 2.5s5.8-.9 7.4-2.5c-1-1.6-5-1.6-7.4 1.2z" fill="#22c55e" stroke="#14532d" stroke-width="1.2"/>
+      <ellipse cx="16" cy="18.8" rx="11.2" ry="9.6" fill="#38bdf8" stroke="#0284c7" stroke-width="2"/>
+      <circle cx="15.8" cy="20.4" r="3.4" fill="#bae6fd" opacity="0.85"/>
+      <circle cx="10.4" cy="17" r="1.2" fill="#0284c7" opacity="0.55"/>
+      <circle cx="21.5" cy="17.4" r="1.2" fill="#0284c7" opacity="0.55"/>
+      <ellipse cx="12.2" cy="14.2" rx="2.5" ry="1.4" transform="rotate(-26 12.2 14.2)" fill="rgba(255,255,255,0.55)"/>
     </svg>`;
   }
 

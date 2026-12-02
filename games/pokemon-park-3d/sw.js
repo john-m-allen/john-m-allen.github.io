@@ -1,10 +1,10 @@
 // Pokémon Park 3D - Service Worker
-const CACHE_NAME = 'pokepark-v16';
+const CACHE_NAME = 'pokepark-v20';
 const MODEL_CACHE_NAME = 'pokepark-models-v1';
 const APP_SCOPE = self.registration.scope;
 const PRECACHE_ASSETS = [
   'index.html',
-  'styles.css?v=15',
+  'styles.css?v=20',
   'manifest.webmanifest',
   'public/manifest.json',
   'public/manifest.webmanifest',
@@ -18,16 +18,16 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/species.js?v=15',
-  'js/rules.js?v=15',
-  'js/audio.js?v=15',
-  'js/textures.js?v=15',
-  'js/pokemonFeatures.js?v=15',
-  'js/pokemonBuilder.js?v=15',
-  'js/pokemonModelLoader.js?v=15',
-  'js/stage3d.js?v=15',
-  'js/parkScene.js?v=15',
-  'js/app.js?v=15'
+  'js/species.js?v=20',
+  'js/rules.js?v=20',
+  'js/audio.js?v=20',
+  'js/textures.js?v=20',
+  'js/pokemonFeatures.js?v=20',
+  'js/pokemonBuilder.js?v=20',
+  'js/pokemonModelLoader.js?v=20',
+  'js/stage3d.js?v=20',
+  'js/parkScene.js?v=20',
+  'js/app.js?v=20'
 ].map((asset) => new URL(asset, APP_SCOPE).href);
 
 const appUrl = (path) => new URL(path, APP_SCOPE).href;

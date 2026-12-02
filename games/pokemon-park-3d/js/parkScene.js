@@ -48,6 +48,8 @@
     getSpeciesShowcaseScale,
     isSupremePokemon,
     selectBattleMovePure,
+    shouldUseAerialCatchPitchPure,
+    classifyBattleVfxVariantPure,
   } = root.ParkRules;
   const {
     addPart,
@@ -696,11 +698,19 @@
       };
 
       this.battleVfxPool = {
-        orbs: Array.from({ length: 8 }, () => mkPoolMesh(geo.sphereLow)),
-        beams: Array.from({ length: 3 }, () => mkPoolMesh(geo.cyl)),
-        rings: Array.from({ length: 4 }, () => mkPoolMesh(geo.torus)),
-        blades: Array.from({ length: 4 }, () => mkPoolMesh(geo.octa)),
-        shards: Array.from({ length: 6 }, () => mkPoolMesh(geo.cone)),
+        orbs: Array.from({ length: 10 }, () => mkPoolMesh(geo.sphereLow)),
+        beams: Array.from({ length: 8 }, () => mkPoolMesh(geo.cyl)),
+        rings: Array.from({ length: 6 }, () => mkPoolMesh(geo.torus)),
+        thinRings: Array.from({ length: 6 }, () => mkPoolMesh(geo.torusThin || geo.torus)),
+        discs: Array.from({ length: 3 }, () => mkPoolMesh(geo.disc)),
+        blades: Array.from({ length: 6 }, () => mkPoolMesh(geo.octa)),
+        scythes: Array.from({ length: 6 }, () => mkPoolMesh(geo.scytheBlade || geo.octa)),
+        leaves: Array.from({ length: 6 }, () => mkPoolMesh(geo.leafBlade || geo.octa)),
+        stars: Array.from({ length: 8 }, () => mkPoolMesh(geo.chestStar4 || geo.octa)),
+        bolts: Array.from({ length: 4 }, () => mkPoolMesh(geo.lightningTail || geo.cone)),
+        rocks: Array.from({ length: 8 }, () => mkPoolMesh(geo.dodeca || geo.box)),
+        shards: Array.from({ length: 8 }, () => mkPoolMesh(geo.cone)),
+        cubes: Array.from({ length: 8 }, () => mkPoolMesh(geo.box)),
       };
 
       this.battleBurst = new THREE.Mesh(
@@ -717,14 +727,20 @@
         for (const m of list) {
           m.visible = false;
           m.rotation.set(0, 0, 0);
+          m.scale.setScalar(1);
         }
       }
     }
 
-    renderSignatureMoveVfx(vfxType, fromX, toX, orbP, hitP, isPlayerAttacking, t, sizeMult) {
+    renderSignatureMoveVfx(moveOrVfx, fromX, toX, orbP, hitP, isPlayerAttacking, t, sizeMult) {
       this.hideBattleVfxPool();
       const pool = this.battleVfxPool;
       if (!pool) return;
+
+      const moveObj = typeof moveOrVfx === 'string' ? { vfx: moveOrVfx, name: '' } : moveOrVfx || { vfx: 'beam', name: '' };
+      const variant = classifyBattleVfxVariantPure
+        ? classifyBattleVfxVariantPure(moveObj)
+        : (moveObj.vfx || 'beam');
 
       const dirSign = toX >= fromX ? 1 : -1;
       const span = toX - fromX;
@@ -732,49 +748,127 @@
       const isProjPhase = orbP !== null;
       const p = isProjPhase ? orbP : hitP;
 
-      if (vfxType === 'flamethrower') {
+      // 1. FLAMETHROWER: Expanding roaring fire jet + swirling flame vortex rings
+      if (variant === 'flamethrower') {
         if (isProjPhase) {
-          for (let i = 0; i < 6; i++) {
-            const frac = Math.max(0, Math.min(1, p * 1.35 - i * 0.08));
+          for (let i = 0; i < 8; i++) {
+            const frac = Math.max(0, Math.min(1, p * 1.35 - i * 0.065));
             if (frac <= 0) continue;
             const m = pool.orbs[i];
             m.visible = true;
             m.position.set(
               fromX + span * frac,
-              0.95 + Math.sin(frac * Math.PI) * 0.25 + Math.sin(t * 24 + i * 1.4) * 0.12 * sc,
-              Math.cos(t * 19 + i * 1.9) * 0.14 * sc
+              0.98 + Math.sin(frac * Math.PI) * 0.2 + Math.sin(t * 24 + i * 1.4) * (0.08 + frac * 0.14) * sc,
+              Math.cos(t * 21 + i * 1.7) * (0.08 + frac * 0.16) * sc
             );
-            m.scale.setScalar((0.18 + frac * 0.28 - i * 0.015) * sc);
+            m.scale.setScalar((0.15 + frac * 0.34 - i * 0.012) * sc);
             m.material.color.set(i % 3 === 0 ? '#fef08a' : i % 3 === 1 ? '#f97316' : '#ef4444');
             m.material.opacity = 0.92;
           }
+          for (let i = 0; i < 3; i++) {
+            const r = pool.thinRings[i];
+            const rp = Math.max(0, Math.min(1, p * 1.25 - i * 0.16));
+            r.visible = rp > 0.04;
+            r.position.set(fromX + span * rp, 1.0, 0);
+            r.rotation.set(0, Math.PI * 0.5, t * 8 + i);
+            r.scale.setScalar((0.22 + rp * 0.48) * sc);
+            r.material.color.set(i % 2 === 0 ? '#fb923c' : '#fde047');
+            r.material.opacity = 0.78 * (1 - rp * 0.3);
+          }
         } else {
-          for (let i = 0; i < 6; i++) {
-            const ang = (i / 6) * Math.PI * 2 + t * 5.0;
+          for (let i = 0; i < 7; i++) {
+            const ang = (i / 7) * Math.PI * 2 + t * 5.2;
             const c = pool.shards[i];
             c.visible = true;
             c.position.set(
-              toX + Math.cos(ang) * (0.25 + p * 0.65) * sc,
-              0.7 + p * 1.15 * sc,
-              Math.sin(ang) * (0.25 + p * 0.55) * sc
+              toX + Math.cos(ang) * (0.22 + p * 0.68) * sc,
+              0.55 + p * 1.3 * sc,
+              Math.sin(ang) * (0.22 + p * 0.58) * sc
             );
-            c.rotation.set(0, ang, -0.35);
-            c.scale.setScalar((0.26 * (1 - p * 0.65)) * sc);
+            c.rotation.set(0.15, ang, -0.35);
+            c.scale.set(0.24 * sc, (0.55 - p * 0.3) * sc, 0.24 * sc);
             c.material.color.set(i % 2 === 0 ? '#f97316' : '#fde047');
             c.material.opacity = Math.max(0, 1 - p);
           }
+          const scorch = pool.discs[0];
+          scorch.visible = true;
+          scorch.position.set(toX, 0.05, 0);
+          scorch.rotation.set(-Math.PI * 0.5, 0, 0);
+          scorch.scale.setScalar((0.45 + p * 0.85) * sc);
+          scorch.material.color.set('#ef4444');
+          scorch.material.opacity = Math.max(0, 0.55 * (1 - p));
         }
         return;
       }
 
-      if (vfxType === 'hydropump') {
+      // 2. FIRE BLAST / SACRED FIRE: Blazing 5-point "Dai" fire star + twin ember helix
+      if (variant === 'fire_blast') {
         if (isProjPhase) {
-          const beamLen = Math.max(0.2, Math.abs(span) * Math.min(1, p * 1.25));
+          const star = pool.stars[0];
+          star.visible = true;
+          star.position.set(fromX + span * p, 1.05 + Math.sin(p * Math.PI) * 0.25, 0.15);
+          star.rotation.set(0.18, 0, t * 7 * dirSign);
+          star.scale.set((1.85 + p * 0.65) * sc, (1.85 + p * 0.65) * sc, 2.2 * sc);
+          star.material.color.set('#fde047');
+          star.material.opacity = 0.98;
+
+          const halo = pool.rings[0];
+          halo.visible = true;
+          halo.position.copy(star.position);
+          halo.rotation.set(0.15, 0.25, t * 5);
+          halo.scale.setScalar((0.72 + Math.sin(t * 18) * 0.08) * sc);
+          halo.material.color.set('#f97316');
+          halo.material.opacity = 0.85;
+
+          for (let i = 0; i < 6; i++) {
+            const m = pool.orbs[i];
+            const tp = Math.max(0, p - i * 0.06);
+            const spiral = t * 14 + i * 1.1;
+            m.visible = true;
+            m.position.set(
+              fromX + span * tp,
+              1.05 + Math.sin(spiral) * 0.38 * sc,
+              Math.cos(spiral) * 0.35 * sc
+            );
+            m.scale.setScalar((0.2 - i * 0.015) * sc);
+            m.material.color.set(i % 2 === 0 ? '#ef4444' : '#fb923c');
+            m.material.opacity = 0.88;
+          }
+        } else {
+          for (let i = 0; i < 5; i++) {
+            const ang = (i / 5) * Math.PI * 2 - Math.PI * 0.5;
+            const beam = pool.beams[i];
+            beam.visible = true;
+            beam.position.set(
+              toX + Math.cos(ang) * 0.58 * (0.4 + p) * sc,
+              1.05 + Math.sin(ang) * 0.58 * (0.4 + p) * sc,
+              0.25
+            );
+            beam.rotation.set(0, 0, ang - Math.PI * 0.5);
+            beam.scale.set(0.2 * (1 - p * 0.4) * sc, 1.25 * (0.5 + p * 0.65) * sc, 0.2 * sc);
+            beam.material.color.set(i % 2 === 0 ? '#ef4444' : '#fde047');
+            beam.material.opacity = Math.max(0, 1 - p * 0.85);
+          }
+          const coreStar = pool.stars[0];
+          coreStar.visible = true;
+          coreStar.position.set(toX, 1.05, 0.3);
+          coreStar.rotation.set(0, 0, p * 4);
+          coreStar.scale.set(2.4 * (1 - p * 0.35) * sc, 2.4 * (1 - p * 0.35) * sc, 2.2 * sc);
+          coreStar.material.color.set('#fef08a');
+          coreStar.material.opacity = Math.max(0, 1 - p);
+        }
+        return;
+      }
+
+      // 3. HYDRO PUMP: Pressurized dual-layer spiral water cannon + tall geyser burst
+      if (variant === 'hydropump') {
+        if (isProjPhase) {
+          const beamLen = Math.max(0.25, Math.abs(span) * Math.min(1, p * 1.25));
           const beam = pool.beams[0];
           beam.visible = true;
           beam.position.set(fromX + dirSign * beamLen * 0.5, 1.0, 0);
           beam.rotation.set(0, 0, Math.PI * 0.5);
-          beam.scale.set(0.32 * sc, beamLen, 0.32 * sc);
+          beam.scale.set(0.36 * sc, beamLen, 0.36 * sc);
           beam.material.color.set('#0284c7');
           beam.material.opacity = 0.86;
 
@@ -782,253 +876,1030 @@
           core.visible = true;
           core.position.copy(beam.position);
           core.rotation.set(0, 0, Math.PI * 0.5);
-          core.scale.set(0.15 * sc, beamLen, 0.15 * sc);
+          core.scale.set(0.16 * sc, beamLen, 0.16 * sc);
           core.material.color.set('#e0f2fe');
-          core.material.opacity = 0.95;
+          core.material.opacity = 0.96;
 
-          for (let i = 0; i < 3; i++) {
+          for (let i = 0; i < 4; i++) {
             const ring = pool.rings[i];
-            const rp = (p * 1.4 - i * 0.22 + 1) % 1;
+            const rp = (p * 1.5 - i * 0.2 + 1) % 1;
             ring.visible = true;
             ring.position.set(fromX + dirSign * beamLen * rp, 1.0, 0);
-            ring.rotation.set(0, Math.PI * 0.5, 0);
-            ring.scale.setScalar((0.26 + Math.sin(t * 20 + i) * 0.06) * sc);
+            ring.rotation.set(0, Math.PI * 0.5, t * 9 + i);
+            ring.scale.setScalar((0.3 + Math.sin(t * 22 + i) * 0.08) * sc);
             ring.material.color.set('#bae6fd');
-            ring.material.opacity = 0.85;
+            ring.material.opacity = 0.88;
           }
         } else {
-          for (let i = 0; i < 6; i++) {
-            const ang = (i / 6) * Math.PI * 2 + t * 4;
+          const geyser = pool.beams[0];
+          geyser.visible = true;
+          const gh = Math.sin(p * Math.PI) * 2.2 * sc;
+          geyser.position.set(toX, gh * 0.5, 0);
+          geyser.scale.set(0.55 * (1 - p * 0.45) * sc, Math.max(0.2, gh), 0.55 * (1 - p * 0.45) * sc);
+          geyser.material.color.set('#38bdf8');
+          geyser.material.opacity = Math.max(0, 0.85 * (1 - p));
+
+          const puddle = pool.discs[0];
+          puddle.visible = true;
+          puddle.position.set(toX, 0.05, 0);
+          puddle.rotation.set(-Math.PI * 0.5, 0, 0);
+          puddle.scale.setScalar((0.4 + p * 1.15) * sc);
+          puddle.material.color.set('#7dd3fc');
+          puddle.material.opacity = Math.max(0, 0.65 * (1 - p));
+
+          for (let i = 0; i < 8; i++) {
+            const ang = (i / 8) * Math.PI * 2 + t * 3.5;
             const m = pool.orbs[i];
             m.visible = true;
             m.position.set(
-              toX + Math.cos(ang) * p * 0.9 * sc,
-              1.0 + Math.sin(p * Math.PI) * 0.7 * sc,
-              Math.sin(ang) * p * 0.8 * sc
+              toX + Math.cos(ang) * p * 1.05 * sc,
+              0.5 + Math.sin(p * Math.PI) * 1.35 * sc,
+              Math.sin(ang) * p * 0.9 * sc
             );
-            m.scale.setScalar((0.22 * (1 - p * 0.6)) * sc);
-            m.material.color.set(i % 2 === 0 ? '#38bdf8' : '#ffffff');
+            m.scale.setScalar((0.2 * (1 - p * 0.55)) * sc);
+            m.material.color.set(i % 2 === 0 ? '#0ea5e9' : '#ffffff');
             m.material.opacity = Math.max(0, 1 - p);
           }
         }
         return;
       }
 
-      if (vfxType === 'vinewhip') {
+      // 4. WATER SHURIKEN: Rapid spinning 4-point aqua throwing stars streaking in formation
+      if (variant === 'water_shuriken') {
+        if (isProjPhase) {
+          for (let i = 0; i < 3; i++) {
+            const frac = Math.max(0, Math.min(1, p * 1.3 - i * 0.16));
+            if (frac <= 0) continue;
+            const sh = pool.stars[i];
+            sh.visible = true;
+            sh.position.set(
+              fromX + span * frac,
+              1.05 + (i - 1) * 0.28 * sc,
+              0.25 + (i - 1) * 0.18 * sc
+            );
+            sh.rotation.set(0.32, Math.sin(t * 6 + i) * 0.35, t * 22 * dirSign);
+            sh.scale.set(1.85 * sc, 1.85 * sc, 2.4 * sc);
+            sh.material.color.set(i === 0 ? '#e0f2fe' : '#0284c7');
+            sh.material.opacity = 0.98;
+
+            const ring = pool.thinRings[i];
+            ring.visible = true;
+            ring.position.copy(sh.position);
+            ring.rotation.set(0.32, Math.sin(t * 6 + i) * 0.35, t * 15);
+            ring.scale.setScalar(0.68 * sc);
+            ring.material.color.set('#38bdf8');
+            ring.material.opacity = 0.86;
+          }
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * Math.PI * 2 + p * 4;
+            const st = pool.stars[i];
+            st.visible = true;
+            st.position.set(
+              toX + Math.cos(ang) * p * 1.05 * sc,
+              1.0 + Math.sin(ang) * p * 0.9 * sc,
+              0.3
+            );
+            st.rotation.set(0.2, 0, t * 16 + i);
+            st.scale.set(1.25 * (1 - p * 0.4) * sc, 1.25 * (1 - p * 0.4) * sc, 2.0 * sc);
+            st.material.color.set(i % 2 === 0 ? '#38bdf8' : '#e0f2fe');
+            st.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      // 5. SURF / MUDDY WATER: Sweeping ocean wave crescent + foam spray
+      if (variant === 'water_surf') {
+        if (isProjPhase) {
+          const waveX = fromX + span * p;
+          for (let i = 0; i < 4; i++) {
+            const scy = pool.scythes[i];
+            scy.visible = true;
+            scy.position.set(waveX - dirSign * (0.25 + i * 0.14) * sc, 0.38 + i * 0.14 * sc, (i - 1.5) * 0.3 * sc);
+            scy.rotation.set(0.18, dirSign > 0 ? -0.25 : Math.PI + 0.25, -0.35 + i * 0.08);
+            scy.scale.set(1.35 * sc, 1.65 * sc, 4.2 * sc);
+            scy.material.color.set(i % 2 === 0 ? '#0284c7' : '#38bdf8');
+            scy.material.opacity = 0.92;
+          }
+          for (let i = 0; i < 5; i++) {
+            const foam = pool.orbs[i];
+            foam.visible = true;
+            foam.position.set(
+              waveX + dirSign * 0.18 * sc,
+              0.92 + Math.sin(t * 18 + i) * 0.22 * sc,
+              (i - 2) * 0.28 * sc
+            );
+            foam.scale.setScalar(0.24 * sc);
+            foam.material.color.set('#e0f2fe');
+            foam.material.opacity = 0.94;
+          }
+        } else {
+          const ring = pool.discs[0];
+          ring.visible = true;
+          ring.position.set(toX, 0.05, 0);
+          ring.rotation.set(-Math.PI * 0.5, 0, 0);
+          ring.scale.setScalar((0.6 + p * 1.3) * sc);
+          ring.material.color.set('#0ea5e9');
+          ring.material.opacity = Math.max(0, 0.72 * (1 - p));
+          for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * Math.PI * 2;
+            const sp = pool.orbs[i];
+            sp.visible = true;
+            sp.position.set(toX + Math.cos(ang) * p * 1.15 * sc, 0.3 + Math.sin(p * Math.PI) * 0.9 * sc, Math.sin(ang) * p * 0.9 * sc);
+            sp.scale.setScalar(0.22 * (1 - p * 0.5) * sc);
+            sp.material.color.set('#ffffff');
+            sp.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      // 6. VINE WHIP: Twin segmented undulating green vines snapping forward with leaf tips
+      if (variant === 'vinewhip') {
         if (isProjPhase) {
           const curSpan = Math.abs(span) * Math.min(1, p * 1.25);
           for (let v = 0; v < 2; v++) {
-            const vine = pool.beams[v];
-            const yOff = v === 0 ? 0.95 : 1.22;
-            const zOff = v === 0 ? 0.18 : -0.18;
-            vine.visible = true;
-            vine.position.set(fromX + dirSign * curSpan * 0.5, yOff + Math.sin(p * Math.PI * 2 + v) * 0.22, zOff);
-            vine.rotation.set(0, 0, Math.PI * 0.5 + Math.sin(p * Math.PI * 3 + v) * 0.25);
-            vine.scale.set(0.09 * sc, curSpan, 0.09 * sc);
-            vine.material.color.set(v === 0 ? '#16a34a' : '#22c55e');
-            vine.material.opacity = 0.95;
-
-            const leaf = pool.blades[v];
+            const baseZ = v === 0 ? 0.22 : -0.22;
+            const segs = 3;
+            const segLen = Math.max(0.1, curSpan / segs);
+            for (let s = 0; s < segs; s++) {
+              const idx = v * segs + s;
+              const vine = pool.beams[idx];
+              const wave = Math.sin(p * Math.PI * 2.5 - s * 1.1 + v * Math.PI) * 0.28 * sc;
+              const segX = fromX + dirSign * (s + 0.5) * segLen;
+              const segY = 0.96 + wave + (v === 0 ? 0.1 : -0.05);
+              vine.visible = true;
+              vine.position.set(segX, segY, baseZ + Math.cos(t * 10 + s + v) * 0.12);
+              vine.rotation.set(0, 0, Math.PI * 0.5 + Math.cos(p * Math.PI * 2.5 - s * 1.1 + v) * 0.35);
+              vine.scale.set(0.095 * sc, segLen * 1.08, 0.095 * sc);
+              vine.material.color.set(v === 0 ? '#16a34a' : '#22c55e');
+              vine.material.opacity = 0.96;
+            }
+            const leaf = pool.leaves[v];
             leaf.visible = true;
-            leaf.position.set(fromX + dirSign * curSpan, yOff + Math.sin(p * Math.PI * 2 + v) * 0.35, zOff);
-            leaf.rotation.set(t * 9, t * 7, 0.4);
-            leaf.scale.setScalar(0.24 * sc);
+            leaf.position.set(
+              fromX + dirSign * curSpan,
+              0.96 + Math.sin(p * Math.PI * 2.5 - 2.2 + v * Math.PI) * 0.32 * sc,
+              baseZ + 0.1
+            );
+            leaf.rotation.set(0.28, dirSign > 0 ? 0.18 : Math.PI - 0.18, Math.sin(t * 10 + v) * 0.35);
+            leaf.scale.set(0.75 * sc, 1.15 * sc, 2.2 * sc);
             leaf.material.color.set('#4ade80');
-            leaf.material.opacity = 0.95;
+            leaf.material.opacity = 0.98;
           }
         } else {
-          for (let i = 0; i < 4; i++) {
-            const leaf = pool.blades[i];
-            const ang = (i / 4) * Math.PI * 2 + t * 6;
+          for (let i = 0; i < 6; i++) {
+            const leaf = pool.leaves[i];
+            const ang = (i / 6) * Math.PI * 2 + t * 6.5;
             leaf.visible = true;
-            leaf.position.set(toX + Math.cos(ang) * p * 0.8 * sc, 1.0 + Math.sin(p * Math.PI) * 0.5, Math.sin(ang) * p * 0.7 * sc);
-            leaf.rotation.set(t * 10, ang, t * 8);
-            leaf.scale.setScalar(0.24 * (1 - p * 0.4) * sc);
-            leaf.material.color.set('#22c55e');
+            leaf.position.set(toX + Math.cos(ang) * p * 0.95 * sc, 0.95 + Math.sin(p * Math.PI) * 0.55 * sc, Math.sin(ang) * p * 0.8 * sc + 0.2);
+            leaf.rotation.set(0.35, Math.sin(t * 6 + i) * 0.45, ang + t * 8);
+            leaf.scale.set(0.72 * (1 - p * 0.35) * sc, 1.15 * (1 - p * 0.35) * sc, 2.2 * sc);
+            leaf.material.color.set(i % 2 === 0 ? '#22c55e' : '#86efac');
             leaf.material.opacity = Math.max(0, 1 - p);
           }
         }
         return;
       }
 
-      if (vfxType === 'blizzard') {
+      // 7. RAZOR LEAF: Swirling barrage of razor-sharp spinning leaf blades
+      if (variant === 'razor_leaf') {
         if (isProjPhase) {
-          for (let i = 0; i < 4; i++) {
-            const sh = pool.blades[i];
-            sh.visible = true;
-            const frac = Math.max(0, Math.min(1, p * 1.25 - i * 0.09));
-            sh.position.set(
-              fromX + span * frac,
-              1.0 + Math.sin(t * 16 + i * 1.6) * 0.45 * sc,
-              Math.cos(t * 16 + i * 1.6) * 0.4 * sc
-            );
-            sh.rotation.set(t * 9, t * 7 + i, 0);
-            sh.scale.setScalar(0.26 * sc);
-            sh.material.color.set(i % 2 === 0 ? '#67e8f9' : '#e0f2fe');
-            sh.material.opacity = 0.92;
-          }
-          for (let i = 0; i < 4; i++) {
-            const m = pool.orbs[i];
-            m.visible = true;
-            m.position.set(
-              fromX + span * p + Math.cos(t * 12 + i) * 0.35 * sc,
-              1.0 + Math.sin(t * 10 + i) * 0.35 * sc,
-              Math.sin(t * 12 + i) * 0.3 * sc
-            );
-            m.scale.setScalar(0.2 * sc);
-            m.material.color.set('#cffafe');
-            m.material.opacity = 0.65;
-          }
-        } else {
           for (let i = 0; i < 6; i++) {
-            const c = pool.shards[i];
-            const ang = (i / 6) * Math.PI * 2 + t * 5;
-            c.visible = true;
-            c.position.set(toX + Math.cos(ang) * 0.65 * sc, 0.55 + p * 0.85 * sc, Math.sin(ang) * 0.65 * sc);
-            c.rotation.set(0.3, ang, 0);
-            c.scale.setScalar((0.28 * (1 - p * 0.45)) * sc);
-            c.material.color.set('#67e8f9');
-            c.material.opacity = Math.max(0, 1 - p);
-          }
-        }
-        return;
-      }
-
-      if (vfxType === 'wingattack' || vfxType === 'slash') {
-        const accentHex = vfxType === 'slash' ? '#84cc16' : '#e0f2fe';
-        const mainHex = vfxType === 'slash' ? '#22c55e' : '#ffffff';
-        if (isProjPhase) {
-          for (let i = 0; i < 2; i++) {
-            const b = pool.blades[i];
-            b.visible = true;
-            b.position.set(
-              fromX + span * p,
-              1.05 + (i === 0 ? 0.24 : -0.18),
-              i === 0 ? 0.16 : -0.16
+            const frac = Math.max(0, Math.min(1, p * 1.35 - i * 0.09));
+            if (frac <= 0) continue;
+            const leaf = pool.leaves[i];
+            leaf.visible = true;
+            leaf.position.set(
+              fromX + span * frac,
+              0.92 + Math.sin(frac * Math.PI * 2 + i) * 0.38 * sc,
+              0.22 + (i - 2.5) * 0.18 * sc
             );
-            b.rotation.set(0.25 * (i === 0 ? 1 : -1), 0, dirSign * -0.55);
-            b.scale.set(0.55 * sc, 0.14 * sc, 0.22 * sc);
-            b.material.color.set(i === 0 ? mainHex : accentHex);
-            b.material.opacity = 0.94;
+            leaf.rotation.set(0.28, Math.sin(t * 8 + i) * 0.38, t * 14 * dirSign + i * 0.9);
+            leaf.scale.set(0.76 * sc, 1.35 * sc, 2.4 * sc);
+            leaf.material.color.set(i % 2 === 0 ? '#4ade80' : '#16a34a');
+            leaf.material.opacity = 0.98;
           }
         } else {
-          for (let i = 0; i < 2; i++) {
-            const b = pool.blades[i];
-            b.visible = true;
-            b.position.set(toX, 1.05, 0.2);
-            b.rotation.set(0, 0, (i === 0 ? 0.78 : -0.78));
-            b.scale.set(0.95 * (1 + p * 0.3) * sc, 0.1 * sc, 0.12 * sc);
-            b.material.color.set(i === 0 ? mainHex : accentHex);
-            b.material.opacity = Math.max(0, 1 - p);
+          for (let i = 0; i < 4; i++) {
+            const scy = pool.scythes[i];
+            scy.visible = true;
+            scy.position.set(toX - 0.2 * dirSign, 0.92 + (i - 1.5) * 0.2, 0.28);
+            scy.rotation.set(0.2, dirSign > 0 ? -0.2 : Math.PI + 0.2, (i % 2 === 0 ? 0.55 : -0.55) + p * 0.6);
+            scy.scale.set(1.15 * sc, 1.15 * sc, 2.4 * sc);
+            scy.material.color.set('#4ade80');
+            scy.material.opacity = Math.max(0, 1 - p);
           }
         }
         return;
       }
 
-      if (vfxType === 'thunderbolt') {
-        const targetX = isProjPhase ? fromX + span * Math.min(1, p * 1.15) : toX;
-        for (let i = 0; i < 5; i++) {
-          const c = pool.shards[i];
-          c.visible = true;
-          const jitter = Math.sin(t * 42 + i * 3.1) * 0.28 * sc;
-          c.position.set(targetX + jitter, 2.5 - i * 0.4, (i % 2 === 0 ? 0.1 : -0.1));
-          c.rotation.set(0, 0, jitter * 1.2 + Math.PI);
-          c.scale.set(0.11 * sc, 0.65 * sc, 0.11 * sc);
-          c.material.color.set(i % 2 === 0 ? '#facc15' : '#fef9c3');
-          c.material.opacity = isProjPhase ? 0.95 : Math.max(0, 1 - p);
-        }
-        const shock = pool.rings[0];
-        shock.visible = true;
-        shock.position.set(targetX, 0.55, 0);
-        shock.rotation.set(Math.PI * 0.5, 0, 0);
-        shock.scale.setScalar((0.35 + p * 0.7) * sc);
-        shock.material.color.set('#fde047');
-        shock.material.opacity = isProjPhase ? 0.7 : Math.max(0, 1 - p);
-        return;
-      }
-
-      if (vfxType === 'rock' || vfxType === 'earth') {
-        const rockColor = vfxType === 'earth' ? '#b45309' : '#78716c';
-        const hiColor = vfxType === 'earth' ? '#f59e0b' : '#d6d3d1';
+      // 8. BLIZZARD: Swirling winter cyclone + rising jagged crystal ice-spike cage
+      if (variant === 'blizzard') {
         if (isProjPhase) {
-          for (let i = 0; i < 5; i++) {
-            const sh = pool.shards[i];
+          for (let i = 0; i < 3; i++) {
+            const r = pool.thinRings[i];
+            const frac = Math.max(0, Math.min(1, p * 1.2 - i * 0.14));
+            r.visible = true;
+            r.position.set(fromX + span * frac, 1.05 + Math.sin(t * 14 + i) * 0.2 * sc, 0);
+            r.rotation.set(0.35, Math.PI * 0.5 + 0.3, t * 12 + i);
+            r.scale.setScalar((0.35 + i * 0.24) * sc);
+            r.material.color.set('#bae6fd');
+            r.material.opacity = 0.72;
+          }
+          for (let i = 0; i < 6; i++) {
+            const sh = pool.blades[i];
             sh.visible = true;
             const frac = Math.max(0, Math.min(1, p * 1.25 - i * 0.08));
             sh.position.set(
               fromX + span * frac,
-              0.55 + Math.sin(frac * Math.PI) * (0.9 + i * 0.12) * sc,
-              (i - 2) * 0.18 * sc
+              1.0 + Math.sin(t * 16 + i * 1.4) * 0.5 * sc,
+              Math.cos(t * 16 + i * 1.4) * 0.45 * sc
             );
-            sh.rotation.set(t * 5 + i, t * 4, i);
-            sh.scale.setScalar(0.26 * sc);
-            sh.material.color.set(i % 2 === 0 ? rockColor : hiColor);
-            sh.material.opacity = 0.95;
+            sh.rotation.set(t * 9, t * 7 + i, 0);
+            sh.scale.set(0.18 * sc, 0.36 * sc, 0.18 * sc);
+            sh.material.color.set(i % 2 === 0 ? '#67e8f9' : '#ffffff');
+            sh.material.opacity = 0.94;
+          }
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const c = pool.shards[i];
+            const ang = (i / 6) * Math.PI * 2;
+            c.visible = true;
+            c.position.set(toX + Math.cos(ang) * 0.72 * sc, 0.42 + p * 0.45 * sc, Math.sin(ang) * 0.72 * sc);
+            c.rotation.set(Math.sin(ang) * -0.25, ang, Math.cos(ang) * 0.25);
+            c.scale.set(0.24 * sc, (0.95 * Math.sin(p * Math.PI) + 0.15) * sc, 0.24 * sc);
+            c.material.color.set(i % 2 === 0 ? '#67e8f9' : '#e0f2fe');
+            c.material.opacity = Math.max(0, 1 - p * 0.85);
+          }
+          const frost = pool.discs[0];
+          frost.visible = true;
+          frost.position.set(toX, 0.05, 0);
+          frost.rotation.set(-Math.PI * 0.5, 0, 0);
+          frost.scale.setScalar((0.5 + p * 0.9) * sc);
+          frost.material.color.set('#cffafe');
+          frost.material.opacity = Math.max(0, 0.65 * (1 - p));
+        }
+        return;
+      }
+
+      // 9. ICE BEAM: Jagged frozen-cyan laser beam with diamond frost shards along beam
+      if (variant === 'ice_beam') {
+        if (isProjPhase) {
+          const beamLen = Math.max(0.2, Math.abs(span) * Math.min(1, p * 1.25));
+          const beam = pool.beams[0];
+          beam.visible = true;
+          beam.position.set(fromX + dirSign * beamLen * 0.5, 1.05, 0);
+          beam.rotation.set(0, 0, Math.PI * 0.5);
+          beam.scale.set(0.24 * sc, beamLen, 0.24 * sc);
+          beam.material.color.set('#22d3ee');
+          beam.material.opacity = 0.88;
+          for (let i = 0; i < 6; i++) {
+            const cr = pool.blades[i];
+            const cp = (i + 0.5) / 6;
+            cr.visible = cp <= p * 1.2;
+            cr.position.set(fromX + dirSign * beamLen * cp, 1.05 + Math.sin(i * 2.3) * 0.22 * sc, Math.cos(i * 2.3) * 0.22 * sc);
+            cr.rotation.set(i, t * 8, i * 0.7);
+            cr.scale.set(0.16 * sc, 0.34 * sc, 0.16 * sc);
+            cr.material.color.set('#e0f2fe');
+            cr.material.opacity = 0.94;
           }
         } else {
           for (let i = 0; i < 6; i++) {
             const sh = pool.shards[i];
             const ang = (i / 6) * Math.PI * 2;
             sh.visible = true;
-            sh.position.set(toX + Math.cos(ang) * 0.75 * sc, 0.2 + Math.sin(p * Math.PI) * 0.65 * sc, Math.sin(ang) * 0.75 * sc);
-            sh.rotation.set(0, ang, 0);
-            sh.scale.set(0.24 * sc, 0.75 * Math.sin(p * Math.PI) * sc, 0.24 * sc);
-            sh.material.color.set(i % 2 === 0 ? rockColor : hiColor);
+            sh.position.set(toX + Math.cos(ang) * 0.58 * sc, 0.55 + p * 0.5 * sc, Math.sin(ang) * 0.58 * sc);
+            sh.rotation.set(0, ang, -0.3);
+            sh.scale.set(0.22 * sc, 0.85 * Math.sin(p * Math.PI) * sc, 0.22 * sc);
+            sh.material.color.set('#67e8f9');
             sh.material.opacity = Math.max(0, 1 - p * 0.85);
           }
         }
         return;
       }
 
-      // Elemental energy orbs + concentric aura rings (psychic, fairy, aura, sludge, shadow, dark, dragon, steel, beam)
-      const paletteMap = {
-        sludge: ['#9333ea', '#c084fc'],
-        shadow: ['#4c1d95', '#a855f7'],
-        dark: ['#1e1b4b', '#7c3aed'],
-        psychic: ['#ec4899', '#f9a8d4'],
-        fairy: ['#f472b6', '#fef08a'],
-        aura: ['#0284c7', '#7dd3fc'],
-        dragon: ['#4338ca', '#818cf8'],
-        steel: ['#94a3b8', '#f8fafc'],
-        beam: ['#f59e0b', '#fef08a'],
-      };
-      const [cMain, cGlow] = paletteMap[vfxType] || ['#38bdf8', '#bae6fd'];
+      // 10. WING ATTACK & AEROBLAST: Giant crescent air-scythes / swirling windstorm vortex
+      if (variant === 'wingattack' || variant === 'aeroblast') {
+        const isAero = variant === 'aeroblast';
+        if (isProjPhase) {
+          for (let i = 0; i < 3; i++) {
+            const scy = pool.scythes[i];
+            const frac = Math.max(0, Math.min(1, p * 1.3 - i * 0.12));
+            if (frac <= 0) continue;
+            scy.visible = true;
+            scy.position.set(fromX + span * frac - dirSign * 0.35 * sc, 0.85 + (i - 1) * 0.28 * sc, 0.22 + (i - 1) * 0.16 * sc);
+            scy.rotation.set(0.18 * (i - 1), dirSign > 0 ? -0.22 : Math.PI + 0.22, -0.35);
+            const ss = (isAero ? 1.35 : 1.15) * sc;
+            scy.scale.set(ss, ss, 2.8 * sc);
+            scy.material.color.set(isAero ? (i === 0 ? '#ffffff' : '#38bdf8') : (i === 0 ? '#ffffff' : '#bae6fd'));
+            scy.material.opacity = 0.95;
+          }
+          if (isAero) {
+            for (let i = 0; i < 3; i++) {
+              const r = pool.thinRings[i];
+              r.visible = true;
+              r.position.set(fromX + span * p, 1.05, 0);
+              r.rotation.set(0.25, Math.PI * 0.5 + 0.2, t * 14 + i);
+              r.scale.setScalar((0.46 + i * 0.24) * sc);
+              r.material.color.set('#e0f2fe');
+              r.material.opacity = 0.84;
+            }
+          }
+        } else {
+          for (let i = 0; i < 3; i++) {
+            const ring = pool.thinRings[i];
+            ring.visible = true;
+            ring.position.set(toX, 0.45 + i * 0.42 * sc + p * 0.35 * sc, 0);
+            ring.rotation.set(Math.PI * 0.5 + 0.18 * Math.sin(t * 8 + i), 0, t * 14 + i);
+            ring.scale.setScalar((0.45 + p * 0.75 + i * 0.15) * sc);
+            ring.material.color.set(i % 2 === 0 ? '#ffffff' : '#7dd3fc');
+            ring.material.opacity = Math.max(0, 1 - p);
+          }
+          for (let i = 0; i < 2; i++) {
+            const scy = pool.scythes[i];
+            scy.visible = true;
+            scy.position.set(toX - dirSign * 0.25, 0.95, 0.28);
+            scy.rotation.set(0.15, dirSign > 0 ? -0.18 : Math.PI + 0.18, i === 0 ? 0.65 : -0.65);
+            scy.scale.set(1.45 * (1 + p * 0.25) * sc, 1.45 * (1 + p * 0.25) * sc, 2.8 * sc);
+            scy.material.color.set('#e0f2fe');
+            scy.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
 
+      // 11. X-SCISSOR / SLASH: Twin lime/emerald scythes + huge cross-slash X impact
+      if (variant === 'slash') {
+        if (isProjPhase) {
+          for (let i = 0; i < 2; i++) {
+            const scy = pool.scythes[i];
+            scy.visible = true;
+            scy.position.set(fromX + span * p - dirSign * 0.25, 0.85 + (i === 0 ? 0.2 : -0.15), 0.25);
+            scy.rotation.set(i === 0 ? 0.25 : -0.25, dirSign > 0 ? -0.2 : Math.PI + 0.2, -0.35);
+            scy.scale.set(1.3 * sc, 1.3 * sc, 2.6 * sc);
+            scy.material.color.set(i === 0 ? '#4ade80' : '#bef264');
+            scy.material.opacity = 0.96;
+          }
+        } else {
+          for (let i = 0; i < 2; i++) {
+            const beam = pool.beams[i];
+            beam.visible = true;
+            beam.position.set(toX, 1.08, 0.28);
+            beam.rotation.set(0, 0, i === 0 ? 0.785 : -0.785);
+            beam.scale.set(0.14 * (1 - p * 0.4) * sc, 1.95 * (0.65 + p * 0.5) * sc, 0.14 * sc);
+            beam.material.color.set(i === 0 ? '#84cc16' : '#ecfccb');
+            beam.material.opacity = Math.max(0, 1 - p);
+          }
+          for (let i = 0; i < 4; i++) {
+            const st = pool.stars[i];
+            const ang = (i / 4) * Math.PI * 2 + 0.4;
+            st.visible = true;
+            st.position.set(toX + Math.cos(ang) * p * 0.9 * sc, 1.08 + Math.sin(ang) * p * 0.9 * sc, 0.34);
+            st.scale.set(1.05 * (1 - p * 0.4) * sc, 1.05 * (1 - p * 0.4) * sc, 2.0 * sc);
+            st.material.color.set('#bef264');
+            st.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      // 12. THUNDERBOLT / VOLT TACKLE: Crisp multi-forked sky-to-ground lightning bolts + crackling ground rings
+      if (variant === 'thunderbolt') {
+        const targetX = isProjPhase ? fromX + span * Math.min(1, p * 1.12) : toX;
+        const cloud = pool.orbs[0];
+        cloud.visible = true;
+        cloud.position.set(targetX, 2.45 * sc, 0);
+        cloud.scale.set(0.58 * sc, 0.22 * sc, 0.42 * sc);
+        cloud.material.color.set('#334155');
+        cloud.material.opacity = isProjPhase ? 0.88 : Math.max(0, 0.88 * (1 - p));
+
+        const cloudFlash = pool.orbs[1];
+        cloudFlash.visible = true;
+        cloudFlash.position.set(targetX, 2.38 * sc, 0.08);
+        cloudFlash.scale.set(0.34 * sc, 0.14 * sc, 0.28 * sc);
+        cloudFlash.material.color.set('#fef08a');
+        cloudFlash.material.opacity = isProjPhase ? 0.92 : Math.max(0, 1 - p);
+
+        for (let i = 0; i < 4; i++) {
+          const bolt = pool.bolts[i];
+          bolt.visible = true;
+          const jx = (i - 1.5) * 0.16 * sc + Math.sin(t * 48 + i * 2.7) * 0.12 * sc;
+          bolt.position.set(targetX + jx, 1.32 * sc, 0.15 + (i % 2 - 0.5) * 0.18 * sc);
+          bolt.rotation.set(Math.PI, i * 0.75 + Math.sin(t * 36) * 0.2, (i - 1.5) * 0.14 + Math.sin(t * 40 + i) * 0.15);
+          bolt.scale.set((i === 0 ? 0.48 : 0.36) * sc, 2.15 * sc, (i === 0 ? 0.48 : 0.36) * sc);
+          bolt.material.color.set(i % 2 === 0 ? '#ffffff' : '#fde047');
+          bolt.material.opacity = isProjPhase ? 0.96 : Math.max(0, 1 - p);
+        }
+        for (let i = 0; i < 4; i++) {
+          const spark = pool.stars[i];
+          const ang = (i / 4) * Math.PI * 2 + t * 9;
+          spark.visible = true;
+          spark.position.set(targetX + Math.cos(ang) * 0.48 * sc, 0.55 + Math.sin(ang) * 0.35 * sc, 0.32);
+          spark.rotation.set(0, 0, t * 18 + i);
+          spark.scale.set(1.05 * sc, 1.05 * sc, 2.0 * sc);
+          spark.material.color.set(i % 2 === 0 ? '#e0f2fe' : '#fef08a');
+          spark.material.opacity = isProjPhase ? 0.92 : Math.max(0, 1 - p);
+        }
+        for (let i = 0; i < 2; i++) {
+          const shock = pool.thinRings[i];
+          shock.visible = true;
+          shock.position.set(targetX, 0.14 + i * 0.22, 0);
+          shock.rotation.set(Math.PI * 0.5, 0, t * 14);
+          shock.scale.setScalar((0.35 + p * (0.7 + i * 0.35)) * sc);
+          shock.material.color.set('#fef08a');
+          shock.material.opacity = isProjPhase ? 0.85 : Math.max(0, 1 - p);
+        }
+        return;
+      }
+
+      // 13. ROCK (Stone Edge / Rock Slide): Tumbling faceted boulders -> erupting towering stone pillars
+      if (variant === 'rock') {
+        if (isProjPhase) {
+          for (let i = 0; i < 6; i++) {
+            const rk = pool.rocks[i];
+            rk.visible = true;
+            const frac = Math.max(0, Math.min(1, p * 1.28 - i * 0.08));
+            rk.position.set(
+              fromX + span * frac,
+              0.65 + Math.sin(frac * Math.PI) * (1.25 + i * 0.12) * sc,
+              (i - 2.5) * 0.22 * sc
+            );
+            rk.rotation.set(t * 6 + i, t * 5 + i, i * 0.8);
+            rk.scale.setScalar((0.24 + (i % 3) * 0.06) * sc);
+            rk.material.color.set(i % 2 === 0 ? '#78716c' : '#a8a29e');
+            rk.material.opacity = 0.96;
+          }
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const spire = pool.shards[i];
+            const ang = (i / 6) * Math.PI * 2;
+            spire.visible = true;
+            spire.position.set(toX + Math.cos(ang) * 0.78 * sc, 0.45 + Math.sin(p * Math.PI) * 0.45 * sc, Math.sin(ang) * 0.78 * sc);
+            spire.rotation.set(Math.sin(ang) * -0.18, ang, Math.cos(ang) * 0.18);
+            spire.scale.set(0.28 * sc, (1.15 * Math.sin(p * Math.PI) + 0.15) * sc, 0.28 * sc);
+            spire.material.color.set(i % 2 === 0 ? '#78716c' : '#d6d3d1');
+            spire.material.opacity = Math.max(0, 1 - p * 0.8);
+          }
+        }
+        return;
+      }
+
+      // 14. EARTH (Earthquake / Earth Power): Concentric seismic shockwaves + magma geyser + dirt clods
+      if (variant === 'earth') {
+        if (isProjPhase) {
+          for (let i = 0; i < 4; i++) {
+            const ring = pool.rings[i];
+            const rp = Math.max(0, Math.min(1, p * 1.25 - i * 0.14));
+            ring.visible = rp > 0.02;
+            ring.position.set(fromX + span * rp, 0.08, 0);
+            ring.rotation.set(Math.PI * 0.5, 0, 0);
+            ring.scale.setScalar((0.45 + rp * 0.85) * sc);
+            ring.material.color.set(i % 2 === 0 ? '#b45309' : '#f59e0b');
+            ring.material.opacity = 0.88;
+          }
+          for (let i = 0; i < 6; i++) {
+            const clod = pool.cubes[i];
+            const cx = fromX + span * Math.max(0, Math.min(1, p * 1.15 - i * 0.08));
+            clod.visible = true;
+            clod.position.set(cx, 0.22 + Math.abs(Math.sin(t * 14 + i)) * 0.55 * sc, (i - 2.5) * 0.28 * sc);
+            clod.rotation.set(t * 7 + i, t * 5, i);
+            clod.scale.setScalar(0.22 * sc);
+            clod.material.color.set(i % 2 === 0 ? '#92400e' : '#d97706');
+            clod.material.opacity = 0.94;
+          }
+        } else {
+          const magma = pool.beams[0];
+          magma.visible = true;
+          const mh = Math.sin(p * Math.PI) * 2.1 * sc;
+          magma.position.set(toX, mh * 0.5, 0);
+          magma.scale.set(0.65 * (1 - p * 0.4) * sc, Math.max(0.2, mh), 0.65 * (1 - p * 0.4) * sc);
+          magma.material.color.set('#f59e0b');
+          magma.material.opacity = Math.max(0, 0.9 * (1 - p));
+
+          for (let i = 0; i < 3; i++) {
+            const f = pool.rings[i];
+            f.visible = true;
+            f.position.set(toX, 0.08 + i * 0.04, 0);
+            f.rotation.set(Math.PI * 0.5, 0, 0);
+            f.scale.setScalar((0.5 + p * (1.2 + i * 0.5)) * sc);
+            f.material.color.set(i === 0 ? '#fef08a' : '#b45309');
+            f.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      // 15. PSYCHIC (Psystrike / Psychic): Concentric magenta psi-rings + orbiting telekinetic crystals
+      if (variant === 'psychic') {
+        if (isProjPhase) {
+          for (let i = 0; i < 4; i++) {
+            const rp = Math.max(0, Math.min(1, p * 1.25 - i * 0.14));
+            const r = pool.thinRings[i];
+            r.visible = rp > 0.02;
+            r.position.set(fromX + span * rp, 1.1, 0);
+            r.rotation.set(0.2 * Math.sin(t * 6 + i), Math.PI * 0.5, t * 7 + i);
+            r.scale.setScalar((0.35 + Math.sin(rp * Math.PI) * 0.45) * sc);
+            r.material.color.set(i % 2 === 0 ? '#ec4899' : '#f472b6');
+            r.material.opacity = 0.9;
+          }
+          for (let i = 0; i < 5; i++) {
+            const bl = pool.blades[i];
+            const ang = (i / 5) * Math.PI * 2 + t * 8;
+            bl.visible = true;
+            bl.position.set(fromX + span * p + Math.cos(ang) * 0.48 * sc, 1.1 + Math.sin(ang) * 0.48 * sc, Math.sin(ang * 2) * 0.25 * sc);
+            bl.rotation.set(t * 8, ang, t * 6);
+            bl.scale.set(0.16 * sc, 0.34 * sc, 0.16 * sc);
+            bl.material.color.set('#fbcfe8');
+            bl.material.opacity = 0.92;
+          }
+        } else {
+          for (let i = 0; i < 4; i++) {
+            const r = pool.thinRings[i];
+            r.visible = true;
+            r.position.set(toX, 1.2, 0);
+            r.rotation.set(i * 0.6 + t * 5, t * 4, i * 0.9);
+            r.scale.setScalar((0.55 + (1 - Math.sin(p * Math.PI)) * 0.55 + i * 0.16) * sc);
+            r.material.color.set(i % 2 === 0 ? '#ec4899' : '#fdf2f8');
+            r.material.opacity = Math.max(0, 1 - p);
+          }
+          for (let i = 0; i < 5; i++) {
+            const bl = pool.blades[i];
+            const ang = (i / 5) * Math.PI * 2 + t * 10;
+            bl.visible = true;
+            bl.position.set(toX + Math.cos(ang) * (0.65 + p * 0.5) * sc, 1.2 + Math.sin(ang) * 0.55 * sc, Math.sin(ang) * 0.4 * sc);
+            bl.scale.set(0.18 * (1 - p * 0.4) * sc, 0.38 * sc, 0.18 * sc);
+            bl.material.color.set('#f472b6');
+            bl.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      // 16. FAIRY (Moonblast / Play Rough): Luminous overhead crescent moon + twinkling 4-point starfall
+      if (variant === 'fairy') {
+        const moon = pool.orbs[0];
+        moon.visible = true;
+        moon.position.set(isProjPhase ? (fromX + toX) * 0.5 : toX, 2.35 * sc, -0.35);
+        moon.scale.setScalar((isProjPhase ? 0.52 + Math.sin(p * Math.PI) * 0.14 : 0.58 * (1 - p * 0.4)) * sc);
+        moon.material.color.set('#fdf2f8');
+        moon.material.opacity = isProjPhase ? 0.94 : Math.max(0, 1 - p);
+
+        if (isProjPhase) {
+          for (let i = 0; i < 6; i++) {
+            const frac = Math.max(0, Math.min(1, p * 1.3 - i * 0.09));
+            if (frac <= 0) continue;
+            const st = pool.stars[i];
+            st.visible = true;
+            st.position.set(
+              fromX + span * frac,
+              1.1 + Math.sin(frac * Math.PI) * 0.95 * sc + (i % 2 === 0 ? 0.18 : -0.18),
+              0.25 + (i - 2.5) * 0.16 * sc
+            );
+            st.rotation.set(0.18, 0, t * 9 + i);
+            st.scale.set(1.45 * sc, 1.45 * sc, 2.2 * sc);
+            st.material.color.set(i % 2 === 0 ? '#f472b6' : '#fef08a');
+            st.material.opacity = 0.98;
+          }
+        } else {
+          for (let i = 0; i < 8; i++) {
+            const ang = (i / 8) * Math.PI * 2 + t * 4;
+            const st = pool.stars[i];
+            st.visible = true;
+            st.position.set(toX + Math.cos(ang) * p * 1.1 * sc, 1.05 + Math.sin(ang) * p * 0.9 * sc, 0.3);
+            st.rotation.set(0.18, 0, t * 12 + i);
+            st.scale.set(1.35 * (1 - p * 0.4) * sc, 1.35 * (1 - p * 0.4) * sc, 2.2 * sc);
+            st.material.color.set(i % 2 === 0 ? '#fef08a' : '#f472b6');
+            st.material.opacity = Math.max(0, 1 - p);
+          }
+          const halo = pool.thinRings[0];
+          halo.visible = true;
+          halo.position.set(toX, 1.05, 0);
+          halo.rotation.set(Math.PI * 0.5, 0, t * 6);
+          halo.scale.setScalar((0.5 + p * 0.95) * sc);
+          halo.material.color.set('#fbcfe8');
+          halo.material.opacity = Math.max(0, 1 - p);
+        }
+        return;
+      }
+
+      // 17. AURA SPHERE & AURA RUSH (Fighting): Cobalt Mach-cone sphere OR close-range multi-punch impact flurry
+      if (variant === 'aura_rush' || variant === 'aura_sphere') {
+        if (variant === 'aura_rush') {
+          if (isProjPhase) {
+            for (let i = 0; i < 4; i++) {
+              const r = pool.thinRings[i];
+              const rp = Math.max(0, Math.min(1, p * 1.3 - i * 0.14));
+              r.visible = rp > 0.02;
+              r.position.set(fromX + span * rp, 1.0 + Math.sin(i * 2) * 0.2, 0);
+              r.rotation.set(0, Math.PI * 0.5, 0);
+              r.scale.setScalar((0.3 + i * 0.14) * sc);
+              r.material.color.set(i % 2 === 0 ? '#f97316' : '#fef08a');
+              r.material.opacity = 0.85;
+            }
+          } else {
+            for (let i = 0; i < 6; i++) {
+              const fist = pool.orbs[i];
+              const pulse = Math.sin(t * 28 + i * 1.8);
+              fist.visible = true;
+              fist.position.set(
+                toX - dirSign * (0.25 + pulse * 0.35) * sc,
+                0.75 + (i % 3) * 0.32 * sc,
+                ((i % 2) - 0.5) * 0.55 * sc
+              );
+              fist.scale.setScalar(0.24 * (1 - p * 0.45) * sc);
+              fist.material.color.set(i % 2 === 0 ? '#ef4444' : '#facc15');
+              fist.material.opacity = Math.max(0, 1 - p * 0.85);
+            }
+            for (let i = 0; i < 3; i++) {
+              const r = pool.rings[i];
+              r.visible = true;
+              r.position.set(toX, 1.05, 0.2);
+              r.rotation.set(0.3 * i, Math.PI * 0.5, i);
+              r.scale.setScalar((0.35 + p * (0.85 + i * 0.25)) * sc);
+              r.material.color.set('#fde047');
+              r.material.opacity = Math.max(0, 1 - p);
+            }
+          }
+          return;
+        }
+        // Aura Sphere
+        if (isProjPhase) {
+          const core = pool.orbs[0];
+          core.visible = true;
+          core.position.set(fromX + span * p, 1.02, 0);
+          core.scale.setScalar((0.38 + Math.sin(t * 22) * 0.05) * sc);
+          core.material.color.set('#0284c7');
+          core.material.opacity = 0.96;
+
+          const glow = pool.orbs[1];
+          glow.visible = true;
+          glow.position.copy(core.position);
+          glow.scale.setScalar(0.52 * sc);
+          glow.material.color.set('#bae6fd');
+          glow.material.opacity = 0.42;
+
+          for (let i = 0; i < 3; i++) {
+            const r = pool.thinRings[i];
+            r.visible = true;
+            r.position.set(fromX + span * Math.max(0, p - i * 0.12), 1.02, 0);
+            r.rotation.set(0, Math.PI * 0.5, t * 10 + i);
+            r.scale.setScalar((0.46 + i * 0.18) * sc);
+            r.material.color.set('#38bdf8');
+            r.material.opacity = 0.82;
+          }
+        } else {
+          for (let i = 0; i < 4; i++) {
+            const r = pool.rings[i];
+            r.visible = true;
+            r.position.set(toX, 1.02, 0);
+            r.rotation.set(i * 0.7, t * 6, i * 0.5);
+            r.scale.setScalar((0.4 + p * (0.8 + i * 0.25)) * sc);
+            r.material.color.set(i % 2 === 0 ? '#0284c7' : '#bae6fd');
+            r.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      // 18. SLUDGE BOMB (Poison): Lobbed toxic glob arc + acid puddle & bubbling poison gas
+      if (variant === 'sludge') {
+        if (isProjPhase) {
+          for (let i = 0; i < 6; i++) {
+            const frac = Math.max(0, Math.min(1, p * 1.15 - i * 0.06));
+            const blob = pool.orbs[i];
+            blob.visible = true;
+            blob.position.set(
+              fromX + span * frac,
+              0.7 + Math.sin(frac * Math.PI) * 1.55 * sc + Math.sin(t * 14 + i) * 0.1,
+              Math.cos(t * 12 + i) * 0.12 * sc
+            );
+            const wobble = 1 + Math.sin(t * 20 + i) * 0.15;
+            blob.scale.set((0.34 - i * 0.04) * wobble * sc, (0.34 - i * 0.04) / wobble * sc, (0.34 - i * 0.04) * sc);
+            blob.material.color.set(i % 2 === 0 ? '#9333ea' : '#a3e635');
+            blob.material.opacity = 0.92;
+          }
+        } else {
+          const puddle = pool.discs[0];
+          puddle.visible = true;
+          puddle.position.set(toX, 0.05, 0);
+          puddle.rotation.set(-Math.PI * 0.5, 0, 0);
+          puddle.scale.setScalar((0.55 + p * 0.95) * sc);
+          puddle.material.color.set('#7e22ce');
+          puddle.material.opacity = Math.max(0, 0.82 * (1 - p));
+          for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * Math.PI * 2;
+            const bub = pool.orbs[i];
+            bub.visible = true;
+            bub.position.set(
+              toX + Math.cos(ang) * 0.55 * sc,
+              0.2 + p * (0.7 + (i % 3) * 0.35) * sc,
+              Math.sin(ang) * 0.55 * sc
+            );
+            bub.scale.setScalar((0.16 + Math.sin(t * 16 + i) * 0.05) * (1 - p * 0.4) * sc);
+            bub.material.color.set(i % 2 === 0 ? '#c084fc' : '#84cc16');
+            bub.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      // 19. SHADOW BALL (Ghost): Pitch-indigo phantom core + orbiting ghostly wisps + spectral vortex
+      if (variant === 'shadow') {
+        if (isProjPhase) {
+          const core = pool.orbs[0];
+          core.visible = true;
+          core.position.set(fromX + span * p, 1.05 + Math.sin(p * Math.PI * 2) * 0.25 * sc, 0);
+          core.scale.setScalar(0.38 * sc);
+          core.material.color.set('#1e1b4b');
+          core.material.opacity = 0.96;
+
+          for (let i = 1; i <= 5; i++) {
+            const wisp = pool.orbs[i];
+            const ang = t * 11 + (i / 5) * Math.PI * 2;
+            wisp.visible = true;
+            wisp.position.set(
+              core.position.x + Math.cos(ang) * 0.45 * sc,
+              core.position.y + Math.sin(ang) * 0.45 * sc,
+              Math.sin(ang * 2) * 0.35 * sc
+            );
+            wisp.scale.setScalar(0.15 * sc);
+            wisp.material.color.set(i % 2 === 0 ? '#a855f7' : '#38bdf8');
+            wisp.material.opacity = 0.88;
+          }
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const wisp = pool.orbs[i];
+            const ang = (i / 6) * Math.PI * 2 + t * 7;
+            wisp.visible = true;
+            wisp.position.set(toX + Math.cos(ang) * 0.72 * sc, 0.35 + p * 1.15 * sc, Math.sin(ang) * 0.72 * sc);
+            wisp.scale.setScalar(0.22 * (1 - p * 0.45) * sc);
+            wisp.material.color.set(i % 2 === 0 ? '#6b21a8' : '#c084fc');
+            wisp.material.opacity = Math.max(0, 1 - p);
+          }
+          const vortex = pool.rings[0];
+          vortex.visible = true;
+          vortex.position.set(toX, 0.12, 0);
+          vortex.rotation.set(Math.PI * 0.5, 0, t * 10);
+          vortex.scale.setScalar((0.5 + p * 0.9) * sc);
+          vortex.material.color.set('#4c1d95');
+          vortex.material.opacity = Math.max(0, 1 - p);
+        }
+        return;
+      }
+
+      // 20. DARK PULSE / NIGHT SLASH (Dark): Expanding vertical shadow pulse waves + void-rift implosion
+      if (variant === 'dark') {
+        if (isProjPhase) {
+          for (let i = 0; i < 5; i++) {
+            const rp = Math.max(0, Math.min(1, p * 1.3 - i * 0.12));
+            if (rp <= 0.02) continue;
+            const ring = pool.rings[i];
+            ring.visible = true;
+            ring.position.set(fromX + span * rp, 1.05, 0);
+            ring.rotation.set(0, Math.PI * 0.5, t * 7 + i);
+            ring.scale.setScalar((0.28 + rp * 0.72) * sc);
+            ring.material.color.set(i % 2 === 0 ? '#111827' : '#7c3aed');
+            ring.material.opacity = 0.9;
+          }
+        } else {
+          const voidCore = pool.orbs[0];
+          voidCore.visible = true;
+          voidCore.position.set(toX, 1.05, 0);
+          voidCore.scale.setScalar((0.75 * (1 - p * 0.55)) * sc);
+          voidCore.material.color.set('#0f172a');
+          voidCore.material.opacity = Math.max(0, 0.95 * (1 - p));
+
+          for (let i = 0; i < 6; i++) {
+            const sh = pool.shards[i];
+            const ang = (i / 6) * Math.PI * 2 + t * 5;
+            sh.visible = true;
+            sh.position.set(toX + Math.cos(ang) * p * 1.1 * sc, 1.05 + Math.sin(ang) * p * 0.9 * sc, 0.25);
+            sh.rotation.set(0, 0, ang - Math.PI * 0.5);
+            sh.scale.set(0.16 * sc, 0.55 * (1 - p * 0.4) * sc, 0.16 * sc);
+            sh.material.color.set('#9333ea');
+            sh.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      // 21. STEEL VARIANTS: Flash Cannon (silver laser), Meteor Mash (spinning steel comet/blocks), Make It Rain (gold coin ingots)
+      if (variant === 'steel_rain' || variant === 'steel_meteor' || variant === 'steel_beam') {
+        if (variant === 'steel_rain') {
+          for (let i = 0; i < 8; i++) {
+            const ingot = pool.cubes[i];
+            const frac = isProjPhase ? Math.max(0, Math.min(1, p * 1.3 - i * 0.08)) : p;
+            ingot.visible = true;
+            if (isProjPhase) {
+              ingot.position.set(fromX + span * frac, 1.1 + Math.sin(frac * Math.PI) * 0.85 * sc, (i - 3.5) * 0.18 * sc);
+            } else {
+              const ang = (i / 8) * Math.PI * 2;
+              ingot.position.set(toX + Math.cos(ang) * p * 1.0 * sc, 1.8 - p * 1.5 * sc, Math.sin(ang) * p * 0.8 * sc);
+            }
+            ingot.rotation.set(t * 9 + i, t * 11, i);
+            ingot.scale.set(0.28 * sc, 0.16 * sc, 0.18 * sc);
+            ingot.material.color.set(i % 2 === 0 ? '#facc15' : '#fef08a');
+            ingot.material.opacity = isProjPhase ? 0.96 : Math.max(0, 1 - p);
+          }
+          return;
+        }
+        if (variant === 'steel_meteor') {
+          if (isProjPhase) {
+            const comet = pool.rocks[0];
+            comet.visible = true;
+            comet.position.set(fromX + span * p, 1.15 + Math.sin(p * Math.PI) * 0.5 * sc, 0.15);
+            comet.rotation.set(t * 14, t * 12, t * 10);
+            comet.scale.setScalar(0.48 * sc);
+            comet.material.color.set('#cbd5e1');
+            comet.material.opacity = 0.98;
+            for (let i = 0; i < 5; i++) {
+              const trail = pool.stars[i];
+              const tp = Math.max(0, p - i * 0.08);
+              trail.visible = true;
+              trail.position.set(fromX + span * tp, 1.15 + Math.sin(tp * Math.PI) * 0.5 * sc, 0.2 + (i - 2) * 0.12 * sc);
+              trail.rotation.set(0.15, 0, t * 12 + i);
+              trail.scale.set((1.15 - i * 0.14) * sc, (1.15 - i * 0.14) * sc, 2.0 * sc);
+              trail.material.color.set('#f8fafc');
+              trail.material.opacity = 0.92;
+            }
+          } else {
+            for (let i = 0; i < 8; i++) {
+              const ang = (i / 8) * Math.PI * 2;
+              const spark = pool.stars[i];
+              spark.visible = true;
+              spark.position.set(toX + Math.cos(ang) * p * 1.2 * sc, 1.05 + Math.sin(ang) * p * 1.0 * sc, 0.25);
+              spark.rotation.set(0.15, 0, t * 15 + i);
+              spark.scale.set(1.4 * (1 - p * 0.4) * sc, 1.4 * (1 - p * 0.4) * sc, 2.2 * sc);
+              spark.material.color.set(i % 2 === 0 ? '#ffffff' : '#94a3b8');
+              spark.material.opacity = Math.max(0, 1 - p);
+            }
+          }
+          return;
+        }
+        // Flash Cannon steel beam
+        if (isProjPhase) {
+          const beamLen = Math.max(0.2, Math.abs(span) * Math.min(1, p * 1.3));
+          const beam = pool.beams[0];
+          beam.visible = true;
+          beam.position.set(fromX + dirSign * beamLen * 0.5, 1.05, 0);
+          beam.rotation.set(0, 0, Math.PI * 0.5);
+          beam.scale.set(0.26 * sc, beamLen, 0.26 * sc);
+          beam.material.color.set('#e2e8f0');
+          beam.material.opacity = 0.94;
+          const reticle = pool.thinRings[0];
+          reticle.visible = true;
+          reticle.position.set(toX, 1.05, 0.2);
+          reticle.rotation.set(0, 0, t * 8);
+          reticle.scale.setScalar((0.85 - p * 0.35) * sc);
+          reticle.material.color.set('#38bdf8');
+          reticle.material.opacity = 0.85;
+        } else {
+          for (let i = 0; i < 6; i++) {
+            const spark = pool.stars[i];
+            const ang = (i / 6) * Math.PI * 2;
+            spark.visible = true;
+            spark.position.set(toX + Math.cos(ang) * p * 1.15 * sc, 1.05 + Math.sin(ang) * p * 1.15 * sc, 0.25);
+            spark.scale.set(1.3 * (1 - p * 0.35) * sc, 1.3 * (1 - p * 0.35) * sc, 2.0 * sc);
+            spark.material.color.set('#f8fafc');
+            spark.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      // 22. DRAGON VARIANTS: Draco Meteor (sky meteors), Dragon Claw (crimson-indigo twin claw slash), Dragon Pulse (helix wave)
+      if (variant === 'dragon_meteor' || variant === 'dragon_claw' || variant === 'dragon_pulse') {
+        if (variant === 'dragon_meteor') {
+          if (isProjPhase) {
+            for (let i = 0; i < 3; i++) {
+              const frac = Math.max(0, Math.min(1, p * 1.25 - i * 0.16));
+              const orb = pool.orbs[i];
+              orb.visible = frac > 0.01;
+              orb.position.set(
+                toX - dirSign * (1 - frac) * 2.2 * sc + (i - 1) * 0.45 * sc,
+                0.7 + (1 - frac) * 2.8 * sc,
+                (i - 1) * 0.3 * sc
+              );
+              orb.scale.setScalar(0.36 * sc);
+              orb.material.color.set(i === 0 ? '#f97316' : '#6366f1');
+              orb.material.opacity = 0.96;
+              const tail = pool.shards[i];
+              tail.visible = orb.visible;
+              tail.position.set(orb.position.x - dirSign * 0.25 * sc, orb.position.y + 0.35 * sc, orb.position.z);
+              tail.rotation.set(0, 0, dirSign * 0.65);
+              tail.scale.set(0.24 * sc, 0.65 * sc, 0.24 * sc);
+              tail.material.color.set('#f43f5e');
+              tail.material.opacity = 0.85;
+            }
+          } else {
+            for (let i = 0; i < 6; i++) {
+              const ang = (i / 6) * Math.PI * 2;
+              const sh = pool.shards[i];
+              sh.visible = true;
+              sh.position.set(toX + Math.cos(ang) * p * 1.15 * sc, 0.85 + Math.sin(p * Math.PI) * 0.9 * sc, Math.sin(ang) * p * 0.95 * sc);
+              sh.rotation.set(0.3, ang, -0.4);
+              sh.scale.set(0.24 * sc, 0.65 * (1 - p * 0.4) * sc, 0.24 * sc);
+              sh.material.color.set(i % 2 === 0 ? '#6366f1' : '#f97316');
+              sh.material.opacity = Math.max(0, 1 - p);
+            }
+          }
+          return;
+        }
+        if (variant === 'dragon_claw') {
+          if (isProjPhase) {
+            for (let i = 0; i < 3; i++) {
+              const scy = pool.scythes[i];
+              scy.visible = true;
+              scy.position.set(fromX + span * p - dirSign * 0.3, 0.88 + (i - 1) * 0.24 * sc, 0.24 + (i - 1) * 0.14 * sc);
+              scy.rotation.set(0.18 * (i - 1), dirSign > 0 ? -0.2 : Math.PI + 0.2, -0.35);
+              scy.scale.set(1.25 * sc, 1.25 * sc, 2.6 * sc);
+              scy.material.color.set(i % 2 === 0 ? '#4f46e5' : '#06b6d4');
+              scy.material.opacity = 0.96;
+            }
+          } else {
+            for (let i = 0; i < 3; i++) {
+              const beam = pool.beams[i];
+              beam.visible = true;
+              beam.position.set(toX, 1.05 + (i - 1) * 0.22 * sc, 0.28);
+              beam.rotation.set(0, 0, dirSign * 0.65);
+              beam.scale.set(0.14 * sc, 1.8 * (0.6 + p * 0.45) * sc, 0.14 * sc);
+              beam.material.color.set(i === 1 ? '#22d3ee' : '#6366f1');
+              beam.material.opacity = Math.max(0, 1 - p);
+            }
+          }
+          return;
+        }
+        // Dragon Pulse double-helix wave
+        if (isProjPhase) {
+          for (let i = 0; i < 8; i++) {
+            const frac = Math.max(0, Math.min(1, p * 1.25 - Math.floor(i / 2) * 0.1));
+            const sSign = i % 2 === 0 ? 1 : -1;
+            const orb = pool.orbs[i];
+            orb.visible = frac > 0;
+            orb.position.set(
+              fromX + span * frac,
+              1.02 + Math.sin(t * 14 + frac * 8) * 0.35 * sSign * sc,
+              Math.cos(t * 14 + frac * 8) * 0.35 * sSign * sc
+            );
+            orb.scale.setScalar((0.24 - Math.floor(i / 2) * 0.025) * sc);
+            orb.material.color.set(i % 2 === 0 ? '#6366f1' : '#ec4899');
+            orb.material.opacity = 0.92;
+          }
+        } else {
+          for (let i = 0; i < 3; i++) {
+            const ring = pool.rings[i];
+            ring.visible = true;
+            ring.position.set(toX, 1.02, 0);
+            ring.rotation.set(i * 0.5 + t * 5, t * 4, 0);
+            ring.scale.setScalar((0.45 + p * (0.85 + i * 0.28)) * sc);
+            ring.material.color.set(i % 2 === 0 ? '#6366f1' : '#a855f7');
+            ring.material.opacity = Math.max(0, 1 - p);
+          }
+        }
+        return;
+      }
+
+      // 23. HYPER BEAM / SWIFT / BODY SLAM (Normal): Massive golden-white beam + expanding Mach rings + star burst
       if (isProjPhase) {
-        const core = pool.orbs[0];
+        const beamLen = Math.max(0.2, Math.abs(span) * Math.min(1, p * 1.25));
+        const beam = pool.beams[0];
+        beam.visible = true;
+        beam.position.set(fromX + dirSign * beamLen * 0.5, 1.05, 0);
+        beam.rotation.set(0, 0, Math.PI * 0.5);
+        beam.scale.set(0.32 * sc, beamLen, 0.32 * sc);
+        beam.material.color.set('#f59e0b');
+        beam.material.opacity = 0.85;
+
+        const core = pool.beams[1];
         core.visible = true;
-        core.position.set(fromX + span * p, 1.0 + Math.sin(p * Math.PI) * 0.45, 0);
-        core.scale.setScalar((0.36 + Math.sin(t * 18) * 0.06) * sc);
-        core.material.color.set(cMain);
+        core.position.copy(beam.position);
+        core.rotation.set(0, 0, Math.PI * 0.5);
+        core.scale.set(0.15 * sc, beamLen, 0.15 * sc);
+        core.material.color.set('#fef9c3');
         core.material.opacity = 0.96;
 
-        for (let i = 0; i < 2; i++) {
-          const ring = pool.rings[i];
-          ring.visible = true;
-          ring.position.copy(core.position);
-          ring.rotation.set(t * 6 + i, t * 5, i * 1.1);
-          ring.scale.setScalar((0.46 + i * 0.14) * sc);
-          ring.material.color.set(cGlow);
-          ring.material.opacity = 0.85;
-        }
-        for (let i = 1; i < 5; i++) {
-          const trail = pool.orbs[i];
-          const tp = Math.max(0, p - i * 0.07);
-          trail.visible = true;
-          trail.position.set(fromX + span * tp, 1.0 + Math.sin(tp * Math.PI) * 0.45, 0);
-          trail.scale.setScalar((0.26 - i * 0.045) * sc);
-          trail.material.color.set(cGlow);
-          trail.material.opacity = 0.65;
+        for (let i = 0; i < 4; i++) {
+          const r = pool.thinRings[i];
+          const rp = (p * 1.4 - i * 0.2 + 1) % 1;
+          r.visible = true;
+          r.position.set(fromX + dirSign * beamLen * rp, 1.05, 0);
+          r.rotation.set(0, Math.PI * 0.5, t * 8 + i);
+          r.scale.setScalar((0.35 + i * 0.08) * sc);
+          r.material.color.set('#fde047');
+          r.material.opacity = 0.86;
         }
       } else {
-        for (let i = 0; i < 3; i++) {
-          const ring = pool.rings[i];
-          ring.visible = true;
-          ring.position.set(toX, 1.0, 0);
-          ring.rotation.set(i * 0.6 + t * 3, t * 4, 0);
-          ring.scale.setScalar((0.35 + p * (0.65 + i * 0.25)) * sc);
-          ring.material.color.set(i % 2 === 0 ? cMain : cGlow);
-          ring.material.opacity = Math.max(0, 1 - p);
+        for (let i = 0; i < 6; i++) {
+          const st = pool.stars[i];
+          const ang = (i / 6) * Math.PI * 2;
+          st.visible = true;
+          st.position.set(toX + Math.cos(ang) * p * 1.1 * sc, 1.05 + Math.sin(ang) * p * 1.0 * sc, 0.3);
+          st.rotation.set(0.15, 0, t * 10 + i);
+          st.scale.set(1.35 * (1 - p * 0.35) * sc, 1.35 * (1 - p * 0.35) * sc, 2.0 * sc);
+          st.material.color.set(i % 2 === 0 ? '#fef08a' : '#f59e0b');
+          st.material.opacity = Math.max(0, 1 - p);
         }
       }
     }
@@ -1621,6 +2492,7 @@
 
       this.battleCamera.fov = framing.fov;
       this.battleCamera.aspect = w / h;
+      this.battleCameraBasePos = { x: 0, y: framing.camY, z: framing.camZ };
       this.battleCamera.position.set(0, framing.camY, framing.camZ);
       this.battleCamera.lookAt(0, framing.lookAtY, 0);
       this.battleCamera.updateProjectionMatrix();
@@ -2011,11 +2883,10 @@
       const centerBiasFrac = aspect < 0.75 ? 0.18 : 0.21;
       const lookY = Math.max(1.15, centerY - halfHAtTarget * centerBiasFrac);
 
-      const isWideFlyer =
-        Boolean(species && (species.archetype === 'avian' || species.archetype === 'bird')) ||
-        sizeX > sizeY * 1.45;
-      const pitchSlope = isWideFlyer ? 0.40 : 0.13;
-      const camY = lookY + Math.max(0.85, distFromFront * pitchSlope);
+      const isWideFlyer = shouldUseAerialCatchPitchPure(species, sizeX, sizeY);
+      const isMetagross = Boolean(species && species.id === 'metagross');
+      const pitchSlope = isWideFlyer ? 0.38 : isMetagross ? 0.03 : 0.13;
+      const camY = lookY + Math.max(isMetagross ? 0.22 : 0.85, distFromFront * pitchSlope);
 
       this.catchCamera.fov = fov;
       this.catchCamera.aspect = aspect;
@@ -2899,6 +3770,8 @@
       const spanX = offsetX * 0.85;
       const vfxScale = Math.max(0.75, Math.min(1.45, offsetX / 1.9));
 
+      const moveVariant = classifyBattleVfxVariantPure ? classifyBattleVfxVariantPure(activeMove) : moveVfx;
+
       if (p < 0.85) {
         const dmgProgress = p / 0.85;
         if (b.outcome.playerWon) {
@@ -2914,25 +3787,58 @@
         const toX = isPlayerAttacking ? offsetX * 0.92 : -offsetX * 0.92;
         let pLungeX = 0;
         let eLungeX = 0;
+        let pLiftY = 0;
+        let eLiftY = 0;
+        let quakeX = 0;
+        let quakeY = 0;
+
+        const isDashMove =
+          moveVariant === 'aura_rush' ||
+          moveVariant === 'slash' ||
+          moveVariant === 'dragon_claw' ||
+          moveVariant === 'steel_meteor';
+        const isSkyMove = moveVariant === 'wingattack' || moveVariant === 'aeroblast' || moveVariant === 'dragon_meteor';
+        const isFloatMove = moveVariant === 'psychic' || moveVariant === 'shadow' || moveVariant === 'fairy';
 
         if (cycle < projEnd) {
           const orbP = cycle / projEnd;
-          this.renderSignatureMoveVfx(moveVfx, fromX, toX, orbP, 0, isPlayerAttacking, t, vfxScale);
+          this.renderSignatureMoveVfx(activeMove || moveVfx, fromX, toX, orbP, 0, isPlayerAttacking, t, vfxScale);
           this.battleBurst.material.opacity = 0;
-          const lunge = Math.sin(orbP * Math.PI) * 0.28;
-          if (isPlayerAttacking) pLungeX = lunge;
-          else eLungeX = -lunge;
+          const lungeDist = isDashMove ? Math.sin(orbP * Math.PI) * Math.min(1.35, offsetX * 0.72) : Math.sin(orbP * Math.PI) * 0.34;
+          const hop = isSkyMove ? Math.sin(orbP * Math.PI) * 0.48 : isFloatMove ? Math.sin(orbP * Math.PI) * 0.25 : 0;
+          if (isPlayerAttacking) {
+            pLungeX = lungeDist;
+            pLiftY = hop;
+          } else {
+            eLungeX = -lungeDist;
+            eLiftY = hop;
+          }
+          if (moveVariant === 'earth') {
+            quakeX = Math.sin(t * 48) * 0.08 * orbP;
+            quakeY = Math.cos(t * 54) * 0.06 * orbP;
+          }
           banner = `${isPlayerAttacking ? playerName : enemyName} uses ${moveName}!`;
         } else {
           const hitP = (cycle - projEnd) / (cycleDur - projEnd);
-          this.renderSignatureMoveVfx(moveVfx, fromX, toX, null, hitP, isPlayerAttacking, t, vfxScale);
+          this.renderSignatureMoveVfx(activeMove || moveVfx, fromX, toX, null, hitP, isPlayerAttacking, t, vfxScale);
           this.battleBurst.position.set(isPlayerAttacking ? offsetX : -offsetX, 1.0, 0);
           this.battleBurst.material.color.set(getTypeColor(activeMove && activeMove.type));
           this.battleBurst.material.opacity = Math.sin(hitP * Math.PI) * 0.55;
           this.battleBurst.scale.setScalar((0.55 + hitP * 0.75) * Math.min(1.15, offsetX / 1.8));
-          const recoil = Math.sin(hitP * Math.PI * 3) * 0.14 * (1 - hitP);
-          if (isPlayerAttacking) eLungeX = recoil;
-          else pLungeX = recoil;
+          const recoil = Math.sin(hitP * Math.PI * 3) * 0.16 * (1 - hitP);
+          const defFloat = moveVariant === 'psychic' ? Math.sin(hitP * Math.PI) * 0.55 : 0;
+          if (isPlayerAttacking) {
+            eLungeX = recoil;
+            eLiftY = defFloat;
+          } else {
+            pLungeX = -recoil;
+            pLiftY = defFloat;
+          }
+          if (moveVariant === 'earth' || moveVariant === 'rock') {
+            const amp = (1 - hitP) * (moveVariant === 'earth' ? 0.16 : 0.09);
+            quakeX = Math.sin(t * 55) * amp;
+            quakeY = Math.cos(t * 62) * amp * 0.8;
+          }
           banner =
             moveEff > 1
               ? `${moveName} — It's super effective!`
@@ -2941,11 +3847,32 @@
                 : `${enemyName}'s ${moveName} hits ${playerName}!`;
         }
 
-        this.battlePlayerHolder.position.set(-offsetX + pLungeX, Math.abs(Math.sin(t * 4.5)) * 0.14, 0.2);
-        this.battleEnemyHolder.position.set(offsetX + eLungeX, Math.abs(Math.sin(t * 4.5 + 1.2)) * 0.14, -0.2);
+        if (this.battleCamera && this.battleCameraBasePos) {
+          this.battleCamera.position.set(
+            this.battleCameraBasePos.x + quakeX,
+            this.battleCameraBasePos.y + quakeY,
+            this.battleCameraBasePos.z
+          );
+        }
+        if (this.battleArenaRing) {
+          this.battleArenaRing.position.set(quakeX * 0.6, 0.02, quakeY * 0.4);
+        }
+
+        this.battlePlayerHolder.position.set(-offsetX + pLungeX, Math.abs(Math.sin(t * 4.5)) * 0.14 + pLiftY, 0.2);
+        this.battleEnemyHolder.position.set(offsetX + eLungeX, Math.abs(Math.sin(t * 4.5 + 1.2)) * 0.14 + eLiftY, -0.2);
       } else {
         this.hideBattleVfxPool();
         this.battleBurst.material.opacity = 0;
+        if (this.battleCamera && this.battleCameraBasePos) {
+          this.battleCamera.position.set(
+            this.battleCameraBasePos.x,
+            this.battleCameraBasePos.y,
+            this.battleCameraBasePos.z
+          );
+        }
+        if (this.battleArenaRing) {
+          this.battleArenaRing.position.set(0, 0.02, 0);
+        }
         const finP = (p - 0.85) / 0.15;
         if (b.outcome.playerWon) {
           playerHp = 45;

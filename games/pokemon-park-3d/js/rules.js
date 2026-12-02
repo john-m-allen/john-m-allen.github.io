@@ -1344,6 +1344,316 @@
     return 'biped';
   }
 
+  const WINGED_SPECIES_IDS = new Set([
+    'charizard',
+    'mega-charizard-x',
+    'mega-charizard-y',
+    'butterfree',
+    'beedrill',
+    'spearow',
+    'fearow',
+    'golbat',
+    'venomoth',
+    'articuno',
+    'zapdos',
+    'moltres',
+    'dragonite',
+    'aerodactyl',
+    'lugia',
+    'ho-oh',
+    'skarmory',
+    'mega-skarmory',
+    'flygon',
+    'salamence',
+    'latios',
+    'latias',
+    'noivern',
+    'pikipek',
+    'trumbeak',
+    'toucannon',
+    'naganadel',
+    'poipole',
+  ]);
+
+  function hasTrueWingsPure(species) {
+    if (!species) return false;
+    return (
+      species.archetype === 'avian' ||
+      species.archetype === 'bird' ||
+      WINGED_SPECIES_IDS.has(species.id)
+    );
+  }
+
+  function canonGlbBoneNamePure(name) {
+    if (!name || typeof name !== 'string') return '';
+    return name
+      .replace(/^\d+[\s_]+/, '')
+      .replace(/^pm\d+_\d+_\d+_/, '')
+      .replace(/_\d+$/, '')
+      .trim();
+  }
+
+  function extractOrderNum(str) {
+    if (!str) return 0;
+    const m = String(str).match(/(\d+)(?:_\d+)?$/);
+    return m ? parseInt(m[1], 10) : 0;
+  }
+
+  function classifyGlbBoneRolePure(rawBoneName, species) {
+    const raw = String(rawBoneName || '');
+    const cn = canonGlbBoneNamePure(raw);
+    const id = species && species.id ? species.id : '';
+    const winged = hasTrueWingsPure(species);
+
+    if (!cn) return { role: 'ignore', side: 'center', chainKey: '', order: 0 };
+
+    if (
+      /^\d+$/.test(cn) ||
+      /^(_rootJoint|GLTF_created|Origin|Wait|Center|prefab|lod\d*|lod_group|pointlight.*|pm\d+_\d+_\d+.*|.*Skin|.*_mesh(_lod\d+)?|End.*|Eff.*|PT_.*|VriTex.*|RootEye|bashaamo_mega|mesh\d*|02)$/i.test(
+        cn
+      ) ||
+      /^(Hips|Hip|Waist|Pelvis|left_crotch|right_crotch|[LR]Hips)$/i.test(cn)
+    ) {
+      return { role: 'ignore', side: 'center', chainKey: '', order: 0 };
+    }
+
+    if (
+      /(Finger|Toe|Thumb|Index|Middle|Ring|Pinky|Eyelid|eyelid|Eye\d*|Teeth|IK|Target|_end)$/i.test(cn) &&
+      !/(Foot|Hand|Feeler)/i.test(cn)
+    ) {
+      return { role: 'ignore', side: 'center', chainKey: '', order: 0 };
+    }
+
+    const rawOrd = extractOrderNum(raw);
+    const ord = extractOrderNum(cn) || rawOrd;
+
+    if (/^(Spine|Chest|Torso)[A-Z_]?\d*$/i.test(cn) || /^spine(_\d+)?$/i.test(cn)) {
+      return { role: 'spine', side: 'center', chainKey: 'spine', order: ord };
+    }
+    if (/^(PG_)?Neck\d*$/i.test(cn) || /^neck(_\d+)?$/i.test(cn)) {
+      return { role: 'neck', side: 'center', chainKey: 'neck', order: ord };
+    }
+    if (/^Head([A-C]|\d*)$/i.test(cn)) {
+      const letter = cn.match(/^Head([A-C])$/i);
+      return {
+        role: 'head',
+        side: 'center',
+        chainKey: letter ? `Head${letter[1].toUpperCase()}` : 'Head',
+        order: ord,
+      };
+    }
+
+    // Skirts, floating jelly lobes, Dress rims
+    if (/^(Pelvis_ex\d+|(front|back|left|right)_skirt(_\d+)?|root_skirt|[LR]Hips[A-D])$/i.test(cn)) {
+      const mSide = cn.match(/^(left|L|right|R)/i);
+      const side = mSide ? (/^l/i.test(mSide[1]) ? 'left' : 'right') : 'center';
+      return {
+        role: 'skirt',
+        side,
+        chainKey: cn.replace(/\d+$/, ''),
+        order: ord || rawOrd,
+      };
+    }
+
+    // Tails (single & Ninetales / Ho-Oh multi-tails)
+    const tailMatch = cn.match(/^([LR])?Tail([A-Z]?)\d*$/i);
+    if (tailMatch) {
+      const sidePrefix = tailMatch[1] ? tailMatch[1].toUpperCase() : '';
+      const branch = tailMatch[2] ? tailMatch[2].toUpperCase() : '';
+      const side = sidePrefix === 'L' ? 'left' : sidePrefix === 'R' ? 'right' : 'center';
+      return {
+        role: 'tail',
+        side,
+        chainKey: `${sidePrefix}Tail${branch}`,
+        order: ord,
+      };
+    }
+
+    // Jaws, Mouths, Beaks, Tongues
+    if (
+      /^(RootJaw|UpperJaw\d*|LowerJaw\d*|Jaw\d*|[LR](UpperJaw|LowerJaw|Jaw|Beak[A-B]?)\d*|Mouth|UpperBeak|LowerBeak|Beak\d*|Tongue\d*|upper_jaw|lower_jaw|root_lower_jaw|left_jaw|right_jaw|left_upper_jaw|right_upper_jaw|left_lower_jaw|right_lower_jaw)$/i.test(
+        cn
+      )
+    ) {
+      const side = /^(L|left)/i.test(cn) ? 'left' : /^(R|right)/i.test(cn) ? 'right' : 'center';
+      return { role: 'jaw', side, chainKey: cn.replace(/\d+$/, ''), order: ord };
+    }
+
+    // Head crests, trunks, noses, central Hair/Curl
+    if (/^(Head_ex|Curl|Nose\d*|[LR]Nose|Hair[A-Z]?\d*|Hair|root_hair)$/i.test(cn)) {
+      const side = /^L/i.test(cn) ? 'left' : /^R/i.test(cn) ? 'right' : 'center';
+      return { role: 'headEx', side, chainKey: cn.replace(/\d+$/, ''), order: ord };
+    }
+
+    // Ears & Horns
+    if (/^((L_?|Left_?|R_?|Right_?)(Ear|Horn)\d*|Ear|horn|left_horn|right_horn)$/i.test(cn)) {
+      const side = /^(L|left)/i.test(cn) ? 'left' : /^(R|right)/i.test(cn) ? 'right' : 'center';
+      return { role: 'ear', side, chainKey: `${side}Ear`, order: ord };
+    }
+
+    // Charizard's wings are LFeeler1..6 / RFeeler1..6 while LArm..LHand are its front claws
+    if (id === 'charizard') {
+      const chWing = cn.match(/^([LR])Feeler(\d+)$/i);
+      if (chWing) {
+        const side = chWing[1].toUpperCase() === 'L' ? 'left' : 'right';
+        return { role: 'wing', side, chainKey: `${side}MainWing`, order: parseInt(chWing[2], 10) };
+      }
+    }
+
+    // Butterfree's wings are LFeelerC1..7 / RFeelerC1..7
+    if (id === 'butterfree') {
+      const bfWing = cn.match(/^([LR])FeelerC(\d+)$/i);
+      if (bfWing) {
+        const side = bfWing[1].toUpperCase() === 'L' ? 'left' : 'right';
+        return { role: 'wing', side, chainKey: `${side}MainWing`, order: parseInt(bfWing[2], 10) };
+      }
+    }
+
+    // Mega Absol's angel wings are LFeelerB..M / RFeelerB..M
+    if (id === 'mega-absol') {
+      const maWing = cn.match(/^([LR])Feeler([B-M])(\d*)$/i);
+      if (maWing) {
+        const side = maWing[1].toUpperCase() === 'L' ? 'left' : 'right';
+        const branch = maWing[2].toUpperCase();
+        const seg = maWing[3] ? parseInt(maWing[3], 10) : 1;
+        return { role: 'wingFeather', side, chainKey: `${side}Wing_${branch}`, order: seg };
+      }
+    }
+
+    // Explicit wing bones & feathered flyer Arm/Forearm/Hand/Wing_ex chains
+    const snakeWing = cn.match(/^(left|right)_(?:root_)?wing(?:_([a-z]))?(?:_(\d+))?$/i);
+    if (snakeWing) {
+      const side = snakeWing[1].toLowerCase();
+      const branch = snakeWing[2] ? snakeWing[2].toUpperCase() : 'Main';
+      return {
+        role: 'wing',
+        side,
+        chainKey: `${side}Wing_${branch}`,
+        order: snakeWing[3] ? parseInt(snakeWing[3], 10) : snakeWing[2] ? rawOrd : 0,
+      };
+    }
+    const pgWingEx = cn.match(/^([LR])_Wing(_ex)?$/i);
+    if (pgWingEx) {
+      const side = pgWingEx[1].toUpperCase() === 'L' ? 'left' : 'right';
+      return { role: 'wing', side, chainKey: `${side}MainWing`, order: 8 };
+    }
+
+    // Winged species whose wings use UpperArm/Shoulder/Arm/Forearm/Hand (excl. Charizard claws)
+    if (winged && id !== 'charizard') {
+      const birdArmMatch = cn.match(
+        /^(L_?|Left_?|R_?|Right_?)(Shoulder|Upper_?Arm|ArmSub|Arm|Clavicle|Fore_?arm|Lower_?Arm|Hand)([A-Z]?)(\d*)$/i
+      );
+      if (birdArmMatch) {
+        const side = /^l/i.test(birdArmMatch[1]) ? 'left' : 'right';
+        const part = birdArmMatch[2].toLowerCase();
+        const subNum = birdArmMatch[4] ? parseInt(birdArmMatch[4], 10) : 1;
+        // Venomoth uses Arm/Arm2/Arm3 for multiple pairs of insect wings
+        const chainSuffix = id === 'venomoth' && subNum > 1 ? `_${subNum}` : '';
+        let depth = 2;
+        if (/shoulder|clavicle/.test(part)) depth = 1;
+        else if (/fore|lower/.test(part)) depth = 4 + (subNum > 1 ? subNum : 0);
+        else if (/hand/.test(part)) depth = 6 + (subNum > 1 ? subNum : 0);
+        else if (/armsub/.test(part)) depth = 3;
+        return { role: 'wing', side, chainKey: `${side}MainWing${chainSuffix}`, order: depth };
+      }
+
+      const flyerFeeler = cn.match(/^(tr)?([LR])(Feeler)([A-Z]?)(\d*)$/i);
+      if (flyerFeeler) {
+        const side = flyerFeeler[2].toUpperCase() === 'L' ? 'left' : 'right';
+        const branch = flyerFeeler[4] ? flyerFeeler[4].toUpperCase() : 'Main';
+        const seg = flyerFeeler[5] ? parseInt(flyerFeeler[5], 10) : 1;
+        return { role: 'wingFeather', side, chainKey: `${side}Feather_${branch}`, order: seg };
+      }
+    }
+
+    // Machamp upper pair of arms (*2)
+    if (id === 'machamp') {
+      if (/^([LR])(Shoulder|Arm)2$/i.test(cn)) {
+        const side = /^L/i.test(cn) ? 'left' : 'right';
+        return { role: 'upperArm', side, chainKey: `${side}UpperArm`, order: /Shoulder/i.test(cn) ? 1 : 2 };
+      }
+      if (/^([LR])ForeArm2$/i.test(cn)) {
+        const side = /^L/i.test(cn) ? 'left' : 'right';
+        return { role: 'upperForeArm', side, chainKey: `${side}UpperArm`, order: 3 };
+      }
+    }
+
+    // Arms, Shoulders, Forearms, Hands, Claws
+    const shoulderM = cn.match(/^(L_?|Left_?|R_?|Right_?)(Shoulder|Clavicle)\d*$/i);
+    if (shoulderM) {
+      const side = /^l/i.test(shoulderM[1]) ? 'left' : 'right';
+      return { role: 'armShoulder', side, chainKey: `${side}Arm${ord || 1}`, order: 1 };
+    }
+    const armM = cn.match(/^(L_?|Left_?|R_?|Right_?)(Upper_?Arm|ArmSub|Arm)\d*$/i) || cn.match(/^(left|right)_arm$/i);
+    if (armM) {
+      const side = /^l/i.test(armM[1]) ? 'left' : 'right';
+      return {
+        role: 'arm',
+        side,
+        chainKey: `${side}Arm${ord || 1}`,
+        order: /sub/i.test(cn) ? 3 : rawOrd || 2,
+      };
+    }
+    const forearmM =
+      cn.match(/^(L_?|Left_?|R_?|Right_?)(Fore_?arm|Lower_?Arm|ForeArmSub)\d*$/i) ||
+      cn.match(/^(left|right)_arm_\d+_roll$/i);
+    if (forearmM) {
+      const side = /^l/i.test(forearmM[1]) ? 'left' : 'right';
+      return { role: 'foreArm', side, chainKey: `${side}Arm${ord || 1}`, order: 4 };
+    }
+    const handM =
+      cn.match(/^(L_?|Left_?|R_?|Right_?)(Hand|Claw)[A-Z]?\d*$/i) ||
+      cn.match(/^(left|right)_hand(_roll)?$/i);
+    if (handM) {
+      const side = /^l/i.test(handM[1]) ? 'left' : 'right';
+      return { role: 'hand', side, chainKey: `${side}Arm${ord || 1}`, order: 5 };
+    }
+
+    // Legs (Thigh -> Calf/Leg -> Foot)
+    const legM =
+      cn.match(/^(L_?|Left_?|R_?|Right_?)(Thigh|HindLeg|FrontLeg|Leg|Calf|Foot)[A-Z]?\d*$/i) ||
+      cn.match(/^(left|right)_(leg|foot)$/i);
+    if (legM) {
+      const side = /^l/i.test(legM[1]) ? 'left' : 'right';
+      let depth = 1;
+      if (/leg|calf/i.test(cn)) depth = 2;
+      else if (/foot/i.test(cn)) depth = 3;
+      return { role: 'leg', side, chainKey: `${side}Leg${ord || 1}`, order: depth };
+    }
+
+    // Feelers, Whiskers (Magikarp LFeeler1..5), Barbels, Side-Hair, Wrist Fire Plumes (Mega Blaziken L_Fire1..8)
+    const feelerSideM =
+      cn.match(/^(?:tr)?(L|Left_?|R|Right_?)(Feeler|Hair|_Fire)([A-Z_]?)(\d*)$/i) ||
+      cn.match(/^(left|right)_(feeler|hair)(?:_([a-z]))?(?:_\d+)?$/i);
+    if (feelerSideM) {
+      const side = /^l/i.test(feelerSideM[1]) ? 'left' : 'right';
+      const stem = feelerSideM[2].replace(/^_/, '');
+      const branch = feelerSideM[3] ? feelerSideM[3].toUpperCase() : '';
+      const seg = feelerSideM[4] ? parseInt(feelerSideM[4], 10) : rawOrd || 1;
+      return {
+        role: 'feeler',
+        side,
+        chainKey: `${side}_${stem}${branch}`,
+        order: seg,
+      };
+    }
+
+    const feelerCenterM = cn.match(/^(Feeler|feeler|UpperFeeler|LowerFeeler|RootFeeler)([A-Z_]?)(\d*)$/i);
+    if (feelerCenterM) {
+      const stem = feelerCenterM[1];
+      const branch = feelerCenterM[2] ? feelerCenterM[2].toUpperCase() : '';
+      const seg = feelerCenterM[3] ? parseInt(feelerCenterM[3], 10) : rawOrd || 1;
+      return {
+        role: 'feeler',
+        side: 'center',
+        chainKey: `${stem}${branch}`,
+        order: seg,
+      };
+    }
+
+    return { role: 'other', side: 'center', chainKey: cn, order: ord };
+  }
+
   // Signature Moves & Type VFX Registry
   const DEFAULT_MOVE_BY_TYPE = {
     normal: { name: 'Hyper Beam', type: 'normal', vfx: 'beam' },
@@ -1599,6 +1909,56 @@
     return { primary, secondary };
   }
 
+  function shouldUseAerialCatchPitchPure(species, sizeX, sizeY) {
+    if (!species) return false;
+    if (hasTrueWingsPure(species) || classifyProceduralMotionStylePure(species) === 'flyer') {
+      return true;
+    }
+    return false;
+  }
+
+  function classifyBattleVfxVariantPure(move) {
+    const baseVfx = (move && move.vfx) || 'beam';
+    const name = String((move && move.name) || '').toLowerCase();
+
+    if (baseVfx === 'flamethrower') {
+      if (/fire blast|sacred fire|flare blitz/.test(name)) return 'fire_blast';
+      return 'flamethrower';
+    }
+    if (baseVfx === 'hydropump') {
+      if (/shuriken/.test(name)) return 'water_shuriken';
+      if (/surf|muddy water/.test(name)) return 'water_surf';
+      return 'hydropump';
+    }
+    if (baseVfx === 'vinewhip') {
+      if (/razor leaf/.test(name)) return 'razor_leaf';
+      return 'vinewhip';
+    }
+    if (baseVfx === 'blizzard') {
+      if (/ice beam/.test(name)) return 'ice_beam';
+      return 'blizzard';
+    }
+    if (baseVfx === 'wingattack') {
+      if (/aeroblast|dragon ascent|hurricane|sky attack/.test(name)) return 'aeroblast';
+      return 'wingattack';
+    }
+    if (baseVfx === 'aura') {
+      if (/close combat|dynamic punch|sky uppercut|collision/.test(name)) return 'aura_rush';
+      return 'aura_sphere';
+    }
+    if (baseVfx === 'steel') {
+      if (/make it rain/.test(name)) return 'steel_rain';
+      if (/meteor mash|gigaton|iron head|bullet punch/.test(name)) return 'steel_meteor';
+      return 'steel_beam';
+    }
+    if (baseVfx === 'dragon') {
+      if (/draco meteor/.test(name)) return 'dragon_meteor';
+      if (/dragon claw/.test(name)) return 'dragon_claw';
+      return 'dragon_pulse';
+    }
+    return baseVfx;
+  }
+
   function selectBattleMovePure(attackerSpecies, defenderTypes) {
     const moves = getPokemonMovesPure(attackerSpecies);
     const eff1 = computeTypeEffectiveness([moves.primary.type], defenderTypes);
@@ -1805,10 +2165,15 @@
     pickBestGlbAnimationClipName,
     clipNeedsPingPongLoopPure,
     classifyProceduralMotionStylePure,
+    hasTrueWingsPure,
+    canonGlbBoneNamePure,
+    classifyGlbBoneRolePure,
     DEFAULT_MOVE_BY_TYPE,
     SIGNATURE_MOVES_BY_SPECIES,
     getPokemonMovesPure,
     selectBattleMovePure,
+    shouldUseAerialCatchPitchPure,
+    classifyBattleVfxVariantPure,
     recommendRocketCounterPure,
     rollEliteFourRewardEncounterPure,
     filterAndSortBoxCollectionPure,
