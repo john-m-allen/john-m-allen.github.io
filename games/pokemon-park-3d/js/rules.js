@@ -1909,12 +1909,127 @@
     return { primary, secondary };
   }
 
+  const RECESSED_OR_FORWARD_EYE_SPECIES = new Set([
+    'kingambit',
+    'garganacl',
+    'great-tusk',
+    'blastoise',
+    'mega-blaziken',
+    'gimmighoul',
+    'gholdengo',
+    'darkrai',
+    'mega-darkrai',
+    'gardevoir',
+    'mega-gardevoir',
+    'nacli',
+    'naclstack',
+    'cyclizar',
+    'ekans',
+    'arbok',
+    'rayquaza',
+    'mega-rayquaza',
+    'mega-skarmory',
+    'skarmory',
+    'flygon',
+    'araquanid',
+    'absol',
+    'mega-absol',
+    'donphan',
+    'ting-lu',
+    'wo-chien',
+    'coalossal',
+    'ceruledge',
+    'eiscue',
+  ]);
+
   function shouldUseAerialCatchPitchPure(species, sizeX, sizeY) {
     if (!species) return false;
-    if (hasTrueWingsPure(species) || classifyProceduralMotionStylePure(species) === 'flyer') {
-      return true;
+    return Boolean(hasTrueWingsPure(species));
+  }
+
+  function getCatchPitchSlopePure(species, sizeX, sizeY) {
+    if (!species) return 0.06;
+    if (species.id === 'metagross') return 0.03;
+    if (RECESSED_OR_FORWARD_EYE_SPECIES.has(species.id)) return 0.04;
+    if (shouldUseAerialCatchPitchPure(species, sizeX, sizeY)) return 0.10;
+    return 0.06;
+  }
+
+  function computeCatchCameraFramingPure(params) {
+    const p = params || {};
+    const species = p.species || null;
+    const sizeX = Math.max(0.9, typeof p.sizeX === 'number' ? p.sizeX : 1.6);
+    const sizeY = Math.max(0.9, typeof p.sizeY === 'number' ? p.sizeY : 1.6);
+    const sizeZ = Math.max(0.9, typeof p.sizeZ === 'number' ? p.sizeZ : 1.4);
+    const centerY = typeof p.centerY === 'number' ? p.centerY : 1.45 + sizeY * 0.5;
+    const stageZ = typeof p.stageZ === 'number' ? p.stageZ : -1.65;
+    const width = Math.max(1, typeof p.width === 'number' ? p.width : 1440);
+    const height = Math.max(1, typeof p.height === 'number' ? p.height : 900);
+    const aspect = Math.max(0.35, width / height);
+
+    const fov = aspect < 0.75 ? 50 : 44;
+    const vTan = Math.tan((fov * Math.PI) / 360);
+    const hTan = vTan * aspect;
+    const usableHeightFrac = 0.48;
+    const usableWidthFrac = aspect < 0.75 ? 0.80 : 0.78;
+
+    const reqDistV = (sizeY * 0.5) / (vTan * usableHeightFrac);
+    const reqDistH = (Math.max(sizeX, sizeZ * 0.75) * 0.5) / (hTan * usableWidthFrac);
+    const distFromFront = Math.max(6.0, reqDistV, reqDistH) + sizeZ * 0.42;
+    const camZ = stageZ + distFromFront;
+    const halfHAtTarget = distFromFront * vTan;
+    const centerBiasFrac = aspect < 0.75 ? 0.18 : 0.20;
+    const lookY = Math.max(1.15, centerY - halfHAtTarget * centerBiasFrac);
+
+    const pitchSlope = getCatchPitchSlopePure(species, sizeX, sizeY);
+    const minPitchDrop = species && species.id === 'metagross' ? 0.22 : Math.max(0.24, Math.min(0.45, sizeY * 0.25));
+    const camY = lookY + Math.max(minPitchDrop, distFromFront * pitchSlope);
+
+    const ballDist = Math.min(4.8, Math.max(3.2, distFromFront * 0.42));
+    const halfHAtBall = ballDist * vTan;
+    const ndcBallY = aspect < 0.75 ? -0.35 : -0.36;
+
+    return {
+      fov,
+      aspect,
+      distFromFront,
+      camY,
+      camZ,
+      lookY,
+      pitchSlope,
+      ballDist,
+      halfHAtBall,
+      ndcBallY,
+      hitY: Math.min(5.4, Math.max(1.85, centerY)),
+    };
+  }
+
+  const GLB_FACING_CORRECTIONS = {
+    koraidon: { yawY: 1.88, pitchX: 0 },
+    miraidon: { yawY: 1.15, pitchX: 0 },
+    melmetal: { yawY: Math.PI * 0.5, pitchX: 0 },
+    'mega-lucario-z': { yawY: -0.42, pitchX: 0 },
+    rayquaza: { yawY: -0.32, pitchX: 0 },
+    'mega-rayquaza': { yawY: -0.26, pitchX: 0 },
+    gyarados: { yawY: -0.28, pitchX: 0 },
+    cyclizar: { yawY: 0.14, pitchX: -0.14 },
+    sandaconda: { yawY: 0.55, pitchX: 0 },
+    donphan: { yawY: 0.42, pitchX: 0 },
+    metapod: { yawY: -0.42, pitchX: 0 },
+    toucannon: { yawY: 0.42, pitchX: 0 },
+    'mega-skarmory': { yawY: 0.35, pitchX: 0.12 },
+    arrokuda: { yawY: 0.55, pitchX: 0 },
+    'mega-feraligatr': { yawY: 0.24, pitchX: 0 },
+  };
+
+  function getGlbCatchFacingRotationPure(speciesId) {
+    if (!speciesId || !GLB_FACING_CORRECTIONS[speciesId]) {
+      return { yawY: 0, pitchX: 0 };
     }
-    return false;
+    return {
+      yawY: GLB_FACING_CORRECTIONS[speciesId].yawY || 0,
+      pitchX: GLB_FACING_CORRECTIONS[speciesId].pitchX || 0,
+    };
   }
 
   function classifyBattleVfxVariantPure(move) {
@@ -2067,6 +2182,17 @@
       });
 
     indexed.sort((a, b) => {
+      if (sortBy === 'level-desc') {
+        const lvDiff = normalizePokemonLevel(b.rec.level) - normalizePokemonLevel(a.rec.level);
+        if (lvDiff !== 0) return lvDiff;
+        const starDiff = (b.rec.stars || 0) - (a.rec.stars || 0);
+        return starDiff !== 0 ? starDiff : a.idx - b.idx;
+      }
+      if (sortBy === 'level-asc') {
+        const lvDiff = normalizePokemonLevel(a.rec.level) - normalizePokemonLevel(b.rec.level);
+        if (lvDiff !== 0) return lvDiff;
+        return a.idx - b.idx;
+      }
       if (sortBy === 'name-asc') {
         const cmp = (a.rec.species.name || '').localeCompare(b.rec.species.name || '');
         return cmp !== 0 ? cmp : a.idx - b.idx;
@@ -2087,6 +2213,69 @@
     });
 
     return indexed.map((item) => item.rec);
+  }
+
+  function createEliteFourRunStatePure(team, enemies) {
+    return {
+      team: Array.isArray(team) ? [...team] : [],
+      enemies: Array.isArray(enemies) ? [...enemies] : [],
+      playerIndex: 0,
+      enemyIndex: 0,
+      status: 'ongoing',
+      enemiesDefeated: 0,
+    };
+  }
+
+  function advanceEliteFourStatePure(runState, battleWon) {
+    const run = runState || {};
+    const team = Array.isArray(run.team) ? run.team : [];
+    const enemies = Array.isArray(run.enemies) ? run.enemies : [];
+    const playerIndex = typeof run.playerIndex === 'number' ? run.playerIndex : 0;
+    const enemyIndex = typeof run.enemyIndex === 'number' ? run.enemyIndex : 0;
+
+    if (battleWon) {
+      const nextEnemyIndex = enemyIndex + 1;
+      const defeated = Math.min(enemies.length, nextEnemyIndex);
+      if (nextEnemyIndex >= enemies.length) {
+        return {
+          team,
+          enemies,
+          playerIndex,
+          enemyIndex,
+          status: 'won',
+          enemiesDefeated: defeated,
+        };
+      }
+      return {
+        team,
+        enemies,
+        playerIndex,
+        enemyIndex: nextEnemyIndex,
+        status: 'ongoing',
+        enemiesDefeated: defeated,
+      };
+    }
+
+    // Player's active Pokémon lost -> move to the next Pokémon; all 4 must lose for run loss
+    const nextPlayerIndex = playerIndex + 1;
+    if (nextPlayerIndex >= team.length) {
+      return {
+        team,
+        enemies,
+        playerIndex,
+        enemyIndex,
+        status: 'lost',
+        enemiesDefeated: enemyIndex,
+      };
+    }
+    return {
+      team,
+      enemies,
+      playerIndex: nextPlayerIndex,
+      enemyIndex,
+      status: 'ongoing',
+      enemiesDefeated: enemyIndex,
+    };
   }
 
   const api = {
@@ -2173,10 +2362,15 @@
     getPokemonMovesPure,
     selectBattleMovePure,
     shouldUseAerialCatchPitchPure,
+    getCatchPitchSlopePure,
+    computeCatchCameraFramingPure,
+    getGlbCatchFacingRotationPure,
     classifyBattleVfxVariantPure,
     recommendRocketCounterPure,
     rollEliteFourRewardEncounterPure,
     filterAndSortBoxCollectionPure,
+    createEliteFourRunStatePure,
+    advanceEliteFourStatePure,
   };
 
   root.ParkRules = api;

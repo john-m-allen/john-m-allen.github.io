@@ -64,10 +64,15 @@ const {
   getPokemonMovesPure,
   selectBattleMovePure,
   shouldUseAerialCatchPitchPure,
+  getCatchPitchSlopePure,
+  computeCatchCameraFramingPure,
+  getGlbCatchFacingRotationPure,
   classifyBattleVfxVariantPure,
   recommendRocketCounterPure,
   rollEliteFourRewardEncounterPure,
   filterAndSortBoxCollectionPure,
+  createEliteFourRunStatePure,
+  advanceEliteFourStatePure,
 } = globalThis.ParkRules;
 const POKEMON_SPECIES = globalThis.POKEMON_SPECIES;
 
@@ -991,6 +996,135 @@ test('shouldUseAerialCatchPitchPure keeps Metagross eye-level and classifyBattle
   const variants = new Set(sampleMoves.map((m) => classifyBattleVfxVariantPure(m)));
   assert.equal(variants.size, sampleMoves.length);
 });
+
+test('catch camera pitch/framing keeps recessed eyes visible across desktop & portrait mobile and applies facing corrections', () => {
+  const sp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+
+  assert.equal(shouldUseAerialCatchPitchPure(sp('mega-skarmory'), 3.2, 2.0), true);
+  assert.equal(shouldUseAerialCatchPitchPure(sp('garchomp'), 3.1, 2.0), false);
+  assert.equal(getCatchPitchSlopePure(sp('metagross'), 3.2, 2.0), 0.03);
+  assert.equal(getCatchPitchSlopePure(sp('gimmighoul'), 1.5, 1.5), 0.04);
+  assert.equal(getCatchPitchSlopePure(sp('mega-skarmory'), 3.2, 2.0), 0.04);
+  assert.equal(getCatchPitchSlopePure(sp('charizard'), 3.2, 2.0), 0.10);
+  assert.equal(getCatchPitchSlopePure(sp('pikachu'), 1.2, 1.2), 0.06);
+
+  const deskFrame = computeCatchCameraFramingPure({
+    species: sp('gimmighoul'),
+    sizeX: 1.5,
+    sizeY: 1.5,
+    sizeZ: 1.2,
+    width: 1440,
+    height: 900,
+  });
+  const mobFrame = computeCatchCameraFramingPure({
+    species: sp('gimmighoul'),
+    sizeX: 1.5,
+    sizeY: 1.5,
+    sizeZ: 1.2,
+    width: 390,
+    height: 844,
+  });
+  const wideMobFrame = computeCatchCameraFramingPure({
+    species: sp('charizard'),
+    sizeX: 4.8,
+    sizeY: 2.4,
+    sizeZ: 2.2,
+    width: 390,
+    height: 844,
+  });
+  const wideDeskFrame = computeCatchCameraFramingPure({
+    species: sp('charizard'),
+    sizeX: 4.8,
+    sizeY: 2.4,
+    sizeZ: 2.2,
+    width: 1440,
+    height: 900,
+  });
+  assert.ok(deskFrame.distFromFront < 7.0, 'gimmighoul close camera zoom on desktop');
+  assert.ok(mobFrame.distFromFront < 7.0, 'gimmighoul close camera zoom on mobile');
+  assert.ok(wideMobFrame.distFromFront > wideDeskFrame.distFromFront, 'portrait pulls back for wide winged species');
+  assert.ok(deskFrame.ballDist >= 3.2 && deskFrame.ballDist <= 4.8);
+
+  const melFace = getGlbCatchFacingRotationPure('melmetal');
+  assert.ok(Math.abs(melFace.yawY - Math.PI * 0.5) < 1e-6);
+  const cycFace = getGlbCatchFacingRotationPure('cyclizar');
+  assert.ok(cycFace.yawY > 0 && cycFace.pitchX < 0);
+  assert.deepEqual(getGlbCatchFacingRotationPure('pikachu'), { yawY: 0, pitchX: 0 });
+});
+
+test('Elite Four roster supports level sort & Dark/Mega filters and knockout gauntlet keeps active winner until defeat', () => {
+  const sp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+  const roster = [
+    { uid: 'a', species: sp('pikachu'), level: 3, stars: 2, isDark: false, isMega: false, caughtTs: 10 },
+    { uid: 'b', species: sp('mega-rayquaza'), level: 10, stars: 4, isDark: true, isShiny: true, caughtTs: 20 },
+    { uid: 'c', species: sp('darkrai'), level: 8, stars: 3, isDark: true, isShiny: false, caughtTs: 30 },
+    { uid: 'd', species: sp('mega-blaziken'), level: 10, stars: 1, isDark: false, isShiny: false, caughtTs: 40 },
+  ];
+
+  // Level descending sort puts 4* Lv.10 before 1* Lv.10, then Lv.8, then Lv.3
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(roster, { sortBy: 'level-desc' }).map((r) => r.uid),
+    ['b', 'd', 'c', 'a']
+  );
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(roster, { sortBy: 'level-asc' }).map((r) => r.uid),
+    ['a', 'c', 'b', 'd']
+  );
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(roster, { filter: 'dark', sortBy: 'level-desc' }).map((r) => r.uid),
+    ['b', 'c']
+  );
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(roster, { filter: 'mega', sortBy: 'level-desc' }).map((r) => r.uid),
+    ['b', 'd']
+  );
+
+  // Gauntlet state machine: same Pokemon stays active on win; moves to next Pokemon on loss; all 4 must lose for defeat
+  const team = roster;
+  const enemies = [1, 2, 3, 4].map((n) => ({ id: `e${n}` }));
+  let run = createEliteFourRunStatePure(team, enemies);
+  assert.equal(run.playerIndex, 0);
+  assert.equal(run.enemyIndex, 0);
+  assert.equal(run.status, 'ongoing');
+
+  // Pokemon #0 beats Foe #0 and Foe #1 -> stays Pokemon #0!
+  run = advanceEliteFourStatePure(run, true);
+  assert.equal(run.playerIndex, 0);
+  assert.equal(run.enemyIndex, 1);
+  assert.equal(run.enemiesDefeated, 1);
+  run = advanceEliteFourStatePure(run, true);
+  assert.equal(run.playerIndex, 0);
+  assert.equal(run.enemyIndex, 2);
+
+  // Pokemon #0 loses to Foe #2 -> Pokemon #1 steps in vs Foe #2!
+  run = advanceEliteFourStatePure(run, false);
+  assert.equal(run.status, 'ongoing');
+  assert.equal(run.playerIndex, 1);
+  assert.equal(run.enemyIndex, 2);
+
+  // Pokemon #1 loses to Foe #2 -> Pokemon #2 steps in vs Foe #2!
+  run = advanceEliteFourStatePure(run, false);
+  assert.equal(run.status, 'ongoing');
+  assert.equal(run.playerIndex, 2);
+  assert.equal(run.enemyIndex, 2);
+
+  // Pokemon #2 loses to Foe #2 -> Pokemon #3 steps in vs Foe #2!
+  run = advanceEliteFourStatePure(run, false);
+  assert.equal(run.status, 'ongoing');
+  assert.equal(run.playerIndex, 3);
+  assert.equal(run.enemyIndex, 2);
+
+  // Pokemon #3 sweeps Foe #2 and Foe #3 -> Champion victory!
+  const sweepWin = advanceEliteFourStatePure(advanceEliteFourStatePure(run, true), true);
+  assert.equal(sweepWin.status, 'won');
+  assert.equal(sweepWin.enemiesDefeated, 4);
+
+  // Or if Pokemon #3 loses too (all 4 lost) -> Defeat!
+  const allLost = advanceEliteFourStatePure(run, false);
+  assert.equal(allLost.status, 'lost');
+  assert.equal(allLost.enemiesDefeated, 2);
+});
+
 
 
 

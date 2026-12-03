@@ -173,16 +173,44 @@
     return hasAlpha;
   }
 
-  function cloneAndStyleMaterial(mat, species, isDark, needsShinyTint, isLight) {
+  function cloneAndStyleMaterial(mat, species, isDark, needsShinyTint, isLight, meshName) {
     if (!mat || typeof mat.clone !== 'function') return mat;
     const cloned = mat.clone();
+    const spId = species ? species.id : '';
+    const mName = typeof meshName === 'string' ? meshName : '';
+    const matName = typeof cloned.name === 'string' ? cloned.name : '';
+    const mapName = cloned.map && typeof cloned.map.name === 'string' ? cloned.map.name : '';
+    const combinedNames = `${matName} ${mapName} ${mName}`;
 
-    if (cloned.transparent && cloned.opacity >= 0.99 && cloned.map && !textureHasTransparency(cloned.map)) {
+    const isEyeMaterial =
+      (/(eye|iris)/i.test(combinedNames) && !/(eyebrow|eyelash|eyelid|eye_?shadow)/i.test(combinedNames)) ||
+      (spId === 'nacli' && (/^material$/i.test(matName) || /^Object_9$/i.test(mName))) ||
+      (spId === 'melmetal' && (/^PaletteMaterial003$/i.test(matName) || /^Object_50$/i.test(mName)));
+
+    const isOuterShell =
+      (spId === 'solosis' && (/^green$/i.test(matName) || /^Object_16001$/i.test(mName))) ||
+      (spId === 'duosion' && (/^Material\.001$/i.test(matName) || /^Object_3002$/i.test(mName))) ||
+      (spId === 'reuniclus' && (/^Material\.001$/i.test(matName) || /^Object_3001$/i.test(mName))) ||
+      (spId === 'araquanid' && (/^body_b_02$/i.test(matName) || /^Object_26$/i.test(mName))) ||
+      (spId === 'flygon' && (/^body_b_01$/i.test(matName) || /^Object_138$/i.test(mName)));
+
+    if (isOuterShell) {
+      cloned.transparent = true;
+      cloned.opacity = spId === 'flygon' || spId === 'araquanid' ? 0.15 : 0.18;
+      cloned.depthWrite = false;
+      if (typeof cloned.metalness === 'number') {
+        cloned.metalness = Math.min(cloned.metalness, 0.05);
+      }
+      if (typeof cloned.roughness === 'number') {
+        cloned.roughness = Math.min(cloned.roughness, 0.25);
+      }
+      cloned.userData = Object.assign({}, cloned.userData, { isOuterShellOverlay: true });
+    } else if (cloned.transparent && cloned.opacity >= 0.99 && cloned.map && !textureHasTransparency(cloned.map)) {
       cloned.transparent = false;
       cloned.depthWrite = true;
     } else if (cloned.transparent) {
       cloned.alphaTest = Math.max(cloned.alphaTest || 0, 0.02);
-      if (/fire|flame/i.test(cloned.name || '')) {
+      if (/fire|flame/i.test(matName)) {
         if (cloned.emissive && cloned.emissive.r === 0 && cloned.emissive.g === 0 && cloned.emissive.b === 0) {
           cloned.emissive.set('#f97316');
           cloned.emissiveIntensity = 0.24;
@@ -203,25 +231,56 @@
       }
     }
 
+    const isSteelSpecies = Array.isArray(species && species.types) && species.types.includes('steel');
     if (
-      cloned.map &&
-      /eye|iris/i.test(cloned.map.name || cloned.name || '') &&
-      typeof cloned.metalness === 'number'
+      !isEyeMaterial &&
+      !isOuterShell &&
+      !isSteelSpecies &&
+      spId !== 'falinks' &&
+      spId !== 'moltres' &&
+      typeof cloned.metalness === 'number' &&
+      cloned.metalness >= 0.75
     ) {
-      cloned.metalness = Math.min(cloned.metalness, 0.05);
-      if (typeof cloned.roughness === 'number') {
-        cloned.roughness = Math.max(cloned.roughness, 0.38);
+      cloned.metalness = 0.12;
+    }
+
+    if (isEyeMaterial) {
+      if (typeof cloned.metalness === 'number') {
+        cloned.metalness = Math.min(cloned.metalness, 0.05);
       }
-      if (species && species.id === 'metagross' && /eye/i.test(cloned.map.name || cloned.name || '')) {
+      if (typeof cloned.roughness === 'number') {
+        cloned.roughness = Math.max(cloned.roughness, 0.35);
+      }
+      if (spId === 'nacli') {
+        cloned.polygonOffset = true;
+        cloned.polygonOffsetFactor = -6;
+        cloned.polygonOffsetUnits = -6;
+        cloned.userData = Object.assign({}, cloned.userData, { isTranslucentOverlay: true });
+      }
+      const skipEyeEmissiveGlow = spId === 'clefairy' || spId === 'clefable' || spId === 'granbull';
+      const supportsEmissive = Boolean(
+        cloned.emissive &&
+          (cloned.isMeshStandardMaterial ||
+            cloned.isMeshPhysicalMaterial ||
+            cloned.isMeshPhongMaterial ||
+            cloned.isMeshLambertMaterial)
+      );
+      if (skipEyeEmissiveGlow && cloned.emissive) {
+        cloned.emissive.setRGB(0, 0, 0);
+        cloned.emissiveMap = null;
+        cloned.emissiveIntensity = 0;
+      } else if (cloned.map && supportsEmissive) {
         cloned.emissiveMap = cloned.map;
-        if (cloned.emissive) {
-          cloned.emissive.set(needsShinyTint ? '#fef08a' : '#ffffff');
-          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.65);
-        }
+        cloned.emissive.set(needsShinyTint ? '#fef08a' : '#ffffff');
+        const minGlow = spId === 'metagross' ? 0.65 : 0.42;
+        cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, minGlow);
+      } else if (!cloned.map && supportsEmissive && cloned.color) {
+        cloned.emissive.copy(cloned.color);
+        cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.28);
       }
     }
 
-    if (needsShinyTint && cloned.color) {
+    if (needsShinyTint && cloned.color && !isEyeMaterial) {
       cloned.color.offsetHSL(0.18, 0.1, 0.04);
       if (species && species.shinyBody) {
         _tmpColor.set(species.shinyBody);
@@ -229,14 +288,14 @@
       }
     }
 
-    if (isDark && cloned.color) {
+    if (isDark && cloned.color && !isEyeMaterial) {
       cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
       cloned.color.setRGB(_tmpRgb.r * 0.7, _tmpRgb.g * 0.7, _tmpRgb.b * 0.7, THREE.SRGBColorSpace);
-      if (cloned.emissive) {
+      if (cloned.emissive && !isOuterShell) {
         cloned.emissive.set('#3b0764');
         cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
       }
-    } else if (isLight && cloned.color) {
+    } else if (isLight && cloned.color && !isEyeMaterial && !isOuterShell) {
       cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
       cloned.color.setRGB(
         Math.min(1, _tmpRgb.r * 1.12 + 0.04),
@@ -248,6 +307,10 @@
         cloned.emissive.set('#fef3c7');
         cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
       }
+    }
+
+    if (isOuterShell && cloned.emissive) {
+      cloned.emissiveIntensity = Math.min(cloned.emissiveIntensity || 0, 0.05);
     }
 
     if (typeof cloned.envMapIntensity === 'number') {
@@ -436,6 +499,10 @@
         ) {
           toRemove.push(child);
         }
+      }
+
+      if (id === 'nacli' && nodeName === 'Object_9' && !child.isSkinnedMesh) {
+        child.position.z += 0.014;
       }
 
       if (isBraixen) {
@@ -778,16 +845,19 @@
         for (let i = 1; i < n; i++) {
           const sb = rig.spineBones[i];
           const frac = i / Math.max(1, n - 1);
-          const pitch = frac < 0.55 ? -0.12 : 0.06;
+          const pitch = frac < 0.55 ? (id === 'ekans' ? -0.07 : -0.12) : id === 'ekans' ? 0.09 : 0.06;
           rotateBoneAroundWorldAxis(sb, _worldRight, pitch);
           rotateBoneAroundWorldAxis(sb, _worldUp, Math.sin(i * 0.8) * 0.08);
         }
       }
       if (rig.neckBone) {
-        rotateBoneAroundWorldAxis(rig.neckBone, _worldRight, 0.14);
+        rotateBoneAroundWorldAxis(rig.neckBone, _worldRight, id === 'ekans' ? 0.28 : 0.14);
       }
       if (rig.headBone) {
-        rotateBoneAroundWorldAxis(rig.headBone, _worldRight, 0.16);
+        rotateBoneAroundWorldAxis(rig.headBone, _worldRight, id === 'ekans' ? 0.34 : 0.16);
+        if (id === 'ekans') {
+          rotateBoneAroundWorldAxis(rig.headBone, _worldUp, -0.24);
+        }
       }
       clonedScene.updateMatrixWorld(true);
       return;
@@ -1874,9 +1944,11 @@
 
         if (Array.isArray(child.material)) {
           child.material = child.material.map((m) => {
-            const styled = cloneAndStyleMaterial(m, species, isDark, spec.needsShinyTint, isLight);
+            const styled = cloneAndStyleMaterial(m, species, isDark, spec.needsShinyTint, isLight, child.name);
             if (styled && !glbMaterials.includes(styled)) glbMaterials.push(styled);
-            if (styled && styled.userData && styled.userData.isTranslucentFx) {
+            if (styled && styled.userData && styled.userData.isOuterShellOverlay) {
+              child.renderOrder = 4;
+            } else if (styled && styled.userData && styled.userData.isTranslucentFx) {
               child.renderOrder = 2;
             } else if (styled && styled.userData && styled.userData.isTranslucentOverlay) {
               child.renderOrder = 3;
@@ -1884,10 +1956,12 @@
             return styled;
           });
         } else if (child.material) {
-          const styled = cloneAndStyleMaterial(child.material, species, isDark, spec.needsShinyTint, isLight);
+          const styled = cloneAndStyleMaterial(child.material, species, isDark, spec.needsShinyTint, isLight, child.name);
           child.material = styled;
           if (styled) glbMaterials.push(styled);
-          if (styled && styled.userData && styled.userData.isTranslucentFx) {
+          if (styled && styled.userData && styled.userData.isOuterShellOverlay) {
+            child.renderOrder = 4;
+          } else if (styled && styled.userData && styled.userData.isTranslucentFx) {
             child.renderOrder = 2;
           } else if (styled && styled.userData && styled.userData.isTranslucentOverlay) {
             child.renderOrder = 3;
@@ -1907,7 +1981,7 @@
       if (pickedClipName) {
         const clip = THREE.AnimationClip.findByName(activeClips, pickedClipName);
         if (clip) {
-          // Guard against jumping/flipping clips (like Eevee's ArmatureAction) that vault out of the camera
+          // Guard against jumping/flipping or squashing clips that distort or vault out of camera
           updateSkinnedBounds(clonedScene);
           const restBox = new THREE.Box3().setFromObject(clonedScene);
           const restH = Math.max(0.001, restBox.max.y - restBox.min.y);
@@ -1929,13 +2003,16 @@
           action.play();
 
           let extremeJump = false;
-          for (const frac of [0.25, 0.5, 0.75]) {
+          for (const frac of [0.02, 0.25, 0.5, 0.75]) {
             mixer.setTime(clip.duration * frac);
             updateSkinnedBounds(clonedScene);
             const sb = new THREE.Box3().setFromObject(clonedScene);
+            const sh = sb.max.y - sb.min.y;
             if (
               !sb.isEmpty() &&
-              (sb.max.y > restBox.max.y + restH * 0.75 || sb.min.y < restBox.min.y - restH * 0.65)
+              (sb.max.y > restBox.max.y + restH * 0.75 ||
+                sb.min.y < restBox.min.y - restH * 0.65 ||
+                sh < restH * 0.45)
             ) {
               extremeJump = true;
               break;
@@ -1953,7 +2030,9 @@
             }
             updateSkinnedBounds(clonedScene);
           } else {
-            mixer.setTime(0.016);
+            const initTime =
+              species && species.id === 'cyclizar' ? Math.min(clip.duration * 0.5, 1.5) : 0.016;
+            mixer.setTime(initTime);
           }
         }
       }
@@ -1985,6 +2064,17 @@
           : 'biped';
         vRig = createStaticVertexRig(clonedScene, species, procStyle);
       }
+    }
+
+    const facingCorr =
+      typeof Rules.getGlbCatchFacingRotationPure === 'function'
+        ? Rules.getGlbCatchFacingRotationPure(species ? species.id : '')
+        : { yawY: 0, pitchX: 0 };
+    if (facingCorr.yawY) {
+      clonedScene.rotation.y += facingCorr.yawY;
+    }
+    if (facingCorr.pitchX) {
+      clonedScene.rotation.x += facingCorr.pitchX;
     }
 
     const normRoot = new THREE.Group();

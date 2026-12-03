@@ -48,7 +48,7 @@
     getSpeciesShowcaseScale,
     isSupremePokemon,
     selectBattleMovePure,
-    shouldUseAerialCatchPitchPure,
+    computeCatchCameraFramingPure,
     classifyBattleVfxVariantPure,
   } = root.ParkRules;
   const {
@@ -560,9 +560,13 @@
       this.catchCamera.lookAt(0, 1.82, 0);
 
       this.catchScene.add(new THREE.HemisphereLight('#ffffff', '#34a853', 0.88));
-      const dir = new THREE.DirectionalLight('#fffbeb', 1.02);
+      const dir = new THREE.DirectionalLight('#fffbeb', 0.86);
       dir.position.set(5, 10, 7);
       this.catchScene.add(dir);
+
+      const frontFill = new THREE.DirectionalLight('#ffffff', 0.42);
+      frontFill.position.set(0, 2.2, 8);
+      this.catchScene.add(frontFill);
 
       const rim = new THREE.DirectionalLight('#e0f2fe', 0.38);
       rim.position.set(-5, 6, -8);
@@ -2869,49 +2873,38 @@
         }
       }
 
-      const fov = aspect < 0.75 ? 50 : 44;
-      const vTan = Math.tan((fov * Math.PI) / 360);
-      const hTan = vTan * aspect;
-      const usableHeightFrac = aspect < 0.75 ? 0.48 : 0.48;
-      const usableWidthFrac = aspect < 0.75 ? 0.80 : 0.78;
+      const framing = computeCatchCameraFramingPure({
+        species,
+        sizeX,
+        sizeY,
+        sizeZ,
+        centerY,
+        stageZ: POKEMON_STAGE_VEC.z,
+        width: w,
+        height: h,
+      });
 
-      const reqDistV = (sizeY * 0.5) / (vTan * usableHeightFrac);
-      const reqDistH = (Math.max(sizeX, sizeZ * 0.75) * 0.5) / (hTan * usableWidthFrac);
-      const distFromFront = Math.max(9.4, reqDistV, reqDistH) + sizeZ * 0.42;
-      const camZ = POKEMON_STAGE_VEC.z + distFromFront;
-      const halfHAtTarget = distFromFront * vTan;
-      const centerBiasFrac = aspect < 0.75 ? 0.18 : 0.21;
-      const lookY = Math.max(1.15, centerY - halfHAtTarget * centerBiasFrac);
-
-      const isWideFlyer = shouldUseAerialCatchPitchPure(species, sizeX, sizeY);
-      const isMetagross = Boolean(species && species.id === 'metagross');
-      const pitchSlope = isWideFlyer ? 0.38 : isMetagross ? 0.03 : 0.13;
-      const camY = lookY + Math.max(isMetagross ? 0.22 : 0.85, distFromFront * pitchSlope);
-
-      this.catchCamera.fov = fov;
-      this.catchCamera.aspect = aspect;
-      this.catchCamera.position.set(0, camY, camZ);
-      this.catchCamera.lookAt(0, lookY, POKEMON_STAGE_VEC.z);
+      this.catchCamera.fov = framing.fov;
+      this.catchCamera.aspect = framing.aspect;
+      this.catchCamera.position.set(0, framing.camY, framing.camZ);
+      this.catchCamera.lookAt(0, framing.lookY, POKEMON_STAGE_VEC.z);
       this.catchCamera.updateProjectionMatrix();
 
       const camPos = this.catchCamera.position;
-      const lookTarget = new THREE.Vector3(0, lookY, POKEMON_STAGE_VEC.z);
+      const lookTarget = new THREE.Vector3(0, framing.lookY, POKEMON_STAGE_VEC.z);
       const camForward = lookTarget.sub(camPos).normalize();
       const camUp = new THREE.Vector3(0, -camForward.z, camForward.y).normalize();
-      const ballDist = Math.min(5.0, Math.max(4.35, distFromFront * 0.42));
-      const halfHAtBall = ballDist * vTan;
-      const ndcBallY = aspect < 0.75 ? -0.35 : -0.36;
 
       this.catchStageVec.set(POKEMON_STAGE_VEC.x, POKEMON_STAGE_VEC.y, POKEMON_STAGE_VEC.z);
       this.catchHitVec.set(
         POKEMON_HIT_COORDS.x,
-        Math.min(5.4, Math.max(1.92, centerY)),
+        framing.hitY,
         POKEMON_HIT_COORDS.z
       );
       this.catchBallRestVec
         .copy(camPos)
-        .addScaledVector(camForward, ballDist)
-        .addScaledVector(camUp, ndcBallY * halfHAtBall);
+        .addScaledVector(camForward, framing.ballDist)
+        .addScaledVector(camUp, framing.ndcBallY * framing.halfHAtBall);
 
       if (this.catchFlashSphere) {
         this.catchFlashSphere.position.copy(this.catchHitVec);

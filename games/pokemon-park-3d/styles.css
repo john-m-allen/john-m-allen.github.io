@@ -2327,6 +2327,12 @@ body[data-state="catch"] .toast-banner {
   cursor: not-allowed;
 }
 
+.e4-toolbar {
+  padding: 10px 16px 8px;
+  background: #ffffff;
+  flex-shrink: 0;
+}
+
 .e4-result-card {
   background: #ffffff;
   border-radius: 26px;

@@ -27,19 +27,19 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=20" />
+    <link rel="stylesheet" href="./styles.css?v=21" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
-    <script defer src="./js/species.js?v=20"></script>
-    <script defer src="./js/rules.js?v=20"></script>
-    <script defer src="./js/audio.js?v=20"></script>
-    <script defer src="./js/textures.js?v=20"></script>
-    <script defer src="./js/pokemonFeatures.js?v=20"></script>
-    <script defer src="./js/pokemonBuilder.js?v=20"></script>
-    <script defer src="./js/pokemonModelLoader.js?v=20"></script>
-    <script defer src="./js/stage3d.js?v=20"></script>
-    <script defer src="./js/parkScene.js?v=20"></script>
-    <script defer src="./js/app.js?v=20"></script>
+    <script defer src="./js/species.js?v=21"></script>
+    <script defer src="./js/rules.js?v=21"></script>
+    <script defer src="./js/audio.js?v=21"></script>
+    <script defer src="./js/textures.js?v=21"></script>
+    <script defer src="./js/pokemonFeatures.js?v=21"></script>
+    <script defer src="./js/pokemonBuilder.js?v=21"></script>
+    <script defer src="./js/pokemonModelLoader.js?v=21"></script>
+    <script defer src="./js/stage3d.js?v=21"></script>
+    <script defer src="./js/parkScene.js?v=21"></script>
+    <script defer src="./js/app.js?v=21"></script>
   </head>
   <body data-state="overworld">
     <main class="app-main">
@@ -422,6 +422,8 @@
             <select id="box-sort-select" data-testid="box-sort-select" class="box-sort-select" aria-label="Sort Poké Box">
               <option value="caught-desc">Newest Caught</option>
               <option value="caught-asc">Oldest Caught</option>
+              <option value="level-desc">Highest Level</option>
+              <option value="level-asc">Lowest Level</option>
               <option value="name-asc">Name (A–Z)</option>
               <option value="name-desc">Name (Z–A)</option>
             </select>
@@ -630,6 +632,36 @@
             <button type="button" id="btn-e4-start" data-testid="btn-e4-start" class="btn-e4-start" disabled>
               Battle Elite Four (Use 1 Pass)
             </button>
+          </div>
+
+          <div class="box-toolbar e4-toolbar">
+            <input
+              type="search"
+              id="e4-search-input"
+              data-testid="e4-search-input"
+              class="box-search-input"
+              placeholder="Search Pokémon by name..."
+              aria-label="Search Elite Four roster by name"
+            />
+            <select id="e4-sort-select" data-testid="e4-sort-select" class="box-sort-select" aria-label="Sort Elite Four roster">
+              <option value="level-desc">Highest Level</option>
+              <option value="level-asc">Lowest Level</option>
+              <option value="caught-desc">Newest Caught</option>
+              <option value="caught-asc">Oldest Caught</option>
+              <option value="name-asc">Name (A–Z)</option>
+              <option value="name-desc">Name (Z–A)</option>
+            </select>
+          </div>
+
+          <div id="e4-filter-tabs" data-testid="e4-filter-tabs" class="box-filters e4-filters">
+            <button type="button" data-e4-filter="all" class="filter-tab active">All</button>
+            <button type="button" data-e4-filter="dark" class="filter-tab">Dark</button>
+            <button type="button" data-e4-filter="mega" class="filter-tab">Mega</button>
+            <button type="button" data-e4-filter="shiny" class="filter-tab">Shiny</button>
+            <button type="button" data-e4-filter="light" class="filter-tab">Light</button>
+            <button type="button" data-e4-filter="4star" class="filter-tab">4★ Perfect</button>
+            <button type="button" data-e4-filter="supreme" class="filter-tab">Supreme</button>
+            <button type="button" data-e4-filter="champion" class="filter-tab">Champion</button>
           </div>
 
           <div id="e4-picker-grid" class="box-scroll"></div>
