@@ -246,6 +246,12 @@
       cloned.metalness = 0.12;
     }
 
+    const hadOriginalEmissive = Boolean(
+      cloned.emissive &&
+        (cloned.emissive.r > 0.015 || cloned.emissive.g > 0.015 || cloned.emissive.b > 0.015)
+    );
+    const baseEmissiveIntensity = hadOriginalEmissive ? (cloned.emissiveIntensity || 0.35) : 0;
+
     if (isEyeMaterial) {
       if (typeof cloned.metalness === 'number') {
         cloned.metalness = Math.min(cloned.metalness, 0.05);
@@ -274,11 +280,11 @@
       } else if (cloned.map && supportsEmissive) {
         cloned.emissiveMap = cloned.map;
         cloned.emissive.set(needsShinyTint ? '#fef08a' : '#ffffff');
-        const minGlow = spId === 'metagross' ? 0.65 : 0.42;
-        cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, minGlow);
+        const minGlow = spId === 'metagross' ? 0.65 : 0.36;
+        cloned.emissiveIntensity = Math.max(baseEmissiveIntensity, minGlow);
       } else if (!cloned.map && supportsEmissive && cloned.color) {
         cloned.emissive.copy(cloned.color);
-        cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.28);
+        cloned.emissiveIntensity = Math.max(baseEmissiveIntensity, 0.28);
       }
     }
 
@@ -292,7 +298,13 @@
 
     if (isDark && cloned.color) {
       if (isEyeMaterial) {
-        const eyeDarkMult = spId === 'metagross' || spId === 'gengar' || spId === 'ceruledge' ? 0.86 : 0.78;
+        const hasGlowingEye =
+          spId === 'metagross' ||
+          spId === 'gengar' ||
+          spId === 'ceruledge' ||
+          spId === 'darkrai';
+        // Match mapped eye-socket/eyelid skin patches (e.g. Venusaur Eye1) closely to the darkened face
+        const eyeDarkMult = hasGlowingEye ? 0.86 : cloned.map ? 0.72 : 0.76;
         cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
         cloned.color.setRGB(
           _tmpRgb.r * eyeDarkMult,
@@ -300,22 +312,27 @@
           _tmpRgb.b * eyeDarkMult,
           THREE.SRGBColorSpace
         );
-        if (cloned.emissive) {
-          if (cloned.map) {
+        if (cloned.emissive && !(spId === 'clefairy' || spId === 'clefable' || spId === 'granbull')) {
+          if (hasGlowingEye) {
             _tmpColor.set('#c4b5fd');
-            cloned.emissive.lerp(_tmpColor, 0.34);
+            cloned.emissive.lerp(_tmpColor, 0.45);
+            cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.55);
+          } else if (cloned.map) {
+            // Keep Dark mapped eyes + surrounding socket shading cohesive (shadow-purple tint, not pale white wash)
+            cloned.emissive.set('#6d4c9c');
+            cloned.emissiveIntensity = 0.26;
           } else {
             _tmpColor.set('#581c87');
-            cloned.emissive.lerp(_tmpColor, 0.25);
+            cloned.emissive.lerp(_tmpColor, 0.35);
+            cloned.emissiveIntensity = Math.max(baseEmissiveIntensity, 0.24);
           }
-          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.34);
         }
       } else {
         cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
         cloned.color.setRGB(_tmpRgb.r * 0.7, _tmpRgb.g * 0.7, _tmpRgb.b * 0.7, THREE.SRGBColorSpace);
         if (cloned.emissive && !isOuterShell) {
           cloned.emissive.set('#3b0764');
-          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
+          cloned.emissiveIntensity = Math.max(baseEmissiveIntensity, 0.24);
         }
       }
     } else if (isLight && cloned.color && !isOuterShell) {
@@ -329,11 +346,11 @@
         );
         if (cloned.emissive && cloned.map && cloned.emissiveIntensity > 0) {
           _tmpColor.set('#fef3c7');
-          cloned.emissive.lerp(_tmpColor, 0.3);
-          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.44);
+          cloned.emissive.lerp(_tmpColor, 0.35);
+          cloned.emissiveIntensity = Math.max(baseEmissiveIntensity, 0.38);
         } else if (cloned.emissive && !cloned.map) {
           cloned.emissive.set('#fef9c3');
-          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
+          cloned.emissiveIntensity = Math.max(baseEmissiveIntensity, 0.22);
         }
       } else {
         cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
@@ -345,7 +362,7 @@
         );
         if (cloned.emissive) {
           cloned.emissive.set('#fef3c7');
-          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
+          cloned.emissiveIntensity = Math.max(baseEmissiveIntensity, 0.22);
         }
       }
     }

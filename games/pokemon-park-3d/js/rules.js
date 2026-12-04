@@ -1020,6 +1020,22 @@
     return Math.round(base * 0.92 * 100) / 100;
   }
 
+  function getBuddyScaleMultiplierPure(record) {
+    return record && record.isLarge ? 1.5 : 1.0;
+  }
+
+  const RAID_OVERWORLD_SIZE_MULT = 2.0;
+
+  function computeOverworldRaidBossScaleSpecPure(overworldScale) {
+    const ov = typeof overworldScale === 'number' && overworldScale > 0 ? overworldScale : 1.0;
+    const baseHeight = Math.min(3.35, Math.max(2.45, ov * 2.28));
+    return {
+      targetHeight: Math.round(baseHeight * RAID_OVERWORLD_SIZE_MULT * 1000) / 1000,
+      minFitScale: 2.5,
+      maxFitScale: 8.5,
+    };
+  }
+
   function getSpeciesShowcaseScale(species) {
     if (!species) return 1.0;
     if (typeof species.showcaseScale === 'number' && species.showcaseScale > 0) {
@@ -2427,8 +2443,11 @@
     };
   }
 
-  function applyRaidLevelUpsPure(collection, teamUids) {
+  function applyRaidLevelUpsPure(collection, teamUids, won = true) {
     const list = Array.isArray(collection) ? collection : [];
+    if (!won) {
+      return { collection: list, leveledUp: [] };
+    }
     const uidSet = new Set(Array.isArray(teamUids) ? teamUids.filter(Boolean) : []);
     const leveledUp = [];
     const nextCollection = list.map((rec) => {
@@ -2445,6 +2464,15 @@
       return Object.assign({}, rec, { level: nextLevel });
     });
     return { collection: nextCollection, leveledUp };
+  }
+
+  function prepareRaidSelectionOpenPure(prevState, bossCandidate) {
+    return Object.assign({}, prevState || {}, {
+      activeRaidBossCandidate: bossCandidate || null,
+      teamPickerMode: 'raid',
+      raidTeamUids: [],
+      elite4Open: Boolean(bossCandidate),
+    });
   }
 
   function rollRaidRewardEncounterPure(bossSpecies, rngOrOpts, maybeOpts) {
@@ -2495,6 +2523,7 @@
     BATTLE_DURATION_SEC,
     RAID_COIN_REWARD,
     RAID_DISCLAIMER_TEXT,
+    RAID_OVERWORLD_SIZE_MULT,
     PLAYER_RADIUS,
     BALL_REST_COORDS,
     POKEMON_HIT_COORDS,
@@ -2544,8 +2573,10 @@
     computeSwipeThrowParamsPure,
     computeBuddyFollowStep,
     getSpeciesOverworldScale,
+    getBuddyScaleMultiplierPure,
     getSpeciesShowcaseScale,
     computeGlbNormalizeTarget,
+    computeOverworldRaidBossScaleSpecPure,
     computeBattleFramingPure,
     getPokemonGlbSpec,
     computeGlbFitTransformPure,
@@ -2574,6 +2605,7 @@
     determineRaidBattleDurationPure,
     resolveRaidBattleOutcomePure,
     applyRaidLevelUpsPure,
+    prepareRaidSelectionOpenPure,
     rollRaidRewardEncounterPure,
   };
 

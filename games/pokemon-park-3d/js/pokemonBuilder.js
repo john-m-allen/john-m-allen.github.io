@@ -1896,7 +1896,8 @@
         }
         addPart(rig.torso, geo.sphereLow, darkMat, [0, 0.08, 0], [0, 0, 0], [0.22, 0.07, 0.22]);
         for (const s of [-1, 1]) {
-          addPart(rig.torso, geo.sphereLow, getGlossEyeMat('#ffffff', 0.08, '#fef08a', 0.35), [s * 0.07, 0.13, 0.27], [0, 0, 0], [0.026, 0.032, 0.018]);
+          const peepEye = addPart(rig.torso, geo.sphereLow, getGlossEyeMat('#ffffff', 0.08, '#fef08a', 0.35), [s * 0.07, 0.13, 0.27], [0, 0, 0], [0.026, 0.032, 0.018]);
+          peepEye.userData.eyeRole = 'iris';
         }
         mountHead([0.05, 1.2, 0.06], [0.42, 0.44, 0.42], [0, 0, -0.24], geo.headFlatWide);
         addPart(rig.ears, geo.capsule, bodyMat, [-0.22, 0.56, 0], [0, 0, 0.35], [0.18, 0.38, 0.18]);

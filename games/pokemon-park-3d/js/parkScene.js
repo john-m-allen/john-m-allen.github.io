@@ -46,11 +46,13 @@
     tickBallRespawnsPure,
     pickWeightedWildSpecies,
     rollMegaEncounter,
+    getBuddyScaleMultiplierPure,
     getSpeciesOverworldScale,
     getSpeciesShowcaseScale,
     isSupremePokemon,
     selectBattleMovePure,
     computeCatchCameraFramingPure,
+    computeOverworldRaidBossScaleSpecPure,
     classifyBattleVfxVariantPure,
   } = root.ParkRules;
   const {
@@ -1967,19 +1969,22 @@
 
       const geo = getSharedGeo();
       const ovScale = getSpeciesOverworldScale(record.species);
+      const largeMult = getBuddyScaleMultiplierPure(record);
+      const buddyScale = ovScale * largeMult;
       const holder = new THREE.Group();
-      holder.add(makeBlobShadow(0.76 * ovScale));
+      holder.add(makeBlobShadow(0.76 * buddyScale));
 
       const buddyRing = new THREE.Mesh(geo.ring, getBasicMat('#fde047', 0.55, THREE.DoubleSide));
       buddyRing.rotation.x = -Math.PI / 2;
       buddyRing.position.y = 0.025;
-      buddyRing.scale.setScalar(0.75 * ovScale);
+      buddyRing.scale.setScalar(0.75 * buddyScale);
       holder.add(buddyRing);
 
       const model = buildPokemon3D(record.species, record.isShiny, record.nature, record.isDark, {
         scaleContext: 'overworld',
         isLight: Boolean(record.isLight),
       });
+      model.scale.setScalar(largeMult);
       holder.add(model);
 
       let auraUpdater = null;
@@ -1998,14 +2003,16 @@
         : null;
 
       const hitbox = new THREE.Mesh(geo.sphereLow, new THREE.MeshBasicMaterial({ visible: false }));
-      hitbox.position.y = Math.max(0.95, ovScale * 0.72);
-      hitbox.scale.setScalar(Math.max(1.2, ovScale * 0.95));
+      hitbox.position.y = Math.max(0.95, buddyScale * 0.72);
+      hitbox.scale.setScalar(Math.max(1.2, buddyScale * 0.95));
       holder.add(hitbox);
 
       const px = this.playerGroup.position.x;
       const pz = this.playerGroup.position.z;
-      const spawnX = px - Math.sin(this.playerHeading) * 1.45 + Math.cos(this.playerHeading) * 0.95;
-      const spawnZ = pz - Math.cos(this.playerHeading) * 1.45 - Math.sin(this.playerHeading) * 0.95;
+      const followDist = 1.45 * (largeMult > 1 ? 1.32 : 1);
+      const followSide = 0.95 * (largeMult > 1 ? 1.25 : 1);
+      const spawnX = px - Math.sin(this.playerHeading) * followDist + Math.cos(this.playerHeading) * followSide;
+      const spawnZ = pz - Math.cos(this.playerHeading) * followDist - Math.sin(this.playerHeading) * followSide;
       holder.position.set(spawnX, 0, spawnZ);
       holder.rotation.y = this.playerHeading;
       holder.userData.isBuddy = true;
@@ -2015,6 +2022,7 @@
         record,
         group: holder,
         model,
+        largeMult,
         auraUpdater,
         shinyUpdater,
         lightUpdater,
@@ -2023,15 +2031,20 @@
         hopPhase: 0,
         cheerTimer: 0.9,
       };
-      this.spawnBuddyHearts(spawnX, spawnZ);
+      this.spawnBuddyHearts(spawnX, spawnZ, largeMult);
     }
 
-    spawnBuddyHearts(x, z) {
+    spawnBuddyHearts(x, z, largeMult = 1.0) {
       const geo = getSharedGeo();
       const heartMat = getBasicMat('#fb7185');
+      const heartYBase = 1.3 * Math.max(1, largeMult * 0.92);
       for (let i = 0; i < 4; i++) {
         const mesh = new THREE.Mesh(geo.octa, heartMat);
-        mesh.position.set(x + (Math.random() - 0.5) * 0.6, 1.3 + Math.random() * 0.3, z + (Math.random() - 0.5) * 0.6);
+        mesh.position.set(
+          x + (Math.random() - 0.5) * 0.6 * largeMult,
+          heartYBase + Math.random() * 0.3,
+          z + (Math.random() - 0.5) * 0.6 * largeMult
+        );
         mesh.scale.setScalar(0.11);
         this.scene.add(mesh);
         this.buddyHearts.push({
@@ -2521,10 +2534,11 @@
         stars: 4,
       };
       const ovScale = getSpeciesOverworldScale(bossSpecies);
-      const targetRaidHeight = Math.min(3.35, Math.max(2.45, ovScale * 2.28));
+      const raidOverSpec = computeOverworldRaidBossScaleSpecPure(ovScale);
+      const targetRaidHeight = raidOverSpec.targetHeight;
 
       const holder = new THREE.Group();
-      const shadowMesh = makeBlobShadow(1.45 * Math.min(3.2, targetRaidHeight * 0.72));
+      const shadowMesh = makeBlobShadow(Math.max(3.6, targetRaidHeight * 0.72));
       holder.add(shadowMesh);
 
       const ring = new THREE.Mesh(
@@ -2533,12 +2547,12 @@
       );
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.032;
-      ring.scale.setScalar(Math.max(2.1, targetRaidHeight * 0.84));
+      ring.scale.setScalar(Math.max(4.2, targetRaidHeight * 0.84));
       holder.add(ring);
 
       const tapHitbox = new THREE.Mesh(geo.sphereLow, new THREE.MeshBasicMaterial({ visible: false }));
       tapHitbox.position.y = targetRaidHeight * 0.52;
-      tapHitbox.scale.setScalar(Math.max(2.3, targetRaidHeight * 0.92));
+      tapHitbox.scale.setScalar(Math.max(4.6, targetRaidHeight * 0.92));
 
       let model = null;
       const syncRaidModelScale = () => {
@@ -2552,7 +2566,10 @@
           rawBox.getSize(sz);
           if (sz.y > 0.25) rawH = sz.y;
         }
-        const fitScale = Math.max(1.25, Math.min(3.0, targetRaidHeight / Math.max(0.45, rawH)));
+        const fitScale = Math.max(
+          raidOverSpec.minFitScale,
+          Math.min(raidOverSpec.maxFitScale, targetRaidHeight / Math.max(0.45, rawH))
+        );
         model.scale.setScalar(fitScale);
         model.updateMatrixWorld(true);
         const scaledBox = new THREE.Box3().setFromObject(model);
@@ -2560,12 +2577,12 @@
           const sSize = new THREE.Vector3();
           scaledBox.getSize(sSize);
           const horiz = Math.max(sSize.x, sSize.z);
-          ring.scale.setScalar(Math.max(2.1, Math.min(3.8, horiz * 0.85)));
-          shadowMesh.scale.setScalar(Math.max(1.8, Math.min(3.6, horiz * 0.78)));
-          tapHitbox.position.y = Math.max(1.3, sSize.y * 0.52);
-          tapHitbox.scale.setScalar(Math.max(2.2, Math.max(sSize.y, horiz) * 0.72));
+          ring.scale.setScalar(Math.max(4.2, Math.min(7.6, horiz * 0.85)));
+          shadowMesh.scale.setScalar(Math.max(3.6, Math.min(7.2, horiz * 0.78)));
+          tapHitbox.position.y = Math.max(2.4, sSize.y * 0.52);
+          tapHitbox.scale.setScalar(Math.max(4.4, Math.max(sSize.y, horiz) * 0.72));
           if (this.raidBossSpawn) {
-            this.raidBossSpawn.radius = Math.max(1.25, Math.min(2.35, horiz * 0.52));
+            this.raidBossSpawn.radius = Math.max(1.8, Math.min(3.2, horiz * 0.42));
           }
         }
       };
@@ -2587,9 +2604,9 @@
         const pz = this.playerGroup.position.z;
         for (let attempt = 0; attempt < 28; attempt++) {
           const side = attempt % 2 === 0 ? 1 : -1;
-          const x = px + side * (2.6 + Math.random() * 2.8);
-          const z = pz + (-0.3 + Math.random() * 3.8);
-          if (isPointOpenInPark(x, z, this.parkObstacles, this.playerGroup.position, 1.85)) {
+          const x = px + side * (3.5 + Math.random() * 2.9);
+          const z = pz + (-0.6 + Math.random() * 3.8);
+          if (isPointOpenInPark(x, z, this.parkObstacles, this.playerGroup.position, 2.4)) {
             spot = { x, z };
             break;
           }
@@ -2614,7 +2631,7 @@
         group: holder,
         model,
         ring,
-        radius: Math.max(1.25, Math.min(2.3, (bossSpecies.radius || 0.78) * Math.min(2.2, targetRaidHeight * 0.65))),
+        radius: Math.max(1.8, Math.min(3.2, (bossSpecies.radius || 0.78) * Math.min(3.0, targetRaidHeight * 0.48))),
         speed: 1.35,
         heading: initHeading,
         vx: Math.sin(initHeading) * 1.35,
@@ -3132,7 +3149,7 @@
           z: this.buddy.group.position.z,
           vx: 0,
           vz: 0,
-          r: (this.buddy.record.species.radius || 0.72) + 0.1,
+          r: (this.buddy.record.species.radius || 0.72) * getBuddyScaleMultiplierPure(this.buddy.record) + 0.1,
         });
       }
       for (const other of this.wildSpawns) {
@@ -3916,7 +3933,7 @@
           buddyX: b.group.position.x,
           buddyZ: b.group.position.z,
           buddyHeading: b.heading,
-          buddyRadius: b.record.species.radius || 0.72,
+          buddyRadius: (b.record.species.radius || 0.72) * getBuddyScaleMultiplierPure(b.record),
           playerX: this.playerGroup.position.x,
           playerZ: this.playerGroup.position.z,
           playerHeading: this.playerHeading,

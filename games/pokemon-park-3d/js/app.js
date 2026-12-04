@@ -91,6 +91,7 @@
     SHOP_CONFIG,
     applyBottleCapPure,
     applyRaidLevelUpsPure,
+    prepareRaidSelectionOpenPure,
     buyShopItemPure,
     computeEffectiveCatchRate,
     consumeIncenseSpawnPure,
@@ -1877,6 +1878,7 @@
         stars: 4,
       };
       state.activeRaidBossCandidate = null;
+      state.raidTeamUids = [];
       const outcome = resolveRaidBattleOutcomePure(team, bossCandidate.species.types, Math.random);
       state.elite4Open = false;
       state.shopOpen = false;
@@ -2089,27 +2091,31 @@
               const standingNames = team
                 .filter((_, idx) => Boolean(standingFlags[idx]))
                 .map((m) => m.species.name);
+              const wonRaid = Boolean(info.won);
               const lvRes = applyRaidLevelUpsPure(
                 state.collection,
-                team.map((m) => m.uid)
+                team.map((m) => m.uid),
+                wonRaid
               );
               state.collection = lvRes.collection;
-              saveCollection(state.collection);
-              if (state.buddyUid) {
-                const buddy = getActiveBuddy();
-                if (buddy) engine.setBuddyFollower(buddy);
+              if (wonRaid) {
+                saveCollection(state.collection);
+                if (state.buddyUid) {
+                  const buddy = getActiveBuddy();
+                  if (buddy) engine.setBuddyFollower(buddy);
+                }
               }
               const levelUpSummary =
-                lvRes.leveledUp.length > 0
+                wonRaid && lvRes.leveledUp.length > 0
                   ? lvRes.leveledUp
                       .map((u) => `${u.name || u.speciesName || 'Pokémon'} Lv.${u.prevLevel}→${u.nextLevel}`)
                       .join(', ')
                   : '';
               if (levelUpSummary) {
-                showLevelUpPrompt(`⬆️ Raid Complete! Level Up: ${levelUpSummary}`, 4600);
+                showLevelUpPrompt(`⬆️ Raid Victory! Level Up: ${levelUpSummary}`, 4600);
               }
               engine.returnToOverworld();
-              if (info.won) {
+              if (wonRaid) {
                 state.shopState.coins = (state.shopState.coins || 0) + RAID_COIN_REWARD;
                 saveShopState(state.shopState);
               }
@@ -2296,9 +2302,17 @@
         showToast('Wait for the Giant Raid Boss to appear in the park!', 2200);
         return;
       }
-      state.activeRaidBossCandidate = boss;
-      state.teamPickerMode = 'raid';
-      state.elite4Open = true;
+      const nextPicker = prepareRaidSelectionOpenPure(state, boss);
+      state.activeRaidBossCandidate = nextPicker.activeRaidBossCandidate;
+      state.teamPickerMode = nextPicker.teamPickerMode;
+      state.raidTeamUids = nextPicker.raidTeamUids;
+      state.elite4Open = nextPicker.elite4Open;
+      state.boxOpen = false;
+      state.shopOpen = false;
+      state.elite4Result = null;
+      renderBoxModal();
+      renderShopModal();
+      renderElite4ResultModal();
       renderElite4Modal();
     }
 

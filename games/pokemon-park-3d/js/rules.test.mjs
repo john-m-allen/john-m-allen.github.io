@@ -42,6 +42,7 @@ const {
   computeSwipeThrowParamsPure,
   computeBuddyFollowStep,
   getSpeciesOverworldScale,
+  getBuddyScaleMultiplierPure,
   getSpeciesShowcaseScale,
   computeGlbNormalizeTarget,
   computeBattleFramingPure,
@@ -78,11 +79,14 @@ const {
   BATTLE_DURATION_SEC,
   RAID_COIN_REWARD,
   RAID_DISCLAIMER_TEXT,
+  RAID_OVERWORLD_SIZE_MULT,
+  computeOverworldRaidBossScaleSpecPure,
   classifyRaidMatchupPure,
   computeRaidWinChancePure,
   determineRaidBattleDurationPure,
   resolveRaidBattleOutcomePure,
   applyRaidLevelUpsPure,
+  prepareRaidSelectionOpenPure,
   rollRaidRewardEncounterPure,
 } = globalThis.ParkRules;
 const POKEMON_SPECIES = globalThis.POKEMON_SPECIES;
@@ -1312,21 +1316,52 @@ test('5-min timed Raid spawns, Large tag bonuses/filtering, Raid Lv+1 up to 10, 
     ['r1']
   );
 
-  // Raid completion gives +1 level to participating Pokemon, capped cleanly at Lv. 10
-  const levelRes = applyRaidLevelUpsPure(
+  // Raid victory gives +1 level to participating Pokemon (capped at Lv. 10); defeat gives no level ups
+  const levelWinRes = applyRaidLevelUpsPure(
     [
       { uid: 'u1', species: sp('squirtle'), level: 2 },
       { uid: 'u2', species: sp('blastoise'), level: 10 },
       { uid: 'u3', species: sp('pikachu'), level: 9 },
       { uid: 'bench', species: sp('eevee'), level: 4 },
     ],
-    ['u1', 'u2', 'u3']
+    ['u1', 'u2', 'u3'],
+    true
   );
-  assert.equal(levelRes.collection.find((r) => r.uid === 'u1').level, 3);
-  assert.equal(levelRes.collection.find((r) => r.uid === 'u2').level, 10);
-  assert.equal(levelRes.collection.find((r) => r.uid === 'u3').level, 10);
-  assert.equal(levelRes.collection.find((r) => r.uid === 'bench').level, 4);
-  assert.equal(levelRes.leveledUp.length, 2);
+  assert.equal(levelWinRes.collection.find((r) => r.uid === 'u1').level, 3);
+  assert.equal(levelWinRes.collection.find((r) => r.uid === 'u2').level, 10);
+  assert.equal(levelWinRes.collection.find((r) => r.uid === 'u3').level, 10);
+  assert.equal(levelWinRes.collection.find((r) => r.uid === 'bench').level, 4);
+  assert.equal(levelWinRes.leveledUp.length, 2);
+
+  const levelLossRes = applyRaidLevelUpsPure(
+    [
+      { uid: 'u1', species: sp('squirtle'), level: 2 },
+      { uid: 'u3', species: sp('pikachu'), level: 9 },
+    ],
+    ['u1', 'u3'],
+    false
+  );
+  assert.equal(levelLossRes.leveledUp.length, 0);
+  assert.equal(levelLossRes.collection.find((r) => r.uid === 'u1').level, 2);
+  assert.equal(levelLossRes.collection.find((r) => r.uid === 'u3').level, 9);
+
+  // Overworld Raid Boss size spec is 2x the previous range (2.45..3.35 -> 4.9..6.7)
+  assert.equal(RAID_OVERWORLD_SIZE_MULT, 2.0);
+  const smallRaidSpec = computeOverworldRaidBossScaleSpecPure(0.85);
+  const giantRaidSpec = computeOverworldRaidBossScaleSpecPure(2.0);
+  assert.equal(smallRaidSpec.targetHeight, 4.9);
+  assert.equal(giantRaidSpec.targetHeight, 6.7);
+  assert.ok(smallRaidSpec.maxFitScale >= 8.0);
+
+  // Clicking Raid Boss resets any prior team selection so unit selection menu shows fresh every time
+  const nextPickerState = prepareRaidSelectionOpenPure(
+    { raidTeamUids: ['u1', 'u2', 'u3'], teamPickerMode: 'elite4', elite4Open: false },
+    { species: sp('snorlax'), stars: 4 }
+  );
+  assert.equal(nextPickerState.elite4Open, true);
+  assert.equal(nextPickerState.teamPickerMode, 'raid');
+  assert.deepEqual(nextPickerState.raidTeamUids, []);
+  assert.equal(nextPickerState.activeRaidBossCandidate.species.id, 'snorlax');
 
   // All 3 faint on Raid loss -> earlyEndFrac triggers early end (< 1.0)
   const fullLoss = resolveRaidBattleOutcomePure(
@@ -1362,6 +1397,40 @@ test('5-min timed Raid spawns, Large tag bonuses/filtering, Raid Lv+1 up to 10, 
   }
   assert.equal(firstHalfCount, 80);
 });
+
+test('Large Pokemon follow at 1.5x overworld scale multiplier with scaled follow clearance', () => {
+  assert.equal(getBuddyScaleMultiplierPure(null), 1.0);
+  assert.equal(getBuddyScaleMultiplierPure({ isLarge: false }), 1.0);
+  assert.equal(getBuddyScaleMultiplierPure({ isLarge: true }), 1.5);
+
+  const normalStep = computeBuddyFollowStep({
+    buddyX: 0,
+    buddyZ: 0.9,
+    buddyHeading: 0,
+    buddyRadius: 0.72 * getBuddyScaleMultiplierPure({ isLarge: false }),
+    playerX: 0,
+    playerZ: 0,
+    playerHeading: 0,
+    obstacles: [],
+    dt: 0.016,
+  });
+  const largeStep = computeBuddyFollowStep({
+    buddyX: 0,
+    buddyZ: 0.9,
+    buddyHeading: 0,
+    buddyRadius: 0.72 * getBuddyScaleMultiplierPure({ isLarge: true }),
+    playerX: 0,
+    playerZ: 0,
+    playerHeading: 0,
+    obstacles: [],
+    dt: 0.016,
+  });
+  assert.ok(
+    Math.hypot(largeStep.x, largeStep.z) > Math.hypot(normalStep.x, normalStep.z),
+    'Large 1.5x buddy maintains larger separation radius from trainer'
+  );
+});
+
 
 
 
