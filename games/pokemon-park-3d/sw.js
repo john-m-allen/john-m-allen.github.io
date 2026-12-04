@@ -1,10 +1,10 @@
 // Pokémon Park 3D - Service Worker
-const CACHE_NAME = 'pokepark-v21';
+const CACHE_NAME = 'pokepark-v23';
 const MODEL_CACHE_NAME = 'pokepark-models-v1';
 const APP_SCOPE = self.registration.scope;
 const PRECACHE_ASSETS = [
   'index.html',
-  'styles.css?v=21',
+  'styles.css?v=23',
   'manifest.webmanifest',
   'public/manifest.json',
   'public/manifest.webmanifest',
@@ -18,16 +18,16 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/species.js?v=21',
-  'js/rules.js?v=21',
-  'js/audio.js?v=21',
-  'js/textures.js?v=21',
-  'js/pokemonFeatures.js?v=21',
-  'js/pokemonBuilder.js?v=21',
-  'js/pokemonModelLoader.js?v=21',
-  'js/stage3d.js?v=21',
-  'js/parkScene.js?v=21',
-  'js/app.js?v=21'
+  'js/species.js?v=23',
+  'js/rules.js?v=23',
+  'js/audio.js?v=23',
+  'js/textures.js?v=23',
+  'js/pokemonFeatures.js?v=23',
+  'js/pokemonBuilder.js?v=23',
+  'js/pokemonModelLoader.js?v=23',
+  'js/stage3d.js?v=23',
+  'js/parkScene.js?v=23',
+  'js/app.js?v=23'
 ].map((asset) => new URL(asset, APP_SCOPE).href);
 
 const appUrl = (path) => new URL(path, APP_SCOPE).href;
@@ -76,13 +76,19 @@ self.addEventListener('fetch', (event) => {
   ) {
     event.respondWith(
       caches.open(MODEL_CACHE_NAME).then(async (cache) => {
-        const cached = await cache.match(request.url);
+        const cached =
+          (await cache.match(request.url, { ignoreVary: true })) ||
+          (await cache.match(request, { ignoreVary: true }));
         if (cached) return cached;
-        const networkResponse = await fetch(request);
-        if (networkResponse && networkResponse.ok) {
-          cache.put(request.url, networkResponse.clone()).catch(() => {});
+        try {
+          const networkResponse = await fetch(request);
+          if (networkResponse && networkResponse.ok) {
+            cache.put(request.url, networkResponse.clone()).catch(() => {});
+          }
+          return networkResponse;
+        } catch {
+          return new Response(null, { status: 504, statusText: 'Offline' });
         }
-        return networkResponse;
       })
     );
     return;
@@ -105,8 +111,10 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(async () => {
           const cache = await caches.open(CACHE_NAME);
-          const cached = await cache.match(request);
-          return cached || cache.match(appUrl('index.html'));
+          const cached =
+            (await cache.match(request, { ignoreSearch: true })) ||
+            (await cache.match(appUrl('index.html')));
+          return cached || new Response('Offline', { status: 503, statusText: 'Offline' });
         })
     );
     return;
@@ -118,7 +126,7 @@ self.addEventListener('fetch', (event) => {
     url.pathname.includes('/vendor/');
   if (isStaticAsset) {
     event.respondWith(
-      caches.match(request).then((cachedResponse) => {
+      caches.match(request, { ignoreSearch: true }).then((cachedResponse) => {
         if (cachedResponse) return cachedResponse;
         return fetch(request)
           .then((networkResponse) => {
@@ -130,7 +138,10 @@ self.addEventListener('fetch', (event) => {
           })
           .catch(async () => {
             const cache = await caches.open(CACHE_NAME);
-            return (await cache.match(url.href)) || new Response(null, { status: 404 });
+            return (
+              (await cache.match(url.href, { ignoreSearch: true })) ||
+              new Response(null, { status: 404 })
+            );
           });
       })
     );
@@ -148,7 +159,12 @@ self.addEventListener('fetch', (event) => {
       })
       .catch(async () => {
         const cache = await caches.open(CACHE_NAME);
-        return (await cache.match(request)) || (await cache.match(url.href)) || new Response(null, { status: 404 });
+        return (
+          (await cache.match(request)) ||
+          (await cache.match(request, { ignoreSearch: true })) ||
+          (await cache.match(url.href, { ignoreSearch: true })) ||
+          new Response(null, { status: 404 })
+        );
       })
   );
 });

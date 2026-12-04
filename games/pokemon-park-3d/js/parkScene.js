@@ -28,6 +28,8 @@
     PARK_RADIUS,
     PLAYER_RADIUS,
     POKEMON_HIT_COORDS,
+    RAID_INTERVAL_SEC,
+    RAID_SPAWN_WINDOW_SEC,
     WILD_DESPAWN_SEC,
     computeBattleFramingPure,
     computeBuddyFollowStep,
@@ -125,13 +127,17 @@
       this.clouds = [];
       this.buddyHearts = [];
       this.rocketBalloon = null;
+      this.raidBossSpawn = null;
       this.battleCtrl = null;
+      this.battleRaidHolders = [];
+      this.battleRaidSlotPositions = [];
 
       this.gameMode = 'overworld';
       this.activeEncounter = null;
       this.autoSpawnTimer = initialWorldState ? initialWorldState.autoSpawnTimer || 0 : 0;
       this.berrySpawnTimer = initialWorldState ? initialWorldState.berrySpawnTimer || 0 : 0;
       this.balloonTimer = initialWorldState ? initialWorldState.balloonTimer || 0 : 0;
+      this.raidTimer = initialWorldState ? initialWorldState.raidTimer || 0 : 0;
       this.walkAnimPhase = 0;
       this.stepSoundTimer = 0;
       this.hudSyncTimer = 0;
@@ -217,6 +223,9 @@
         if (initialWorldState.balloonDue) {
           this.spawnRocketBalloon();
         }
+        if (initialWorldState.raidDue) {
+          this.spawnRaidBoss();
+        }
       } else {
         // Brand-new park: seed 8 initial Pokémon & 5 random berries across the park
         this.spawnWildPokemon(false, POKEMON_SPECIES[0]);
@@ -249,6 +258,7 @@
 
     getHudMeta() {
       const balloonActive = Boolean(this.rocketBalloon);
+      const raidActive = Boolean(this.raidBossSpawn);
       return {
         balloonActive,
         balloonCountdownSec: balloonActive
@@ -256,6 +266,11 @@
           : Math.max(0, BALLOON_INTERVAL_SEC - this.balloonTimer),
         balloonType: balloonActive ? this.rocketBalloon.primaryType : null,
         balloonTypeColor: balloonActive ? this.rocketBalloon.typeColor : null,
+        raidActive,
+        raidCountdownSec: raidActive
+          ? Math.max(0, this.raidBossSpawn.duration - this.raidBossSpawn.elapsed)
+          : Math.max(0, RAID_INTERVAL_SEC - this.raidTimer),
+        raidBossName: raidActive ? this.raidBossSpawn.bossCandidate.species.name : null,
         mapBerryCount: this.berrySpawns.length,
       };
     }
@@ -276,6 +291,7 @@
         autoSpawnTimer: this.autoSpawnTimer,
         berrySpawnTimer: this.berrySpawnTimer,
         balloonTimer: this.balloonTimer,
+        raidTimer: this.raidTimer,
         wildSpawns: this.wildSpawns.map((w) => ({
           id: w.id,
           speciesId: w.species.id,
@@ -681,64 +697,97 @@
       this.battlePlayerHolder = new THREE.Group();
       this.battleScene.add(this.battlePlayerHolder);
 
+      this.battleRaidHolders = [0, 1, 2].map(() => {
+        const g = new THREE.Group();
+        g.visible = false;
+        this.battleScene.add(g);
+        return g;
+      });
+
+      this.battleRaidBossRing = new THREE.Mesh(
+        geo.ring,
+        new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
+      );
+      this.battleRaidBossRing.rotation.x = -Math.PI / 2;
+      this.battleRaidBossRing.position.set(2.2, 0.03, 0);
+      this.battleRaidBossRing.scale.setScalar(1.85);
+      this.battleRaidBossRing.visible = false;
+      this.battleScene.add(this.battleRaidBossRing);
+
       this.battleEnemyHolder = new THREE.Group();
       this.battleScene.add(this.battleEnemyHolder);
 
-      // Pooled 3D Signature Move VFX rig (zero per-frame allocations)
-      this.battleVfxGroup = new THREE.Group();
-      this.battleScene.add(this.battleVfxGroup);
-
-      const mkPoolMesh = (geom) => {
-        const mat = new THREE.MeshBasicMaterial({
-          color: 0xffffff,
-          transparent: true,
-          opacity: 0.92,
-          side: THREE.DoubleSide,
-        });
-        const m = new THREE.Mesh(geom, mat);
-        m.visible = false;
-        this.battleVfxGroup.add(m);
-        return m;
+      // Pooled 3D Signature Move VFX rigs (3 independent pools so all 3 Raid allies can attack simultaneously)
+      const buildVfxRig = () => {
+        const grp = new THREE.Group();
+        this.battleScene.add(grp);
+        const mkPoolMesh = (geom) => {
+          const mat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.92,
+            side: THREE.DoubleSide,
+          });
+          const m = new THREE.Mesh(geom, mat);
+          m.visible = false;
+          grp.add(m);
+          return m;
+        };
+        const pool = {
+          orbs: Array.from({ length: 10 }, () => mkPoolMesh(geo.sphereLow)),
+          beams: Array.from({ length: 8 }, () => mkPoolMesh(geo.cyl)),
+          rings: Array.from({ length: 6 }, () => mkPoolMesh(geo.torus)),
+          thinRings: Array.from({ length: 6 }, () => mkPoolMesh(geo.torusThin || geo.torus)),
+          discs: Array.from({ length: 3 }, () => mkPoolMesh(geo.disc)),
+          blades: Array.from({ length: 6 }, () => mkPoolMesh(geo.octa)),
+          scythes: Array.from({ length: 6 }, () => mkPoolMesh(geo.scytheBlade || geo.octa)),
+          leaves: Array.from({ length: 6 }, () => mkPoolMesh(geo.leafBlade || geo.octa)),
+          stars: Array.from({ length: 8 }, () => mkPoolMesh(geo.chestStar4 || geo.octa)),
+          bolts: Array.from({ length: 4 }, () => mkPoolMesh(geo.lightningTail || geo.cone)),
+          rocks: Array.from({ length: 8 }, () => mkPoolMesh(geo.dodeca || geo.box)),
+          shards: Array.from({ length: 8 }, () => mkPoolMesh(geo.cone)),
+          cubes: Array.from({ length: 8 }, () => mkPoolMesh(geo.box)),
+        };
+        const burst = new THREE.Mesh(
+          geo.sphereLow,
+          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 })
+        );
+        burst.scale.setScalar(0.8);
+        this.battleScene.add(burst);
+        return { group: grp, pool, burst };
       };
 
-      this.battleVfxPool = {
-        orbs: Array.from({ length: 10 }, () => mkPoolMesh(geo.sphereLow)),
-        beams: Array.from({ length: 8 }, () => mkPoolMesh(geo.cyl)),
-        rings: Array.from({ length: 6 }, () => mkPoolMesh(geo.torus)),
-        thinRings: Array.from({ length: 6 }, () => mkPoolMesh(geo.torusThin || geo.torus)),
-        discs: Array.from({ length: 3 }, () => mkPoolMesh(geo.disc)),
-        blades: Array.from({ length: 6 }, () => mkPoolMesh(geo.octa)),
-        scythes: Array.from({ length: 6 }, () => mkPoolMesh(geo.scytheBlade || geo.octa)),
-        leaves: Array.from({ length: 6 }, () => mkPoolMesh(geo.leafBlade || geo.octa)),
-        stars: Array.from({ length: 8 }, () => mkPoolMesh(geo.chestStar4 || geo.octa)),
-        bolts: Array.from({ length: 4 }, () => mkPoolMesh(geo.lightningTail || geo.cone)),
-        rocks: Array.from({ length: 8 }, () => mkPoolMesh(geo.dodeca || geo.box)),
-        shards: Array.from({ length: 8 }, () => mkPoolMesh(geo.cone)),
-        cubes: Array.from({ length: 8 }, () => mkPoolMesh(geo.box)),
-      };
-
-      this.battleBurst = new THREE.Mesh(
-        geo.sphereLow,
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 })
-      );
-      this.battleBurst.scale.setScalar(0.8);
-      this.battleScene.add(this.battleBurst);
+      this.battleVfxRigs = [buildVfxRig(), buildVfxRig(), buildVfxRig()];
+      this.battleVfxGroup = this.battleVfxRigs[0].group;
+      this.battleVfxPool = this.battleVfxRigs[0].pool;
+      this.battleBurst = this.battleVfxRigs[0].burst;
     }
 
-    hideBattleVfxPool() {
-      if (!this.battleVfxPool) return;
-      for (const list of Object.values(this.battleVfxPool)) {
-        for (const m of list) {
-          m.visible = false;
-          m.rotation.set(0, 0, 0);
-          m.scale.setScalar(1);
+    hideBattleVfxPool(poolIdx) {
+      const rigs =
+        typeof poolIdx === 'number'
+          ? [this.battleVfxRigs && this.battleVfxRigs[poolIdx]].filter(Boolean)
+          : this.battleVfxRigs || (this.battleVfxPool ? [{ pool: this.battleVfxPool, burst: this.battleBurst }] : []);
+      for (const rig of rigs) {
+        if (!rig || !rig.pool) continue;
+        for (const list of Object.values(rig.pool)) {
+          for (const m of list) {
+            m.visible = false;
+            m.rotation.set(0, 0, 0);
+            m.scale.setScalar(1);
+          }
+        }
+        if (typeof poolIdx !== 'number' && rig.burst && rig.burst.material) {
+          rig.burst.material.opacity = 0;
         }
       }
     }
 
-    renderSignatureMoveVfx(moveOrVfx, fromX, toX, orbP, hitP, isPlayerAttacking, t, sizeMult) {
-      this.hideBattleVfxPool();
-      const pool = this.battleVfxPool;
+    renderSignatureMoveVfx(moveOrVfx, fromX, toX, orbP, hitP, isPlayerAttacking, t, sizeMult, poolIdx) {
+      const idx = typeof poolIdx === 'number' ? poolIdx : 0;
+      this.hideBattleVfxPool(idx);
+      const rig = this.battleVfxRigs && this.battleVfxRigs[idx];
+      const pool = (rig && rig.pool) || this.battleVfxPool;
       if (!pool) return;
 
       const moveObj = typeof moveOrVfx === 'string' ? { vfx: moveOrVfx, name: '' } : moveOrVfx || { vfx: 'beam', name: '' };
@@ -2459,6 +2508,157 @@
       return this.rocketBalloon ? this.rocketBalloon.enemyCandidate : null;
     }
 
+    spawnRaidBoss(forcedSpecies) {
+      if (this.raidBossSpawn) return this.raidBossSpawn;
+      const geo = getSharedGeo();
+      const bossSpecies = forcedSpecies || pickWeightedWildSpecies(POKEMON_SPECIES);
+      const bossCandidate = {
+        species: bossSpecies,
+        isShiny: Math.random() < 0.08,
+        isDark: false,
+        isLarge: true,
+        nature: rollNature(),
+        stars: 4,
+      };
+      const ovScale = getSpeciesOverworldScale(bossSpecies);
+      const targetRaidHeight = Math.min(3.35, Math.max(2.45, ovScale * 2.28));
+
+      const holder = new THREE.Group();
+      const shadowMesh = makeBlobShadow(1.45 * Math.min(3.2, targetRaidHeight * 0.72));
+      holder.add(shadowMesh);
+
+      const ring = new THREE.Mesh(
+        geo.ring,
+        getBasicMat('#ef4444', 0.78, THREE.DoubleSide)
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.032;
+      ring.scale.setScalar(Math.max(2.1, targetRaidHeight * 0.84));
+      holder.add(ring);
+
+      const tapHitbox = new THREE.Mesh(geo.sphereLow, new THREE.MeshBasicMaterial({ visible: false }));
+      tapHitbox.position.y = targetRaidHeight * 0.52;
+      tapHitbox.scale.setScalar(Math.max(2.3, targetRaidHeight * 0.92));
+
+      let model = null;
+      const syncRaidModelScale = () => {
+        if (!model) return;
+        model.scale.setScalar(1);
+        model.updateMatrixWorld(true);
+        const rawBox = new THREE.Box3().setFromObject(model);
+        let rawH = ovScale * 1.42;
+        if (!rawBox.isEmpty()) {
+          const sz = new THREE.Vector3();
+          rawBox.getSize(sz);
+          if (sz.y > 0.25) rawH = sz.y;
+        }
+        const fitScale = Math.max(1.25, Math.min(3.0, targetRaidHeight / Math.max(0.45, rawH)));
+        model.scale.setScalar(fitScale);
+        model.updateMatrixWorld(true);
+        const scaledBox = new THREE.Box3().setFromObject(model);
+        if (!scaledBox.isEmpty()) {
+          const sSize = new THREE.Vector3();
+          scaledBox.getSize(sSize);
+          const horiz = Math.max(sSize.x, sSize.z);
+          ring.scale.setScalar(Math.max(2.1, Math.min(3.8, horiz * 0.85)));
+          shadowMesh.scale.setScalar(Math.max(1.8, Math.min(3.6, horiz * 0.78)));
+          tapHitbox.position.y = Math.max(1.3, sSize.y * 0.52);
+          tapHitbox.scale.setScalar(Math.max(2.2, Math.max(sSize.y, horiz) * 0.72));
+          if (this.raidBossSpawn) {
+            this.raidBossSpawn.radius = Math.max(1.25, Math.min(2.35, horiz * 0.52));
+          }
+        }
+      };
+
+      model = buildPokemon3D(bossSpecies, false, bossCandidate.nature, false, {
+        scaleContext: 'overworld',
+        onGlbReady: () => {
+          syncRaidModelScale();
+        },
+      });
+      syncRaidModelScale();
+      holder.add(model);
+      holder.add(tapHitbox);
+
+      // Prefer a clear camera-visible spot slightly to the side/front of the player so the giant head isn't under the top HUD
+      let spot = null;
+      if (this.playerGroup) {
+        const px = this.playerGroup.position.x;
+        const pz = this.playerGroup.position.z;
+        for (let attempt = 0; attempt < 28; attempt++) {
+          const side = attempt % 2 === 0 ? 1 : -1;
+          const x = px + side * (2.6 + Math.random() * 2.8);
+          const z = pz + (-0.3 + Math.random() * 3.8);
+          if (isPointOpenInPark(x, z, this.parkObstacles, this.playerGroup.position, 1.85)) {
+            spot = { x, z };
+            break;
+          }
+        }
+      }
+      if (!spot) {
+        spot = this.findClearSpawnSpot(true);
+      }
+      holder.position.set(spot.x, 0, spot.z);
+      holder.userData.raidBossId = 'active_raid_boss';
+      this.scene.add(holder);
+
+      const wp = this.pickOpenWaypoint(spot.x, spot.z);
+      const initHeading = Math.atan2(wp.x - spot.x, wp.z - spot.z);
+      holder.rotation.y = initHeading;
+
+      this.raidBossSpawn = {
+        id: 'active_raid_boss',
+        elapsed: 0,
+        duration: RAID_SPAWN_WINDOW_SEC,
+        bossCandidate,
+        group: holder,
+        model,
+        ring,
+        radius: Math.max(1.25, Math.min(2.3, (bossSpecies.radius || 0.78) * Math.min(2.2, targetRaidHeight * 0.65))),
+        speed: 1.35,
+        heading: initHeading,
+        vx: Math.sin(initHeading) * 1.35,
+        vz: Math.cos(initHeading) * 1.35,
+        waypoint: wp,
+        hopPhase: 0,
+        watchdogTimer: 0,
+        watchdogAnchor: new THREE.Vector3(spot.x, 0, spot.z),
+      };
+      syncRaidModelScale();
+
+      SFX.shiny();
+      this.callbacks.onRaidChange?.({
+        visible: true,
+        remainingSec: RAID_SPAWN_WINDOW_SEC,
+        bossCandidate,
+      });
+      this.emitHudTick();
+      this.callbacks.onToast(
+        `🔥 Giant Raid Boss ${bossSpecies.name} appeared! 1:00 to tap & challenge!`,
+        3400
+      );
+      return this.raidBossSpawn;
+    }
+
+    removeRaidBoss() {
+      if (!this.raidBossSpawn) return;
+      if (this.raidBossSpawn.model && this.raidBossSpawn.model.userData) {
+        this.raidBossSpawn.model.userData.disposed = true;
+      }
+      this.scene.remove(this.raidBossSpawn.group);
+      this.raidBossSpawn = null;
+      this.callbacks.onRaidChange?.({
+        visible: false,
+        remainingSec: 0,
+        bossCandidate: null,
+      });
+      this.emitHudTick();
+    }
+
+    getActiveRaidBossCandidate() {
+      return this.raidBossSpawn ? this.raidBossSpawn.bossCandidate : null;
+    }
+
     computeSharedBattleArenaScale(holders, framing) {
       let maxHorizExtent = 0.8;
       let maxHeightExtent = 0.8;
@@ -2490,14 +2690,117 @@
       if (!this.battleCamera) return;
       const w = Math.max(1, this.container.clientWidth || window.innerWidth);
       const h = Math.max(1, this.container.clientHeight || window.innerHeight);
-      const pScale = this.battleCtrl ? getSpeciesShowcaseScale(this.battleCtrl.playerRecord.species) : 1.0;
+      const isRaid = Boolean(this.battleCtrl && this.battleCtrl.mode === 'raid');
+
+      if (isRaid) {
+        const fighters = this.battleCtrl.raidFighters || [];
+        const maxPlayerScale = Math.max(1.0, ...fighters.map((f) => getSpeciesShowcaseScale(f.record.species)));
+        const eScale = getSpeciesShowcaseScale(this.battleCtrl.enemyCandidate.species) * 3.0;
+        const framing = computeBattleFramingPure(w, h, Math.max(maxPlayerScale, eScale, 2.8));
+        const raidCamZ = framing.camZ * (framing.isPortrait ? 1.98 : 1.85);
+        const raidCamY = framing.camY * (framing.isPortrait ? 1.92 : 1.85);
+        const raidLookAtY = framing.lookAtY + (framing.isPortrait ? 0.68 : 0.78);
+        const raidOffsetX = framing.fighterOffsetX * (framing.isPortrait ? 1.56 : 1.62);
+
+        this.battleCamera.fov = framing.fov;
+        this.battleCamera.aspect = w / h;
+        this.battleCameraBasePos = { x: 0, y: raidCamY, z: raidCamZ };
+        this.battleCamera.position.set(0, raidCamY, raidCamZ);
+        this.battleCamera.lookAt(0, raidLookAtY, 0);
+        this.battleCamera.updateProjectionMatrix();
+
+        this.battleFighterOffsetX = raidOffsetX;
+
+        const playerArenaScale = this.computeSharedBattleArenaScale(this.battleRaidHolders, framing) * 0.88;
+        this.battlePlayerBaseScale = playerArenaScale;
+
+        let maxPlayerRenderH = 1.1;
+        for (let i = 0; i < this.battleRaidHolders.length; i++) {
+          const hldr = this.battleRaidHolders[i];
+          const f = fighters[i];
+          const largeMult = f && f.record && f.record.isLarge ? 1.5 : 1.0;
+          const fighterScale = playerArenaScale * largeMult;
+          if (f) f.baseScale = fighterScale;
+          if (!hldr || hldr.children.length === 0) continue;
+          hldr.scale.setScalar(fighterScale);
+          hldr.updateMatrixWorld(true);
+          const pBox = new THREE.Box3().setFromObject(hldr);
+          if (!pBox.isEmpty()) {
+            const pSize = new THREE.Vector3();
+            pBox.getSize(pSize);
+            maxPlayerRenderH = Math.max(maxPlayerRenderH, pSize.y);
+          }
+        }
+
+        // Massive 3x larger Raid Boss scale towering over all 3 player Pokémon while staying clear below top HUD
+        let bossScale = playerArenaScale * 5.0;
+        let bossFootprint = 2.8;
+        if (this.battleEnemyHolder && this.battleEnemyHolder.children.length > 0) {
+          const bossStandaloneScale = this.computeSharedBattleArenaScale([this.battleEnemyHolder], framing);
+          this.battleEnemyHolder.scale.setScalar(1);
+          this.battleEnemyHolder.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(this.battleEnemyHolder);
+          if (!box.isEmpty()) {
+            const size = new THREE.Vector3();
+            box.getSize(size);
+            const horizLim = Math.max(6.8, framing.targetSpanLimit * 4.1);
+            const heightLim = Math.max(7.9, framing.targetSpanLimit * 4.65);
+            const fitBoss = Math.min(horizLim / Math.max(0.7, size.x, size.z), heightLim / Math.max(0.7, size.y));
+            const heightDriven = (maxPlayerRenderH * 3.85) / Math.max(0.65, size.y);
+            const desiredBoss = Math.max(bossStandaloneScale * 5.0, heightDriven, playerArenaScale * 5.0);
+            bossScale = Math.max(0.9, Math.min(fitBoss, desiredBoss));
+            bossFootprint = Math.max(size.x, size.z) * bossScale;
+          }
+        }
+        this.battleEnemyBaseScale = bossScale;
+
+        // Spread the 3 player Pokémon vertically across top, middle, and front-bottom tiers
+        const zSpread = framing.isPortrait ? 2.55 : 3.1;
+        const slotCoords = [
+          { x: -raidOffsetX * 1.15, y: 2.35, z: -zSpread },
+          { x: -raidOffsetX * 0.66, y: 1.1, z: 0.1 },
+          { x: -raidOffsetX * 1.12, y: 0.0, z: zSpread },
+        ];
+        this.battleRaidSlotPositions = slotCoords;
+        for (let i = 0; i < this.battleRaidHolders.length; i++) {
+          const holder = this.battleRaidHolders[i];
+          const pos = slotCoords[i] || { x: -raidOffsetX, y: 0, z: 0 };
+          const f = fighters[i];
+          const fighterScale = (f && f.baseScale) || playerArenaScale;
+          if (holder) {
+            holder.position.set(pos.x, pos.y || 0, pos.z);
+            holder.rotation.set(0, 0, 0);
+            holder.scale.setScalar(fighterScale);
+          }
+        }
+        if (this.battleEnemyHolder) {
+          this.battleEnemyHolder.position.set(raidOffsetX * 0.98, 0, 0);
+          this.battleEnemyHolder.rotation.set(0, 0, 0);
+          this.battleEnemyHolder.scale.setScalar(bossScale);
+        }
+        if (this.battleRaidBossRing) {
+          this.battleRaidBossRing.position.set(raidOffsetX * 0.98, 0.03, 0);
+          this.battleRaidBossRing.scale.setScalar(Math.max(2.4, Math.min(5.2, bossFootprint * 0.85)));
+        }
+        return;
+      }
+
+      const isPlayerLarge = Boolean(
+        this.battleCtrl && this.battleCtrl.playerRecord && this.battleCtrl.playerRecord.isLarge
+      );
+      const pLargeMult = isPlayerLarge ? 1.5 : 1.0;
+      const pScale =
+        this.battleCtrl && this.battleCtrl.playerRecord
+          ? getSpeciesShowcaseScale(this.battleCtrl.playerRecord.species) * pLargeMult
+          : 1.0;
       const eScale = this.battleCtrl ? getSpeciesShowcaseScale(this.battleCtrl.enemyCandidate.species) : 1.0;
       const framing = computeBattleFramingPure(w, h, Math.max(pScale, eScale));
+      const camZoom = isPlayerLarge ? 1.14 : 1.0;
 
       this.battleCamera.fov = framing.fov;
       this.battleCamera.aspect = w / h;
-      this.battleCameraBasePos = { x: 0, y: framing.camY, z: framing.camZ };
-      this.battleCamera.position.set(0, framing.camY, framing.camZ);
+      this.battleCameraBasePos = { x: 0, y: framing.camY * camZoom, z: framing.camZ * camZoom };
+      this.battleCamera.position.set(0, framing.camY * camZoom, framing.camZ * camZoom);
       this.battleCamera.lookAt(0, framing.lookAtY, 0);
       this.battleCamera.updateProjectionMatrix();
 
@@ -2515,8 +2818,8 @@
 
       if (this.battlePlayerHolder) {
         this.battlePlayerHolder.position.set(-framing.fighterOffsetX, 0, 0.2);
-        this.battlePlayerBaseScale = arenaScale;
-        this.battlePlayerHolder.scale.setScalar(arenaScale);
+        this.battlePlayerBaseScale = arenaScale * pLargeMult;
+        this.battlePlayerHolder.scale.setScalar(this.battlePlayerBaseScale);
       }
 
       if (this.battleEnemyHolder) {
@@ -2526,11 +2829,45 @@
       }
     }
 
+    clearBattleHolders() {
+      while (this.battlePlayerHolder.children.length > 0) {
+        const ch = this.battlePlayerHolder.children[0];
+        if (ch.userData) ch.userData.disposed = true;
+        this.battlePlayerHolder.remove(ch);
+      }
+      while (this.battleEnemyHolder.children.length > 0) {
+        const ch = this.battleEnemyHolder.children[0];
+        if (ch.userData) ch.userData.disposed = true;
+        this.battleEnemyHolder.remove(ch);
+      }
+      if (Array.isArray(this.battleRaidHolders)) {
+        for (const holder of this.battleRaidHolders) {
+          while (holder.children.length > 0) {
+            const ch = holder.children[0];
+            if (ch.userData) ch.userData.disposed = true;
+            holder.remove(ch);
+          }
+          holder.visible = false;
+          holder.rotation.set(0, 0, 0);
+        }
+      }
+      if (Array.isArray(this.battleVfxRigs)) {
+        for (const rig of this.battleVfxRigs) {
+          if (rig.group) rig.group.position.set(0, 0, 0);
+          if (rig.burst && rig.burst.material) rig.burst.material.opacity = 0;
+        }
+      } else if (this.battleVfxGroup) {
+        this.battleVfxGroup.position.set(0, 0, 0);
+      }
+    }
+
     enterRocketBattle(battleConfig) {
       const mode = (battleConfig && battleConfig.mode) || 'rocket';
       if (this.gameMode !== 'overworld' && mode !== 'elite4') return;
-      if (mode !== 'elite4') {
+      if (mode === 'rocket') {
         this.removeRocketBalloon();
+      } else if (mode === 'raid') {
+        this.removeRaidBoss();
       }
       this.gameMode = 'battle';
       this.playerTargetPos = null;
@@ -2544,24 +2881,18 @@
         this.battleScene.remove(this.battleBgBalloon);
         this.battleBgBalloon = null;
       }
-      if (mode !== 'elite4') {
+      if (mode === 'rocket') {
         this.battleBgBalloon = buildRocketBalloon3D(typeColor);
         this.battleScene.add(this.battleBgBalloon);
       }
       if (this.battleArenaRing && this.battleArenaRing.material) {
         this.battleArenaRing.material.color.set(mode === 'elite4' ? 0xfacc15 : 0xef4444);
       }
+      if (this.battleRaidBossRing) {
+        this.battleRaidBossRing.visible = mode === 'raid';
+      }
 
-      while (this.battlePlayerHolder.children.length > 0) {
-        const ch = this.battlePlayerHolder.children[0];
-        if (ch.userData) ch.userData.disposed = true;
-        this.battlePlayerHolder.remove(ch);
-      }
-      while (this.battleEnemyHolder.children.length > 0) {
-        const ch = this.battleEnemyHolder.children[0];
-        if (ch.userData) ch.userData.disposed = true;
-        this.battleEnemyHolder.remove(ch);
-      }
+      this.clearBattleHolders();
 
       const onBattleModelReady = () => {
         if (this.gameMode === 'battle') {
@@ -2570,34 +2901,7 @@
         }
       };
 
-      const pScale = getSpeciesShowcaseScale(battleConfig.playerRecord.species);
       const eScale = getSpeciesShowcaseScale(battleConfig.enemyCandidate.species);
-
-      const pModel = buildPokemon3D(
-        battleConfig.playerRecord.species,
-        battleConfig.playerRecord.isShiny,
-        battleConfig.playerRecord.nature,
-        battleConfig.playerRecord.isDark,
-        {
-          scaleContext: 'showcase',
-          isLight: Boolean(battleConfig.playerRecord.isLight),
-          onGlbReady: onBattleModelReady,
-        }
-      );
-      const playerShinyUpdater = battleConfig.playerRecord.isShiny
-        ? attachShinySparkleAura(pModel, { radiusScale: 0.95 * Math.pow(pScale, 0.55) })
-        : null;
-      const playerLightUpdater =
-        battleConfig.playerRecord.isLight && typeof attachLightHaloAura === 'function'
-          ? attachLightHaloAura(pModel, { scale: pScale })
-          : null;
-      const playerSupremeUpdater = isSupremePokemon(battleConfig.playerRecord)
-        ? attachSupremeLightningAura(pModel, { scale: pScale })
-        : null;
-      pModel.rotation.y = Math.PI * 0.45;
-      this.battlePlayerHolder.rotation.set(0, 0, 0);
-      this.battlePlayerHolder.add(pModel);
-
       const enemyIsDark =
         mode === 'rocket'
           ? battleConfig.enemyCandidate.isDark !== false
@@ -2628,6 +2932,114 @@
       eModel.rotation.y = -Math.PI * 0.45;
       this.battleEnemyHolder.rotation.set(0, 0, 0);
       this.battleEnemyHolder.add(eModel);
+
+      if (mode === 'raid') {
+        this.battlePlayerHolder.visible = false;
+        const team = Array.isArray(battleConfig.playerTeam) ? battleConfig.playerTeam.slice(0, 3) : [];
+        const raidFighters = team.map((rec, idx) => {
+          const fScale = getSpeciesShowcaseScale(rec.species);
+          const fModel = buildPokemon3D(
+            rec.species,
+            rec.isShiny,
+            rec.nature,
+            rec.isDark,
+            {
+              scaleContext: 'showcase',
+              isLight: Boolean(rec.isLight),
+              onGlbReady: onBattleModelReady,
+            }
+          );
+          const shinyUpdater = rec.isShiny
+            ? attachShinySparkleAura(fModel, { radiusScale: 0.95 * Math.pow(fScale, 0.55) })
+            : null;
+          const lightUpdater =
+            rec.isLight && typeof attachLightHaloAura === 'function'
+              ? attachLightHaloAura(fModel, { scale: fScale })
+              : null;
+          const supremeUpdater = isSupremePokemon(rec)
+            ? attachSupremeLightningAura(fModel, { scale: fScale })
+            : null;
+          fModel.rotation.y = Math.PI * 0.42;
+          const holder = this.battleRaidHolders[idx];
+          if (holder) {
+            holder.visible = true;
+            holder.rotation.set(0, 0, 0);
+            holder.add(fModel);
+          }
+          return {
+            record: rec,
+            baseScale: fScale,
+            model: fModel,
+            holder,
+            shinyUpdater,
+            lightUpdater,
+            supremeUpdater,
+            move: selectBattleMovePure(rec.species, battleConfig.enemyCandidate.species.types),
+          };
+        });
+
+        const enemyMove = selectBattleMovePure(
+          battleConfig.enemyCandidate.species,
+          team[0] ? team[0].species.types : ['normal']
+        );
+
+        this.hideBattleVfxPool();
+        this.battleBurst.material.opacity = 0;
+
+        this.battleCtrl = {
+          mode: 'raid',
+          enemyIsDark: false,
+          elapsed: 0,
+          duration: battleConfig.duration || BATTLE_DURATION_SEC * 2,
+          playerTeam: team,
+          raidFighters,
+          enemyCandidate: battleConfig.enemyCandidate,
+          outcome: battleConfig.outcome,
+          enemyMove,
+          lastStepIdx: -1,
+          faintTriggered: raidFighters.map(() => false),
+          enemyShinyUpdater,
+          enemyLightUpdater,
+          enemySupremeUpdater,
+          eModel,
+        };
+
+        this.updateBattleFraming();
+        SFX.tapPokemon();
+        this.renderer.render(this.battleScene, this.battleCamera);
+        this.callbacks.onBattleStart?.(
+          Object.assign({}, battleConfig, { mode: 'raid', enemyMove, enemyIsDark: false })
+        );
+        this.callbacks.onModeChange('battle', null);
+        return;
+      }
+
+      this.battlePlayerHolder.visible = true;
+      const pScale = getSpeciesShowcaseScale(battleConfig.playerRecord.species);
+      const pModel = buildPokemon3D(
+        battleConfig.playerRecord.species,
+        battleConfig.playerRecord.isShiny,
+        battleConfig.playerRecord.nature,
+        battleConfig.playerRecord.isDark,
+        {
+          scaleContext: 'showcase',
+          isLight: Boolean(battleConfig.playerRecord.isLight),
+          onGlbReady: onBattleModelReady,
+        }
+      );
+      const playerShinyUpdater = battleConfig.playerRecord.isShiny
+        ? attachShinySparkleAura(pModel, { radiusScale: 0.95 * Math.pow(pScale, 0.55) })
+        : null;
+      const playerLightUpdater =
+        battleConfig.playerRecord.isLight && typeof attachLightHaloAura === 'function'
+          ? attachLightHaloAura(pModel, { scale: pScale })
+          : null;
+      const playerSupremeUpdater = isSupremePokemon(battleConfig.playerRecord)
+        ? attachSupremeLightningAura(pModel, { scale: pScale })
+        : null;
+      pModel.rotation.y = Math.PI * 0.45;
+      this.battlePlayerHolder.rotation.set(0, 0, 0);
+      this.battlePlayerHolder.add(pModel);
 
       this.hideBattleVfxPool();
       this.battleBurst.material.opacity = 0;
@@ -2974,6 +3386,9 @@
       } else if (wildEntry.isEliteFourReward) {
         SFX.shiny();
         this.callbacks.onToast(`🏆 Champion Reward: 4★ ${wildEntry.species.name}!`, 2600);
+      } else if (wildEntry.isRaidReward) {
+        SFX.shiny();
+        this.callbacks.onToast(`⚔️ Raid Boss Encounter: ${wildEntry.species.name}!`, 2600);
       } else {
         SFX.tapPokemon();
       }
@@ -2999,10 +3414,12 @@
         species: wildEntry.species,
         isShiny: wildEntry.isShiny,
         isDark: Boolean(wildEntry.isDark),
+        isLarge: Boolean(wildEntry.isLarge),
         isLight: Boolean(wildEntry.isLight),
         isBalloonReward: Boolean(wildEntry.isBalloonReward),
         isMegaEncounter: Boolean(wildEntry.isMegaEncounter),
         isEliteFourReward: Boolean(wildEntry.isEliteFourReward),
+        isRaidReward: Boolean(wildEntry.isRaidReward),
         nature: wildEntry.nature,
         stars: wildEntry.stars,
         attemptsUsed: wildEntry.attemptsUsed,
@@ -3017,6 +3434,8 @@
       this.gameMode = 'overworld';
       this.activeEncounter = null;
       this.battleCtrl = null;
+      this.clearBattleHolders();
+      if (this.battleRaidBossRing) this.battleRaidBossRing.visible = false;
       this.throwCtrl.phase = 'idle';
       this.throwCtrl.dragging = false;
       this.throwCtrl.samples = [];
@@ -3107,7 +3526,8 @@
       const fledId = this.activeEncounter.id;
       const isSpecialReward =
         Boolean(this.activeEncounter.isBalloonReward) ||
-        Boolean(this.activeEncounter.isEliteFourReward);
+        Boolean(this.activeEncounter.isEliteFourReward) ||
+        Boolean(this.activeEncounter.isRaidReward);
       SFX.flee();
       this.callbacks.onToast(`💨 Oh no! ${this.activeEncounter.isDark ? 'Dark ' : ''}${fledName} ran away!`, 2300);
       if (!isSpecialReward) {
@@ -3126,6 +3546,14 @@
         const balloonHits = this.raycaster.intersectObject(this.rocketBalloon.group, true);
         if (balloonHits.length > 0) {
           this.callbacks.onBalloonTap?.(this.rocketBalloon.enemyCandidate);
+          return;
+        }
+      }
+
+      if (this.raidBossSpawn) {
+        const raidHits = this.raycaster.intersectObject(this.raidBossSpawn.group, true);
+        if (raidHits.length > 0) {
+          this.callbacks.onRaidBossTap?.(this.raidBossSpawn.bossCandidate);
           return;
         }
       }
@@ -3577,6 +4005,41 @@
         rb.shadow.position.set(x, 0.03, rb.laneZ);
       }
 
+      if (this.raidBossSpawn) {
+        const rbs = this.raidBossSpawn;
+        this.computePredictiveSteering(rbs, dt);
+        rbs.watchdogTimer += dt;
+        if (rbs.watchdogTimer >= 3.0) {
+          const moved = rbs.group.position.distanceTo(rbs.watchdogAnchor);
+          if (moved < 0.25) {
+            rbs.waypoint = this.pickOpenWaypoint(rbs.group.position.x, rbs.group.position.z);
+            rbs.heading = Math.atan2(
+              rbs.waypoint.x - rbs.group.position.x,
+              rbs.waypoint.z - rbs.group.position.z
+            );
+          }
+          rbs.watchdogAnchor.copy(rbs.group.position);
+          rbs.watchdogTimer = 0;
+        }
+        rbs.hopPhase += dt * (4.2 + rbs.speed * 1.1);
+        rbs.model.position.y = Math.abs(Math.sin(rbs.hopPhase)) * 0.22;
+        rbs.model.rotation.z = Math.sin(rbs.hopPhase * 0.5) * 0.045;
+        if (
+          window.PokemonModelLoader &&
+          typeof window.PokemonModelLoader.animatePokemonGroup === 'function'
+        ) {
+          window.PokemonModelLoader.animatePokemonGroup(rbs.model, nowSec, dt, {
+            isMoving: (rbs.speed || 0) > 0.05,
+            phaseOffset: 1.1,
+          });
+        } else if (rbs.model.userData && rbs.model.userData.glbMixer) {
+          rbs.model.userData.glbMixer.update(dt);
+        }
+        if (rbs.ring && rbs.ring.material) {
+          rbs.ring.material.opacity = 0.56 + Math.sin(nowSec * 5.2) * 0.24;
+        }
+      }
+
       for (let i = this.wildSpawns.length - 1; i >= 0; i--) {
         const w = this.wildSpawns[i];
         this.computePredictiveSteering(w, dt);
@@ -3694,6 +4157,19 @@
             this.removeRocketBalloon();
           }
         }
+
+        if (!this.raidBossSpawn) {
+          this.raidTimer += stepSec;
+          if (this.raidTimer >= RAID_INTERVAL_SEC) {
+            this.raidTimer = 0;
+            this.spawnRaidBoss();
+          }
+        } else {
+          this.raidBossSpawn.elapsed += stepSec;
+          if (this.raidBossSpawn.elapsed >= this.raidBossSpawn.duration) {
+            this.removeRaidBoss();
+          }
+        }
       }
 
       return ballRespawned;
@@ -3705,6 +4181,364 @@
       b.elapsed += dt;
       const t = b.elapsed;
       const p = Math.min(1, t / b.duration);
+
+      if (b.mode === 'raid') {
+        const fighters = b.raidFighters || [];
+        const hasAnimHelper =
+          window.PokemonModelLoader && typeof window.PokemonModelLoader.animatePokemonGroup === 'function';
+        fighters.forEach((f, idx) => {
+          if (f.model) {
+            if (hasAnimHelper) {
+              window.PokemonModelLoader.animatePokemonGroup(f.model, t, dt, { phaseOffset: idx * 0.7 });
+            } else if (f.model.userData && f.model.userData.glbMixer) {
+              f.model.userData.glbMixer.update(dt);
+            }
+          }
+          if (f.shinyUpdater) f.shinyUpdater.update(t);
+          if (f.lightUpdater) f.lightUpdater.update(t);
+          if (f.supremeUpdater) f.supremeUpdater.update(t);
+        });
+        if (b.eModel) {
+          if (hasAnimHelper) {
+            window.PokemonModelLoader.animatePokemonGroup(b.eModel, t, dt, { phaseOffset: 2.1 });
+          } else if (b.eModel.userData && b.eModel.userData.glbMixer) {
+            b.eModel.userData.glbMixer.update(dt);
+          }
+        }
+        if (b.enemyShinyUpdater) b.enemyShinyUpdater.update(t);
+        if (b.enemyLightUpdater) b.enemyLightUpdater.update(t);
+        if (b.enemySupremeUpdater) b.enemySupremeUpdater.update(t);
+
+        const bossName = b.enemyCandidate.species.name;
+        const offsetX = this.battleFighterOffsetX || 2.8;
+        const slots = this.battleRaidSlotPositions && this.battleRaidSlotPositions.length >= 3
+          ? this.battleRaidSlotPositions
+          : [
+              { x: -offsetX * 1.15, y: 2.35, z: -2.6 },
+              { x: -offsetX * 0.66, y: 1.1, z: 0.1 },
+              { x: -offsetX * 1.12, y: 0.0, z: 2.6 },
+            ];
+        const bossPos = { x: offsetX * 0.98, y: 0, z: 0 };
+        const bossImpactY = 1.45;
+        if (this.battleRaidBossRing) {
+          this.battleRaidBossRing.material.opacity = 0.55 + Math.sin(t * 6) * 0.2;
+        }
+
+        const standingFlags = Array.isArray(b.outcome.standingFlags)
+          ? b.outcome.standingFlags
+          : fighters.map(() => b.outcome.playerWon);
+        const faintFractions = Array.isArray(b.outcome.faintFractions)
+          ? b.outcome.faintFractions
+          : standingFlags.map((st) => (st ? null : 0.85));
+        const earlyEndFrac = typeof b.outcome.earlyEndFrac === 'number' ? b.outcome.earlyEndFrac : null;
+
+        const liveStanding = fighters.map((_, idx) => {
+          if (standingFlags[idx]) return true;
+          const fFrac = faintFractions[idx];
+          return typeof fFrac === 'number' ? p < fFrac : p < 0.85;
+        });
+        if (!b.faintTriggered) b.faintTriggered = fighters.map(() => false);
+        fighters.forEach((_, idx) => {
+          if (!liveStanding[idx] && !b.faintTriggered[idx]) {
+            b.faintTriggered[idx] = true;
+            SFX.flee();
+          }
+        });
+
+        const livingIndices = [];
+        for (let i = 0; i < fighters.length; i++) {
+          if (liveStanding[i]) livingIndices.push(i);
+        }
+
+        const cycleDur = b.duration >= 15 ? 2.0 : 1.5;
+        const stepIdx = Math.floor(t / cycleDur);
+        if (stepIdx !== b.lastStepIdx) {
+          b.lastStepIdx = stepIdx;
+          if (stepIdx % 2 === 0) SFX.throwBall();
+          else SFX.bounce();
+        }
+        const cycle = t % cycleDur;
+        const isPlayerAttacking = stepIdx % 2 === 0;
+        const combatEndFrac = earlyEndFrac !== null ? earlyEndFrac : 0.85;
+        const earlyFinishFrac = earlyEndFrac !== null ? Math.min(1, earlyEndFrac + 0.055) : 1.0;
+
+        const pBaseScale = this.battlePlayerBaseScale || 0.8;
+        const eBaseScale = this.battleEnemyBaseScale || 2.8;
+        const vfxScale = Math.max(0.85, Math.min(1.65, offsetX / 2.2));
+
+        let playerHp = 100;
+        let enemyHp = 100;
+        let banner = `3v1 Raid vs Giant ${bossName}!`;
+
+        if (p < combatEndFrac && livingIndices.length > 0) {
+          const dmgP = p / Math.max(0.25, combatEndFrac);
+          if (b.outcome.playerWon) {
+            playerHp = Math.max(20, Math.round((livingIndices.length / Math.max(1, fighters.length)) * (100 - dmgP * 40)));
+            enemyHp = Math.round(100 - dmgP * 84);
+          } else {
+            playerHp = Math.max(5, Math.round((livingIndices.length / Math.max(1, fighters.length)) * (100 - dmgP * 75)));
+            enemyHp = Math.round(100 - dmgP * 48);
+          }
+
+          const projEnd = cycleDur * 0.56;
+          const lungeSigns = [0, 0, 0];
+          const liftOffsets = [0, 0, 0];
+          let eLungeX = 0;
+          let eLiftY = 0;
+          let quakeX = 0;
+          let quakeY = 0;
+
+          if (isPlayerAttacking) {
+            const orbP = cycle < projEnd ? cycle / projEnd : null;
+            const hitP = cycle >= projEnd ? (cycle - projEnd) / (cycleDur - projEnd) : null;
+            let superHit = false;
+            const attackingNames = [];
+
+            for (let idx = 0; idx < fighters.length; idx++) {
+              const f = fighters[idx];
+              const rig = this.battleVfxRigs && this.battleVfxRigs[idx];
+              if (!liveStanding[idx]) {
+                this.hideBattleVfxPool(idx);
+                if (rig && rig.burst && rig.burst.material) rig.burst.material.opacity = 0;
+                continue;
+              }
+              attackingNames.push(f.record.species.name);
+              const fSlot = slots[idx] || slots[0];
+              const fMove = f.move;
+              const fVariant = classifyBattleVfxVariantPure ? classifyBattleVfxVariantPure(fMove) : ((fMove && fMove.vfx) || 'beam');
+              const isDash =
+                fVariant === 'aura_rush' ||
+                fVariant === 'slash' ||
+                fVariant === 'dragon_claw' ||
+                fVariant === 'steel_meteor';
+              const isSky = fVariant === 'wingattack' || fVariant === 'aeroblast' || fVariant === 'dragon_meteor';
+              const isFloat = fVariant === 'psychic' || fVariant === 'shadow' || fVariant === 'fairy';
+
+              if (orbP !== null) {
+                const startY = fSlot.y || 0;
+                if (rig && rig.group) {
+                  rig.group.position.set(
+                    0,
+                    startY * (1 - orbP) + bossImpactY * orbP,
+                    fSlot.z + (bossPos.z - fSlot.z) * orbP
+                  );
+                }
+                this.renderSignatureMoveVfx(fMove, fSlot.x, bossPos.x, orbP, 0, true, t, vfxScale * 0.85, idx);
+                if (rig && rig.burst && rig.burst.material) rig.burst.material.opacity = 0;
+                lungeSigns[idx] = isDash ? Math.sin(orbP * Math.PI) * 1.15 : Math.sin(orbP * Math.PI) * 0.36;
+                liftOffsets[idx] = isSky ? Math.sin(orbP * Math.PI) * 0.45 : isFloat ? Math.sin(orbP * Math.PI) * 0.25 : 0;
+                if (fVariant === 'earth') {
+                  quakeX = Math.sin(t * 48) * 0.08 * orbP;
+                  quakeY = Math.cos(t * 54) * 0.06 * orbP;
+                }
+              } else {
+                if (rig && rig.group) {
+                  rig.group.position.set(0, bossImpactY + (1 - idx) * 0.35, bossPos.z);
+                }
+                this.renderSignatureMoveVfx(fMove, fSlot.x, bossPos.x, null, hitP, true, t, vfxScale * 0.85, idx);
+                if (rig && rig.burst && rig.burst.material) {
+                  rig.burst.position.set(bossPos.x, bossImpactY + (1 - idx) * 0.45, bossPos.z);
+                  rig.burst.material.color.set(getTypeColor(fMove && fMove.type));
+                  rig.burst.material.opacity = Math.sin(hitP * Math.PI) * 0.55;
+                  rig.burst.scale.setScalar((0.55 + hitP * 0.8) * Math.min(1.3, offsetX / 2.0));
+                }
+                if (fMove && fMove.effectiveness > 1) superHit = true;
+                if (fVariant === 'earth' || fVariant === 'rock') {
+                  const amp = (1 - hitP) * (fVariant === 'earth' ? 0.16 : 0.09);
+                  quakeX = Math.sin(t * 55) * amp;
+                  quakeY = Math.cos(t * 62) * amp * 0.8;
+                }
+              }
+            }
+            if (hitP !== null) {
+              eLungeX = Math.sin(hitP * Math.PI * 3) * 0.2 * (1 - hitP);
+              banner = superHit
+                ? `${attackingNames.join(' & ')} land super-effective hits!`
+                : `${attackingNames.join(', ')} strike Giant ${bossName}!`;
+            } else {
+              banner =
+                attackingNames.length > 1
+                  ? `${attackingNames.join(', ')} launch a coordinated Raid assault!`
+                  : `${attackingNames[0]} attacks Giant ${bossName}!`;
+            }
+          } else {
+            this.hideBattleVfxPool(1);
+            this.hideBattleVfxPool(2);
+            for (const pIdx of [1, 2]) {
+              const r = this.battleVfxRigs && this.battleVfxRigs[pIdx];
+              if (r && r.burst && r.burst.material) r.burst.material.opacity = 0;
+            }
+            const targetIdx = livingIndices[Math.floor(stepIdx / 2) % livingIndices.length];
+            const targetSlot = slots[targetIdx] || slots[0];
+            const targetFighter = fighters[targetIdx] || fighters[0];
+            const targetName = targetFighter ? targetFighter.record.species.name : 'Teammate';
+            const bossMove = b.enemyMove;
+            const bossMoveName = (bossMove && bossMove.name) || 'Boss Attack';
+            const rig0 = this.battleVfxRigs && this.battleVfxRigs[0];
+            const bossVar = classifyBattleVfxVariantPure ? classifyBattleVfxVariantPure(bossMove) : ((bossMove && bossMove.vfx) || 'beam');
+            const isDash =
+              bossVar === 'aura_rush' ||
+              bossVar === 'slash' ||
+              bossVar === 'dragon_claw' ||
+              bossVar === 'steel_meteor';
+            const isSky = bossVar === 'wingattack' || bossVar === 'aeroblast' || bossVar === 'dragon_meteor';
+
+            if (cycle < projEnd) {
+              const orbP = cycle / projEnd;
+              if (rig0 && rig0.group) {
+                rig0.group.position.set(
+                  0,
+                  bossImpactY * (1 - orbP) + (targetSlot.y || 0) * orbP,
+                  bossPos.z + (targetSlot.z - bossPos.z) * orbP
+                );
+              }
+              this.renderSignatureMoveVfx(bossMove, bossPos.x, targetSlot.x, orbP, 0, false, t, vfxScale * 1.2, 0);
+              if (rig0 && rig0.burst && rig0.burst.material) rig0.burst.material.opacity = 0;
+              eLungeX = -(isDash ? Math.sin(orbP * Math.PI) * 1.25 : Math.sin(orbP * Math.PI) * 0.42);
+              eLiftY = isSky ? Math.sin(orbP * Math.PI) * 0.48 : 0;
+              banner = `Giant ${bossName} uses ${bossMoveName} on ${targetName}!`;
+            } else {
+              const hitP = (cycle - projEnd) / (cycleDur - projEnd);
+              if (rig0 && rig0.group) {
+                rig0.group.position.set(0, targetSlot.y || 0, targetSlot.z);
+              }
+              this.renderSignatureMoveVfx(bossMove, bossPos.x, targetSlot.x, null, hitP, false, t, vfxScale * 1.2, 0);
+              if (rig0 && rig0.burst && rig0.burst.material) {
+                rig0.burst.position.set(targetSlot.x, (targetSlot.y || 0) + 0.9, targetSlot.z);
+                rig0.burst.material.color.set(getTypeColor(bossMove && bossMove.type));
+                rig0.burst.material.opacity = Math.sin(hitP * Math.PI) * 0.6;
+                rig0.burst.scale.setScalar((0.6 + hitP * 0.85) * Math.min(1.25, offsetX / 2.0));
+              }
+              lungeSigns[targetIdx] = -Math.sin(hitP * Math.PI * 3) * 0.2 * (1 - hitP);
+              banner =
+                bossMove && bossMove.effectiveness > 1
+                  ? `${bossMoveName} — Super effective on ${targetName}!`
+                  : `Giant ${bossName}'s ${bossMoveName} hits ${targetName}!`;
+            }
+          }
+
+          if (this.battleCamera && this.battleCameraBasePos) {
+            this.battleCamera.position.set(
+              this.battleCameraBasePos.x + quakeX,
+              this.battleCameraBasePos.y + quakeY,
+              this.battleCameraBasePos.z
+            );
+          }
+
+          fighters.forEach((f, idx) => {
+            if (!f.holder) return;
+            const s = slots[idx] || slots[0];
+            const fBaseScale = f.baseScale || pBaseScale;
+            if (liveStanding[idx]) {
+              f.holder.position.set(
+                s.x + (lungeSigns[idx] || 0),
+                (s.y || 0) + Math.abs(Math.sin(t * 4.5 + idx * 0.9)) * 0.13 + (liftOffsets[idx] || 0),
+                s.z
+              );
+              f.holder.scale.setScalar(fBaseScale);
+              f.holder.rotation.z = 0;
+            } else {
+              const fFrac = typeof faintFractions[idx] === 'number' ? faintFractions[idx] : 0.85;
+              const fallAnim = Math.min(1, Math.max(0, (p - fFrac) / 0.06));
+              f.holder.position.set(s.x, (s.y || 0) * (1 - fallAnim * 0.45), s.z);
+              f.holder.scale.setScalar(fBaseScale * Math.max(0.24, 1 - fallAnim * 0.72));
+              f.holder.rotation.z = -fallAnim * 0.9;
+            }
+          });
+          this.battleEnemyHolder.position.set(
+            bossPos.x + eLungeX,
+            Math.abs(Math.sin(t * 3.8 + 1.1)) * 0.16 + eLiftY,
+            bossPos.z
+          );
+          this.battleEnemyHolder.scale.setScalar(eBaseScale);
+          this.battleEnemyHolder.rotation.z = 0;
+        } else {
+          this.hideBattleVfxPool();
+          if (this.battleVfxGroup) this.battleVfxGroup.position.set(0, 0, 0);
+          if (this.battleCamera && this.battleCameraBasePos) {
+            this.battleCamera.position.set(
+              this.battleCameraBasePos.x,
+              this.battleCameraBasePos.y,
+              this.battleCameraBasePos.z
+            );
+          }
+          const finDenom = Math.max(0.05, earlyFinishFrac - combatEndFrac);
+          const finP = Math.min(1, Math.max(0, (p - combatEndFrac) / finDenom));
+
+          fighters.forEach((f, idx) => {
+            if (!f.holder) return;
+            const s = slots[idx] || slots[0];
+            const fBaseScale = f.baseScale || pBaseScale;
+            const staysStanding = Boolean(standingFlags[idx]);
+            if (staysStanding) {
+              f.holder.position.set(
+                s.x,
+                (s.y || 0) + (b.outcome.playerWon ? Math.abs(Math.sin(t * 8 + idx)) * 0.28 : 0),
+                s.z
+              );
+              f.holder.scale.setScalar(fBaseScale);
+              f.holder.rotation.z = 0;
+            } else {
+              const fFrac = typeof faintFractions[idx] === 'number' ? faintFractions[idx] : combatEndFrac;
+              const fallAnim = Math.min(1, Math.max(0, (p - fFrac) / 0.06));
+              f.holder.position.set(s.x, (s.y || 0) * (1 - fallAnim * 0.45), s.z);
+              f.holder.scale.setScalar(fBaseScale * Math.max(0.24, 1 - fallAnim * 0.72));
+              f.holder.rotation.z = -fallAnim * 0.9;
+            }
+          });
+
+          if (b.outcome.playerWon) {
+            playerHp = Math.max(15, Math.round((standingFlags.filter(Boolean).length / 3) * 60));
+            enemyHp = Math.max(0, Math.round(16 * (1 - finP)));
+            this.battleEnemyHolder.position.set(bossPos.x, 0, bossPos.z);
+            this.battleEnemyHolder.scale.setScalar(eBaseScale * Math.max(0.22, 1 - finP * 0.65));
+            this.battleEnemyHolder.rotation.z = finP * 0.65;
+            const survivors = fighters
+              .filter((_, idx) => standingFlags[idx])
+              .map((f) => f.record.species.name);
+            banner = `Raid Victory! Still standing: ${survivors.join(', ')}!`;
+          } else {
+            playerHp = Math.max(0, Math.round(16 * (1 - finP)));
+            enemyHp = 52;
+            this.battleEnemyHolder.position.set(bossPos.x, Math.abs(Math.sin(t * 8)) * 0.3, bossPos.z);
+            this.battleEnemyHolder.scale.setScalar(eBaseScale);
+            this.battleEnemyHolder.rotation.z = 0;
+            banner = `Giant ${bossName} knocked out all 3 Pokémon!`;
+          }
+        }
+
+        this.callbacks.onBattleTick?.({
+          remainingSec: Math.max(0, Math.ceil(b.duration - t)),
+          playerHp,
+          enemyHp,
+          banner,
+          standingFlags: liveStanding,
+        });
+
+        if (t >= b.duration || p >= earlyFinishFrac) {
+          const won = b.outcome.playerWon;
+          const cand = b.enemyCandidate;
+          const playerTeam = b.playerTeam;
+          const outcome = b.outcome;
+          this.hideBattleVfxPool();
+          if (this.battleVfxGroup) this.battleVfxGroup.position.set(0, 0, 0);
+          this.battleCtrl = null;
+          if (won) SFX.catchFanfare(4);
+          else SFX.flee();
+          if (typeof this.callbacks.onBattleComplete === 'function') {
+            this.callbacks.onBattleComplete({
+              won,
+              mode: 'raid',
+              enemyCandidate: cand,
+              playerTeam,
+              outcome,
+            });
+          } else {
+            this.returnToOverworld();
+          }
+        }
+        return;
+      }
 
       if (
         window.PokemonModelLoader &&
@@ -4125,7 +4959,7 @@
           this.catchBallGroup.rotation.z = 0;
           if (this.throwCtrl.willCatch) {
             const caught = this.activeEncounter;
-            if (!caught.isBalloonReward && !caught.isEliteFourReward) {
+            if (!caught.isBalloonReward && !caught.isEliteFourReward && !caught.isRaidReward) {
               this.removeWildPokemonById(caught.id);
             }
             const record = {
@@ -4133,8 +4967,10 @@
               species: caught.species,
               isShiny: caught.isShiny,
               isDark: Boolean(caught.isDark),
+              isLarge: Boolean(caught.isLarge),
               isLight: Boolean(caught.isLight),
               isChampion: false,
+              isFavorite: false,
               nature: caught.nature,
               stars: caught.stars,
               level: 1,

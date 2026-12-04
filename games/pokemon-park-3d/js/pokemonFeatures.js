@@ -410,6 +410,7 @@
         );
         dot.scale.set(dotR, dotR, dotR * 0.72);
         dot.position.z = dotR * 0.22;
+        dot.userData.eyeRole = 'pupil';
         eyeHolder.add(dot);
         addCatchlight(eyeHolder, -dotR * 0.3, dotR * 0.3, dotR * 0.62, dotR * 0.26);
         eyesGroup.add(eyeHolder);
@@ -433,6 +434,7 @@
               ];
         const arcGeo = createTaperedTube(arcPts, avgRad * 0.018, 12, 8);
         const arcMesh = new THREE.Mesh(arcGeo, rimMat);
+        arcMesh.userData.eyeRole = 'rim';
         eyeHolder.add(arcMesh);
         eyesGroup.add(eyeHolder);
         continue;
@@ -443,6 +445,7 @@
         const orbR = Math.max(rxW, ryW) * 0.92;
         const rimRing = new THREE.Mesh(createCurvedDiscGeo(orbR * 1.1, orbR * 1.06, headCurve), rimMat);
         rimRing.position.z = -0.002;
+        rimRing.userData.eyeRole = 'rim';
         eyeHolder.add(rimRing);
 
         const whiteOrb = new THREE.Mesh(
@@ -451,6 +454,7 @@
         );
         whiteOrb.scale.set(orbR, orbR * 0.94, orbR * 0.64);
         whiteOrb.position.z = orbR * 0.26;
+        whiteOrb.userData.eyeRole = 'sclera';
         eyeHolder.add(whiteOrb);
 
         const dotP = new THREE.Mesh(
@@ -459,6 +463,7 @@
         );
         dotP.scale.set(orbR * 0.22, orbR * 0.22, orbR * 0.18);
         dotP.position.set(-s * orbR * 0.08, 0, orbR * 0.84);
+        dotP.userData.eyeRole = 'pupil';
         eyeHolder.add(dotP);
         addCatchlight(eyeHolder, -orbR * 0.22, orbR * 0.28, orbR * 0.86, orbR * 0.14);
         eyesGroup.add(eyeHolder);
@@ -470,6 +475,7 @@
         eyeHolder.rotateZ(s * -0.14);
         const scribbleMesh = new THREE.Mesh(createCurvedDiscGeo(rxW * 0.94, ryW * 0.94, headCurve), pupilMat);
         scribbleMesh.position.z = 0.003;
+        scribbleMesh.userData.eyeRole = 'pupil';
         eyeHolder.add(scribbleMesh);
         for (let k = -1; k <= 1; k++) {
           const barPts = [
@@ -477,6 +483,7 @@
             new THREE.Vector3(rxW * 0.72, k * ryW * 0.34, 0.006),
           ];
           const bar = new THREE.Mesh(createTaperedTube(barPts, rxW * 0.12, 6, 6), rimMat);
+          bar.userData.eyeRole = 'rim';
           eyeHolder.add(bar);
         }
         eyesGroup.add(eyeHolder);
@@ -507,12 +514,14 @@
           visorHaloMat
         );
         outer.position.z = 0.004;
+        outer.userData.eyeRole = 'iris';
         eyeHolder.add(outer);
         const inner = new THREE.Mesh(
           createCurvedShapeGeo(innerShape, `visorInner2|${s}|${w.toFixed(3)}|${h.toFixed(3)}|${headCurve.toFixed(2)}`, 0.005, headCurve),
           visorCoreMat
         );
         inner.position.z = 0.009;
+        inner.userData.eyeRole = 'iris';
         eyeHolder.add(inner);
         addCatchlight(eyeHolder, -s * w * 0.1, h * 0.12, 0.015, w * 0.16);
         eyesGroup.add(eyeHolder);
@@ -524,10 +533,12 @@
         eyeHolder.rotateZ(s * -0.12);
         const bezel = new THREE.Mesh(createCurvedDiscGeo(rxW * 1.06, ryW * 0.96, headCurve), rimMat);
         bezel.position.z = 0.002;
+        bezel.userData.eyeRole = 'rim';
         eyeHolder.add(bezel);
         const rubyMat = getGlossEyeMat('#ef4444', 0.05, '#dc2626', 0.65);
         const lens = new THREE.Mesh(createCurvedDiscGeo(rxW * 0.84, ryW * 0.72, headCurve), rubyMat);
         lens.position.z = 0.007;
+        lens.userData.eyeRole = 'iris';
         eyeHolder.add(lens);
         addCatchlight(eyeHolder, -rxW * 0.28, ryW * 0.24, 0.014, rxW * 0.22);
         eyesGroup.add(eyeHolder);
@@ -549,6 +560,7 @@
         );
         rimMesh.scale.setScalar(1.07);
         rimMesh.position.z = 0.001;
+        rimMesh.userData.eyeRole = 'rim';
         eyeHolder.add(rimMesh);
 
         const gengarEyeMat = getGlossEyeMat(irisHex, 0.07, irisHex, 0.38);
@@ -557,10 +569,12 @@
           gengarEyeMat
         );
         sclera.position.z = 0.005;
+        sclera.userData.eyeRole = 'iris';
         eyeHolder.add(sclera);
 
         const slit = new THREE.Mesh(createCurvedDiscGeo(w * 0.15, h * 0.44, headCurve), pupilMat);
         slit.position.set(0, -h * 0.02, 0.013);
+        slit.userData.eyeRole = 'pupil';
         eyeHolder.add(slit);
         addCatchlight(eyeHolder, -w * 0.16, h * 0.16, 0.018, w * 0.13);
         eyesGroup.add(eyeHolder);
@@ -571,14 +585,17 @@
         // Glossy dark button eye (Pikachu, Fuecoco, Mudkip, Rowlet)
         const btn = new THREE.Mesh(createCurvedDiscGeo(rxW * 0.96, ryW * 0.96, headCurve), pupilMat);
         btn.position.z = 0.004;
+        btn.userData.eyeRole = 'pupil';
         eyeHolder.add(btn);
 
         if (species.id === 'fuecoco') {
           const fIris = new THREE.Mesh(createCurvedDiscGeo(rxW * 0.64, ryW * 0.56, headCurve), irisMat);
           fIris.position.set(0, -ryW * 0.08, 0.009);
+          fIris.userData.eyeRole = 'iris';
           eyeHolder.add(fIris);
           const fPupil = new THREE.Mesh(createCurvedDiscGeo(rxW * 0.36, ryW * 0.36, headCurve), pupilMat);
           fPupil.position.set(0, -ryW * 0.04, 0.013);
+          fPupil.userData.eyeRole = 'pupil';
           eyeHolder.add(fPupil);
         }
 
@@ -618,6 +635,7 @@
         );
         rimShapeMesh.scale.setScalar(1.07);
         rimShapeMesh.position.z = 0.001;
+        rimShapeMesh.userData.eyeRole = 'rim';
         eyeHolder.add(rimShapeMesh);
 
         const scleraShapeMesh = new THREE.Mesh(
@@ -625,14 +643,17 @@
           scleraMat
         );
         scleraShapeMesh.position.z = 0.005;
+        scleraShapeMesh.userData.eyeRole = 'sclera';
         eyeHolder.add(scleraShapeMesh);
       } else {
         const rimEll = new THREE.Mesh(createCurvedDiscGeo(rxW * 1.07, ryW * 1.07, headCurve), rimMat);
         rimEll.position.z = 0.001;
+        rimEll.userData.eyeRole = 'rim';
         eyeHolder.add(rimEll);
 
         const scleraEll = new THREE.Mesh(createCurvedDiscGeo(rxW, ryW, headCurve), scleraMat);
         scleraEll.position.z = 0.006;
+        scleraEll.userData.eyeRole = 'sclera';
         eyeHolder.add(scleraEll);
       }
 
@@ -644,12 +665,14 @@
 
       const irisMesh = new THREE.Mesh(createCurvedDiscGeo(irisRx, irisRy, headCurve), irisMat);
       irisMesh.position.set(irisOffX, irisOffY, 0.011);
+      irisMesh.userData.eyeRole = 'iris';
       eyeHolder.add(irisMesh);
 
       const pupilRx = prof.slit ? irisRx * 0.28 : irisRx * 0.5;
       const pupilRy = prof.slit ? irisRy * 0.8 : irisRy * 0.48;
       const pupilMesh = new THREE.Mesh(createCurvedDiscGeo(pupilRx, pupilRy, headCurve), pupilMat);
       pupilMesh.position.set(irisOffX, irisOffY + (prof.slit ? 0 : ryW * 0.04), 0.015);
+      pupilMesh.userData.eyeRole = 'pupil';
       eyeHolder.add(pupilMesh);
 
       // Dual glossy specular eye highlights
@@ -670,6 +693,7 @@
           new THREE.Vector3(rxW * 0.78 * s, ryW * 1.02, 0.016),
         ];
         const brow = new THREE.Mesh(createTaperedTube(browPts, avgRad * 0.015, 6, 6), rimMat);
+        brow.userData.eyeRole = 'rim';
         eyeHolder.add(brow);
       }
 

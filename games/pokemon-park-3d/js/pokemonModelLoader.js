@@ -93,7 +93,9 @@
     const cache = await openModelCache();
     if (cache) {
       try {
-        const cachedResp = await cache.match(url);
+        const cachedResp =
+          (await cache.match(url, { ignoreVary: true })) ||
+          (await cache.match(url));
         if (cachedResp && cachedResp.ok) {
           return await cachedResp.arrayBuffer();
         }
@@ -288,24 +290,63 @@
       }
     }
 
-    if (isDark && cloned.color && !isEyeMaterial) {
-      cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
-      cloned.color.setRGB(_tmpRgb.r * 0.7, _tmpRgb.g * 0.7, _tmpRgb.b * 0.7, THREE.SRGBColorSpace);
-      if (cloned.emissive && !isOuterShell) {
-        cloned.emissive.set('#3b0764');
-        cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
+    if (isDark && cloned.color) {
+      if (isEyeMaterial) {
+        const eyeDarkMult = spId === 'metagross' || spId === 'gengar' || spId === 'ceruledge' ? 0.86 : 0.78;
+        cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+        cloned.color.setRGB(
+          _tmpRgb.r * eyeDarkMult,
+          _tmpRgb.g * eyeDarkMult,
+          _tmpRgb.b * eyeDarkMult,
+          THREE.SRGBColorSpace
+        );
+        if (cloned.emissive) {
+          if (cloned.map) {
+            _tmpColor.set('#c4b5fd');
+            cloned.emissive.lerp(_tmpColor, 0.34);
+          } else {
+            _tmpColor.set('#581c87');
+            cloned.emissive.lerp(_tmpColor, 0.25);
+          }
+          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.34);
+        }
+      } else {
+        cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+        cloned.color.setRGB(_tmpRgb.r * 0.7, _tmpRgb.g * 0.7, _tmpRgb.b * 0.7, THREE.SRGBColorSpace);
+        if (cloned.emissive && !isOuterShell) {
+          cloned.emissive.set('#3b0764');
+          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
+        }
       }
-    } else if (isLight && cloned.color && !isEyeMaterial && !isOuterShell) {
-      cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
-      cloned.color.setRGB(
-        Math.min(1, _tmpRgb.r * 1.12 + 0.04),
-        Math.min(1, _tmpRgb.g * 1.12 + 0.04),
-        Math.min(1, _tmpRgb.b * 1.12 + 0.03),
-        THREE.SRGBColorSpace
-      );
-      if (cloned.emissive) {
-        cloned.emissive.set('#fef3c7');
-        cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
+    } else if (isLight && cloned.color && !isOuterShell) {
+      if (isEyeMaterial) {
+        cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+        cloned.color.setRGB(
+          Math.min(1, _tmpRgb.r * 1.08 + 0.04),
+          Math.min(1, _tmpRgb.g * 1.08 + 0.04),
+          Math.min(1, _tmpRgb.b * 1.06 + 0.02),
+          THREE.SRGBColorSpace
+        );
+        if (cloned.emissive && cloned.map && cloned.emissiveIntensity > 0) {
+          _tmpColor.set('#fef3c7');
+          cloned.emissive.lerp(_tmpColor, 0.3);
+          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.44);
+        } else if (cloned.emissive && !cloned.map) {
+          cloned.emissive.set('#fef9c3');
+          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
+        }
+      } else {
+        cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+        cloned.color.setRGB(
+          Math.min(1, _tmpRgb.r * 1.12 + 0.04),
+          Math.min(1, _tmpRgb.g * 1.12 + 0.04),
+          Math.min(1, _tmpRgb.b * 1.12 + 0.03),
+          THREE.SRGBColorSpace
+        );
+        if (cloned.emissive) {
+          cloned.emissive.set('#fef3c7');
+          cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity || 0, 0.22);
+        }
       }
     }
 
@@ -2218,45 +2259,75 @@
     if (urls.length === 0) return;
 
     const sleep = (ms) => new Promise((r) => root.setTimeout(r, ms));
+    const waitOnline = () =>
+      new Promise((resolve) => {
+        if (typeof root.navigator === 'undefined' || root.navigator.onLine !== false) {
+          resolve();
+          return;
+        }
+        const onUp = () => {
+          root.removeEventListener('online', onUp);
+          resolve();
+        };
+        root.addEventListener('online', onUp);
+        root.setTimeout(() => {
+          root.removeEventListener('online', onUp);
+          resolve();
+        }, 5000);
+      });
 
     (async () => {
-      await sleep(2500);
+      await sleep(450);
       const cache = await openModelCache();
-      let idx = 0;
-      while (idx < urls.length && !lazyPreloadStop) {
-        if (typeof root.navigator !== 'undefined' && root.navigator.onLine === false) {
-          await sleep(4000);
-          continue;
-        }
-        if (typeof isBusyFn === 'function' && isBusyFn()) {
-          await sleep(1200);
-          continue;
-        }
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-          await sleep(2500);
-          continue;
-        }
-        const url = urls[idx];
-        idx += 1;
-        try {
-          if (resolvedCache.has(url) || pendingCache.has(url)) {
+      let sharedIdx = 0;
+
+      const runWorker = async () => {
+        while (sharedIdx < urls.length && !lazyPreloadStop) {
+          if (typeof root.navigator !== 'undefined' && root.navigator.onLine === false) {
+            await waitOnline();
             continue;
           }
-          if (cache) {
-            const hit = await cache.match(url);
-            if (hit) continue;
+          if (typeof isBusyFn === 'function' && isBusyFn()) {
+            await sleep(750);
+            continue;
           }
-          const resp = await fetch(url, { mode: 'cors', priority: 'low' });
-          if (resp && resp.ok && cache) {
-            await cache.put(url, resp);
-          } else if (resp && resp.body && typeof resp.body.cancel === 'function') {
-            resp.body.cancel().catch(() => {});
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+            await sleep(1500);
+            continue;
           }
-        } catch {
-          // Ignore individual background fetch issues cleanly
+          const idx = sharedIdx;
+          sharedIdx += 1;
+          if (idx >= urls.length) break;
+          const url = urls[idx];
+          try {
+            if (resolvedCache.has(url) || pendingCache.has(url)) {
+              continue;
+            }
+            if (cache) {
+              const hit =
+                (await cache.match(url, { ignoreVary: true })) ||
+                (await cache.match(url));
+              if (hit && hit.ok) continue;
+            }
+            const resp = await fetch(url, { mode: 'cors', priority: 'low' });
+            if (resp && resp.ok && cache) {
+              await cache.put(url, resp);
+            } else if (resp && resp.body && typeof resp.body.cancel === 'function') {
+              resp.body.cancel().catch(() => {});
+            }
+          } catch {
+            // Ignore individual background fetch issues cleanly
+          }
+          await sleep(18);
         }
-        await sleep(240);
+      };
+
+      const workerCount = 4;
+      const workers = [];
+      for (let w = 0; w < workerCount; w++) {
+        workers.push(runWorker());
       }
+      await Promise.all(workers);
     })();
   }
 

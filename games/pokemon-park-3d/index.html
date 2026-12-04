@@ -27,19 +27,19 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=21" />
+    <link rel="stylesheet" href="./styles.css?v=23" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
-    <script defer src="./js/species.js?v=21"></script>
-    <script defer src="./js/rules.js?v=21"></script>
-    <script defer src="./js/audio.js?v=21"></script>
-    <script defer src="./js/textures.js?v=21"></script>
-    <script defer src="./js/pokemonFeatures.js?v=21"></script>
-    <script defer src="./js/pokemonBuilder.js?v=21"></script>
-    <script defer src="./js/pokemonModelLoader.js?v=21"></script>
-    <script defer src="./js/stage3d.js?v=21"></script>
-    <script defer src="./js/parkScene.js?v=21"></script>
-    <script defer src="./js/app.js?v=21"></script>
+    <script defer src="./js/species.js?v=23"></script>
+    <script defer src="./js/rules.js?v=23"></script>
+    <script defer src="./js/audio.js?v=23"></script>
+    <script defer src="./js/textures.js?v=23"></script>
+    <script defer src="./js/pokemonFeatures.js?v=23"></script>
+    <script defer src="./js/pokemonBuilder.js?v=23"></script>
+    <script defer src="./js/pokemonModelLoader.js?v=23"></script>
+    <script defer src="./js/stage3d.js?v=23"></script>
+    <script defer src="./js/parkScene.js?v=23"></script>
+    <script defer src="./js/app.js?v=23"></script>
   </head>
   <body data-state="overworld">
     <main class="app-main">
@@ -71,6 +71,8 @@
               </div>
               <div class="park-balloon-row tabular-nums">
                 <span id="balloon-countdown" data-testid="balloon-countdown" class="balloon-countdown-text">Rocket Balloon: 2:00</span>
+                <span aria-hidden="true" class="dot-sep">·</span>
+                <span id="raid-countdown" data-testid="raid-countdown" class="raid-countdown-text">Raid Boss: 5:00</span>
                 <span aria-hidden="true" class="dot-sep">·</span>
                 <span id="map-berry-count" data-testid="map-berry-count" class="map-berry-text">Berries: 5/8</span>
                 <span aria-hidden="true" class="dot-sep">·</span>
@@ -159,6 +161,16 @@
           <div class="hud-bottom-right">
             <button
               type="button"
+              id="btn-raid-alert"
+              data-testid="btn-raid-alert"
+              class="btn-raid-alert hidden"
+              aria-label="Challenge Wild Raid Boss"
+            >
+              <span class="raid-r-badge" aria-hidden="true">!</span>
+              <span id="raid-alert-label">Giant Raid Boss! Tap to Battle</span>
+            </button>
+            <button
+              type="button"
               id="btn-balloon-alert"
               class="btn-rocket-alert hidden"
               aria-label="Battle Team Rocket Balloon"
@@ -185,6 +197,7 @@
             <div class="battle-hp-track">
               <div id="battle-player-hp" class="battle-hp-fill" style="width: 100%"></div>
             </div>
+            <div id="battle-raid-roster" data-testid="battle-raid-roster" class="battle-raid-roster hidden"></div>
           </div>
 
           <div class="battle-vs-card">
@@ -205,6 +218,9 @@
         </div>
 
         <div class="battle-bottom-wrap">
+          <div id="battle-raid-disclaimer" data-testid="battle-raid-disclaimer" class="battle-raid-disclaimer hidden">
+            Your pokemon are battling with all their heart!
+          </div>
           <div id="battle-banner" class="battle-banner" role="status" aria-live="polite">
             Team Rocket sent out a Dark Pokémon!
           </div>
@@ -237,6 +253,7 @@
                 <span id="encounter-name" class="encounter-name font-display">Squirtle</span>
                 <span id="encounter-mega" class="mega-tag hidden">Mega</span>
                 <span id="encounter-dark" class="dark-tag hidden">· Dark</span>
+                <span id="encounter-large" class="large-tag hidden">· Large</span>
                 <span id="encounter-light" class="light-tag hidden">Light</span>
                 <span id="encounter-shiny" class="shiny-tag hidden">· Shiny</span>
                 <span id="encounter-supreme" class="supreme-tag hidden">Supreme</span>
@@ -370,10 +387,12 @@
                   <span id="showcase-level" class="level-tag hidden">Lv. 1</span>
                   <span id="showcase-mega" class="mega-tag hidden">Mega</span>
                   <span id="showcase-dark" class="dark-tag hidden">· Dark</span>
+                  <span id="showcase-large" class="large-tag hidden">· Large</span>
                   <span id="showcase-light" class="light-tag hidden">Light</span>
                   <span id="showcase-shiny" class="shiny-tag hidden">· Shiny</span>
                   <span id="showcase-supreme" class="supreme-tag hidden">Supreme</span>
                   <span id="showcase-champion" class="champion-tag hidden">Champion</span>
+                  <span id="showcase-favorite" class="favorite-tag hidden">♥ Favorite</span>
                 </div>
                 <div id="showcase-types" class="showcase-types"></div>
                 <div id="showcase-stars" class="showcase-stars">☆☆☆☆</div>
@@ -385,6 +404,12 @@
                     id="btn-showcase-follow"
                     data-testid="showcase-follow-btn"
                     class="btn-showcase-follow hidden"
+                  ></button>
+                  <button
+                    type="button"
+                    id="btn-showcase-favorite"
+                    data-testid="showcase-favorite-btn"
+                    class="btn-showcase-favorite hidden"
                   ></button>
                   <div id="showcase-evolve-actions" class="showcase-evolve-actions hidden"></div>
                   <div id="showcase-item-actions" class="showcase-item-actions hidden">
@@ -431,9 +456,11 @@
 
           <div id="box-filter-tabs" class="box-filters">
             <button type="button" data-filter="all" class="filter-tab active">All</button>
+            <button type="button" data-filter="favorite" class="filter-tab">♥ Favorites</button>
             <button type="button" data-filter="4star" class="filter-tab">4★ Perfect</button>
             <button type="button" data-filter="shiny" class="filter-tab">Shiny</button>
             <button type="button" data-filter="dark" class="filter-tab">Dark</button>
+            <button type="button" data-filter="large" class="filter-tab">Large</button>
             <button type="button" data-filter="light" class="filter-tab">Light</button>
             <button type="button" data-filter="mega" class="filter-tab">Mega</button>
             <button type="button" data-filter="supreme" class="filter-tab">Supreme</button>
@@ -616,11 +643,11 @@
         aria-label="Elite Four Challenge"
         class="modal-backdrop hidden"
       >
-        <div class="modal-pop shop-dialog e4-dialog">
+        <div id="e4-dialog-card" class="modal-pop shop-dialog e4-dialog">
           <div class="box-header">
             <div>
-              <h2 class="box-title font-display">Elite Four Challenge</h2>
-              <div class="box-sub tabular-nums">
+              <h2 id="e4-modal-title" class="box-title font-display">Elite Four Challenge</h2>
+              <div id="e4-modal-sub" class="box-sub tabular-nums">
                 Select 4 Pokémon · <strong id="e4-passes-left">Passes: 0</strong>
               </div>
             </div>
@@ -641,9 +668,9 @@
               data-testid="e4-search-input"
               class="box-search-input"
               placeholder="Search Pokémon by name..."
-              aria-label="Search Elite Four roster by name"
+              aria-label="Search team roster by name"
             />
-            <select id="e4-sort-select" data-testid="e4-sort-select" class="box-sort-select" aria-label="Sort Elite Four roster">
+            <select id="e4-sort-select" data-testid="e4-sort-select" class="box-sort-select" aria-label="Sort team roster">
               <option value="level-desc">Highest Level</option>
               <option value="level-asc">Lowest Level</option>
               <option value="caught-desc">Newest Caught</option>
@@ -655,7 +682,9 @@
 
           <div id="e4-filter-tabs" data-testid="e4-filter-tabs" class="box-filters e4-filters">
             <button type="button" data-e4-filter="all" class="filter-tab active">All</button>
+            <button type="button" data-e4-filter="favorite" class="filter-tab">♥ Favorites</button>
             <button type="button" data-e4-filter="dark" class="filter-tab">Dark</button>
+            <button type="button" data-e4-filter="large" class="filter-tab">Large</button>
             <button type="button" data-e4-filter="mega" class="filter-tab">Mega</button>
             <button type="button" data-e4-filter="shiny" class="filter-tab">Shiny</button>
             <button type="button" data-e4-filter="light" class="filter-tab">Light</button>

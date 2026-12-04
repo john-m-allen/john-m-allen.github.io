@@ -44,14 +44,35 @@
   const lightMatCache = new Map();
   const _tmpRgb = { r: 0, g: 0, b: 0 };
 
-  function getDarkMaterial(origMat) {
+  function getDarkMaterial(origMat, eyeRole) {
     if (!origMat || !origMat.color) return origMat;
-    const key = origMat.uuid;
+    const role = eyeRole || '';
+    const key = `${origMat.uuid}|${role}`;
     if (darkMatCache.has(key)) return darkMatCache.get(key);
     const cloned = origMat.clone();
+    if (role === 'pupil') {
+      cloned.color.set('#05050a');
+      if (cloned.emissive) {
+        cloned.emissive.set('#1e1b4b');
+        cloned.emissiveIntensity = 0.08;
+      }
+      darkMatCache.set(key, cloned);
+      return cloned;
+    }
+    const mult = role === 'iris' ? 0.82 : role === 'sclera' ? 0.78 : 0.7;
     cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
-    cloned.color.setRGB(_tmpRgb.r * 0.7, _tmpRgb.g * 0.7, _tmpRgb.b * 0.7, THREE.SRGBColorSpace);
-    if (
+    cloned.color.setRGB(_tmpRgb.r * mult, _tmpRgb.g * mult, _tmpRgb.b * mult, THREE.SRGBColorSpace);
+    if (role === 'iris' || role === 'sclera') {
+      if (cloned.emissive) {
+        if (cloned.emissive.r > 0 || cloned.emissive.g > 0 || cloned.emissive.b > 0) {
+          cloned.emissive.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+          cloned.emissive.setRGB(_tmpRgb.r * 0.85, _tmpRgb.g * 0.78, _tmpRgb.b * 0.92, THREE.SRGBColorSpace);
+        } else {
+          cloned.emissive.set(role === 'iris' ? '#581c87' : '#311042');
+          cloned.emissiveIntensity = role === 'iris' ? 0.22 : 0.14;
+        }
+      }
+    } else if (
       cloned.emissive &&
       (cloned.emissive.r > 0 || cloned.emissive.g > 0 || cloned.emissive.b > 0)
     ) {
@@ -62,12 +83,51 @@
     return cloned;
   }
 
-  function getLightMaterial(origMat) {
+  function getLightMaterial(origMat, eyeRole) {
     if (!origMat || !origMat.color) return origMat;
-    const key = origMat.uuid;
+    const role = eyeRole || '';
+    const key = `${origMat.uuid}|${role}`;
     if (lightMatCache.has(key)) return lightMatCache.get(key);
     const cloned = origMat.clone();
+    if (role === 'pupil') {
+      // Keep pupils crisp obsidian ink so Light Pokémon eyes remain expressive instead of milky/washed
+      cloned.color.set('#090d16');
+      if (cloned.emissive) {
+        cloned.emissive.setRGB(0, 0, 0);
+        cloned.emissiveIntensity = 0;
+      }
+      lightMatCache.set(key, cloned);
+      return cloned;
+    }
     cloned.color.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+    if (role === 'sclera' || role === 'iris') {
+      cloned.color.setRGB(
+        Math.min(1, _tmpRgb.r * 1.08 + 0.06),
+        Math.min(1, _tmpRgb.g * 1.07 + 0.05),
+        Math.min(1, _tmpRgb.b * 1.04 + 0.02),
+        THREE.SRGBColorSpace
+      );
+      if (cloned.emissive) {
+        cloned.emissive.set('#fef3c7');
+        cloned.emissiveIntensity = role === 'iris' ? 0.18 : 0.24;
+      }
+      lightMatCache.set(key, cloned);
+      return cloned;
+    }
+    if (role === 'rim') {
+      cloned.color.setRGB(
+        Math.min(1, _tmpRgb.r * 1.05 + 0.04),
+        Math.min(1, _tmpRgb.g * 1.05 + 0.04),
+        Math.min(1, _tmpRgb.b * 1.04 + 0.02),
+        THREE.SRGBColorSpace
+      );
+      if (cloned.emissive) {
+        cloned.emissive.set('#fde68a');
+        cloned.emissiveIntensity = 0.08;
+      }
+      lightMatCache.set(key, cloned);
+      return cloned;
+    }
     cloned.color.setRGB(
       Math.min(1, _tmpRgb.r * 1.15 + 0.14),
       Math.min(1, _tmpRgb.g * 1.15 + 0.13),
@@ -1604,7 +1664,8 @@
           const stalkEye = new THREE.Group();
           stalkEye.name = s > 0 ? 'eyeLeft' : 'eyeRight';
           stalkEye.position.set(s * 0.15, 1.51 - 1.06, 0.0);
-          addPart(stalkEye, geo.sphereLow, eyeBlackMat, [0, 0, 0], [0, 0, 0], [0.054, 0.054, 0.054]);
+          const stalkPupil = addPart(stalkEye, geo.sphereLow, eyeBlackMat, [0, 0, 0], [0, 0, 0], [0.054, 0.054, 0.054]);
+          stalkPupil.userData.eyeRole = 'pupil';
           const catchM = addPart(stalkEye, geo.sphereLow, eyeCatchMat, [-0.016, 0.018, 0.044], [0, 0, 0], [0.016, 0.016, 0.01]);
           catchM.userData.isEyeCatchlight = true;
           rig.eyes.add(stalkEye);
@@ -2445,13 +2506,15 @@
     if (isDark) {
       group.traverse((child) => {
         if (child.isMesh && child.material && !child.material.isShaderMaterial) {
-          child.material = getDarkMaterial(child.material);
+          if (child.userData && child.userData.isEyeCatchlight) return;
+          child.material = getDarkMaterial(child.material, child.userData && child.userData.eyeRole);
         }
       });
     } else if (isLight) {
       group.traverse((child) => {
         if (child.isMesh && child.material && !child.material.isShaderMaterial) {
-          child.material = getLightMaterial(child.material);
+          if (child.userData && child.userData.isEyeCatchlight) return;
+          child.material = getLightMaterial(child.material, child.userData && child.userData.eyeRole);
         }
       });
     }

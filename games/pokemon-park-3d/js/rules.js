@@ -58,6 +58,8 @@
   const BERRY_DESPAWN_SEC = 120;
   const BALLOON_INTERVAL_SEC = 120;
   const BALLOON_CLICK_WINDOW_SEC = 30;
+  const RAID_INTERVAL_SEC = 300;
+  const RAID_SPAWN_WINDOW_SEC = 60;
   const BATTLE_DURATION_SEC = 10;
   const PLAYER_RADIUS = 0.55;
 
@@ -464,7 +466,7 @@
   function isSupremePokemon(record) {
     if (!record || !record.species) return false;
     return Boolean(
-      (record.isDark || record.isLight) &&
+      (record.isDark || record.isLight || record.isLarge) &&
       record.species.isMega &&
       record.stars === 4 &&
       record.isShiny
@@ -540,7 +542,7 @@
 
   function getRocketBattleBonus(options) {
     const opts = options || {};
-    const affinityBonus = opts.isDark || opts.isLight ? 0.05 : 0;
+    const affinityBonus = opts.isDark || opts.isLight || opts.isLarge ? 0.05 : 0;
     const darkBonus = affinityBonus;
     const rawStars = typeof opts.stars === 'number' ? Math.round(opts.stars) : 0;
     const starBonus =
@@ -754,6 +756,11 @@
     const balloonDue = totalBalloon >= BALLOON_INTERVAL_SEC;
     const nextBalloonTimer = balloonDue ? 0 : totalBalloon;
 
+    const prevRaid = typeof safeSaved.raidTimer === 'number' ? Math.max(0, safeSaved.raidTimer) : 0;
+    const totalRaid = prevRaid + elapsedSec;
+    const raidDue = totalRaid >= RAID_INTERVAL_SEC;
+    const nextRaidTimer = raidDue ? 0 : totalRaid;
+
     return {
       wildSpawns: surviving,
       autoSpawnTimer: nextAutoSpawnTimer,
@@ -761,6 +768,8 @@
       berrySpawnTimer: nextBerrySpawnTimer,
       balloonTimer: nextBalloonTimer,
       balloonDue,
+      raidTimer: nextRaidTimer,
+      raidDue,
       elapsedSec,
       nextActiveIncense: workingIncense,
     };
@@ -2099,6 +2108,7 @@
       const outcome = resolveRocketBattleOutcome(rec.species.types, enemyTypes, {
         isDark: Boolean(rec.isDark),
         isLight: Boolean(rec.isLight),
+        isLarge: Boolean(rec.isLarge),
         stars: rec.stars,
         level: lv,
         isMega: Boolean(rec.species.isMega),
@@ -2171,9 +2181,11 @@
       .filter(({ rec }) => {
         if (!rec || !rec.species) return false;
         if (filter === '4star' && rec.stars !== 4) return false;
+        if (filter === 'favorite' && !rec.isFavorite) return false;
         if (filter === 'shiny' && !rec.isShiny) return false;
         if (filter === 'dark' && !rec.isDark) return false;
         if (filter === 'light' && !rec.isLight) return false;
+        if (filter === 'large' && !rec.isLarge) return false;
         if (filter === 'mega' && !rec.species.isMega) return false;
         if (filter === 'supreme' && !isSupremePokemon(rec)) return false;
         if (filter === 'champion' && !rec.isChampion) return false;
@@ -2278,6 +2290,188 @@
     };
   }
 
+  const RAID_COIN_REWARD = 10;
+  const RAID_DISCLAIMER_TEXT = 'Your pokemon are battling with all their heart!';
+
+  function classifyRaidMatchupPure(playerTypes, bossTypes) {
+    const playerEff = computeTypeEffectiveness(playerTypes, bossTypes);
+    const enemyEff = computeTypeEffectiveness(bossTypes, playerTypes);
+    const playerAdvantage = playerEff > 1;
+    const enemyAdvantage = enemyEff > 1;
+    if (playerAdvantage && !enemyAdvantage) return 'strong';
+    if (enemyAdvantage && !playerAdvantage) return 'weak';
+    return 'equal';
+  }
+
+  function computeRaidWinChancePure(teamRecords, bossTypes) {
+    const team = Array.isArray(teamRecords) ? teamRecords : [];
+    const enemyTypes = Array.isArray(bossTypes) && bossTypes.length > 0 ? bossTypes : ['normal'];
+    const individualChances = team.map((rec) => {
+      const pTypes =
+        (rec && rec.species && Array.isArray(rec.species.types) && rec.species.types) ||
+        (rec && Array.isArray(rec.types) && rec.types) ||
+        ['normal'];
+      const out = resolveRocketBattleOutcome(pTypes, enemyTypes, () => 0.5, {
+        isDark: Boolean(rec && rec.isDark),
+        isLight: Boolean(rec && rec.isLight),
+        isLarge: Boolean(rec && rec.isLarge),
+        stars: rec ? rec.stars : 0,
+        level: rec ? normalizePokemonLevel(rec.level) : 1,
+        isMega: Boolean(rec && rec.species && rec.species.isMega),
+      });
+      return out.winChance;
+    });
+    const individualPcts = individualChances.map((c) => Math.round(c * 1000) / 10);
+    const sumPct = Math.round(individualPcts.reduce((acc, v) => acc + v, 0) * 10) / 10;
+    const maxPct = Math.max(100, team.length * 100);
+    const winChance = Math.max(0, Math.min(1, Math.round((sumPct / maxPct) * 1000) / 1000));
+    return { winChance, sumPct, maxPct, individualChances, individualPcts };
+  }
+
+  function determineRaidBattleDurationPure(teamRecords, bossTypes) {
+    const team = Array.isArray(teamRecords) ? teamRecords : [];
+    const enemyTypes = Array.isArray(bossTypes) && bossTypes.length > 0 ? bossTypes : ['normal'];
+    const allEffective =
+      team.length > 0 &&
+      team.every((rec) => {
+        const pTypes =
+          (rec && rec.species && Array.isArray(rec.species.types) && rec.species.types) ||
+          (rec && Array.isArray(rec.types) && rec.types) ||
+          ['normal'];
+        return computeTypeEffectiveness(pTypes, enemyTypes) > 1;
+      });
+    return {
+      allEffective,
+      durationSec: allEffective ? BATTLE_DURATION_SEC : BATTLE_DURATION_SEC * 2,
+      disclaimer: allEffective ? RAID_DISCLAIMER_TEXT : '',
+    };
+  }
+
+  function resolveRaidBattleOutcomePure(teamRecords, bossTypes, rng) {
+    const fn = rng || Math.random;
+    const team = Array.isArray(teamRecords) ? teamRecords : [];
+    const enemyTypes = Array.isArray(bossTypes) && bossTypes.length > 0 ? bossTypes : ['normal'];
+    const odds = computeRaidWinChancePure(team, enemyTypes);
+    const durationInfo = determineRaidBattleDurationPure(team, enemyTypes);
+    const matchups = [];
+    const bossSuperEffectiveFlags = [];
+    for (const rec of team) {
+      const pTypes =
+        (rec && rec.species && Array.isArray(rec.species.types) && rec.species.types) ||
+        (rec && Array.isArray(rec.types) && rec.types) ||
+        ['normal'];
+      matchups.push(classifyRaidMatchupPure(pTypes, enemyTypes));
+      bossSuperEffectiveFlags.push(computeTypeEffectiveness(enemyTypes, pTypes) > 1);
+    }
+
+    const playerWon = odds.winChance >= 1 ? true : odds.winChance <= 0 ? false : fn() < odds.winChance;
+    let standingFlags;
+    if (!playerWon) {
+      standingFlags = team.map(() => false);
+    } else {
+      standingFlags = matchups.map((m) => {
+        if (m === 'weak') return true;
+        if (m === 'strong') return fn() < 0.9;
+        return fn() < 0.5;
+      });
+      if (standingFlags.length > 0 && standingFlags.every((s) => !s)) {
+        let bestIdx = 0;
+        let bestScore = -1;
+        for (let i = 0; i < team.length; i++) {
+          const score = (odds.individualChances[i] || 0) + (matchups[i] === 'strong' ? 1 : 0);
+          if (score > bestScore) {
+            bestScore = score;
+            bestIdx = i;
+          }
+        }
+        standingFlags[bestIdx] = true;
+      }
+    }
+
+    // Stagger mid-battle faints randomly; super-effective boss faints are 80% weighted into the first half
+    const faintFractions = standingFlags.map((staysStanding, i) => {
+      if (staysStanding) return null;
+      const bossIsSuperEffective = Boolean(bossSuperEffectiveFlags[i]);
+      let rawFrac;
+      if (bossIsSuperEffective) {
+        const inFirstHalf = fn() < 0.8;
+        rawFrac = inFirstHalf ? 0.14 + fn() * 0.34 : 0.50 + fn() * 0.32;
+      } else {
+        rawFrac = 0.14 + fn() * 0.68;
+      }
+      return Math.round(rawFrac * 1000) / 1000;
+    });
+
+    const allFainted = standingFlags.length > 0 && standingFlags.every((s) => !s);
+    const faintNums = faintFractions.filter((v) => typeof v === 'number');
+    const earlyEndFrac =
+      allFainted && faintNums.length > 0
+        ? Math.min(0.95, Math.round((Math.max(...faintNums) + 0.08) * 1000) / 1000)
+        : null;
+
+    return {
+      playerWon,
+      winChance: odds.winChance,
+      sumPct: odds.sumPct,
+      maxPct: odds.maxPct,
+      individualChances: odds.individualChances,
+      individualPcts: odds.individualPcts,
+      matchups,
+      bossSuperEffectiveFlags,
+      standingFlags,
+      faintFractions,
+      earlyEndFrac,
+      allEffective: durationInfo.allEffective,
+      durationSec: durationInfo.durationSec,
+      disclaimer: durationInfo.disclaimer,
+    };
+  }
+
+  function applyRaidLevelUpsPure(collection, teamUids) {
+    const list = Array.isArray(collection) ? collection : [];
+    const uidSet = new Set(Array.isArray(teamUids) ? teamUids.filter(Boolean) : []);
+    const leveledUp = [];
+    const nextCollection = list.map((rec) => {
+      if (!rec || !uidSet.has(rec.uid)) return rec;
+      const prevLevel = normalizePokemonLevel(rec.level);
+      if (prevLevel >= MAX_POKEMON_LEVEL) return rec;
+      const nextLevel = Math.min(MAX_POKEMON_LEVEL, prevLevel + 1);
+      leveledUp.push({
+        uid: rec.uid,
+        name: rec.species ? rec.species.name : 'Pokémon',
+        prevLevel,
+        nextLevel,
+      });
+      return Object.assign({}, rec, { level: nextLevel });
+    });
+    return { collection: nextCollection, leveledUp };
+  }
+
+  function rollRaidRewardEncounterPure(bossSpecies, rngOrOpts, maybeOpts) {
+    let fn = Math.random;
+    let opts = {};
+    if (typeof rngOrOpts === 'function') {
+      fn = rngOrOpts;
+      opts = maybeOpts || {};
+    } else if (rngOrOpts && typeof rngOrOpts === 'object') {
+      opts = rngOrOpts;
+    }
+    const stars = fn() < 0.25 ? 4 : 3;
+    const isShiny = typeof opts.isShiny === 'boolean' ? opts.isShiny : fn() < 0.05;
+    return {
+      species: bossSpecies,
+      isShiny,
+      isDark: false,
+      isLight: false,
+      isLarge: true,
+      stars,
+      nature: opts.nature || rollNature(fn),
+      maxAttempts: 6,
+      attemptsUsed: 0,
+      isRaidReward: true,
+    };
+  }
+
   const api = {
     NATURES,
     POKEMON_TYPES,
@@ -2296,7 +2490,11 @@
     BERRY_DESPAWN_SEC,
     BALLOON_INTERVAL_SEC,
     BALLOON_CLICK_WINDOW_SEC,
+    RAID_INTERVAL_SEC,
+    RAID_SPAWN_WINDOW_SEC,
     BATTLE_DURATION_SEC,
+    RAID_COIN_REWARD,
+    RAID_DISCLAIMER_TEXT,
     PLAYER_RADIUS,
     BALL_REST_COORDS,
     POKEMON_HIT_COORDS,
@@ -2371,6 +2569,12 @@
     filterAndSortBoxCollectionPure,
     createEliteFourRunStatePure,
     advanceEliteFourStatePure,
+    classifyRaidMatchupPure,
+    computeRaidWinChancePure,
+    determineRaidBattleDurationPure,
+    resolveRaidBattleOutcomePure,
+    applyRaidLevelUpsPure,
+    rollRaidRewardEncounterPure,
   };
 
   root.ParkRules = api;

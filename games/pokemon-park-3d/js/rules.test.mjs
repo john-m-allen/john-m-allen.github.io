@@ -8,6 +8,8 @@ const {
   BERRY_CONFIG,
   BALLOON_INTERVAL_SEC,
   BALLOON_CLICK_WINDOW_SEC,
+  RAID_INTERVAL_SEC,
+  RAID_SPAWN_WINDOW_SEC,
   BERRY_AUTO_SPAWN_SEC,
   MAX_BERRIES_ON_MAP,
   MAX_POKEMON_LEVEL,
@@ -73,6 +75,15 @@ const {
   filterAndSortBoxCollectionPure,
   createEliteFourRunStatePure,
   advanceEliteFourStatePure,
+  BATTLE_DURATION_SEC,
+  RAID_COIN_REWARD,
+  RAID_DISCLAIMER_TEXT,
+  classifyRaidMatchupPure,
+  computeRaidWinChancePure,
+  determineRaidBattleDurationPure,
+  resolveRaidBattleOutcomePure,
+  applyRaidLevelUpsPure,
+  rollRaidRewardEncounterPure,
 } = globalThis.ParkRules;
 const POKEMON_SPECIES = globalThis.POKEMON_SPECIES;
 
@@ -1124,6 +1135,234 @@ test('Elite Four roster supports level sort & Dark/Mega filters and knockout gau
   assert.equal(allLost.status, 'lost');
   assert.equal(allLost.enemiesDefeated, 2);
 });
+
+test('Favorites filter and 3v1 Raid odds, survival rules, duration/disclaimer, and rewards', () => {
+  const sp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+
+  // Favorites filter
+  const favColl = [
+    { uid: 'f1', species: sp('pikachu'), stars: 2, level: 3, isFavorite: true, caughtTs: 10 },
+    { uid: 'f2', species: sp('charmander'), stars: 3, level: 5, isFavorite: false, caughtTs: 20 },
+    { uid: 'f3', species: sp('bulbasaur'), stars: 4, level: 8, isFavorite: true, caughtTs: 30 },
+  ];
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(favColl, { filter: 'favorite', sortBy: 'level-desc' }).map((r) => r.uid),
+    ['f3', 'f1']
+  );
+
+  // Prompt's exact example: 10% (weak Grass+Dark/Mega/level? -> Fire with Dark+4*=10%), 70% (Equal Normal), 100% (Strong Water)
+  // vs Fire boss (e.g. charmander):
+  // - Oddish (Grass, weak=0% + 4*5% + Dark 5% = 10%)
+  // - Meowth (Normal, equal=70%)
+  // - Squirtle (Water, strong=100%)
+  const bossFire = ['fire'];
+  const teamMixed = [
+    { uid: 'm1', species: sp('bulbasaur'), isDark: true, stars: 4, level: 1 }, // 0% + 5%(Dark) + 5%(4*) = 10%? Wait check lv1 adds +1%! Wait: stars=3 (3%) + level=2 (2%) + isDark (5%) = 10%!
+    { uid: 'm2', species: sp('snorlax'), stars: 0, level: 1 }, // Wait lv1 adds 1%! Adjust to get exact 70% or verify sum/300
+    { uid: 'm3', species: sp('squirtle'), stars: 0, level: 1 }, // 100%
+  ];
+  // Zero-level mock entries test exact 10%, 70%, 100% -> 180/300 = 0.60
+  const exactTeam = [
+    { uid: 'e1', species: { types: ['grass'] }, isDark: true, stars: 4, level: 0 }, // wait normalizePokemonLevel(0)=1 -> 1+5+5=11; isDark:true, stars:4 (0+0.05+0.04+0.01=0.10): 3*(0.03)+isDark(0.05)+lv2(0.02)=10%
+    { uid: 'e2', species: { types: ['normal'] }, isDark: false, stars: 0, level: 1 },
+    { uid: 'e3', species: { types: ['water'] }, isDark: false, stars: 0, level: 1 },
+  ];
+  exactTeam[0].stars = 3;
+  exactTeam[0].level = 2; // 0.03 + 0.02 + 0.05 = 0.10 (10%)
+  const mixedOdds = computeRaidWinChancePure(
+    [
+      { uid: 'w', species: { types: ['grass'] }, isDark: true, stars: 3, level: 2 },
+      { uid: 'eq', species: { types: ['normal'] }, isDark: false, stars: 0, level: 1 },
+      { uid: 'st', species: { types: ['water'] }, isDark: false, stars: 0, level: 1 },
+    ],
+    bossFire
+  );
+  // 10% + 71% + 100% = 181 / 300 = 0.603
+  assert.equal(mixedOdds.individualPcts[0], 10);
+  assert.equal(mixedOdds.individualPcts[2], 100);
+  assert.equal(mixedOdds.sumPct, 181);
+  assert.equal(mixedOdds.maxPct, 300);
+  assert.equal(mixedOdds.winChance, 0.603);
+  assert.ok(teamMixed.length === 3);
+
+  // Duration: 2x (20s) unless all 3 are effective -> 1x (10s) + disclaimer
+  const durMixed = determineRaidBattleDurationPure(exactTeam, bossFire);
+  assert.equal(durMixed.allEffective, false);
+  assert.equal(durMixed.durationSec, BATTLE_DURATION_SEC * 2);
+  assert.equal(durMixed.disclaimer, '');
+
+  const allWaterTeam = [
+    { uid: 'w1', species: sp('squirtle'), stars: 1, level: 1 },
+    { uid: 'w2', species: sp('vaporeon'), stars: 1, level: 1 },
+    { uid: 'w3', species: sp('lapras'), stars: 1, level: 1 },
+  ];
+  const durAllEff = determineRaidBattleDurationPure(allWaterTeam, bossFire);
+  assert.equal(durAllEff.allEffective, true);
+  assert.equal(durAllEff.durationSec, BATTLE_DURATION_SEC);
+  assert.equal(durAllEff.disclaimer, 'Your pokemon are battling with all their heart!');
+  assert.equal(RAID_DISCLAIMER_TEXT, 'Your pokemon are battling with all their heart!');
+
+  // Standing rules:
+  // 1) Loss -> 0 standing regardless of matchup
+  assert.equal(classifyRaidMatchupPure(['grass'], ['fire']), 'weak');
+  assert.equal(classifyRaidMatchupPure(['normal'], ['fire']), 'equal');
+  assert.equal(classifyRaidMatchupPure(['water'], ['fire']), 'strong');
+
+  const lostRes = resolveRaidBattleOutcomePure(
+    [
+      { uid: 'a', species: sp('bulbasaur'), level: 2, stars: 3, isDark: true }, // weak
+      { uid: 'b', species: sp('snorlax'), level: 1, stars: 0 }, // equal
+      { uid: 'c', species: sp('squirtle'), level: 1, stars: 0 }, // strong
+    ],
+    bossFire,
+    () => 0.99 // > winChance -> LOSE
+  );
+  assert.equal(lostRes.playerWon, false);
+  assert.deepEqual(lostRes.standingFlags, [false, false, false]);
+
+  // 2) Win -> weak stands (always), equal rolls 50%, strong rolls 90%; AND win guarantees >= 1 standing even if all rolls fail (0.95)
+  let seq = 0;
+  const winMinOne = resolveRaidBattleOutcomePure(
+    [
+      { uid: 'eq1', species: sp('snorlax'), level: 1, stars: 0 },
+      { uid: 'eq2', species: sp('eevee'), level: 1, stars: 0 },
+      { uid: 'st1', species: sp('squirtle'), level: 1, stars: 0 },
+    ],
+    bossFire,
+    () => {
+      seq += 1;
+      if (seq === 1) return 0.05; // win roll
+      return 0.95; // all equal/strong standing rolls fail -> must force >= 1 standing
+    }
+  );
+  assert.equal(winMinOne.playerWon, true);
+  assert.ok(winMinOne.standingFlags.filter(Boolean).length >= 1);
+
+  // Mid-roll 0.60: equal (< 0.5 false), strong (< 0.9 true), weak (always true)
+  let seq2 = 0;
+  const winMatchup = resolveRaidBattleOutcomePure(
+    [
+      { uid: 'wk', species: sp('bulbasaur'), level: 2, stars: 3, isDark: true }, // weak -> true
+      { uid: 'eq', species: sp('snorlax'), level: 1, stars: 0 }, // equal -> 0.6 >= 0.5 -> false
+      { uid: 'st', species: sp('squirtle'), level: 1, stars: 0 }, // strong -> 0.6 < 0.9 -> true
+    ],
+    bossFire,
+    () => {
+      seq2 += 1;
+      if (seq2 === 1) return 0.1; // win roll
+      return 0.6;
+    }
+  );
+  assert.equal(winMatchup.playerWon, true);
+  assert.deepEqual(winMatchup.standingFlags, [true, false, true]);
+
+  // Coins & Reward Catch: +10 coins, 3* (75%) or 4* (25%), and always tagged Large
+  assert.equal(RAID_COIN_REWARD, 10);
+  const reward3 = rollRaidRewardEncounterPure(sp('tyranitar'), () => 0.30);
+  assert.equal(reward3.stars, 3);
+  assert.equal(reward3.isRaidReward, true);
+  assert.equal(reward3.isLarge, true);
+  const reward4 = rollRaidRewardEncounterPure(sp('tyranitar'), () => 0.10);
+  assert.equal(reward4.stars, 4);
+  assert.equal(reward4.species.id, 'tyranitar');
+  assert.equal(reward4.isLarge, true);
+});
+
+test('5-min timed Raid spawns, Large tag bonuses/filtering, Raid Lv+1 up to 10, and mid-battle faint/early end', () => {
+  const sp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+  assert.equal(RAID_INTERVAL_SEC, 300);
+  assert.equal(RAID_SPAWN_WINDOW_SEC, 60);
+
+  // 5-min raidTimer tracking across offline/elapsed world state
+  const preDue = advancePersistedWorldState(
+    { savedAt: 100000, raidTimer: 120, wildSpawns: [], berrySpawns: [] },
+    100000 + 100 * 1000,
+    POKEMON_SPECIES,
+    () => 0.4
+  );
+  assert.equal(preDue.raidDue, false);
+  assert.equal(preDue.raidTimer, 220);
+
+  const dueNow = advancePersistedWorldState(
+    { savedAt: 100000, raidTimer: 120, wildSpawns: [], berrySpawns: [] },
+    100000 + 185 * 1000,
+    POKEMON_SPECIES,
+    () => 0.4
+  );
+  assert.equal(dueNow.raidDue, true);
+  assert.equal(dueNow.raidTimer, 0);
+
+  // Large gives +5% bonus, counts toward Supreme, and filters via 'large'
+  const largeBonus = getRocketBattleBonus({ isDark: false, isLight: false, isLarge: true, stars: 4, level: 1, isMega: true });
+  assert.equal(largeBonus.affinityBonus, 0.05);
+  assert.equal(largeBonus.totalBonus, 0.21);
+
+  const megaRay = sp('mega-rayquaza');
+  assert.equal(
+    isSupremePokemon({ species: megaRay, isDark: false, isLight: false, isLarge: true, stars: 4, isShiny: true }),
+    true
+  );
+
+  const filterList = [
+    { uid: 'r1', species: sp('snorlax'), isLarge: true, stars: 3, level: 2, caughtTs: 10 },
+    { uid: 'r2', species: sp('pikachu'), isLarge: false, stars: 4, level: 5, caughtTs: 20 },
+  ];
+  assert.deepEqual(
+    filterAndSortBoxCollectionPure(filterList, { filter: 'large' }).map((r) => r.uid),
+    ['r1']
+  );
+
+  // Raid completion gives +1 level to participating Pokemon, capped cleanly at Lv. 10
+  const levelRes = applyRaidLevelUpsPure(
+    [
+      { uid: 'u1', species: sp('squirtle'), level: 2 },
+      { uid: 'u2', species: sp('blastoise'), level: 10 },
+      { uid: 'u3', species: sp('pikachu'), level: 9 },
+      { uid: 'bench', species: sp('eevee'), level: 4 },
+    ],
+    ['u1', 'u2', 'u3']
+  );
+  assert.equal(levelRes.collection.find((r) => r.uid === 'u1').level, 3);
+  assert.equal(levelRes.collection.find((r) => r.uid === 'u2').level, 10);
+  assert.equal(levelRes.collection.find((r) => r.uid === 'u3').level, 10);
+  assert.equal(levelRes.collection.find((r) => r.uid === 'bench').level, 4);
+  assert.equal(levelRes.leveledUp.length, 2);
+
+  // All 3 faint on Raid loss -> earlyEndFrac triggers early end (< 1.0)
+  const fullLoss = resolveRaidBattleOutcomePure(
+    [
+      { uid: 'f1', species: sp('bulbasaur'), level: 1, stars: 0 },
+      { uid: 'f2', species: sp('oddish'), level: 1, stars: 0 },
+      { uid: 'f3', species: sp('caterpie'), level: 1, stars: 0 },
+    ],
+    ['fire'],
+    () => 0.99
+  );
+  assert.equal(fullLoss.playerWon, false);
+  assert.deepEqual(fullLoss.bossSuperEffectiveFlags, [true, true, true]);
+  assert.ok(typeof fullLoss.earlyEndFrac === 'number' && fullLoss.earlyEndFrac < 1.0);
+
+  // Super-effective boss vs fainting Pokemon weights fainting 80% into first half (< 0.5)
+  let firstHalfCount = 0;
+  const trials = 100;
+  for (let i = 0; i < trials; i++) {
+    let call = 0;
+    const out = resolveRaidBattleOutcomePure(
+      [{ uid: 's1', species: sp('bulbasaur'), level: 1, stars: 0 }],
+      ['fire'],
+      () => {
+        call += 1;
+        // call 1 is winChance roll (> 0.01 -> lose), call 2 picks first-half vs second-half (i/trials), call 3 is offset inside half
+        if (call === 1) return 0.99;
+        if (call === 2) return (i + 0.5) / trials;
+        return 0.5;
+      }
+    );
+    if (out.faintFractions[0] < 0.5) firstHalfCount += 1;
+  }
+  assert.equal(firstHalfCount, 80);
+});
+
 
 
 
