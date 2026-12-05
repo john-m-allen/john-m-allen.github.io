@@ -25,6 +25,7 @@
       padding: 0;
       width: 100%;
       height: 100%;
+      height: 100dvh;
       overflow: hidden;
       background: #4FC3F7;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -32,8 +33,10 @@
     }
     #gameCanvas {
       display: block;
-      width: 100vw;
-      height: 100vh;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
     }
     .hud {
       position: fixed;
@@ -207,7 +210,12 @@
     // Register Service Worker for offline play & native Chrome WebAPK install
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker
+          .register('./sw.js', { scope: './', updateViaCache: 'none' })
+          .then((reg) => {
+            reg.update().catch(() => {});
+          })
+          .catch(() => {});
       });
     }
 
@@ -218,7 +226,11 @@
     const closeModalBtn = document.getElementById('closeModalBtn');
 
     function isStandalone() {
-      return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      return (
+        window.matchMedia('(display-mode: fullscreen)').matches ||
+        window.matchMedia('(display-mode: standalone)').matches ||
+        window.navigator.standalone === true
+      );
     }
 
     if (isStandalone()) {

@@ -1431,10 +1431,65 @@ test('Large Pokemon follow at 1.5x overworld scale multiplier with scaled follow
   );
 });
 
+test('All four PWA games enforce fullscreen display mode, valid icons, and offline SW readiness', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const rootDir = path.resolve(import.meta.dirname, '..', '..');
 
+  const pwaGames = [
+    {
+      dir: 'pokemon-park-3d',
+      manifests: ['manifest.webmanifest', 'public/manifest.json', 'public/manifest.webmanifest'],
+      sw: 'sw.js',
+    },
+    {
+      dir: 'pup-ice-cream-party',
+      manifests: ['manifest.json'],
+      sw: 'sw.js',
+    },
+    {
+      dir: 'pokemon-sleep-3d-campsite',
+      manifests: ['manifest.webmanifest'],
+      sw: 'sw.js',
+    },
+    {
+      dir: 'princess-tea-party',
+      manifests: ['manifest.webmanifest'],
+      sw: 'sw.js',
+    },
+  ];
 
+  for (const game of pwaGames) {
+    const gameDir = path.join(rootDir, game.dir);
+    const html = fs.readFileSync(path.join(gameDir, 'index.html'), 'utf8');
+    assert.ok(html.includes('viewport-fit=cover'), `${game.dir} index.html includes viewport-fit=cover`);
+    assert.match(html, /<link\s+rel="manifest"\s+href="\.\/manifest\.(?:webmanifest|json)"/i, `${game.dir} links static manifest`);
+    assert.ok(!/createObjectURL\s*\(\s*manifestBlob/i.test(html), `${game.dir} does not use Blob URL manifest`);
+    assert.ok(!/createObjectURL\s*\(\s*swBlob/i.test(html), `${game.dir} does not use Blob URL SW`);
+    assert.ok(!/<script[^>]+src="https?:\/\//i.test(html), `${game.dir} does not depend on external CDN scripts`);
+    assert.ok(!/<link[^>]+href="https?:\/\/fonts\.googleapis\.com/i.test(html), `${game.dir} does not depend on external Google Fonts CSS`);
+    const appJsPath = path.join(gameDir, 'js', 'app.js');
+    const regSource = html + (fs.existsSync(appJsPath) ? fs.readFileSync(appJsPath, 'utf8') : '');
+    assert.ok(regSource.includes('./sw.js'), `${game.dir} registers ./sw.js`);
+    assert.ok(fs.existsSync(path.join(gameDir, game.sw)), `${game.dir}/${game.sw} exists`);
 
-
-
-
-
+    for (const relManifest of game.manifests) {
+      const manifestPath = path.join(gameDir, relManifest);
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      assert.equal(manifest.display, 'fullscreen', `${game.dir}/${relManifest} uses fullscreen display`);
+      assert.deepEqual(
+        manifest.display_override,
+        ['fullscreen', 'standalone'],
+        `${game.dir}/${relManifest} uses fullscreen display_override`
+      );
+      assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 2, `${game.dir}/${relManifest} has icons`);
+      const manifestDir = path.dirname(manifestPath);
+      for (const icon of manifest.icons) {
+        const iconPath = path.resolve(manifestDir, icon.src);
+        assert.ok(fs.existsSync(iconPath), `Icon exists: ${iconPath}`);
+        const buf = fs.readFileSync(iconPath);
+        assert.ok(buf.length > 1000, `Icon non-empty: ${iconPath}`);
+      }
+    }
+  }
+});

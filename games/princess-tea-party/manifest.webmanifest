@@ -1,0 +1,34 @@
+{
+  "id": "./",
+  "name": "Princess Dress-Up & Tea Party",
+  "short_name": "Princess Party",
+  "description": "Choose a princess, dress up, and enjoy a magical tea party with friends.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "portrait",
+  "background_color": "#ffe5f4",
+  "theme_color": "#ff7eb3",
+  "categories": ["games", "kids", "entertainment"],
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

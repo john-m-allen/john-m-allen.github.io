@@ -8,6 +8,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#ff7eb3" />
   <title>Princess Dress-Up & Tea Party</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
   <style>
     :root {
       --pink-1: #fff0f7;
@@ -38,6 +41,7 @@
       padding: 0;
       width: 100%;
       height: 100%;
+      height: 100dvh;
       overflow: hidden;
       position: fixed;
       inset: 0;
@@ -976,45 +980,18 @@
 
   <script>
     /* ============================================================
-       1. ANDROID PWA MANIFEST & TODDLER TOUCH GUARDRAILS
+       1. ANDROID FULLSCREEN PWA & OFFLINE SERVICE WORKER SETUP
        ============================================================ */
-    (function setupInlinePWA() {
-      const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-        <defs>
-          <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stop-color="#ff85bc"/>
-            <stop offset="100%" stop-color="#9b5de5"/>
-          </linearGradient>
-        </defs>
-        <rect width="512" height="512" rx="115" fill="url(#bg)"/>
-        <path d="M110,350 L140,180 L215,255 L256,145 L297,255 L372,180 L402,350 Z" fill="#ffd166" stroke="#fff" stroke-width="14" stroke-linejoin="round"/>
-        <rect x="110" y="345" width="292" height="42" rx="18" fill="#ffb703" stroke="#fff" stroke-width="12"/>
-        <circle cx="256" cy="275" r="22" fill="#ff4d94" stroke="#fff" stroke-width="8"/>
-        <circle cx="178" cy="295" r="15" fill="#4cc9f0" stroke="#fff" stroke-width="6"/>
-        <circle cx="334" cy="295" r="15" fill="#4cc9f0" stroke="#fff" stroke-width="6"/>
-      </svg>`;
-      const iconUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(iconSvg);
-      const manifest = {
-        name: "Princess Dress-Up & Tea Party",
-        short_name: "Princess Party",
-        start_url: ".",
-        display: "standalone",
-        orientation: "portrait",
-        background_color: "#ffe5f4",
-        theme_color: "#ff7eb3",
-        icons: [
-          { src: iconUrl, sizes: "192x192", type: "image/svg+xml", purpose: "any maskable" },
-          { src: iconUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }
-        ]
-      };
-      try {
-        const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
-        const link = document.createElement("link");
-        link.rel = "manifest";
-        link.href = URL.createObjectURL(blob);
-        document.head.appendChild(link);
-      } catch (e) {}
-    })();
+    if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker
+          .register("./sw.js", { scope: "./", updateViaCache: "none" })
+          .then((reg) => {
+            reg.update().catch(() => {});
+          })
+          .catch(() => {});
+      });
+    }
 
     // Disable pinch zoom, multi-touch, double-tap zoom, and pull-to-refresh
     document.addEventListener("touchstart", (e) => {

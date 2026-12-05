@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const nginxPort = Number(process.env.NGINX_PORT) || 8080;
+const nginxPort = process.env.NGINX_PORT ? Number(process.env.NGINX_PORT) : null;
 const envPort = Number(process.env.PORT);
 const PORT =
   envPort && envPort !== nginxPort ? envPort : Number(process.env.DEFAULT_APP_PORT) || 3000;
@@ -66,13 +66,19 @@ const MIME_TYPES = {
 };
 
 function attachLifecycle(server) {
+  let shuttingDown = false;
   const shutdown = () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     try {
+      if (typeof server.closeIdleConnections === 'function') {
+        server.closeIdleConnections();
+      }
       if (typeof server.closeAllConnections === 'function') {
         server.closeAllConnections();
       }
       server.close(() => process.exit(0));
-      setTimeout(() => process.exit(0), 500).unref();
+      setTimeout(() => process.exit(0), 250).unref();
     } catch {
       process.exit(0);
     }
@@ -83,6 +89,9 @@ function attachLifecycle(server) {
 }
 
 function listenWithRetry(server, port, host, label, attempt = 0) {
+  if (attempt === 0) {
+    attachLifecycle(server);
+  }
   return new Promise((resolve, reject) => {
     const onError = (err) => {
       server.removeListener('listening', onListening);
@@ -96,7 +105,6 @@ function listenWithRetry(server, port, host, label, attempt = 0) {
     };
     const onListening = () => {
       server.removeListener('error', onError);
-      attachLifecycle(server);
       console.log(`${label} listening at http://${host}:${port}`);
       resolve(server);
     };

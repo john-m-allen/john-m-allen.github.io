@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Pokémon Sleep 3D — Cozy Campsite & Cooking</title>
   <meta name="theme-color" content="#38bdf8" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -11,11 +11,12 @@
   <meta name="apple-mobile-web-app-title" content="PokeSleep 3D" />
   <meta name="application-name" content="PokeSleep 3D" />
   <meta name="description" content="Cozy 3D Pokémon Sleep campsite & cooking game." />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <script src="./vendor/tailwindcss.js"></script>
+  <script src="./vendor/three.min.js"></script>
+  <link rel="stylesheet" href="./vendor/fonts.css" />
 
   <style>
     /* ==========================================================================
@@ -36,6 +37,7 @@
       margin: 0;
       padding: 0;
       width: 100%;
+      height: 100%;
       height: 100dvh;
       overflow: hidden;
       touch-action: manipulation;
@@ -449,13 +451,17 @@
       'use strict';
 
       /* ======================================================================
-         0. ANDROID PWA MANIFEST, ADAPTIVE PNG ICONS & SERVICE WORKER SETUP
+         0. ANDROID FULLSCREEN PWA & OFFLINE SERVICE WORKER SETUP
          ====================================================================== */
       let deferredInstallPrompt = null;
 
       function isRunningStandalonePwa() {
-        return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-          window.navigator.standalone === true;
+        return (
+          (window.matchMedia &&
+            (window.matchMedia('(display-mode: fullscreen)').matches ||
+              window.matchMedia('(display-mode: standalone)').matches)) ||
+          window.navigator.standalone === true
+        );
       }
 
       function updateAndroidThemeColor(isNight) {
@@ -465,206 +471,21 @@
         }
       }
 
-      function renderAppIconBlob(size) {
-        return new Promise((resolve) => {
-          const c = document.createElement('canvas');
-          c.width = size;
-          c.height = size;
-          const ctx = c.getContext('2d');
-          const s = size / 512;
-
-          // Full-bleed sky & meadow background (ideal for Android maskable adaptive icons)
-          const skyGrad = ctx.createLinearGradient(0, 0, 0, size);
-          skyGrad.addColorStop(0, '#38bdf8');
-          skyGrad.addColorStop(0.68, '#bae6fd');
-          skyGrad.addColorStop(0.69, '#4ade80');
-          skyGrad.addColorStop(1, '#16a34a');
-          ctx.fillStyle = skyGrad;
-          ctx.fillRect(0, 0, size, size);
-
-          // Decorative twinkling stars in the upper sky
-          ctx.fillStyle = '#fef08a';
-          [[105, 95, 12], [405, 88, 14], [140, 165, 8], [380, 160, 9]].forEach(([sx, sy, sr]) => {
-            ctx.beginPath();
-            ctx.arc(sx * s, sy * s, sr * s, 0, Math.PI * 2);
-            ctx.fill();
-          });
-
-          // Snorlax pointed ears (kept inside Android maskable safe zone)
-          ctx.fillStyle = '#165b75';
-          ctx.strokeStyle = '#0b3546';
-          ctx.lineWidth = 10 * s;
-          ctx.beginPath();
-          ctx.moveTo(148 * s, 210 * s);
-          ctx.lineTo(156 * s, 118 * s);
-          ctx.lineTo(222 * s, 175 * s);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.moveTo(364 * s, 210 * s);
-          ctx.lineTo(356 * s, 118 * s);
-          ctx.lineTo(290 * s, 175 * s);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-
-          // Snorlax round head
-          ctx.beginPath();
-          ctx.arc(256 * s, 268 * s, 134 * s, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-
-          // Peachy-cream face mask with signature widow's peak
-          ctx.fillStyle = '#f5dec3';
-          ctx.beginPath();
-          ctx.moveTo(256 * s, 198 * s);
-          ctx.bezierCurveTo(212 * s, 165 * s, 152 * s, 196 * s, 152 * s, 266 * s);
-          ctx.bezierCurveTo(152 * s, 336 * s, 200 * s, 376 * s, 256 * s, 376 * s);
-          ctx.bezierCurveTo(312 * s, 376 * s, 360 * s, 336 * s, 360 * s, 266 * s);
-          ctx.bezierCurveTo(360 * s, 196 * s, 300 * s, 165 * s, 256 * s, 198 * s);
-          ctx.closePath();
-          ctx.fill();
-
-          // Sleeping eyes & peaceful smile
-          ctx.strokeStyle = '#1e293b';
-          ctx.lineWidth = 11 * s;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(186 * s, 256 * s);
-          ctx.lineTo(228 * s, 262 * s);
-          ctx.moveTo(326 * s, 256 * s);
-          ctx.lineTo(284 * s, 262 * s);
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(256 * s, 294 * s, 34 * s, 0.14 * Math.PI, 0.86 * Math.PI);
-          ctx.stroke();
-
-          // Cute mini Pokéball badge in lower-right safe corner
-          const bx = 352 * s;
-          const by = 368 * s;
-          const br = 44 * s;
-          ctx.beginPath();
-          ctx.arc(bx, by, br, Math.PI, 0);
-          ctx.fillStyle = '#ef4444';
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(bx, by, br, 0, Math.PI);
-          ctx.fillStyle = '#ffffff';
-          ctx.fill();
-          ctx.lineWidth = 7 * s;
-          ctx.strokeStyle = '#1e293b';
-          ctx.beginPath();
-          ctx.arc(bx, by, br, 0, Math.PI * 2);
-          ctx.moveTo(bx - br, by);
-          ctx.lineTo(bx + br, by);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(bx, by, 13 * s, 0, Math.PI * 2);
-          ctx.fillStyle = '#ffffff';
-          ctx.fill();
-          ctx.stroke();
-
-          c.toBlob((blob) => resolve(blob), 'image/png');
-        });
-      }
-
-      async function initAndroidPwaSupport() {
-        try {
-          const [blob192, blob512] = await Promise.all([
-            renderAppIconBlob(192),
-            renderAppIconBlob(512)
-          ]);
-
-          if (blob192 && blob512) {
-            const url192 = URL.createObjectURL(blob192);
-            const url512 = URL.createObjectURL(blob512);
-
-            const favicon = document.createElement('link');
-            favicon.rel = 'icon';
-            favicon.type = 'image/png';
-            favicon.href = url192;
-            document.head.appendChild(favicon);
-
-            const appleIcon = document.createElement('link');
-            appleIcon.rel = 'apple-touch-icon';
-            appleIcon.href = url192;
-            document.head.appendChild(appleIcon);
-
-            const startUrl = window.location.protocol.startsWith('http')
-              ? window.location.href
-              : './';
-            const scopeUrl = window.location.protocol.startsWith('http')
-              ? new URL('./', window.location.href).href
-              : './';
-
-            const manifestData = {
-              name: 'Pokémon Sleep 3D — Cozy Campsite',
-              short_name: 'PokeSleep 3D',
-              description: 'Cozy 3D Pokémon Sleep campsite & cooking game.',
-              start_url: startUrl,
-              scope: scopeUrl,
-              display: 'standalone',
-              orientation: 'any',
-              background_color: '#7dd3fc',
-              theme_color: '#38bdf8',
-              categories: ['games', 'kids', 'entertainment'],
-              icons: [
-                { src: url192, sizes: '192x192', type: 'image/png', purpose: 'any' },
-                { src: url192, sizes: '192x192', type: 'image/png', purpose: 'maskable' },
-                { src: url512, sizes: '512x512', type: 'image/png', purpose: 'any' },
-                { src: url512, sizes: '512x512', type: 'image/png', purpose: 'maskable' }
-              ]
-            };
-
-            const manifestBlob = new Blob([JSON.stringify(manifestData)], {
-              type: 'application/manifest+json'
-            });
-            const manifestUrl = URL.createObjectURL(manifestBlob);
-
-            const manifestLink = document.createElement('link');
-            manifestLink.rel = 'manifest';
-            manifestLink.href = manifestUrl;
-            document.head.appendChild(manifestLink);
+      function initAndroidPwaSupport() {
+        if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
+          const registerSw = () => {
+            navigator.serviceWorker
+              .register('./sw.js', { scope: './', updateViaCache: 'none' })
+              .then((reg) => {
+                reg.update().catch(() => {});
+              })
+              .catch(() => {});
+          };
+          if (document.readyState === 'complete') {
+            registerSw();
+          } else {
+            window.addEventListener('load', registerSw);
           }
-
-          // Register lightweight offline Service Worker when served over HTTP/HTTPS
-          if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-            const swCode = `
-              const CACHE_NAME = 'pokesleep-3d-pwa-v1';
-              self.addEventListener('install', (event) => {
-                self.skipWaiting();
-              });
-              self.addEventListener('activate', (event) => {
-                event.waitUntil(self.clients.claim());
-              });
-              self.addEventListener('fetch', (event) => {
-                if (event.request.method !== 'GET') return;
-                event.respondWith(
-                  caches.open(CACHE_NAME).then(async (cache) => {
-                    const cached = await cache.match(event.request);
-                    if (cached) return cached;
-                    try {
-                      const fresh = await fetch(event.request);
-                      if (fresh && (fresh.status === 200 || fresh.type === 'opaque')) {
-                        cache.put(event.request, fresh.clone()).catch(() => {});
-                      }
-                      return fresh;
-                    } catch (err) {
-                      return cached || Response.error();
-                    }
-                  })
-                );
-              });
-            `;
-            const swBlob = new Blob([swCode], { type: 'application/javascript' });
-            const swUrl = URL.createObjectURL(swBlob);
-            navigator.serviceWorker.register(swUrl).catch(() => {});
-          }
-        } catch (err) {
-          // Graceful fallback in sandboxed iframe previews
         }
       }
 
@@ -672,7 +493,7 @@
         e.preventDefault();
         deferredInstallPrompt = e;
         const installBtn = document.getElementById('btn-install-pwa');
-        if (installBtn) {
+        if (installBtn && !isRunningStandalonePwa()) {
           installBtn.classList.remove('hidden');
           installBtn.classList.add('ring-2', 'ring-sky-400');
         }

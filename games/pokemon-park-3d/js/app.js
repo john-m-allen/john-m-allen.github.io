@@ -2715,10 +2715,14 @@
     const standaloneMedia = window.matchMedia
       ? window.matchMedia('(display-mode: standalone)')
       : null;
+    const fullscreenMedia = window.matchMedia
+      ? window.matchMedia('(display-mode: fullscreen)')
+      : null;
 
     function isAppStandalone() {
       return (
         Boolean(standaloneMedia && standaloneMedia.matches) ||
+        Boolean(fullscreenMedia && fullscreenMedia.matches) ||
         window.navigator.standalone === true
       );
     }
@@ -2765,6 +2769,9 @@
     window.addEventListener('offline', syncOfflineUi);
     if (standaloneMedia && typeof standaloneMedia.addEventListener === 'function') {
       standaloneMedia.addEventListener('change', syncPwaInstallUi);
+    }
+    if (fullscreenMedia && typeof fullscreenMedia.addEventListener === 'function') {
+      fullscreenMedia.addEventListener('change', syncPwaInstallUi);
     }
 
     if (el.btnInstallApp) {
