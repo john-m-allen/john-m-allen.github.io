@@ -1,4 +1,4 @@
-const CACHE_NAME = 'princess-party-v1';
+const CACHE_NAME = 'princess-party-v2';
 const APP_SCOPE = self.registration.scope;
 const PRECACHE_ASSETS = [
   './',

@@ -164,6 +164,23 @@
     return { visible: false, label: '' };
   }
 
+  function shouldRequestAndroidImmersiveFullscreenPure(opts) {
+    const {
+      isAndroid,
+      isPwaSession,
+      isFullscreenActive,
+      hasFullscreenApi,
+      userActivationActive,
+    } = opts || {};
+    return Boolean(
+      isAndroid &&
+      isPwaSession &&
+      !isFullscreenActive &&
+      hasFullscreenApi &&
+      userActivationActive !== false
+    );
+  }
+
   function createInitialBerryState() {
     return {
       counts: { oran: 0, razz: 0, pinap: 0, golden: 0 },
@@ -2568,6 +2585,7 @@
     resolveRocketBattleOutcome,
     advancePersistedWorldState,
     resolvePwaInstallUiState,
+    shouldRequestAndroidImmersiveFullscreenPure,
     lerpAngle,
     isPointOpenInPark,
     computeSwipeThrowParamsPure,

@@ -120,6 +120,7 @@
     recommendRocketCounterPure,
     resolveActiveBallSelection,
     resolvePwaInstallUiState,
+    shouldRequestAndroidImmersiveFullscreenPure,
     resolveRaidBattleOutcomePure,
     resolveRocketBattleOutcome,
     rollEliteFourRewardEncounterPure,
@@ -2794,6 +2795,99 @@
         }
       });
     }
+
+    function isAndroidDevice() {
+      const ua = (window.navigator && window.navigator.userAgent || '').toLowerCase();
+      return /android/.test(ua);
+    }
+
+    function isPwaLaunchContext() {
+      return (
+        isAppStandalone() ||
+        Boolean(window.matchMedia && window.matchMedia('(display-mode: minimal-ui)').matches) ||
+        (typeof document.referrer === 'string' && document.referrer.startsWith('android-app://'))
+      );
+    }
+
+    let lastFullscreenAttemptMs = 0;
+    function tryEnterAndroidImmersiveFullscreen() {
+      const target = document.documentElement;
+      if (!target) return;
+      const isFullscreenActive = Boolean(
+        document.fullscreenElement || document.webkitFullscreenElement
+      );
+      const hasFullscreenApi =
+        typeof target.requestFullscreen === 'function' ||
+        typeof target.webkitRequestFullscreen === 'function';
+      const userActivationActive =
+        window.navigator && window.navigator.userActivation
+          ? window.navigator.userActivation.isActive
+          : true;
+
+      const allowed = typeof shouldRequestAndroidImmersiveFullscreenPure === 'function'
+        ? shouldRequestAndroidImmersiveFullscreenPure({
+            isAndroid: isAndroidDevice(),
+            isPwaSession: isPwaLaunchContext(),
+            isFullscreenActive,
+            hasFullscreenApi,
+            userActivationActive,
+          })
+        : isAndroidDevice() && isPwaLaunchContext() && !isFullscreenActive && hasFullscreenApi && userActivationActive;
+
+      if (!allowed) return;
+      const now = Date.now();
+      if (now - lastFullscreenAttemptMs < 500) return;
+      lastFullscreenAttemptMs = now;
+
+      if (typeof target.requestFullscreen === 'function') {
+        try {
+          const p = target.requestFullscreen({ navigationUI: 'hide' });
+          if (p && typeof p.catch === 'function') {
+            p.catch(() => {
+              try {
+                const p2 = target.requestFullscreen();
+                if (p2 && typeof p2.catch === 'function') {
+                  p2.catch(() => {
+                    lastFullscreenAttemptMs = 0;
+                  });
+                }
+              } catch {
+                lastFullscreenAttemptMs = 0;
+              }
+            });
+          }
+        } catch {
+          try {
+            const p2 = target.requestFullscreen();
+            if (p2 && typeof p2.catch === 'function') {
+              p2.catch(() => {
+                lastFullscreenAttemptMs = 0;
+              });
+            }
+          } catch {
+            lastFullscreenAttemptMs = 0;
+          }
+        }
+      } else if (typeof target.webkitRequestFullscreen === 'function') {
+        try {
+          target.webkitRequestFullscreen();
+        } catch {}
+      }
+    }
+
+    function handleFullscreenChange() {
+      window.dispatchEvent(new Event('resize'));
+      setTimeout(() => {
+        window.dispatchEvent(new Event('resize'));
+      }, 120);
+      syncPwaInstallUi();
+    }
+
+    document.addEventListener('pointerup', tryEnterAndroidImmersiveFullscreen, { capture: true, passive: true });
+    document.addEventListener('touchend', tryEnterAndroidImmersiveFullscreen, { capture: true, passive: true });
+    document.addEventListener('click', tryEnterAndroidImmersiveFullscreen, { capture: true, passive: true });
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

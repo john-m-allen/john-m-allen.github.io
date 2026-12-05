@@ -33,6 +33,7 @@ const {
   rollRandomBerryKey,
   resolveActiveBallSelection,
   resolvePwaInstallUiState,
+  shouldRequestAndroidImmersiveFullscreenPure,
   resolveRocketBattleOutcome,
   advancePersistedWorldState,
   rollStarRating,
@@ -1471,6 +1472,8 @@ test('All four PWA games enforce fullscreen display mode, valid icons, and offli
     const appJsPath = path.join(gameDir, 'js', 'app.js');
     const regSource = html + (fs.existsSync(appJsPath) ? fs.readFileSync(appJsPath, 'utf8') : '');
     assert.ok(regSource.includes('./sw.js'), `${game.dir} registers ./sw.js`);
+    assert.ok(regSource.includes('requestFullscreen'), `${game.dir} requests immersive fullscreen on Android PWA interaction`);
+    assert.match(regSource, /navigationUI\s*:\s*['"]hide['"]/, `${game.dir} hides Android navigation bar via navigationUI: hide`);
     assert.ok(fs.existsSync(path.join(gameDir, game.sw)), `${game.dir}/${game.sw} exists`);
 
     for (const relManifest of game.manifests) {
@@ -1493,3 +1496,57 @@ test('All four PWA games enforce fullscreen display mode, valid icons, and offli
     }
   }
 });
+
+test('shouldRequestAndroidImmersiveFullscreenPure triggers only for Android PWA gestures when not fullscreen', () => {
+  assert.equal(
+    shouldRequestAndroidImmersiveFullscreenPure({
+      isAndroid: true,
+      isPwaSession: true,
+      isFullscreenActive: false,
+      hasFullscreenApi: true,
+      userActivationActive: true,
+    }),
+    true
+  );
+  assert.equal(
+    shouldRequestAndroidImmersiveFullscreenPure({
+      isAndroid: false,
+      isPwaSession: true,
+      isFullscreenActive: false,
+      hasFullscreenApi: true,
+      userActivationActive: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldRequestAndroidImmersiveFullscreenPure({
+      isAndroid: true,
+      isPwaSession: false,
+      isFullscreenActive: false,
+      hasFullscreenApi: true,
+      userActivationActive: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldRequestAndroidImmersiveFullscreenPure({
+      isAndroid: true,
+      isPwaSession: true,
+      isFullscreenActive: true,
+      hasFullscreenApi: true,
+      userActivationActive: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldRequestAndroidImmersiveFullscreenPure({
+      isAndroid: true,
+      isPwaSession: true,
+      isFullscreenActive: false,
+      hasFullscreenApi: true,
+      userActivationActive: false,
+    }),
+    false
+  );
+});
+

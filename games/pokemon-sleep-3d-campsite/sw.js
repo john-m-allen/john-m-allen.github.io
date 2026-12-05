@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pokesleep-v1';
+const CACHE_NAME = 'pokesleep-v2';
 const APP_SCOPE = self.registration.scope;
 const PRECACHE_ASSETS = [
   './',

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pup-party-v2';
+const CACHE_NAME = 'pup-party-v3';
 const APP_SCOPE = self.registration.scope;
 const ASSETS = [
   './',

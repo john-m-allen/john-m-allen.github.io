@@ -982,8 +982,74 @@
     /* ============================================================
        1. ANDROID FULLSCREEN PWA & OFFLINE SERVICE WORKER SETUP
        ============================================================ */
+    (function setupAndroidImmersiveFullscreen() {
+      function isPwaSession() {
+        return (
+          (window.matchMedia &&
+            (window.matchMedia('(display-mode: fullscreen)').matches ||
+              window.matchMedia('(display-mode: standalone)').matches ||
+              window.matchMedia('(display-mode: minimal-ui)').matches)) ||
+          window.navigator.standalone === true ||
+          (typeof document.referrer === 'string' && document.referrer.startsWith('android-app://'))
+        );
+      }
+      let lastAttemptMs = 0;
+      function tryFullscreen() {
+        const isAndroid = /android/i.test((navigator && navigator.userAgent) || '');
+        if (!isAndroid || !isPwaSession()) return;
+        if (document.fullscreenElement || document.webkitFullscreenElement) return;
+        if (navigator.userActivation && !navigator.userActivation.isActive) return;
+        const now = Date.now();
+        if (now - lastAttemptMs < 500) return;
+        lastAttemptMs = now;
+        const target = document.documentElement;
+        if (target && typeof target.requestFullscreen === 'function') {
+          try {
+            const p = target.requestFullscreen({ navigationUI: 'hide' });
+            if (p && typeof p.catch === 'function') {
+              p.catch(() => {
+                try {
+                  const p2 = target.requestFullscreen();
+                  if (p2 && typeof p2.catch === 'function') {
+                    p2.catch(() => {
+                      lastAttemptMs = 0;
+                    });
+                  }
+                } catch {
+                  lastAttemptMs = 0;
+                }
+              });
+            }
+          } catch {
+            lastAttemptMs = 0;
+          }
+        } else if (target && typeof target.webkitRequestFullscreen === 'function') {
+          try {
+            target.webkitRequestFullscreen();
+          } catch {}
+        }
+      }
+      function onFsChange() {
+        window.dispatchEvent(new Event('resize'));
+        setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
+      }
+      document.addEventListener('pointerup', tryFullscreen, { capture: true, passive: true });
+      document.addEventListener('touchend', tryFullscreen, { capture: true, passive: true });
+      document.addEventListener('click', tryFullscreen, { capture: true, passive: true });
+      document.addEventListener('fullscreenchange', onFsChange);
+      document.addEventListener('webkitfullscreenchange', onFsChange);
+    })();
+
     if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
       window.addEventListener("load", () => {
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        let refreshedForSw = false;
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          if (hadController && !refreshedForSw) {
+            refreshedForSw = true;
+            window.location.reload();
+          }
+        });
         navigator.serviceWorker
           .register("./sw.js", { scope: "./", updateViaCache: "none" })
           .then((reg) => {
