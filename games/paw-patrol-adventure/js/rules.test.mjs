@@ -6,13 +6,22 @@ import { fileURLToPath } from 'node:url';
 import './rules.js';
 
 const {
+  MODEL_CACHE_NAME,
+  SAFE_RUNWAY_SECONDS,
+  MAX_PUP_WALK_SPEED,
+  SAFE_RUNWAY_DISTANCE,
+  TARGET_AHEAD_WORLD,
+  CAMERA_ANCHOR_X_FRAC,
   PUPS,
   LEVELS,
   getPupById,
+  getPupModelUrl,
   getLevelById,
+  computeCameraZoomPure,
+  getPlatformSurfaceY,
   createSimulationState,
   stepSimulation,
-  matchGlbPupSubtreeNamePure,
+  resolvePitRespawnPointPure,
   computeGlbNormalizeScalePure,
   resolvePwaInstallUiState,
   shouldRequestAndroidImmersiveFullscreenPure,
@@ -29,53 +38,145 @@ test('all 6 pups have distinct sizes and specialized mechanics', () => {
   const rubble = getPupById('rubble');
   const zuma = getPupById('zuma');
 
-  // Skye is smaller; Rubble is larger
   assert.ok(skye.scale < chase.scale);
   assert.ok(rubble.scale > chase.scale);
 
-  // Chase is fastest; Marshall jumps highest
   assert.ok(chase.walkSpeed > marshall.walkSpeed);
   assert.ok(chase.walkSpeed > rubble.walkSpeed);
   assert.ok(marshall.jumpVel > chase.jumpVel);
   assert.ok(marshall.jumpVel > skye.jumpVel);
 
-  // Skye glides gently (lower gravity); Rubble takes least stumble impact
   assert.ok(skye.gravityScale < chase.gravityScale);
   assert.ok(rubble.hitDuration < chase.hitDuration);
   assert.ok(rubble.hitSlowFactor > chase.hitSlowFactor);
   assert.ok(rubble.knockbackMult < chase.knockbackMult);
 
-  // Zuma splashes cleanly through water hazards
   assert.equal(zuma.waterImmunity, true);
 });
 
-test('all 4 requested themed worlds exist with platforms, hazards, enemies, and finish', () => {
+test('all 4 levels are 10x longer, feature walkable landmarks, and guarantee >= 2s runway before hazards and pits', () => {
   assert.deepEqual(
     LEVELS.map((l) => l.id),
     ['adventure-bay', 'the-city', 'dino-island', 'pirate-ship']
   );
+
+  const maxSpeed = Math.max(...PUPS.map((p) => p.walkSpeed));
+  assert.equal(maxSpeed, MAX_PUP_WALK_SPEED);
+  const minRequiredTwoSecGap = maxSpeed * SAFE_RUNWAY_SECONDS;
+  assert.ok(SAFE_RUNWAY_DISTANCE >= minRequiredTwoSecGap);
+
   LEVELS.forEach((lvl) => {
-    assert.ok(lvl.platforms.length >= 4);
-    assert.ok(lvl.obstacles.length >= 5);
+    assert.ok(lvl.finishX >= 43000, `${lvl.id} is 10x longer (finishX=${lvl.finishX})`);
     assert.ok(lvl.obstacles.some((o) => Boolean(o.attachedTop)), `${lvl.id} includes attached top hazard`);
-    assert.ok(lvl.enemies.length >= 3);
-    assert.ok(lvl.treats.length >= 6);
-    assert.ok(lvl.finishX > 3500);
+    assert.ok(lvl.enemies.length >= 10, `${lvl.id} has enemies along the 10x course`);
+    assert.ok(lvl.treats.length >= 30, `${lvl.id} has treats along the 10x course`);
+    assert.ok(lvl.platforms.some((p) => Boolean(p.contour)), `${lvl.id} incorporates walkable themed terrain`);
+
+    const mainPlats = lvl.platforms.filter((p) => !p.contour && p.topY <= 10).sort((a, b) => a.x - b.x);
+    assert.ok(mainPlats.length >= 10, `${lvl.id} has full multi-segment course`);
+
+    mainPlats.forEach((plat, idx) => {
+      const startRunX = idx === 0 ? 90 : plat.x;
+      const groundHazards = [];
+
+      lvl.obstacles.forEach((obs) => {
+        if (obs.x >= plat.x && obs.x <= plat.x + plat.width && obs.y <= 10) {
+          groundHazards.push({
+            id: obs.id,
+            left: obs.x - obs.width * 0.5,
+            right: obs.x + obs.width * 0.5,
+          });
+        }
+      });
+
+      lvl.enemies.forEach((en) => {
+        if (!en.flying && en.baseX >= plat.x && en.baseX <= plat.x + plat.width) {
+          groundHazards.push({
+            id: en.id,
+            left: en.minX - en.width * 0.45,
+            right: en.maxX + en.width * 0.45,
+          });
+        }
+      });
+
+      groundHazards.sort((a, b) => a.left - b.left);
+      let prevRight = startRunX;
+      groundHazards.forEach((hz) => {
+        const gapBefore = hz.left - prevRight;
+        assert.ok(
+          gapBefore >= minRequiredTwoSecGap,
+          `${lvl.id} ${hz.id} gapBefore=${gapBefore.toFixed(1)} >= ${minRequiredTwoSecGap}`
+        );
+        prevRight = hz.right;
+      });
+
+      if (idx < mainPlats.length - 1) {
+        const pitEdgeX = plat.x + plat.width;
+        const gapBeforePit = pitEdgeX - prevRight;
+        assert.ok(
+          gapBeforePit >= minRequiredTwoSecGap,
+          `${lvl.id} pit ${idx} gapBefore=${gapBeforePit.toFixed(1)} >= ${minRequiredTwoSecGap}`
+        );
+      }
+    });
   });
+});
+
+test('camera zooms in on wider devices to keep uniform horizontal draw distance ahead of the pup', () => {
+  const viewports = [
+    [390, 844],
+    [844, 390],
+    [1024, 768],
+    [1440, 900],
+    [1920, 1080],
+  ];
+  const aheadDistances = viewports.map(([w, h]) => {
+    const z = computeCameraZoomPure(w, h);
+    return (w * (1 - CAMERA_ANCHOR_X_FRAC)) / z;
+  });
+
+  // Wider screens zoom in proportionally more than narrow phones
+  assert.ok(computeCameraZoomPure(1440, 900) > computeCameraZoomPure(390, 844) * 3);
+  aheadDistances.forEach((ahead, i) => {
+    assert.ok(
+      Math.abs(ahead - TARGET_AHEAD_WORLD) < 40,
+      `Viewport ${viewports[i]} ahead=${ahead.toFixed(1)} matches target ${TARGET_AHEAD_WORLD}`
+    );
+  });
+});
+
+test('Dino Island includes a walkable Brontosaurus back that pups smoothly climb up and down', () => {
+  const dino = getLevelById('dino-island');
+  const bronto = dino.platforms.find((p) => p.landmarkKind === 'brontosaurus');
+  assert.ok(bronto, 'Dino Island has a brontosaurus landmark');
+  assert.equal(getPlatformSurfaceY(bronto, bronto.x), 0);
+  assert.ok(getPlatformSurfaceY(bronto, bronto.x + bronto.width * 0.5) >= 120);
+
+  const sim = createSimulationState('chase', 'dino-island');
+  sim.x = bronto.x - 10;
+  sim.y = 0;
+  sim.onGround = true;
+
+  let peakReached = 0;
+  for (let i = 0; i < 120; i += 1) {
+    stepSimulation(sim, 0.03);
+    peakReached = Math.max(peakReached, sim.y);
+    if (sim.x > bronto.x + bronto.width + 20) break;
+  }
+  assert.ok(peakReached >= 115, `Pup walked up the brontosaurus back to y=${peakReached.toFixed(1)}`);
+  assert.equal(sim.y, 0, 'Pup descended cleanly back to ground after brontosaurus head');
 });
 
 test('pup auto-walks continuously and Marshall jumps higher than Chase', () => {
   const chaseSim = createSimulationState('chase', 'adventure-bay');
   const marshallSim = createSimulationState('marshall', 'adventure-bay');
 
-  // Auto-walk advances forward without any jump input
   for (let i = 0; i < 15; i += 1) {
     stepSimulation(chaseSim, 0.03);
     stepSimulation(marshallSim, 0.03);
   }
   assert.ok(chaseSim.x > marshallSim.x, 'Chase auto-walks faster than Marshall');
 
-  // Compare peak jump heights
   stepSimulation(chaseSim, 0.016, { jumpPressed: true });
   stepSimulation(marshallSim, 0.016, { jumpPressed: true });
   let chasePeak = 0;
@@ -89,22 +190,20 @@ test('pup auto-walks continuously and Marshall jumps higher than Chase', () => {
   assert.ok(marshallPeak > chasePeak + 25, 'Marshall jumps noticeably higher than Chase');
 });
 
-test('falling into a pit immediately respawns pup right on safe ground where they fell from', () => {
-  const sim = createSimulationState('skye', 'adventure-bay');
-  // Walk slightly onto safe ground first, then move over the first gap (x ~ 965)
-  for (let i = 0; i < 20; i += 1) {
-    stepSimulation(sim, 0.03);
-  }
-  const recordedSafeX = sim.safeX;
-  assert.ok(recordedSafeX > 90);
+test('missing a pit jump respawns a full 2-second runway back from the pit edge even for Chase', () => {
+  const chase = getPupById('chase');
+  const level = getLevelById('adventure-bay');
+  const firstPlat = level.platforms.find((p) => p.topY <= 10);
+  const firstPitEdge = firstPlat.x + firstPlat.width;
 
-  // Move right into pit past first platform (end = 900)
-  sim.x = 950;
-  sim.y = -20;
+  const sim = createSimulationState('chase', 'adventure-bay');
+  sim.x = firstPitEdge + 45;
+  sim.y = -205;
+  sim.vy = -420;
   sim.onGround = false;
 
   let respawnEvent = null;
-  for (let i = 0; i < 40; i += 1) {
+  for (let i = 0; i < 10; i += 1) {
     const res = stepSimulation(sim, 0.03);
     const ev = res.events.find((e) => e.type === 'respawn');
     if (ev) {
@@ -114,8 +213,19 @@ test('falling into a pit immediately respawns pup right on safe ground where the
   }
   assert.ok(respawnEvent, 'Expected instant respawn event when falling below pit threshold');
   assert.equal(sim.respawnCount, 1);
-  assert.ok(Math.abs(sim.x - recordedSafeX) < 30, 'Respawns near last safe ground before pit');
-  assert.ok(sim.y >= 0, 'Respawns above safe ground surface');
+
+  const runwayBack = firstPitEdge - sim.x;
+  assert.ok(
+    runwayBack >= chase.walkSpeed * SAFE_RUNWAY_SECONDS,
+    `Respawned ${runwayBack.toFixed(1)} units back (>= ${chase.walkSpeed * 2} for 2s runway)`
+  );
+  assert.ok(sim.y >= 0, 'Respawns cleanly on ground platform surface');
+
+  // Also verify later pit fallback point resolution
+  const secondPlat = level.platforms.filter((p) => p.topY <= 10)[1];
+  const secondPitEdge = secondPlat.x + secondPlat.width;
+  const rp2 = resolvePitRespawnPointPure(level, secondPitEdge + 40, secondPlat.x + 100, 0);
+  assert.ok(secondPitEdge - rp2.x >= chase.walkSpeed * SAFE_RUNWAY_SECONDS);
 });
 
 test('Rubble is affected noticeably less by attacks/obstacles than other pups', () => {
@@ -149,21 +259,29 @@ test('reaching finishX triggers Save the Day completion', () => {
   assert.ok(res.events.some((e) => e.type === 'finish'));
 });
 
-test('GLB node name matcher and normalize scale support Paw Patrol character pack', () => {
-  assert.equal(matchGlbPupSubtreeNamePure('PAW_Chase_Mesh'), 'chase');
-  assert.equal(matchGlbPupSubtreeNamePure('skye_armature'), 'skye');
-  assert.equal(matchGlbPupSubtreeNamePure('Marshall_Dog'), 'marshall');
-  assert.equal(matchGlbPupSubtreeNamePure('Rubble01'), 'rubble');
-  assert.equal(matchGlbPupSubtreeNamePure('Rocky_Pack'), 'rocky');
-  assert.equal(matchGlbPupSubtreeNamePure('zuma_water'), 'zuma');
-  assert.equal(matchGlbPupSubtreeNamePure('CameraLight'), null);
+test('all 6 pups reference direct split GLB files present in repo models directory', () => {
+  for (const pup of PUPS) {
+    const modelUrl = getPupModelUrl(pup.id);
+    assert.equal(modelUrl, `./models/${pup.id}.glb`);
+    const absPath = path.join(gameRoot, modelUrl.replace(/^\.\//, ''));
+    assert.ok(fs.existsSync(absPath), `${modelUrl} exists on disk`);
+    const sizeBytes = fs.statSync(absPath).size;
+    assert.ok(sizeBytes > 1024 && sizeBytes < 25 * 1024 * 1024, `${pup.id}.glb is valid & under 25MB`);
+  }
 
   const skyeScale = computeGlbNormalizeScalePure({ x: 1, y: 2, z: 1 }, 0.8);
   const rubbleScale = computeGlbNormalizeScalePure({ x: 1, y: 2, z: 1 }, 1.14);
   assert.ok(skyeScale < rubbleScale);
 });
 
-test('Paw Patrol Adventure PWA manifest, icons, offline SW, and Android fullscreen helpers are valid', () => {
+test('legacy GLB pack/splitter references are removed and PWA offline precaching is configured', () => {
+  assert.equal(fs.existsSync(path.join(gameRoot, 'js/glbSplitter.js')), false);
+
+  const htmlText = fs.readFileSync(path.join(gameRoot, 'index.html'), 'utf8');
+  assert.doesNotMatch(htmlText, /glbSplitter/);
+  assert.doesNotMatch(htmlText, /btn-import-glb/);
+  assert.doesNotMatch(htmlText, /split-modal/);
+
   const manifest = JSON.parse(fs.readFileSync(path.join(gameRoot, 'manifest.webmanifest'), 'utf8'));
   assert.equal(manifest.display, 'fullscreen');
   assert.deepEqual(manifest.display_override, ['fullscreen', 'standalone']);
@@ -175,11 +293,14 @@ test('Paw Patrol Adventure PWA manifest, icons, offline SW, and Android fullscre
     assert.ok(fs.existsSync(path.join(gameRoot, icon.src.replace(/^\.\//, ''))), `${icon.src} exists`);
   }
   assert.ok(fs.existsSync(path.join(gameRoot, 'public/apple-touch-icon.png')));
-  assert.ok(fs.existsSync(path.join(gameRoot, 'models/.gitkeep')));
 
   const swText = fs.readFileSync(path.join(gameRoot, 'sw.js'), 'utf8');
-  assert.match(swText, /Paw%20Patrol%20character%20pack\.glb/);
-  assert.match(swText, /Promise\.allSettled/);
+  assert.doesNotMatch(swText, /Paw%20Patrol%20character%20pack\.glb/);
+  assert.doesNotMatch(swText, /glbSplitter/);
+  assert.ok(swText.includes(MODEL_CACHE_NAME), 'sw.js uses same MODEL_CACHE_NAME as rules.js');
+  for (const pup of PUPS) {
+    assert.ok(swText.includes(`'models/${pup.id}.glb'`), `sw.js precaches models/${pup.id}.glb`);
+  }
 
   assert.equal(resolvePwaInstallUiState({ isStandalone: true, hasDeferredPrompt: false, isIOS: false }).visible, false);
   assert.equal(

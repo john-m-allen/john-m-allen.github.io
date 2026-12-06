@@ -1,8 +1,7 @@
-// Three.js GLB Pack Loader + Procedural 3D Rescue Pup Builder
+// Direct Three.js Pup Model Loader with Offline CacheStorage Persistence + Procedural Fallback
 (function (root) {
   const THREE = root.THREE;
   const GLTFLoader = root.GLTFLoader;
-  const DRACOLoader = root.DRACOLoader;
   const SkeletonUtils = root.SkeletonUtils;
   const Rules = root.PawAdventureRules;
 
@@ -10,96 +9,132 @@
     return;
   }
 
-  let glbLoadPromise = null;
-  let glbPackStatus = 'checking'; // 'checking' | 'loaded' | 'fallback'
-  const glbSubtreesByPup = new Map();
-  let glbAnimations = [];
+  const MODEL_CACHE_NAME = Rules.MODEL_CACHE_NAME || 'paw-adventure-models-v2';
+  const glbModelsByPup = new Map();
+  const inFlightPupLoads = new Map();
+  let allModelsPromise = null;
 
-  function initDracoLoader() {
+  function createLoader() {
     if (!GLTFLoader) return null;
-    const loader = new GLTFLoader();
-    if (DRACOLoader) {
-      try {
-        const draco = new DRACOLoader();
-        draco.setDecoderPath(new URL('./vendor/draco/', root.location.href).href);
-        draco.preload();
-        loader.setDRACOLoader(draco);
-      } catch {}
-    }
-    return loader;
+    return new GLTFLoader();
   }
 
-  function extractCandidateSubtrees(sceneRoot) {
-    const found = new Map();
-    if (!sceneRoot) return found;
-
-    // First scan top-level children and grandchildren so whole pup groups stay intact
-    const queue = [];
-    for (let i = 0; i < sceneRoot.children.length; i += 1) {
-      queue.push(sceneRoot.children[i]);
+  async function openModelCache() {
+    if (typeof root.caches === 'undefined' || !root.caches || typeof root.caches.open !== 'function') {
+      return null;
     }
-    sceneRoot.traverse((node) => {
-      const matchedId = Rules.matchGlbPupSubtreeNamePure(node.name);
-      if (matchedId && !found.has(matchedId)) {
-        // Ensure node actually contains mesh geometry under it
-        let hasMesh = false;
-        node.traverse((c) => {
-          if (c.isMesh) hasMesh = true;
-        });
-        if (hasMesh) {
-          found.set(matchedId, node);
-        }
-      }
+    try {
+      return await root.caches.open(MODEL_CACHE_NAME);
+    } catch {
+      return null;
+    }
+  }
+
+  function parseGlbBuffer(loader, buffer) {
+    return new Promise((resolve, reject) => {
+      loader.parse(buffer, './models/', resolve, reject);
     });
-
-    // If pack has flat unnamed/numeric children, assign sequentially as best effort
-    if (found.size === 0 && queue.length >= 2) {
-      const meshContainers = queue.filter((child) => {
-        let count = 0;
-        child.traverse((c) => {
-          if (c.isMesh) count += 1;
-        });
-        return count > 0;
-      });
-      meshContainers.slice(0, Rules.PUPS.length).forEach((node, idx) => {
-        found.set(Rules.PUPS[idx].id, node);
-      });
-    }
-
-    return found;
   }
 
-  async function ensureGlbPackLoaded() {
-    if (glbLoadPromise) return glbLoadPromise;
-    glbLoadPromise = (async () => {
-      const gltfLoader = initDracoLoader();
-      if (!gltfLoader) {
-        glbPackStatus = 'fallback';
-        return { status: glbPackStatus, count: 0 };
-      }
+  async function loadAndCacheSinglePup(pupId, sharedCache) {
+    const pup = Rules.getPupById(pupId);
+    if (glbModelsByPup.has(pup.id)) {
+      return glbModelsByPup.get(pup.id);
+    }
+    if (inFlightPupLoads.has(pup.id)) {
+      return inFlightPupLoads.get(pup.id);
+    }
+
+    const job = (async () => {
+      const loader = createLoader();
+      if (!loader) return null;
+
+      const relUrl = Rules.getPupModelUrl(pup.id);
+      const absUrl = new URL(relUrl, root.location.href).href;
+      const cache = sharedCache !== undefined ? sharedCache : await openModelCache();
+
       try {
-        const resp = await fetch(Rules.GLB_PACK_URL, { cache: 'default' });
-        if (!resp || !resp.ok) {
-          glbPackStatus = 'fallback';
-          return { status: glbPackStatus, count: 0 };
+        let buffer = null;
+        if (cache) {
+          const cached = await cache.match(absUrl, { ignoreSearch: true });
+          if (cached && cached.ok) {
+            buffer = await cached.arrayBuffer();
+          }
         }
-        const buffer = await resp.arrayBuffer();
-        const gltf = await new Promise((resolve, reject) => {
-          gltfLoader.parse(buffer, './models/', resolve, reject);
-        });
-        glbAnimations = Array.isArray(gltf.animations) ? gltf.animations : [];
-        const extracted = extractCandidateSubtrees(gltf.scene);
-        extracted.forEach((node, pupId) => {
-          glbSubtreesByPup.set(pupId, node);
-        });
-        glbPackStatus = glbSubtreesByPup.size > 0 ? 'loaded' : 'fallback';
-        return { status: glbPackStatus, count: glbSubtreesByPup.size };
+
+        if (!buffer) {
+          const resp = await fetch(absUrl, { cache: 'default' });
+          if (!resp || !resp.ok) {
+            return null;
+          }
+          buffer = await resp.arrayBuffer();
+          if (cache) {
+            await cache
+              .put(
+                absUrl,
+                new Response(buffer, {
+                  status: 200,
+                  headers: { 'Content-Type': 'model/gltf-binary' },
+                })
+              )
+              .catch(() => {});
+          }
+        }
+
+        const gltf = await parseGlbBuffer(loader, buffer);
+        const entry = {
+          scene: gltf.scene,
+          animations: Array.isArray(gltf.animations) ? gltf.animations : [],
+        };
+        glbModelsByPup.set(pup.id, entry);
+        return entry;
       } catch {
-        glbPackStatus = 'fallback';
-        return { status: glbPackStatus, count: 0 };
+        return null;
+      } finally {
+        inFlightPupLoads.delete(pup.id);
       }
     })();
-    return glbLoadPromise;
+
+    inFlightPupLoads.set(pup.id, job);
+    return job;
+  }
+
+  async function ensurePupModelsLoaded(priorityPupId, onEachLoaded) {
+    if (allModelsPromise) {
+      if (priorityPupId && !glbModelsByPup.has(priorityPupId)) {
+        loadAndCacheSinglePup(priorityPupId).then((entry) => {
+          if (entry && onEachLoaded) onEachLoaded(priorityPupId);
+        });
+      }
+      return allModelsPromise;
+    }
+
+    allModelsPromise = (async () => {
+      const cache = await openModelCache();
+      const orderedPups = [...Rules.PUPS].sort((a, b) => {
+        if (a.id === priorityPupId) return -1;
+        if (b.id === priorityPupId) return 1;
+        return 0;
+      });
+
+      const results = await Promise.allSettled(
+        orderedPups.map(async (pup) => {
+          const loaded = await loadAndCacheSinglePup(pup.id, cache);
+          if (loaded && onEachLoaded) {
+            onEachLoaded(pup.id);
+          }
+          return loaded;
+        })
+      );
+
+      const loadedCount = results.filter((r) => r.status === 'fulfilled' && r.value).length;
+      return {
+        status: loadedCount > 0 ? 'loaded' : 'fallback',
+        count: loadedCount,
+      };
+    })();
+
+    return allModelsPromise;
   }
 
   function makeMat(hex, roughness = 0.55, metalness = 0.08) {
@@ -125,7 +160,6 @@
     const darkMat = makeMat('#1e293b', 0.4, 0.1);
     const whiteMat = makeMat('#ffffff', 0.3, 0.05);
 
-    // Body / rescue vest (slightly wider for sturdy Rubble!)
     const bodyWidth = pup.id === 'rubble' ? 0.54 : 0.46;
     const body = new THREE.Mesh(
       new THREE.CapsuleGeometry(bodyWidth * 0.5, 0.44, 6, 12),
@@ -135,7 +169,6 @@
     body.position.set(0, 0.54, 0);
     rig.add(body);
 
-    // Chest collar & glowing pup tag
     const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 12), gearDarkMat);
     collar.rotation.z = -Math.PI * 0.28;
     collar.position.set(0.24, 0.67, 0);
@@ -146,7 +179,6 @@
     badge.position.set(0.32, 0.63, 0);
     rig.add(badge);
 
-    // Pup Pack on back!
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.38), gearMat);
     pack.position.set(-0.08, 0.8, 0);
     rig.add(pack);
@@ -154,7 +186,6 @@
     packTrim.position.set(-0.08, 0.86, 0);
     rig.add(packTrim);
 
-    // Wagging tail
     const tailPivot = new THREE.Group();
     tailPivot.position.set(-0.38, 0.62, 0);
     const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.22, 4, 8), furMat);
@@ -163,7 +194,6 @@
     tailPivot.add(tail);
     rig.add(tailPivot);
 
-    // Four articulated legs (frontRight, frontLeft, backRight, backLeft)
     const legGeo = new THREE.CapsuleGeometry(0.085, 0.26, 4, 8);
     const pawGeo = new THREE.SphereGeometry(0.095, 10, 8);
     const legConfigs = [
@@ -186,7 +216,6 @@
       legs[cfg.key] = pivot;
     });
 
-    // Head group
     const headPivot = new THREE.Group();
     headPivot.position.set(0.28, 0.96, 0);
     rig.add(headPivot);
@@ -194,7 +223,6 @@
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), furMat);
     headPivot.add(head);
 
-    // Dalmatian spots for Marshall
     if (pup.id === 'marshall') {
       [
         [0.06, 0.14, 0.28, 0.075],
@@ -207,7 +235,6 @@
       });
     }
 
-    // Snout / muzzle facing +X
     const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), muzzleMat);
     muzzle.scale.set(1.15, 0.84, 1.0);
     muzzle.position.set(0.25, -0.07, 0);
@@ -218,7 +245,6 @@
     nose.position.set(0.42, -0.02, 0);
     headPivot.add(nose);
 
-    // Bright cartoon eyes
     [-0.13, 0.13].forEach((ez) => {
       const eyeWhite = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), whiteMat);
       eyeWhite.position.set(0.24, 0.07, ez);
@@ -227,7 +253,6 @@
       headPivot.add(eyeWhite, pupil);
     });
 
-    // Signature Ears
     if (pup.earType === 'pointy') {
       [-0.18, 0.18].forEach((ez) => {
         const ear = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.28, 8), furMat);
@@ -261,7 +286,6 @@
       });
     }
 
-    // Signature Hat / Helmet / Goggles
     const hatGroup = new THREE.Group();
     hatGroup.position.set(0, 0.24, 0);
     headPivot.add(hatGroup);
@@ -292,7 +316,6 @@
     hatEmblem.position.set(0.23, 0.15, 0);
     hatGroup.add(hatEmblem);
 
-    // Apply exact character scale (Skye small, Rubble sturdy, etc.)
     group.scale.setScalar(pup.scale);
 
     return {
@@ -316,21 +339,169 @@
     };
   }
 
+  function prepareBodyLimbAnimator(clonedScene) {
+    let bodyMesh = null;
+    clonedScene.traverse((node) => {
+      if (!bodyMesh && node.isMesh && /body/i.test(node.name)) {
+        bodyMesh = node;
+      }
+    });
+    if (!bodyMesh || !bodyMesh.geometry || !bodyMesh.geometry.attributes || !bodyMesh.geometry.attributes.position) {
+      return null;
+    }
+
+    // Clone geometry so preview & gameplay instances animate independently
+    bodyMesh.geometry = bodyMesh.geometry.clone();
+    const posAttr = bodyMesh.geometry.attributes.position;
+    const baseArr = new Float32Array(posAttr.array);
+    const count = posAttr.count;
+
+    let zMin = Infinity;
+    let frontY = 0;
+    let frontCount = 0;
+    let backY = 0;
+    let backCount = 0;
+    let backTailMaxY = 0;
+
+    for (let i = 0; i < count; i += 1) {
+      const z = baseArr[i * 3 + 2];
+      if (z < zMin) zMin = z;
+    }
+    const hipZ = zMin * 0.41;
+
+    for (let i = 0; i < count; i += 1) {
+      const y = baseArr[i * 3 + 1];
+      const z = baseArr[i * 3 + 2];
+      if (z > hipZ) {
+        if (y >= 0) {
+          frontY += y;
+          frontCount += 1;
+        } else {
+          backY += y;
+          backCount += 1;
+        }
+      }
+      if (y < backTailMaxY) backTailMaxY = y;
+    }
+
+    const frontCenterY = frontCount > 0 ? frontY / frontCount : 0.1;
+    const backCenterY = backCount > 0 ? backY / backCount : -0.1;
+    const tailStartY = backCenterY * 1.45;
+    const tailSpan = Math.max(0.03, Math.abs(backTailMaxY - tailStartY));
+
+    // Per-vertex classification: 0=none, 1=FL, 2=FR, 3=BL, 4=BR, 5=tail
+    const partType = new Uint8Array(count);
+    const partWeight = new Float32Array(count);
+
+    for (let i = 0; i < count; i += 1) {
+      const x = baseArr[i * 3];
+      const y = baseArr[i * 3 + 1];
+      const z = baseArr[i * 3 + 2];
+
+      if (z > hipZ && Math.abs(hipZ) > 0.005) {
+        const rawT = Math.min(1, Math.max(0, (z - hipZ) / -hipZ));
+        const smoothT = rawT * rawT * (3 - 2 * rawT);
+        const bellyTaper = Math.min(1, Math.abs(y) / Math.max(0.02, Math.abs(frontCenterY) * 0.42));
+        const w = smoothT * bellyTaper;
+        if (w > 0.01) {
+          if (y >= 0) {
+            partType[i] = x < 0 ? 1 : 2;
+          } else {
+            partType[i] = x < 0 ? 3 : 4;
+          }
+          partWeight[i] = w;
+        }
+      } else if (y < tailStartY) {
+        const tRaw = Math.min(1, Math.max(0, (tailStartY - y) / tailSpan));
+        partType[i] = 5;
+        partWeight[i] = tRaw * tRaw;
+      }
+    }
+
+    const tailAmp = Math.max(0.018, Math.abs(zMin) * 0.09);
+
+    return function updateLimbs(time, walkPhase, onGround, vy) {
+      let angFL = 0;
+      let angFR = 0;
+      let angBL = 0;
+      let angBR = 0;
+
+      if (onGround) {
+        const s = Math.sin(walkPhase);
+        // Quadruped diagonal gallop/trot gait
+        angFL = s * 0.56;
+        angBR = s * 0.52;
+        angFR = -s * 0.56;
+        angBL = -s * 0.52;
+      } else {
+        // Superhero leap upward, then reach paws toward ground when descending
+        const airBlend = Math.max(-1, Math.min(1, vy / 520));
+        if (airBlend >= 0) {
+          angFL = 0.64;
+          angFR = 0.48;
+          angBL = -0.66;
+          angBR = -0.5;
+        } else {
+          const landT = -airBlend;
+          angFL = 0.64 * (1 - landT) + 0.3 * landT;
+          angFR = 0.48 * (1 - landT) + 0.42 * landT;
+          angBL = -0.66 * (1 - landT) + 0.2 * landT;
+          angBR = -0.5 * (1 - landT) + 0.08 * landT;
+        }
+      }
+
+      const tailOffset = Math.sin(time * 14) * tailAmp;
+      const arr = posAttr.array;
+
+      for (let i = 0; i < count; i += 1) {
+        const pt = partType[i];
+        const i3 = i * 3;
+        const x0 = baseArr[i3];
+        const y0 = baseArr[i3 + 1];
+        const z0 = baseArr[i3 + 2];
+
+        if (pt === 0) {
+          continue;
+        }
+
+        const w = partWeight[i];
+        if (pt === 5) {
+          arr[i3] = x0 + tailOffset * w;
+          arr[i3 + 2] = z0 - Math.abs(tailOffset) * 0.3 * w;
+          continue;
+        }
+
+        const isFront = pt <= 2;
+        const py = isFront ? frontCenterY : backCenterY;
+        const rawAng = pt === 1 ? angFL : pt === 2 ? angFR : pt === 3 ? angBL : angBR;
+        const a = rawAng * w;
+        const c = Math.cos(a);
+        const sn = Math.sin(a);
+        const dy = y0 - py;
+        const dz = z0 - hipZ;
+
+        arr[i3 + 1] = py + dy * c + dz * sn;
+        arr[i3 + 2] = hipZ - dy * sn + dz * c;
+      }
+
+      posAttr.needsUpdate = true;
+    };
+  }
+
   function createPupVisual(pupId) {
     const pup = Rules.getPupById(pupId);
-    const glbNode = glbSubtreesByPup.get(pup.id);
+    const entry = glbModelsByPup.get(pup.id);
 
-    if (glbNode) {
+    if (entry && entry.scene) {
       const container = new THREE.Group();
-      const clone = SkeletonUtils && SkeletonUtils.clone ? SkeletonUtils.clone(glbNode) : glbNode.clone();
+      const clone =
+        SkeletonUtils && SkeletonUtils.clone ? SkeletonUtils.clone(entry.scene) : entry.scene.clone();
       clone.position.set(0, 0, 0);
       clone.updateMatrixWorld(true);
 
       const box = new THREE.Box3().setFromObject(clone);
       const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
       box.getSize(size);
-      box.getCenter(center);
 
       const normScale = Rules.computeGlbNormalizeScalePure(size, pup.scale);
       clone.scale.multiplyScalar(normScale);
@@ -343,17 +514,19 @@
       clone.position.z -= centerAfter.z;
       clone.position.y -= boxAfter.min.y;
 
-      // Most packs face +Z; rotate -PI/2 around Y so +X is facing right in 2D side-scroll
+      const updateLimbs = prepareBodyLimbAnimator(clone);
+
+      // Facing +Z in source model -> rotate +PI/2 around Y so +X faces right in 2D side-scroll
       const pivot = new THREE.Group();
       pivot.add(clone);
       pivot.rotation.y = Math.PI * 0.5;
       container.add(pivot);
 
       let mixer = null;
-      if (glbAnimations.length > 0 && THREE.AnimationMixer) {
+      if (entry.animations.length > 0 && THREE.AnimationMixer) {
         mixer = new THREE.AnimationMixer(clone);
         const preferred =
-          glbAnimations.find((c) => /run|walk|idle/i.test(c.name)) || glbAnimations[0];
+          entry.animations.find((c) => /run|walk|idle/i.test(c.name)) || entry.animations[0];
         if (preferred) {
           mixer.clipAction(preferred).play();
         }
@@ -366,9 +539,22 @@
           if (mixer) {
             mixer.update(dt);
           }
-          const bob = onGround ? Math.abs(Math.sin(walkPhase)) * 0.05 : 0;
-          pivot.position.y = bob;
-          pivot.rotation.z = onGround ? 0 : Math.max(-0.22, Math.min(0.22, vy * 0.0004));
+          if (updateLimbs) {
+            updateLimbs(time, walkPhase, onGround, vy);
+          }
+          if (onGround) {
+            // Energetic puppy gallop bob, stride rock & shoulder sway
+            pivot.position.y = Math.abs(Math.sin(walkPhase)) * 0.14;
+            pivot.rotation.z = Math.sin(walkPhase * 2) * 0.08 - 0.04;
+            pivot.rotation.x = Math.cos(walkPhase) * 0.07;
+            pivot.rotation.y = Math.PI * 0.5 + Math.sin(walkPhase) * 0.09;
+          } else {
+            // Dynamic superhero leap pitch + joyful flutter
+            pivot.position.y = 0;
+            pivot.rotation.z = Math.max(-0.3, Math.min(0.42, vy * 0.00058));
+            pivot.rotation.x = Math.sin(time * 16) * 0.06;
+            pivot.rotation.y = Math.PI * 0.5 + Math.sin(time * 9) * 0.05;
+          }
           if (isPreview) {
             container.rotation.y = time * 0.85;
           }
@@ -379,13 +565,13 @@
     return buildProceduralPupGroup(pup);
   }
 
-  function getPackStatus() {
-    return glbPackStatus;
+  function getLoadedModelCount() {
+    return glbModelsByPup.size;
   }
 
   root.PawPupModels = {
-    ensureGlbPackLoaded,
+    ensurePupModelsLoaded,
     createPupVisual,
-    getPackStatus,
+    getLoadedModelCount,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

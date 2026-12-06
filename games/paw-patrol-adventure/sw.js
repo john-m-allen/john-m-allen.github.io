@@ -1,12 +1,12 @@
 // Paw Patrol Adventure - Offline Service Worker
-const CACHE_NAME = 'paw-adventure-v1';
-const MODEL_CACHE_NAME = 'paw-adventure-models-v1';
+const CACHE_NAME = 'paw-adventure-v4';
+const MODEL_CACHE_NAME = 'paw-adventure-models-v2';
 const APP_SCOPE = self.registration.scope;
 
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=1',
+  'styles.css?v=4',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -18,12 +18,18 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/rules.js?v=1',
-  'js/audio.js?v=1',
-  'js/pupModels.js?v=1',
-  'js/engine.js?v=1',
-  'js/app.js?v=1',
-  'models/Paw%20Patrol%20character%20pack.glb'
+  'js/rules.js?v=4',
+  'js/audio.js?v=4',
+  'js/pupModels.js?v=4',
+  'js/enemyModels.js?v=4',
+  'js/engine.js?v=4',
+  'js/app.js?v=4',
+  'models/chase.glb',
+  'models/marshall.glb',
+  'models/skye.glb',
+  'models/rubble.glb',
+  'models/rocky.glb',
+  'models/zuma.glb',
 ].map((asset) => new URL(asset, APP_SCOPE).href);
 
 const appUrl = (path) => new URL(path, APP_SCOPE).href;
@@ -32,18 +38,21 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
+      const modelCache = await caches.open(MODEL_CACHE_NAME);
       await Promise.allSettled(
         PRECACHE_ASSETS.map(async (assetUrl) => {
           try {
+            const targetCache = /\.glb$/i.test(assetUrl) ? modelCache : cache;
+            if (/\.glb$/i.test(assetUrl)) {
+              const existing = await targetCache.match(assetUrl, { ignoreSearch: true });
+              if (existing && existing.ok) return;
+            }
             const resp = await fetch(assetUrl, { cache: 'reload' });
             if (resp && resp.status === 200) {
-              const targetCache = /\.glb$/i.test(assetUrl)
-                ? await caches.open(MODEL_CACHE_NAME)
-                : cache;
               await targetCache.put(assetUrl, resp);
             }
           } catch {
-            // Optional model file may not be uploaded yet; do not fail install
+            // Network fetch failed during install; skip gracefully
           }
         })
       );
@@ -76,16 +85,17 @@ self.addEventListener('fetch', (event) => {
         const cached =
           (await cache.match(request, { ignoreSearch: true })) ||
           (await cache.match(url.href, { ignoreSearch: true }));
+        if (cached && cached.ok) {
+          return cached;
+        }
         try {
           const networkResp = await fetch(request);
           if (networkResp && networkResp.status === 200) {
             await cache.put(url.href, networkResp.clone());
-            return networkResp;
           }
-          if (cached) return cached;
           return networkResp;
         } catch {
-          return cached || new Response(null, { status: 404 });
+          return new Response(null, { status: 404 });
         }
       })
     );

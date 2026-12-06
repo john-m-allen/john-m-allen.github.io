@@ -453,20 +453,11 @@
     });
   }
 
-  // Init UI & Check optional GLB Pack
+  // Init UI & Preload + Cache All Direct Pup Models
   renderPickers();
   syncMuteBtn();
   syncPwaUi();
   syncOfflineBanner();
-
-  if (PupModels) {
-    PupModels.ensureGlbPackLoaded().then((res) => {
-      if (res && res.status === 'loaded') {
-        previewRenderer.refreshModel();
-        engine.refreshHeroModel();
-      }
-    });
-  }
 
   // ?autostart=1 support for direct testing
   const params = new URLSearchParams(window.location.search);
@@ -476,6 +467,18 @@
   if (paramLevel) selectedLevelId = Rules.getLevelById(paramLevel).id;
   updateSpotlightCard();
   updateLevelSelection();
+
+  if (PupModels) {
+    PupModels.ensurePupModelsLoaded(selectedPupId, (loadedPupId) => {
+      if (loadedPupId === selectedPupId) {
+        previewRenderer.refreshModel();
+      }
+      const activeSim = engine.getSim && engine.getSim();
+      if (activeSim && activeSim.pupId === loadedPupId) {
+        engine.refreshHeroModel();
+      }
+    });
+  }
 
   if (params.get('autostart') === '1') {
     startSelectedLevel();

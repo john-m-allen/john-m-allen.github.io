@@ -8,8 +8,54 @@
   const INVULN_DURATION_SEC = 1.15;
   const DEFAULT_PUP_WIDTH = 52;
   const DEFAULT_PUP_HEIGHT = 64;
+  const SAFE_RUNWAY_SECONDS = 2.0; // Guaranteed runway before any jump even at max speed
+  const MAX_PUP_WALK_SPEED = 318; // Chase's walkSpeed
+  const SAFE_RUNWAY_DISTANCE = 660; // > 2.0s at 318 px/s (660 / 318 = 2.075s)
+  const TARGET_AHEAD_WORLD = 1480; // Uniform horizontal draw distance ahead of pup across devices
+  const CAMERA_ANCHOR_X_FRAC = 0.2;
 
-  const GLB_PACK_URL = './models/Paw%20Patrol%20character%20pack.glb';
+  const MODEL_CACHE_NAME = 'paw-adventure-models-v2';
+
+  function computeCameraZoomPure(viewW, viewH) {
+    const w = Math.max(320, Number(viewW) || 960);
+    const h = Math.max(320, Number(viewH) || 600);
+    const aheadPx = w * (1 - CAMERA_ANCHOR_X_FRAC);
+    const rawZoom = aheadPx / TARGET_AHEAD_WORLD;
+    const maxVertZoom = (h * 0.74) / 300;
+    return Math.max(0.16, Math.min(rawZoom, maxVertZoom, 1.45));
+  }
+
+  function getPlatformSurfaceY(plat, x) {
+    if (!plat) return 0;
+    if (!plat.contour || !plat.peakY) return plat.topY || 0;
+    const w = Math.max(1, plat.width || 1);
+    const t = Math.max(0, Math.min(1, (x - plat.x) / w));
+    const base = plat.topY || 0;
+    const peak = plat.peakY;
+    if (plat.contour === 'bronto') {
+      if (t < 0.3) {
+        const u = t / 0.3;
+        return base + peak * 0.78 * (0.5 - 0.5 * Math.cos(Math.PI * u));
+      }
+      if (t < 0.7) {
+        const u = (t - 0.3) / 0.4;
+        return base + peak * (0.78 + 0.22 * Math.sin(Math.PI * u));
+      }
+      const u = (t - 0.7) / 0.3;
+      return base + peak * 0.78 * (0.5 + 0.5 * Math.cos(Math.PI * u));
+    }
+    if (plat.contour === 'forecastle' || plat.contour === 'skywalk' || plat.contour === 'plateau') {
+      if (t < 0.26) {
+        const u = t / 0.26;
+        return base + peak * (0.5 - 0.5 * Math.cos(Math.PI * u));
+      }
+      if (t <= 0.74) return base + peak;
+      const u = (t - 0.74) / 0.26;
+      return base + peak * (0.5 + 0.5 * Math.cos(Math.PI * u));
+    }
+    // Smooth bridge arch / whale back / coastal arch
+    return base + peak * Math.pow(Math.sin(Math.PI * t), 1.3);
+  }
 
   const PUPS = [
     {
@@ -33,7 +79,7 @@
       muzzleColor: '#efc086',
       hatType: 'police',
       earType: 'pointy',
-      glbAliases: ['chase', 'police', 'shepherd'],
+      modelUrl: './models/chase.glb',
     },
     {
       id: 'marshall',
@@ -56,7 +102,7 @@
       muzzleColor: '#ffffff',
       hatType: 'fire',
       earType: 'floppy',
-      glbAliases: ['marshall', 'marshal', 'fire', 'dalmatian'],
+      modelUrl: './models/marshall.glb',
     },
     {
       id: 'skye',
@@ -79,7 +125,7 @@
       muzzleColor: '#f8dfc2',
       hatType: 'pilot',
       earType: 'curly',
-      glbAliases: ['skye', 'sky', 'pilot', 'cockapoo'],
+      modelUrl: './models/skye.glb',
     },
     {
       id: 'rubble',
@@ -102,7 +148,7 @@
       muzzleColor: '#f5dec0',
       hatType: 'builder',
       earType: 'floppy',
-      glbAliases: ['rubble', 'rubel', 'builder', 'bulldog'],
+      modelUrl: './models/rubble.glb',
     },
     {
       id: 'rocky',
@@ -125,7 +171,7 @@
       muzzleColor: '#e2d7d2',
       hatType: 'cap',
       earType: 'mixed',
-      glbAliases: ['rocky', 'recycle', 'eco'],
+      modelUrl: './models/rocky.glb',
     },
     {
       id: 'zuma',
@@ -148,7 +194,7 @@
       muzzleColor: '#e8b384',
       hatType: 'water',
       earType: 'floppy',
-      glbAliases: ['zuma', 'water', 'labrador'],
+      modelUrl: './models/zuma.glb',
     },
   ];
 
@@ -158,155 +204,298 @@
     return PUP_MAP[pupId] || PUPS[0];
   }
 
+  function getPupModelUrl(pupId) {
+    return getPupById(pupId).modelUrl;
+  }
+
+  function buildThemedCourse({
+    id,
+    name,
+    subtitle,
+    theme,
+    skyTop,
+    skyBottom,
+    groundTop,
+    groundBody,
+    accentColor,
+    finishX,
+    badgeIcon,
+    mainStyle,
+    altMainStyle,
+    stepStyle,
+    landmarkFeatures,
+    obstacleTemplates,
+    attachedKinds,
+    groundEnemyTemplates,
+    flyingEnemyTemplates,
+  }) {
+    const platforms = [];
+    const obstacles = [];
+    const enemies = [];
+    const treats = [];
+
+    // Segment length ~3440 units: leaves generous flat >= 2.1s runways before Hazard 1, around landmark, before Hazard 2, and before the pit
+    const segmentSpan = 3440;
+    const segmentCount = Math.floor((finishX - 1800) / segmentSpan);
+
+    let cursorX = -120;
+    const platWidthFirst = 3480; // Start x=-120 -> ends 3360 (starts at sim.x=90)
+    let treatCounter = 1;
+
+    for (let seg = 0; seg < segmentCount; seg += 1) {
+      const isLastMain = seg === segmentCount - 1;
+      const platWidth = seg === 0 ? platWidthFirst : 3300;
+      const startX = cursorX;
+      const endX = isLastMain ? finishX + 420 : startX + platWidth;
+      const style = seg % 3 === 1 && altMainStyle ? altMainStyle : mainStyle;
+
+      platforms.push({
+        id: `${id}-p${seg}`,
+        x: startX,
+        width: endX - startX,
+        topY: 0,
+        style,
+      });
+
+      const safeOrigin = seg === 0 ? 90 : startX;
+      // Hazard 1: >= 730 units after start / pit landing (>2.1s clear runway)
+      const h1X = safeOrigin + 730;
+      const obsTpl1 = obstacleTemplates[seg % obstacleTemplates.length];
+      const useAttached1 = seg % 2 === 0;
+      obstacles.push({
+        id: `${id}-o${seg}a`,
+        kind: obsTpl1.kind,
+        x: h1X,
+        y: 0,
+        width: obsTpl1.width,
+        height: obsTpl1.height,
+        isWater: Boolean(obsTpl1.isWater),
+        attachedTop: !obsTpl1.isWater && useAttached1 ? attachedKinds[seg % attachedKinds.length] : undefined,
+      });
+      treats.push({ id: `${id}-t${treatCounter++}`, x: h1X, y: obsTpl1.height + (useAttached1 ? 74 : 52) });
+
+      // Signature Walkable Landmark (Brontosaurus back, Lookout pier, City bridge, Whale back, etc.)
+      const feat =
+        landmarkFeatures && landmarkFeatures.length > 0
+          ? landmarkFeatures[seg % landmarkFeatures.length]
+          : null;
+      const featX = h1X + 130;
+      const featWidth = feat ? feat.width || 680 : 620;
+      let postFeatureX = featX + featWidth;
+
+      if (feat && postFeatureX + 1480 < (isLastMain ? finishX : endX)) {
+        const featPlat = {
+          id: `${id}-feat${seg}`,
+          x: featX,
+          width: featWidth,
+          topY: 0,
+          peakY: feat.peakY || 112,
+          contour: feat.contour,
+          style: feat.style || stepStyle,
+          landmarkKind: feat.kind,
+        };
+        platforms.push(featPlat);
+
+        // Arc treats along the walkable spine/deck of the landmark
+        [0.32, 0.5, 0.68].forEach((frac) => {
+          const tx = featX + featWidth * frac;
+          const ty = getPlatformSurfaceY(featPlat, tx) + 42;
+          treats.push({ id: `${id}-t${treatCounter++}`, x: tx, y: ty });
+        });
+
+        // Flying enemy patrolling high above the raised landmark deck
+        if (seg % 2 === 1 && flyingEnemyTemplates.length > 0) {
+          const flyTpl = flyingEnemyTemplates[seg % flyingEnemyTemplates.length];
+          enemies.push({
+            id: `${id}-e${seg}f`,
+            kind: flyTpl.kind,
+            baseX: featX + featWidth * 0.5,
+            minX: featX + featWidth * 0.25,
+            maxX: featX + featWidth * 0.75,
+            y: (feat.peakY || 112) + 64,
+            speed: flyTpl.speed,
+            width: flyTpl.width,
+            height: flyTpl.height,
+            flying: true,
+          });
+        }
+      } else {
+        // Compact bonus sky-platform if near final stretch
+        const stepX = h1X + 340;
+        const stepWidth = 240;
+        const stepTopY = 86;
+        platforms.push({
+          id: `${id}-step${seg}`,
+          x: stepX,
+          width: stepWidth,
+          topY: stepTopY,
+          style: stepStyle,
+        });
+        treats.push({ id: `${id}-t${treatCounter++}`, x: stepX + stepWidth * 0.5, y: stepTopY + 42 });
+        postFeatureX = stepX + stepWidth;
+      }
+
+      // Hazard 2: placed >= 740 units past landmark descent so flat runway is > 2.2s even at Chase speed!
+      const h2X = Math.max(h1X + 830, postFeatureX + 740);
+      if (h2X + 800 < (isLastMain ? finishX : endX)) {
+        if (seg % 2 === 0) {
+          const enTpl = groundEnemyTemplates[seg % groundEnemyTemplates.length];
+          enemies.push({
+            id: `${id}-e${seg}g`,
+            kind: enTpl.kind,
+            baseX: h2X,
+            minX: h2X - 55,
+            maxX: h2X + 55,
+            y: 0,
+            speed: enTpl.speed,
+            width: enTpl.width,
+            height: enTpl.height,
+          });
+          treats.push({ id: `${id}-t${treatCounter++}`, x: h2X, y: 96 });
+        } else {
+          const obsTpl2 = obstacleTemplates[(seg + 2) % obstacleTemplates.length];
+          const useAttached2 = !obsTpl2.isWater && seg % 3 === 1;
+          obstacles.push({
+            id: `${id}-o${seg}b`,
+            kind: obsTpl2.kind,
+            x: h2X,
+            y: 0,
+            width: obsTpl2.width,
+            height: obsTpl2.height,
+            isWater: Boolean(obsTpl2.isWater),
+            attachedTop: useAttached2 ? attachedKinds[(seg + 1) % attachedKinds.length] : undefined,
+          });
+          treats.push({ id: `${id}-t${treatCounter++}`, x: h2X, y: obsTpl2.height + (useAttached2 ? 74 : 54) });
+        }
+      }
+
+      if (!isLastMain) {
+        const gapWidth = 132 + (seg % 3) * 6;
+        treats.push({ id: `${id}-t${treatCounter++}`, x: endX + gapWidth * 0.5, y: 92 });
+        cursorX = endX + gapWidth;
+      } else {
+        treats.push({ id: `${id}-t${treatCounter++}`, x: finishX - 220, y: 42 });
+      }
+    }
+
+    return {
+      id,
+      name,
+      subtitle,
+      theme,
+      skyTop,
+      skyBottom,
+      groundTop,
+      groundBody,
+      accentColor,
+      finishX,
+      badgeIcon,
+      platforms,
+      obstacles,
+      enemies,
+      treats,
+    };
+  }
+
   function buildLevels() {
     return [
-      {
+      buildThemedCourse({
         id: 'adventure-bay',
         name: 'Adventure Bay',
         subtitle: 'Sunny Boardwalk & Lookout',
         theme: 'bay',
-        skyTop: '#38bdf8',
-        skyBottom: '#bae6fd',
+        skyTop: '#2ea8ff',
+        skyBottom: '#d8f3ff',
         groundTop: '#4ade80',
         groundBody: '#c28550',
         accentColor: '#0284c7',
-        finishX: 4300,
+        finishX: 43000,
         badgeIcon: '🏠',
-        platforms: [
-          { id: 'bay-p1', x: -120, width: 1020, topY: 0, style: 'grass' },
-          // Forgiving gap 1 (width 130)
-          { id: 'bay-p2', x: 1030, width: 820, topY: 0, style: 'boardwalk' },
-          // Raised dock step
-          { id: 'bay-step1', x: 1290, width: 220, topY: 78, style: 'deck' },
-          // Forgiving gap 2 (width 140)
-          { id: 'bay-p3', x: 1990, width: 1040, topY: 0, style: 'grass' },
-          { id: 'bay-step2', x: 2440, width: 240, topY: 88, style: 'deck' },
-          // Gap 3 (width 135)
-          { id: 'bay-p4', x: 3165, width: 1450, topY: 0, style: 'grass' },
+        mainStyle: 'grass',
+        altMainStyle: 'boardwalk',
+        stepStyle: 'deck',
+        landmarkFeatures: [
+          { kind: 'lookout-pier', contour: 'plateau', width: 720, peakY: 102, style: 'deck' },
+          { kind: 'harbor-bridge', contour: 'arch', width: 680, peakY: 112, style: 'boardwalk' },
         ],
-        obstacles: [
-          // Attached cone + seagull perched above cone
-          { id: 'bay-o1', kind: 'cone', x: 520, y: 0, width: 42, height: 50, attachedTop: 'seagull' },
-          { id: 'bay-o2', kind: 'hydrant', x: 1180, y: 0, width: 44, height: 56 },
-          { id: 'bay-o3', kind: 'crate', x: 1620, y: 0, width: 56, height: 54, attachedTop: 'crab' },
-          { id: 'bay-o4', kind: 'puddle', x: 2180, y: 0, width: 92, height: 18, isWater: true },
-          { id: 'bay-o5', kind: 'cone', x: 2790, y: 0, width: 42, height: 50 },
-          { id: 'bay-o6', kind: 'crate', x: 3420, y: 0, width: 58, height: 56, attachedTop: 'crab' },
-          { id: 'bay-o7', kind: 'hydrant', x: 3820, y: 0, width: 44, height: 56 },
+        obstacleTemplates: [
+          { kind: 'cone', width: 42, height: 50 },
+          { kind: 'hydrant', width: 44, height: 56 },
+          { kind: 'crate', width: 56, height: 54 },
+          { kind: 'puddle', width: 92, height: 18, isWater: true },
         ],
-        enemies: [
-          { id: 'bay-e1', kind: 'crab', baseX: 740, minX: 660, maxX: 830, y: 0, speed: 58, width: 44, height: 34 },
-          { id: 'bay-e2', kind: 'seagull', baseX: 1460, minX: 1360, maxX: 1550, y: 128, speed: 75, width: 46, height: 34, flying: true },
-          { id: 'bay-e3', kind: 'robodog', baseX: 2560, minX: 2450, maxX: 2700, y: 88, speed: 62, width: 46, height: 40 },
-          { id: 'bay-e4', kind: 'crab', baseX: 3630, minX: 3530, maxX: 3740, y: 0, speed: 68, width: 44, height: 34 },
+        attachedKinds: ['seagull', 'crab'],
+        groundEnemyTemplates: [
+          { kind: 'crab', speed: 56, width: 44, height: 34 },
+          { kind: 'robodog', speed: 62, width: 46, height: 40 },
         ],
-        treats: [
-          { id: 'bt1', x: 420, y: 34 },
-          { id: 'bt2', x: 520, y: 112 },
-          { id: 'bt3', x: 965, y: 86 },
-          { id: 'bt4', x: 1380, y: 120 },
-          { id: 'bt5', x: 1920, y: 92 },
-          { id: 'bt6', x: 2550, y: 136 },
-          { id: 'bt7', x: 3100, y: 88 },
-          { id: 'bt8', x: 3630, y: 92 },
-          { id: 'bt9', x: 4020, y: 40 },
-        ],
-      },
-      {
+        flyingEnemyTemplates: [{ kind: 'seagull', speed: 72, width: 46, height: 34 }],
+      }),
+      buildThemedCourse({
         id: 'the-city',
         name: 'The City',
         subtitle: 'Adventure City Streets',
         theme: 'city',
-        skyTop: '#60a5fa',
-        skyBottom: '#dbeafe',
+        skyTop: '#4f92ff',
+        skyBottom: '#e0edff',
         groundTop: '#64748b',
         groundBody: '#334155',
         accentColor: '#6366f1',
-        finishX: 4450,
+        finishX: 44500,
         badgeIcon: '🏙️',
-        platforms: [
-          { id: 'city-p1', x: -120, width: 980, topY: 0, style: 'road' },
-          { id: 'city-p2', x: 1005, width: 920, topY: 0, style: 'road' },
-          { id: 'city-bus', x: 1320, width: 240, topY: 86, style: 'steel' },
-          { id: 'city-p3', x: 2075, width: 1020, topY: 0, style: 'road' },
-          { id: 'city-ledge', x: 2490, width: 220, topY: 94, style: 'steel' },
-          { id: 'city-p4', x: 3240, width: 1500, topY: 0, style: 'road' },
+        mainStyle: 'road',
+        altMainStyle: 'road',
+        stepStyle: 'steel',
+        landmarkFeatures: [
+          { kind: 'suspension-bridge', contour: 'arch', width: 760, peakY: 118, style: 'steel' },
+          { kind: 'skywalk-station', contour: 'skywalk', width: 720, peakY: 108, style: 'steel' },
         ],
-        obstacles: [
-          { id: 'city-o1', kind: 'barrier', x: 510, y: 0, width: 58, height: 50, attachedTop: 'pigeon' },
-          { id: 'city-o2', kind: 'taxi', x: 1140, y: 0, width: 78, height: 52 },
-          { id: 'city-o3', kind: 'steam', x: 1690, y: 0, width: 52, height: 62 },
-          { id: 'city-o4', kind: 'puddle', x: 2260, y: 0, width: 94, height: 18, isWater: true },
-          { id: 'city-o5', kind: 'barrier', x: 2860, y: 0, width: 58, height: 50, attachedTop: 'robocat' },
-          { id: 'city-o6', kind: 'taxi', x: 3500, y: 0, width: 78, height: 52 },
-          { id: 'city-o7', kind: 'steam', x: 3940, y: 0, width: 52, height: 62 },
+        obstacleTemplates: [
+          { kind: 'barrier', width: 58, height: 50 },
+          { kind: 'taxi', width: 78, height: 52 },
+          { kind: 'steam', width: 52, height: 62 },
+          { kind: 'puddle', width: 94, height: 18, isWater: true },
         ],
-        enemies: [
-          { id: 'city-e1', kind: 'robocat', baseX: 730, minX: 640, maxX: 810, y: 0, speed: 70, width: 46, height: 38 },
-          { id: 'city-e2', kind: 'pigeon', baseX: 1450, minX: 1330, maxX: 1580, y: 140, speed: 84, width: 44, height: 32, flying: true },
-          { id: 'city-e3', kind: 'tire', baseX: 2630, minX: 2510, maxX: 2770, y: 0, speed: 88, width: 42, height: 42 },
-          { id: 'city-e4', kind: 'robocat', baseX: 3730, minX: 3630, maxX: 3840, y: 0, speed: 76, width: 46, height: 38 },
+        attachedKinds: ['pigeon', 'robocat'],
+        groundEnemyTemplates: [
+          { kind: 'robocat', speed: 68, width: 46, height: 38 },
+          { kind: 'tire', speed: 78, width: 42, height: 42 },
         ],
-        treats: [
-          { id: 'ct1', x: 400, y: 34 },
-          { id: 'ct2', x: 510, y: 116 },
-          { id: 'ct3', x: 935, y: 88 },
-          { id: 'ct4', x: 1430, y: 130 },
-          { id: 'ct5', x: 2000, y: 92 },
-          { id: 'ct6', x: 2595, y: 140 },
-          { id: 'ct7', x: 3170, y: 88 },
-          { id: 'ct8', x: 3730, y: 95 },
-          { id: 'ct9', x: 4160, y: 40 },
-        ],
-      },
-      {
+        flyingEnemyTemplates: [{ kind: 'pigeon', speed: 80, width: 44, height: 32 }],
+      }),
+      buildThemedCourse({
         id: 'dino-island',
         name: 'Dino Island',
         subtitle: 'Jungle & Volcano Trail',
         theme: 'dino',
-        skyTop: '#2dd4bf',
-        skyBottom: '#fef08a',
+        skyTop: '#1cc8b8',
+        skyBottom: '#fef3b0',
         groundTop: '#16a34a',
         groundBody: '#78350f',
         accentColor: '#15803d',
-        finishX: 4550,
+        finishX: 45500,
         badgeIcon: '🦕',
-        platforms: [
-          { id: 'dino-p1', x: -120, width: 960, topY: 0, style: 'jungle' },
-          { id: 'dino-p2', x: 990, width: 920, topY: 0, style: 'jungle' },
-          { id: 'dino-log', x: 1320, width: 230, topY: 84, style: 'log' },
-          { id: 'dino-p3', x: 2060, width: 1020, topY: 0, style: 'jungle' },
-          { id: 'dino-rock', x: 2490, width: 220, topY: 92, style: 'stone' },
-          { id: 'dino-p4', x: 3230, width: 1620, topY: 0, style: 'jungle' },
+        mainStyle: 'jungle',
+        altMainStyle: 'jungle',
+        stepStyle: 'log',
+        landmarkFeatures: [
+          { kind: 'brontosaurus', contour: 'bronto', width: 820, peakY: 124, style: 'bronto' },
+          { kind: 'volcano-ridge', contour: 'plateau', width: 700, peakY: 106, style: 'log' },
         ],
-        obstacles: [
-          { id: 'dino-o1', kind: 'boulder', x: 500, y: 0, width: 58, height: 54, attachedTop: 'pterodactyl' },
-          { id: 'dino-o2', kind: 'geyser', x: 1160, y: 0, width: 48, height: 64 },
-          { id: 'dino-o3', kind: 'puddle', x: 1650, y: 0, width: 98, height: 18, isWater: true },
-          { id: 'dino-o4', kind: 'boulder', x: 2290, y: 0, width: 58, height: 54 },
-          { id: 'dino-o5', kind: 'totem', x: 2900, y: 0, width: 48, height: 66, attachedTop: 'baby-dino' },
-          { id: 'dino-o6', kind: 'geyser', x: 3560, y: 0, width: 48, height: 64 },
-          { id: 'dino-o7', kind: 'boulder', x: 3990, y: 0, width: 58, height: 54 },
+        obstacleTemplates: [
+          { kind: 'boulder', width: 58, height: 54 },
+          { kind: 'geyser', width: 48, height: 64 },
+          { kind: 'totem', width: 48, height: 66 },
+          { kind: 'puddle', width: 98, height: 18, isWater: true },
         ],
-        enemies: [
-          { id: 'dino-e1', kind: 'baby-dino', baseX: 720, minX: 620, maxX: 800, y: 0, speed: 68, width: 52, height: 42 },
-          { id: 'dino-e2', kind: 'pterodactyl', baseX: 1450, minX: 1320, maxX: 1600, y: 145, speed: 90, width: 56, height: 34, flying: true },
-          { id: 'dino-e3', kind: 'raptor', baseX: 2600, minX: 2490, maxX: 2710, y: 92, speed: 74, width: 50, height: 42 },
-          { id: 'dino-e4', kind: 'baby-dino', baseX: 3770, minX: 3660, maxX: 3890, y: 0, speed: 78, width: 52, height: 42 },
+        attachedKinds: ['pterodactyl', 'baby-dino'],
+        groundEnemyTemplates: [
+          { kind: 'baby-dino', speed: 66, width: 52, height: 42 },
+          { kind: 'raptor', speed: 72, width: 50, height: 42 },
         ],
-        treats: [
-          { id: 'dt1', x: 390, y: 34 },
-          { id: 'dt2', x: 500, y: 120 },
-          { id: 'dt3', x: 915, y: 90 },
-          { id: 'dt4', x: 1430, y: 132 },
-          { id: 'dt5', x: 1985, y: 90 },
-          { id: 'dt6', x: 2600, y: 142 },
-          { id: 'dt7', x: 3155, y: 88 },
-          { id: 'dt8', x: 3770, y: 96 },
-          { id: 'dt9', x: 4240, y: 40 },
-        ],
-      },
-      {
+        flyingEnemyTemplates: [{ kind: 'pterodactyl', speed: 86, width: 56, height: 34 }],
+      }),
+      buildThemedCourse({
         id: 'pirate-ship',
         name: 'Pirate Ship',
         subtitle: 'High-Seas Galleon Deck',
@@ -316,43 +505,28 @@
         groundTop: '#b45309',
         groundBody: '#78350f',
         accentColor: '#d97706',
-        finishX: 4600,
+        finishX: 46000,
         badgeIcon: '🏴‍☠️',
-        platforms: [
-          { id: 'ship-p1', x: -120, width: 970, topY: 0, style: 'shipdeck' },
-          { id: 'ship-p2', x: 995, width: 930, topY: 0, style: 'shipdeck' },
-          { id: 'ship-plank', x: 1310, width: 240, topY: 86, style: 'plank' },
-          { id: 'ship-p3', x: 2070, width: 1020, topY: 0, style: 'shipdeck' },
-          { id: 'ship-bridge', x: 2480, width: 240, topY: 96, style: 'plank' },
-          { id: 'ship-p4', x: 3235, width: 1680, topY: 0, style: 'shipdeck' },
+        mainStyle: 'shipdeck',
+        altMainStyle: 'shipdeck',
+        stepStyle: 'plank',
+        landmarkFeatures: [
+          { kind: 'whale-back', contour: 'arch', width: 760, peakY: 118, style: 'whale' },
+          { kind: 'quarterdeck', contour: 'forecastle', width: 720, peakY: 108, style: 'plank' },
         ],
-        obstacles: [
-          { id: 'ship-o1', kind: 'barrel', x: 510, y: 0, width: 52, height: 56, attachedTop: 'parrot' },
-          { id: 'ship-o2', kind: 'cannon', x: 1150, y: 0, width: 64, height: 50 },
-          { id: 'ship-o3', kind: 'puddle', x: 1680, y: 0, width: 96, height: 18, isWater: true },
-          { id: 'ship-o4', kind: 'barrel', x: 2290, y: 0, width: 52, height: 56, attachedTop: 'crab' },
-          { id: 'ship-o5', kind: 'anchor', x: 2910, y: 0, width: 50, height: 60 },
-          { id: 'ship-o6', kind: 'barrel', x: 3560, y: 0, width: 52, height: 56, attachedTop: 'parrot' },
-          { id: 'ship-o7', kind: 'cannon', x: 4010, y: 0, width: 64, height: 50 },
+        obstacleTemplates: [
+          { kind: 'barrel', width: 52, height: 56 },
+          { kind: 'cannon', width: 64, height: 50 },
+          { kind: 'anchor', width: 50, height: 60 },
+          { kind: 'puddle', width: 96, height: 18, isWater: true },
         ],
-        enemies: [
-          { id: 'ship-e1', kind: 'pirate-crab', baseX: 730, minX: 640, maxX: 810, y: 0, speed: 70, width: 46, height: 34 },
-          { id: 'ship-e2', kind: 'parrot', baseX: 1450, minX: 1310, maxX: 1580, y: 142, speed: 92, width: 46, height: 34, flying: true },
-          { id: 'ship-e3', kind: 'cannonball', baseX: 2630, minX: 2510, maxX: 2770, y: 0, speed: 94, width: 40, height: 40 },
-          { id: 'ship-e4', kind: 'pirate-crab', baseX: 3780, minX: 3670, maxX: 3900, y: 0, speed: 78, width: 46, height: 34 },
+        attachedKinds: ['parrot', 'crab'],
+        groundEnemyTemplates: [
+          { kind: 'pirate-crab', speed: 68, width: 46, height: 34 },
+          { kind: 'cannonball', speed: 84, width: 40, height: 40 },
         ],
-        treats: [
-          { id: 'st1', x: 400, y: 34 },
-          { id: 'st2', x: 510, y: 120 },
-          { id: 'st3', x: 925, y: 90 },
-          { id: 'st4', x: 1430, y: 132 },
-          { id: 'st5', x: 1995, y: 92 },
-          { id: 'st6', x: 2600, y: 144 },
-          { id: 'st7', x: 3165, y: 88 },
-          { id: 'st8', x: 3780, y: 96 },
-          { id: 'st9', x: 4290, y: 40 },
-        ],
-      },
+        flyingEnemyTemplates: [{ kind: 'parrot', speed: 86, width: 46, height: 34 }],
+      }),
     ];
   }
 
@@ -454,6 +628,7 @@
     sim.squashY += (1 - sim.squashY) * Math.min(1, dt * 12);
 
     // Execute buffered jump if on ground or within coyote window
+    let justJumped = false;
     if (sim.jumpBufferTimer > 0 && (sim.onGround || sim.coyoteTimer > 0)) {
       sim.vy = pup.jumpVel;
       sim.onGround = false;
@@ -461,6 +636,7 @@
       sim.jumpBufferTimer = 0;
       sim.squashX = 0.84;
       sim.squashY = 1.22;
+      justJumped = true;
       events.push({ type: 'jump', x: sim.x, y: sim.y });
     }
 
@@ -475,20 +651,26 @@
     }
 
     const prevY = sim.y;
+    const wasOnGround = sim.onGround;
     sim.x += sim.vx * dt;
     sim.vy -= BASE_GRAVITY * gravScale * dt;
     sim.y += sim.vy * dt;
 
-    // Resolve platform landings (one-way top landing for raised steps, solid deck for main platforms)
+    // Resolve platform & contoured terrain landings (Brontosaurus back, arches, bridges, flat decks)
     let landedPlatform = null;
+    let landedSurfaceY = -Infinity;
     const halfFoot = DEFAULT_PUP_WIDTH * pup.scale * 0.34;
+    const slopeSticky = wasOnGround && !justJumped ? 24 : 4;
     if (sim.vy <= 0) {
       for (let i = 0; i < level.platforms.length; i += 1) {
         const plat = level.platforms[i];
         if (sim.x + halfFoot >= plat.x && sim.x - halfFoot <= plat.x + plat.width) {
-          if (prevY >= plat.topY - 8 && sim.y <= plat.topY) {
-            if (!landedPlatform || plat.topY > landedPlatform.topY) {
+          const surfaceY = getPlatformSurfaceY(plat, sim.x);
+          const climbAllowance = plat.contour ? 24 : 10;
+          if (prevY >= surfaceY - climbAllowance && sim.y <= surfaceY + (plat.contour ? slopeSticky : 2)) {
+            if (!landedPlatform || surfaceY > landedSurfaceY) {
               landedPlatform = plat;
+              landedSurfaceY = surfaceY;
             }
           }
         }
@@ -496,8 +678,8 @@
     }
 
     if (landedPlatform) {
-      const wasAirborne = !sim.onGround && sim.vy < -160;
-      sim.y = landedPlatform.topY;
+      const wasAirborne = !wasOnGround && sim.vy < -180;
+      sim.y = landedSurfaceY;
       sim.vy = 0;
       sim.onGround = true;
       sim.coyoteTimer = COYOTE_TIME_SEC;
@@ -506,16 +688,17 @@
         sim.squashY = 0.82;
         events.push({ type: 'land', x: sim.x, y: sim.y });
       }
-      // Update last safe ground checkpoint safely inset from the gap edge!
-      const margin = 42;
+      // Keep safeX at least SAFE_RUNWAY_DISTANCE behind the platform's pit edge
+      const margin = 48;
       const safeMin = landedPlatform.x + margin;
-      const safeMax = landedPlatform.x + landedPlatform.width - 78;
-      if (safeMax > safeMin && sim.x >= safeMin && sim.x <= safeMax) {
+      const safeMax = landedPlatform.x + landedPlatform.width - SAFE_RUNWAY_DISTANCE;
+      if (!landedPlatform.contour && landedPlatform.topY <= 10 && safeMax > safeMin && sim.x >= safeMin) {
+        const clampedSafe = Math.min(sim.x, safeMax);
         const nearHazard = level.obstacles.some(
-          (obs) => Math.abs(obs.x - sim.x) < 62 && Math.abs(obs.y - landedPlatform.topY) < 20
+          (obs) => Math.abs(obs.x - clampedSafe) < 62 && Math.abs(obs.y - landedPlatform.topY) < 20
         );
         if (!nearHazard) {
-          sim.safeX = sim.x;
+          sim.safeX = clampedSafe;
           sim.safeY = landedPlatform.topY;
         }
       }
@@ -526,10 +709,11 @@
       }
     }
 
-    // Immediate forgiving respawn right where they fell from if falling into a pit!
+    // Immediate forgiving respawn a full 2-second runway back from the jump they missed!
     if (sim.y < PIT_FALL_Y) {
-      sim.x = sim.safeX;
-      sim.y = sim.safeY + 12;
+      const rp = resolvePitRespawnPointPure(level, sim.x, sim.safeX, sim.safeY);
+      sim.x = rp.x;
+      sim.y = rp.y;
       sim.vy = 0;
       sim.stumbleTimer = 0;
       sim.invulnTimer = INVULN_DURATION_SEC;
@@ -537,7 +721,7 @@
       sim.respawnCount += 1;
       sim.squashX = 0.9;
       sim.squashY = 1.12;
-      events.push({ type: 'respawn', x: sim.x, y: sim.y });
+      events.push({ type: 'respawn', x: sim.x, y: sim.y, pitEdgeX: rp.pitEdgeX });
     }
 
     // Update patrolling enemies
@@ -681,18 +865,28 @@
     return { sim, events };
   }
 
-  function matchGlbPupSubtreeNamePure(nodeName) {
-    if (!nodeName || typeof nodeName !== 'string') return null;
-    const lower = nodeName.toLowerCase();
-    for (let i = 0; i < PUPS.length; i += 1) {
-      const pup = PUPS[i];
-      for (let j = 0; j < pup.glbAliases.length; j += 1) {
-        if (lower.includes(pup.glbAliases[j])) {
-          return pup.id;
+  function resolvePitRespawnPointPure(level, fallX, fallbackSafeX, fallbackSafeY) {
+    let sourcePlat = null;
+    for (let i = 0; i < level.platforms.length; i += 1) {
+      const p = level.platforms[i];
+      if (p.topY > 10) continue;
+      if (p.x + p.width <= fallX + 120) {
+        if (!sourcePlat || p.x + p.width > sourcePlat.x + sourcePlat.width) {
+          sourcePlat = p;
         }
       }
     }
-    return null;
+    if (sourcePlat) {
+      const pitEdgeX = sourcePlat.x + sourcePlat.width;
+      const respawnX = Math.max(sourcePlat.x + 48, pitEdgeX - SAFE_RUNWAY_DISTANCE);
+      return { x: respawnX, y: sourcePlat.topY + 12, pitEdgeX };
+    }
+    const firstMain = level.platforms.find((p) => p.topY <= 10) || level.platforms[0];
+    const clampedX = Math.max(
+      firstMain.x + 48,
+      Math.min(fallbackSafeX || firstMain.x + 48, firstMain.x + firstMain.width - SAFE_RUNWAY_DISTANCE)
+    );
+    return { x: clampedX, y: (fallbackSafeY || 0) + 12, pitEdgeX: firstMain.x + firstMain.width };
   }
 
   function computeGlbNormalizeScalePure(boundsSize, pupScale) {
@@ -731,16 +925,24 @@
   const exported = {
     BASE_GROUND_Y,
     PIT_FALL_Y,
-    GLB_PACK_URL,
+    SAFE_RUNWAY_SECONDS,
+    MAX_PUP_WALK_SPEED,
+    SAFE_RUNWAY_DISTANCE,
+    TARGET_AHEAD_WORLD,
+    CAMERA_ANCHOR_X_FRAC,
+    MODEL_CACHE_NAME,
     PUPS,
     LEVELS,
     getPupById,
+    getPupModelUrl,
     getLevelById,
+    computeCameraZoomPure,
+    getPlatformSurfaceY,
     createSimulationState,
     queueJump,
     getPupHitbox,
     stepSimulation,
-    matchGlbPupSubtreeNamePure,
+    resolvePitRespawnPointPure,
     computeGlbNormalizeScalePure,
     resolvePwaInstallUiState,
     shouldRequestAndroidImmersiveFullscreenPure,

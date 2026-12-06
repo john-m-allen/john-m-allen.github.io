@@ -1,9 +1,10 @@
-// Synchronized 2D Auto-Scrolling World Renderer + Three.js 3D Hero Pup & Picker Preview
+// Synchronized 2D Show-Art World Renderer + Three.js 3D Hero Pup, High-Detail 3D Enemies & Picker Preview
 (function (root) {
   const THREE = root.THREE;
   const Rules = root.PawAdventureRules;
   const Audio = root.PawAdventureAudio;
   const PupModels = root.PawPupModels;
+  const EnemyModels = root.PawEnemyModels;
 
   function isSoftwareWebGLRenderer(renderer) {
     try {
@@ -36,6 +37,7 @@
       return {
         setPup() {},
         setActive() {},
+        refreshModel() {},
         dispose() {},
       };
     }
@@ -52,6 +54,7 @@
       return {
         setPup() {},
         setActive() {},
+        refreshModel() {},
         dispose() {},
       };
     }
@@ -65,12 +68,11 @@
     camera.position.set(0, 1.05, 3.3);
     camera.lookAt(0, 0.72, 0);
 
-    const hemi = new THREE.HemisphereLight('#ffffff', '#bae6fd', 1.25);
-    const dir = new THREE.DirectionalLight('#fffbeb', 1.3);
+    const hemi = new THREE.HemisphereLight('#ffffff', '#bae6fd', 1.3);
+    const dir = new THREE.DirectionalLight('#fffbeb', 1.35);
     dir.position.set(2.5, 4, 3);
     scene.add(hemi, dir);
 
-    // Pedestal ring
     const pedestal = new THREE.Mesh(
       new THREE.CylinderGeometry(0.82, 0.92, 0.14, 24),
       new THREE.MeshStandardMaterial({ color: '#fde047', roughness: 0.4 })
@@ -164,6 +166,8 @@
     let heroCamera = null;
     let heroVisual = null;
     let heroAnchor = null;
+    let enemyLayer = null;
+    const enemyVisualPool = new Map();
 
     if (THREE && PupModels && heroCanvas) {
       try {
@@ -179,10 +183,15 @@
 
         heroScene = new THREE.Scene();
         heroCamera = new THREE.OrthographicCamera(0, 800, 600, 0, -500, 500);
-        const hemi = new THREE.HemisphereLight('#ffffff', '#e0f2fe', 1.35);
-        const dir = new THREE.DirectionalLight('#fffbeb', 1.25);
-        dir.position.set(160, 280, 260);
-        heroScene.add(hemi, dir);
+        const hemi = new THREE.HemisphereLight('#ffffff', '#bae6fd', 1.38);
+        const dir = new THREE.DirectionalLight('#fffbeb', 1.3);
+        dir.position.set(180, 320, 280);
+        const rim = new THREE.DirectionalLight('#e0f2fe', 0.45);
+        rim.position.set(-160, 120, -180);
+        heroScene.add(hemi, dir, rim);
+
+        enemyLayer = new THREE.Group();
+        heroScene.add(enemyLayer);
 
         heroAnchor = new THREE.Group();
         heroScene.add(heroAnchor);
@@ -196,6 +205,7 @@
     let paused = false;
     let viewW = 960;
     let viewH = 600;
+    let worldZoom = Rules.computeCameraZoomPure(960, 600);
     let jumpHeld = false;
     let jumpQueued = false;
     let cameraX = 0;
@@ -203,9 +213,9 @@
     let lastTime = performance.now();
     let lastWebglDraw = 0;
     let hudAccumulator = 0;
+    let walkDustTimer = 0;
 
-    // Pooled particle array
-    const MAX_PARTICLES = 70;
+    const MAX_PARTICLES = 75;
     const particles = Array.from({ length: MAX_PARTICLES }, () => ({
       active: false,
       x: 0,
@@ -218,21 +228,21 @@
       color: '#fde047',
     }));
 
-    function spawnBurst(worldX, worldY, color, count = 10) {
+    function spawnBurst(worldX, worldY, color, count = 10, sizeScale = 1) {
       let spawned = 0;
       for (let i = 0; i < MAX_PARTICLES && spawned < count; i += 1) {
         const pt = particles[i];
         if (pt.active) continue;
         const ang = (Math.PI * 2 * spawned) / count + (Math.random() - 0.5) * 0.5;
-        const spd = 70 + Math.random() * 140;
+        const spd = (70 + Math.random() * 140) * sizeScale;
         pt.active = true;
         pt.x = worldX;
         pt.y = worldY;
         pt.vx = Math.cos(ang) * spd;
-        pt.vy = Math.sin(ang) * spd + 90;
-        pt.life = 0.55 + Math.random() * 0.25;
+        pt.vy = Math.sin(ang) * spd + 90 * sizeScale;
+        pt.life = 0.48 + Math.random() * 0.24;
         pt.maxLife = pt.life;
-        pt.size = 5 + Math.random() * 5;
+        pt.size = (8 + Math.random() * 6) * sizeScale;
         pt.color = color;
         spawned += 1;
       }
@@ -244,10 +254,35 @@
       }
     }
 
+    function clearEnemyPool() {
+      if (enemyLayer) {
+        while (enemyLayer.children.length > 0) {
+          enemyLayer.remove(enemyLayer.children[0]);
+        }
+      }
+      enemyVisualPool.clear();
+    }
+
+    function getOrCreateEnemyActor(key, kind) {
+      if (!enemyLayer || !EnemyModels) return null;
+      if (enemyVisualPool.has(key)) {
+        return enemyVisualPool.get(key);
+      }
+      const visual = EnemyModels.createEnemyVisual(kind);
+      const anchor = new THREE.Group();
+      anchor.add(visual.group);
+      enemyLayer.add(anchor);
+      const entry = { visual, anchor };
+      enemyVisualPool.set(key, entry);
+      return entry;
+    }
+
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       viewW = Math.max(320, window.innerWidth || 960);
-      viewH = Math.max(360, window.innerHeight || 600);
+      viewH = Math.max(320, window.innerHeight || 600);
+      worldZoom = Rules.computeCameraZoomPure(viewW, viewH);
+
       worldCanvas.width = Math.floor(viewW * dpr);
       worldCanvas.height = Math.floor(viewH * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -268,7 +303,6 @@
         heroAnchor.remove(heroVisual.group);
       }
       heroVisual = PupModels.createPupVisual(pupId);
-      // 3/4 side profile facing right (+X) so face, goggles/hat, legs & pup pack are super clear
       heroVisual.group.rotation.y = -0.34;
       heroAnchor.add(heroVisual.group);
     }
@@ -280,7 +314,9 @@
       jumpQueued = false;
       paused = false;
       running = true;
+      walkDustTimer = 0;
       clearParticles();
+      clearEnemyPool();
       resize();
       mountHeroModel(sim.pupId);
       if (onHudUpdate) onHudUpdate(sim, true);
@@ -315,487 +351,1046 @@
       }
     }
 
-    // World Y -> Canvas Screen Y (ground = 78% down screen)
+    function getGroundScreenY() {
+      return Math.round(viewH * 0.74);
+    }
+
     function worldToScreen(wx, wy) {
-      const groundScreenY = Math.round(viewH * 0.78);
       return {
-        x: wx - cameraX,
-        y: groundScreenY - wy,
+        x: (wx - cameraX) * worldZoom,
+        y: getGroundScreenY() - wy * worldZoom,
       };
     }
 
+    // PAW Patrol Show-Style Painterly Clouds
+    function drawShowCloud(cx, cy, sc) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      ctx.fillStyle = 'rgba(219, 234, 254, 0.75)';
+      ctx.beginPath();
+      ctx.ellipse(26, 12, 34, 13, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 4, 18, 0, Math.PI * 2);
+      ctx.arc(20, -6, 24, 0, Math.PI * 2);
+      ctx.arc(44, -2, 20, 0, Math.PI * 2);
+      ctx.arc(58, 7, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // PAW Patrol Lookout Tower (Midground Show Landmark)
+    function drawLookoutTowerLandmark(tx, gy, s = 1) {
+      ctx.save();
+      ctx.translate(tx, gy);
+      ctx.scale(s, s);
+      // Blue base deck
+      ctx.fillStyle = '#1d4ed8';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, -38, -28, 76, 28, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tapered white fiberglass shaft with blue band
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.moveTo(-24, -28);
+      ctx.lineTo(-17, -148);
+      ctx.lineTo(17, -148);
+      ctx.lineTo(24, -28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Wraparound yellow/silver slide tube
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(16, -118);
+      ctx.bezierCurveTo(46, -104, 48, -56, 28, -20);
+      ctx.stroke();
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      // Observation red cupola deck & glass window rim
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.4;
+      ctx.fillStyle = '#ef4444';
+      roundRect(ctx, -36, -172, 72, 26, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillRect(-26, -166, 52, 12);
+
+      // PAW Shield emblem on spire
+      ctx.fillStyle = '#2563eb';
+      ctx.beginPath();
+      ctx.arc(0, -102, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Iconic conical blue roof + periscope tip
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.4;
+      ctx.fillStyle = '#2563eb';
+      ctx.beginPath();
+      ctx.moveTo(-40, -172);
+      ctx.quadraticCurveTo(0, -222, 40, -172);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-3, -214, 6, 16);
+      ctx.beginPath();
+      ctx.arc(0, -216, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     function drawBackground(level, time) {
-      const sky = ctx.createLinearGradient(0, 0, 0, viewH * 0.82);
+      const groundScreenY = getGroundScreenY();
+
+      // Rich PAW Patrol multi-stop sunny gradient sky
+      const sky = ctx.createLinearGradient(0, 0, 0, groundScreenY + 30);
       sky.addColorStop(0, level.skyTop);
-      sky.addColorStop(1, level.skyBottom);
+      sky.addColorStop(0.7, level.skyBottom);
+      sky.addColorStop(1, '#ffffff');
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, viewW, viewH);
 
-      // Sun
-      const sunX = viewW * 0.84;
-      const sunY = viewH * 0.16;
-      ctx.fillStyle = 'rgba(254, 240, 138, 0.35)';
+      // Soft warm sunbeams & sun disc
+      const sunX = viewW * 0.85;
+      const sunY = viewH * 0.14;
+      const glow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 90);
+      glow.addColorStop(0, 'rgba(254, 249, 195, 0.95)');
+      glow.addColorStop(0.45, 'rgba(254, 240, 138, 0.36)');
+      glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(sunX, sunY, 56 + Math.sin(time * 2) * 3, 0, Math.PI * 2);
+      ctx.arc(sunX, sunY, 90, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#fde047';
       ctx.beginPath();
-      ctx.arc(sunX, sunY, 34, 0, Math.PI * 2);
+      ctx.arc(sunX, sunY, 26 + Math.sin(time * 1.8) * 1.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Soft drifting clouds (positive modulo wrap avoids negative overlap)
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
-      const cloudSpan = viewW + 300;
-      for (let i = 0; i < 5; i += 1) {
-        const raw = i * 320 - cameraX * 0.14 + time * 10;
-        const cx = (((raw % cloudSpan) + cloudSpan) % cloudSpan) - 150;
-        const cy = 62 + (i % 3) * 44;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 24, 0, Math.PI * 2);
-        ctx.arc(cx + 22, cy - 8, 28, 0, Math.PI * 2);
-        ctx.arc(cx + 46, cy, 22, 0, Math.PI * 2);
-        ctx.fill();
+      const pCam = cameraX * Math.max(0.28, worldZoom);
+      const cloudSpan = Math.max(1200, viewW + 420);
+      for (let i = 0; i < 6; i += 1) {
+        const raw = i * 280 - pCam * 0.14 + time * 7;
+        const cx = (((raw % cloudSpan) + cloudSpan) % cloudSpan) - 140;
+        const cy = 54 + (i % 3) * 34;
+        drawShowCloud(cx, cy, 0.72 + (i % 2) * 0.25);
       }
 
-      const groundScreenY = Math.round(viewH * 0.78);
-
-      // Theme-specific parallax backdrop silhouettes
       if (level.theme === 'bay') {
-        ctx.fillStyle = '#86efac';
-        const hillSpan = 360 * 6;
-        for (let i = 0; i < 6; i += 1) {
-          const raw = i * 360 - cameraX * 0.25;
-          const hx = (((raw % hillSpan) + hillSpan) % hillSpan) - 360;
-          ctx.beginPath();
-          ctx.arc(hx + 160, groundScreenY + 20, 170, Math.PI, 0);
-          ctx.fill();
-        }
-        // Lookout Tower near start parallax
-        const towerX = 320 - cameraX * 0.3;
-        if (towerX > -120 && towerX < viewW + 120) {
-          ctx.fillStyle = '#cbd5e1';
-          ctx.fillRect(towerX - 18, groundScreenY - 175, 36, 175);
-          ctx.fillStyle = '#ef4444';
-          roundRect(ctx, towerX - 38, groundScreenY - 210, 76, 36, 10);
-          ctx.fill();
-          ctx.fillStyle = '#2563eb';
-          ctx.beginPath();
-          ctx.arc(towerX, groundScreenY - 215, 28, Math.PI, 0);
-          ctx.fill();
-        }
-        ctx.fillStyle = '#0ea5e9';
-        ctx.fillRect(0, groundScreenY + 24, viewW, viewH - groundScreenY);
-      } else if (level.theme === 'city') {
-        const bColors = ['#93c5fd', '#818cf8', '#a5b4fc', '#64748b'];
-        const citySpan = 150 * 12;
-        for (let i = 0; i < 12; i += 1) {
-          const raw = i * 150 - cameraX * 0.28;
-          const bx = (((raw % citySpan) + citySpan) % citySpan) - 150;
-          const bh = 110 + ((i * 53) % 130);
-          ctx.fillStyle = bColors[i % bColors.length];
-          ctx.fillRect(bx, groundScreenY - bh, 96, bh);
-          ctx.fillStyle = 'rgba(254, 240, 138, 0.72)';
-          for (let wy = groundScreenY - bh + 16; wy < groundScreenY - 24; wy += 24) {
-            ctx.fillRect(bx + 14, wy, 18, 12);
-            ctx.fillRect(bx + 54, wy, 18, 12);
-          }
-        }
-        ctx.fillStyle = '#1e293b';
-        ctx.fillRect(0, groundScreenY + 24, viewW, viewH - groundScreenY);
-      } else if (level.theme === 'dino') {
-        const vx = 540 - cameraX * 0.18;
-        ctx.fillStyle = '#57534e';
+        // Far coastal headlands
+        ctx.fillStyle = '#93c5fd';
         ctx.beginPath();
-        ctx.moveTo(vx - 150, groundScreenY);
-        ctx.lineTo(vx - 32, groundScreenY - 195);
-        ctx.lineTo(vx + 32, groundScreenY - 195);
-        ctx.lineTo(vx + 150, groundScreenY);
+        ctx.moveTo(0, groundScreenY);
+        for (let x = 0; x <= viewW + 140; x += 140) {
+          const h = 42 + Math.sin((x + pCam * 0.1) * 0.006) * 28;
+          ctx.lineTo(x, groundScreenY - h);
+        }
+        ctx.lineTo(viewW + 140, viewH);
+        ctx.lineTo(0, viewH);
         ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = '#fb923c';
-        ctx.beginPath();
-        ctx.arc(vx, groundScreenY - 198, 22 + Math.sin(time * 4) * 3, 0, Math.PI * 2);
-        ctx.fill();
 
-        const palmSpan = 240 * 8;
-        for (let i = 0; i < 8; i += 1) {
-          const raw = i * 240 - cameraX * 0.34;
-          const px = (((raw % palmSpan) + palmSpan) % palmSpan) - 240;
-          if (px < -100 || px > viewW + 100) continue;
-          ctx.fillStyle = '#92400e';
-          ctx.fillRect(px - 7, groundScreenY - 120, 14, 120);
-          ctx.fillStyle = '#22c55e';
+        // Sparkling Adventure Bay sea band behind the hills
+        const seaGrad = ctx.createLinearGradient(0, groundScreenY - 26, 0, groundScreenY + 26);
+        seaGrad.addColorStop(0, '#38bdf8');
+        seaGrad.addColorStop(1, '#0284c7');
+        ctx.fillStyle = seaGrad;
+        ctx.fillRect(0, groundScreenY - 18, viewW, viewH - groundScreenY + 18);
+
+        // White sails gliding across the bay
+        const boatSpan = 1600;
+        for (let b = 0; b < 3; b += 1) {
+          const rawB = 220 + b * 540 - pCam * 0.18 + Math.sin(time + b) * 12;
+          const bx = (((rawB % boatSpan) + boatSpan) % boatSpan) - 120;
+          if (bx < -80 || bx > viewW + 80) continue;
+          ctx.fillStyle = '#ef4444';
           ctx.beginPath();
-          ctx.ellipse(px - 26, groundScreenY - 122, 30, 10, -0.35, 0, Math.PI * 2);
-          ctx.ellipse(px + 26, groundScreenY - 122, 30, 10, 0.35, 0, Math.PI * 2);
-          ctx.ellipse(px, groundScreenY - 134, 24, 10, 0, 0, Math.PI * 2);
+          ctx.moveTo(bx - 22, groundScreenY - 12);
+          ctx.lineTo(bx + 22, groundScreenY - 12);
+          ctx.lineTo(bx + 15, groundScreenY - 2);
+          ctx.lineTo(bx - 15, groundScreenY - 2);
+          ctx.closePath();
           ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(bx, groundScreenY - 46);
+          ctx.lineTo(bx + 18, groundScreenY - 14);
+          ctx.lineTo(bx, groundScreenY - 14);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Rolling layered storybook green meadows
+        const hillStep = 260;
+        const hillSpan = hillStep * 9;
+        for (let i = 0; i < 9; i += 1) {
+          const raw = i * hillStep - pCam * 0.25;
+          const hx = (((raw % hillSpan) + hillSpan) % hillSpan) - hillStep;
+          const hillH = 88 + (i % 3) * 24;
+          const hillGrad = ctx.createLinearGradient(0, groundScreenY - hillH, 0, groundScreenY + 10);
+          hillGrad.addColorStop(0, '#86efac');
+          hillGrad.addColorStop(1, '#22c55e');
+          ctx.fillStyle = hillGrad;
+          ctx.beginPath();
+          ctx.moveTo(hx - 40, groundScreenY + 10);
+          ctx.quadraticCurveTo(hx + hillStep * 0.5, groundScreenY - hillH * 1.45, hx + hillStep + 40, groundScreenY + 10);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Stylized Adventure Bay pine & leafy trees + Coastal Lookout Tower
+        const towerSpan = 1650;
+        for (let i = 0; i < 2; i += 1) {
+          const rawT = 320 + i * 825 - pCam * 0.3;
+          const tx = (((rawT % towerSpan) + towerSpan) % towerSpan) - 180;
+          if (tx > -140 && tx < viewW + 140) {
+            drawLookoutTowerLandmark(tx, groundScreenY, 0.84);
+          }
+          // Coastal pine cluster nearby
+          const treeX = tx + 160;
+          if (treeX > -80 && treeX < viewW + 80) {
+            ctx.fillStyle = '#92400e';
+            ctx.fillRect(treeX - 5, groundScreenY - 34, 10, 34);
+            ctx.fillStyle = '#15803d';
+            ctx.beginPath();
+            ctx.arc(treeX, groundScreenY - 52, 26, 0, Math.PI * 2);
+            ctx.arc(treeX - 18, groundScreenY - 40, 18, 0, Math.PI * 2);
+            ctx.arc(treeX + 18, groundScreenY - 40, 18, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Rich coastal sea water under pits
+        ctx.fillStyle = '#0284c7';
+        ctx.fillRect(0, groundScreenY + 12, viewW, viewH - groundScreenY);
+      } else if (level.theme === 'city') {
+        // Far skyscraper silhouettes + glowing Adventure City Ferris wheel
+        const wheelRaw = 640 - pCam * 0.14;
+        const wx = (((wheelRaw % 1800) + 1800) % 1800) - 200;
+        if (wx > -180 && wx < viewW + 180) {
+          ctx.save();
+          ctx.translate(wx, groundScreenY - 125);
+          ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(0, 0, 74, 0, Math.PI * 2);
+          ctx.stroke();
+          for (let s = 0; s < 10; s += 1) {
+            const a = time * 0.35 + (Math.PI * 2 * s) / 10;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(a) * 74, Math.sin(a) * 74);
+            ctx.stroke();
+            ctx.fillStyle = s % 2 === 0 ? '#f43f5e' : '#facc15';
+            ctx.beginPath();
+            ctx.arc(Math.cos(a) * 74, Math.sin(a) * 74, 7, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+
+        const bPalette = [
+          ['#60a5fa', '#3b82f6'],
+          ['#a78bfa', '#7c3aed'],
+          ['#f472b6', '#db2777'],
+          ['#38bdf8', '#0284c7'],
+          ['#94a3b8', '#475569'],
+        ];
+        const cityStep = 108;
+        const citySpan = cityStep * 18;
+        for (let i = 0; i < 18; i += 1) {
+          const raw = i * cityStep - pCam * 0.25;
+          const bx = (((raw % citySpan) + citySpan) % citySpan) - cityStep;
+          if (bx < -120 || bx > viewW + 120) continue;
+          const bh = 95 + ((i * 53) % 118);
+          const [topC, botC] = bPalette[i % bPalette.length];
+          const bGrad = ctx.createLinearGradient(0, groundScreenY - bh, 0, groundScreenY);
+          bGrad.addColorStop(0, topC);
+          bGrad.addColorStop(1, botC);
+          ctx.fillStyle = bGrad;
+          roundRect(ctx, bx, groundScreenY - bh, 74, bh + 10, 6);
+          ctx.fill();
+          if (i % 3 === 0) {
+            // Sloped spire penthouse
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(bx + 34, groundScreenY - bh - 22, 6, 22);
+          }
+          ctx.fillStyle = 'rgba(254, 249, 195, 0.85)';
+          for (let wy = groundScreenY - bh + 14; wy < groundScreenY - 22; wy += 16) {
+            ctx.fillRect(bx + 11, wy, 14, 9);
+            ctx.fillRect(bx + 44, wy, 14, 9);
+          }
+        }
+        // Elevated Monorail beam + gliding express train
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(0, groundScreenY - 56, viewW, 10);
+        const trainX = ((((time * 95 - pCam * 0.35) % (viewW + 460)) + viewW + 460) % (viewW + 460)) - 260;
+        ctx.fillStyle = '#38bdf8';
+        roundRect(ctx, trainX, groundScreenY - 78, 150, 24, 12);
+        ctx.fill();
+        ctx.fillStyle = '#e0f2fe';
+        for (let tx = 14; tx < 130; tx += 28) {
+          ctx.fillRect(trainX + tx, groundScreenY - 72, 18, 10);
+        }
+
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, groundScreenY + 12, viewW, viewH - groundScreenY);
+      } else if (level.theme === 'dino') {
+        // Misty prehistoric volcano peaks + smoking crater glow
+        const volcSpan = 1650;
+        for (let v = 0; v < 2; v += 1) {
+          const rawV = 360 + v * 840 - pCam * 0.14;
+          const vx = (((rawV % volcSpan) + volcSpan) % volcSpan) - 220;
+          if (vx < -220 || vx > viewW + 220) continue;
+          const vGrad = ctx.createLinearGradient(vx, groundScreenY - 170, vx, groundScreenY);
+          vGrad.addColorStop(0, '#57534e');
+          vGrad.addColorStop(1, '#292524');
+          ctx.fillStyle = vGrad;
+          ctx.beginPath();
+          ctx.moveTo(vx - 135, groundScreenY + 10);
+          ctx.lineTo(vx - 28, groundScreenY - 152);
+          ctx.lineTo(vx + 28, groundScreenY - 152);
+          ctx.lineTo(vx + 135, groundScreenY + 10);
+          ctx.closePath();
+          ctx.fill();
+
+          // Glowing amber crater + drifting steam rings
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.ellipse(vx, groundScreenY - 152, 24, 9, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.55)';
+          for (let s = 0; s < 3; s += 1) {
+            const sy = groundScreenY - 174 - s * 22 - ((time * 18 + s * 16) % 24);
+            ctx.beginPath();
+            ctx.arc(vx + Math.sin(time * 2 + s) * 10, sy, 12 + s * 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Crystal canyon waterfalls between lush jungle cliffs
+        const fallSpan = 1320;
+        for (let f = 0; f < 2; f += 1) {
+          const rawF = 580 + f * 660 - pCam * 0.22;
+          const fx = (((rawF % fallSpan) + fallSpan) % fallSpan) - 180;
+          if (fx < -120 || fx > viewW + 120) continue;
+          ctx.fillStyle = '#15803d';
+          roundRect(ctx, fx - 64, groundScreenY - 116, 128, 122, 16);
+          ctx.fill();
+          const wfGrad = ctx.createLinearGradient(fx, groundScreenY - 108, fx, groundScreenY + 8);
+          wfGrad.addColorStop(0, '#67e8f9');
+          wfGrad.addColorStop(1, '#22d3ee');
+          ctx.fillStyle = wfGrad;
+          ctx.fillRect(fx - 22, groundScreenY - 108, 44, 118);
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.beginPath();
+          ctx.ellipse(fx, groundScreenY + 2, 34 + Math.sin(time * 8) * 4, 9, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Layered jungle canopy palms & prehistoric fern fans
+        const palmStep = 165;
+        const palmSpan = palmStep * 13;
+        for (let i = 0; i < 13; i += 1) {
+          const raw = i * palmStep - pCam * 0.32;
+          const px = (((raw % palmSpan) + palmSpan) % palmSpan) - palmStep;
+          if (px < -90 || px > viewW + 90) continue;
+          const treeH = 78 + (i % 3) * 18;
+          ctx.fillStyle = '#92400e';
+          ctx.beginPath();
+          ctx.moveTo(px - 7, groundScreenY + 6);
+          ctx.quadraticCurveTo(px + 6, groundScreenY - treeH * 0.5, px - 3, groundScreenY - treeH);
+          ctx.lineTo(px + 5, groundScreenY - treeH);
+          ctx.quadraticCurveTo(px + 14, groundScreenY - treeH * 0.5, px + 7, groundScreenY + 6);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = i % 2 === 0 ? '#16a34a' : '#22c55e';
+          [-0.6, -0.2, 0.25, 0.65].forEach((ang, li) => {
+            ctx.beginPath();
+            ctx.ellipse(
+              px + (li - 1.5) * 14,
+              groundScreenY - treeH - Math.abs(li - 1.5) * -3,
+              24,
+              8,
+              ang,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          });
         }
         ctx.fillStyle = '#06b6d4';
-        ctx.fillRect(0, groundScreenY + 24, viewW, viewH - groundScreenY);
-      } else {
-        // Pirate Ship ocean waves & masts
-        ctx.fillStyle = '#0369a1';
         ctx.fillRect(0, groundScreenY + 12, viewW, viewH - groundScreenY);
-        ctx.fillStyle = '#38bdf8';
-        for (let wx = -40; wx < viewW + 60; wx += 48) {
-          const wy = groundScreenY + 18 + Math.sin(time * 3 + wx * 0.05) * 5;
+      } else {
+        // Pirate Ship High Seas: Distant Tropical Treasure Isles + Tall Masts + Sparkling Sea Swells
+        const isleSpan = 1750;
+        const rawIsle = 450 - pCam * 0.14;
+        const ix = (((rawIsle % isleSpan) + isleSpan) % isleSpan) - 220;
+        if (ix > -180 && ix < viewW + 180) {
+          ctx.fillStyle = '#fbbf24';
           ctx.beginPath();
-          ctx.arc(wx, wy, 26, Math.PI, 0);
+          ctx.arc(ix, groundScreenY + 6, 86, Math.PI, 0);
+          ctx.fill();
+          ctx.fillStyle = '#15803d';
+          ctx.fillRect(ix - 4, groundScreenY - 122, 8, 46);
+          ctx.beginPath();
+          ctx.ellipse(ix - 16, groundScreenY - 124, 20, 7, -0.3, 0, Math.PI * 2);
+          ctx.ellipse(ix + 16, groundScreenY - 124, 20, 7, 0.3, 0, Math.PI * 2);
           ctx.fill();
         }
-        // Wooden masts & billowed sails
-        for (let i = 0; i < 4; i += 1) {
-          const mx = 360 + i * 1150 - cameraX * 0.65;
-          if (mx < -180 || mx > viewW + 180) continue;
+
+        // Tall Pirate Galleon Masts, Rigging & Sails
+        const mastStep = 560;
+        const mastSpan = mastStep * 5;
+        for (let i = 0; i < 5; i += 1) {
+          const rawM = 280 + i * mastStep - pCam * 0.36;
+          const mx = (((rawM % mastSpan) + mastSpan) % mastSpan) - 220;
+          if (mx < -160 || mx > viewW + 160) continue;
+
+          // Rope rigging triangles
+          ctx.strokeStyle = 'rgba(120, 53, 15, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(mx, groundScreenY - 210);
+          ctx.lineTo(mx - 74, groundScreenY);
+          ctx.moveTo(mx, groundScreenY - 210);
+          ctx.lineTo(mx + 74, groundScreenY);
+          ctx.stroke();
+
           ctx.fillStyle = '#78350f';
-          ctx.fillRect(mx - 10, groundScreenY - 250, 20, 250);
+          ctx.fillRect(mx - 8, groundScreenY - 218, 16, 224);
+          // Crow's nest + Crimson Jolly Flag
+          ctx.fillStyle = '#92400e';
+          roundRect(ctx, mx - 20, groundScreenY - 188, 40, 12, 4);
+          ctx.fill();
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath();
+          ctx.moveTo(mx + 6, groundScreenY - 216);
+          ctx.lineTo(mx + 48, groundScreenY - 206 + Math.sin(time * 6 + i) * 5);
+          ctx.lineTo(mx + 6, groundScreenY - 196);
+          ctx.closePath();
+          ctx.fill();
+
+          // Billowing cream sail with emblem stripe
           ctx.fillStyle = '#fef3c7';
           ctx.strokeStyle = '#78350f';
-          ctx.lineWidth = 3;
+          ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.moveTo(mx - 88, groundScreenY - 210);
-          ctx.quadraticCurveTo(mx + 20, groundScreenY - 140, mx - 82, groundScreenY - 70);
-          ctx.lineTo(mx + 82, groundScreenY - 70);
-          ctx.quadraticCurveTo(mx + 110, groundScreenY - 140, mx + 88, groundScreenY - 210);
+          ctx.moveTo(mx - 64, groundScreenY - 166);
+          ctx.quadraticCurveTo(mx + 14, groundScreenY - 112, mx - 58, groundScreenY - 56);
+          ctx.lineTo(mx + 58, groundScreenY - 56);
+          ctx.quadraticCurveTo(mx + 82, groundScreenY - 112, mx + 64, groundScreenY - 166);
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
+
+          ctx.fillStyle = '#ef4444';
+          ctx.fillRect(mx - 36, groundScreenY - 122, 72, 16);
+        }
+
+        // Layered Ocean Waves under pits
+        ctx.fillStyle = '#0369a1';
+        ctx.fillRect(0, groundScreenY + 8, viewW, viewH - groundScreenY);
+        ctx.fillStyle = '#38bdf8';
+        for (let wx = -40; wx < viewW + 60; wx += 42) {
+          const wy = groundScreenY + 12 + Math.sin(time * 3 + wx * 0.05) * 4;
+          ctx.beginPath();
+          ctx.arc(wx, wy, 22, Math.PI, 0);
+          ctx.fill();
         }
       }
     }
 
-    function drawPlatforms(level) {
-      level.platforms.forEach((plat) => {
-        const tl = worldToScreen(plat.x, plat.topY);
-        if (tl.x + plat.width < -60 || tl.x > viewW + 60) return;
-        const h = plat.topY > 10 ? 28 : Math.max(180, viewH - tl.y + 40);
+    // Renders custom walkable contoured theme landmarks matching Rules.getPlatformSurfaceY(plat, x)!
+    function drawWalkableLandmark(plat, time) {
+      const startX = plat.x;
+      const endX = plat.x + plat.width;
+      const midX = startX + plat.width * 0.5;
+      const midY = -Rules.getPlatformSurfaceY(plat, midX);
+      const step = 18;
 
-        ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 3;
-        if (plat.style === 'boardwalk' || plat.style === 'deck' || plat.style === 'shipdeck' || plat.style === 'plank') {
-          ctx.fillStyle = plat.style === 'shipdeck' ? '#92400e' : '#b45309';
-          roundRect(ctx, tl.x, tl.y, plat.width, h, 8);
+      if (plat.contour === 'bronto') {
+        // Giant Friendly Smiling Brontosaurus spanning tail -> spotted back -> neck -> leafy head!
+        ctx.save();
+        // Huge sturdy Bronto Pillar Legs grounded underneath the deck
+        ctx.fillStyle = '#0d9488';
+        ctx.strokeStyle = '#134e4a';
+        ctx.lineWidth = 4;
+        [0.34, 0.64].forEach((lf) => {
+          const lx = startX + plat.width * lf;
+          const legTop = -Rules.getPlatformSurfaceY(plat, lx) + 34;
+          roundRect(ctx, lx - 32, legTop, 64, 150, 18);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = '#fbbf24';
-          ctx.fillRect(tl.x + 4, tl.y, plat.width - 8, 12);
+          // Cream toenails
+          ctx.fillStyle = '#fef08a';
+          [-16, 0, 16].forEach((nx) => {
+            ctx.beginPath();
+            ctx.arc(lx + nx, 2, 7, Math.PI, 0);
+            ctx.fill();
+          });
+          ctx.fillStyle = '#0d9488';
+        });
+
+        // Rising Long Friendly Neck & Smiling Head (drawn behind main body for seamless chest join)
+        const headBob = Math.sin(time * 2.4) * 5;
+        const headX = endX + 58;
+        const headY = -74 + headBob;
+
+        ctx.fillStyle = '#14b8a6';
+        ctx.strokeStyle = '#134e4a';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(endX - 68, -6);
+        ctx.quadraticCurveTo(endX - 10, -64, headX - 12, headY + 10);
+        ctx.lineTo(headX + 18, headY + 30);
+        ctx.quadraticCurveTo(endX + 10, -2, endX - 12, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Friendly Rounded Bronto Head
+        ctx.fillStyle = '#2dd4bf';
+        ctx.beginPath();
+        ctx.ellipse(headX + 16, headY, 34, 24, 0.12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glossy Cartoon Eye + Cheek + Green Fern Sprig
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(headX + 20, headY - 6, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(headX + 23, headY - 6, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.ellipse(headX + 52, headY + 6, 14, 6, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Curved Brontosaurus Body & Walkable Spine
+        const brontoGrad = ctx.createLinearGradient(0, -plat.peakY, 0, 40);
+        brontoGrad.addColorStop(0, '#2dd4bf');
+        brontoGrad.addColorStop(0.55, '#14b8a6');
+        brontoGrad.addColorStop(1, '#0f766e');
+        ctx.fillStyle = brontoGrad;
+        ctx.strokeStyle = '#134e4a';
+        ctx.lineWidth = 4.5;
+
+        ctx.beginPath();
+        ctx.moveTo(startX, 14);
+        for (let sx = startX; sx <= endX; sx += step) {
+          ctx.lineTo(sx, -Rules.getPlatformSurfaceY(plat, sx));
+        }
+        ctx.lineTo(endX, 14);
+        ctx.quadraticCurveTo(midX, 32, startX, 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Warm Buttercream Belly Curve
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.ellipse(midX, -22, plat.width * 0.22, 26, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cute Turquoise Dorsal Spots along the Walkable Arch
+        ctx.fillStyle = '#0f766e';
+        [0.35, 0.46, 0.56, 0.66].forEach((sf, idx) => {
+          const sx = startX + plat.width * sf;
+          const sy = -Rules.getPlatformSurfaceY(plat, sx) + 28;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 14 + (idx % 2) * 5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+        return;
+      }
+
+      if (plat.landmarkKind === 'whale-back') {
+        // Friendly Ocean Whale rising smoothly above Pirate Deck with Tail Fluke & Animated Mist Spout!
+        ctx.save();
+        // Playful Curved Whale Tail Fluke at left edge
+        ctx.fillStyle = '#0284c7';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(startX + 18, 4);
+        ctx.quadraticCurveTo(startX - 24, -46, startX - 54, -36);
+        ctx.quadraticCurveTo(startX - 28, -12, startX - 44, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const whaleGrad = ctx.createLinearGradient(0, -plat.peakY, 0, 20);
+        whaleGrad.addColorStop(0, '#38bdf8');
+        whaleGrad.addColorStop(0.55, '#0284c7');
+        whaleGrad.addColorStop(1, '#0369a1');
+        ctx.fillStyle = whaleGrad;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 4.5;
+
+        ctx.beginPath();
+        ctx.moveTo(startX, 14);
+        for (let sx = startX; sx <= endX; sx += step) {
+          ctx.lineTo(sx, -Rules.getPlatformSurfaceY(plat, sx));
+        }
+        ctx.quadraticCurveTo(endX + 26, -8, endX + 8, 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Pleated Cream Whale Belly
+        ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath();
+        ctx.ellipse(midX + 30, -14, plat.width * 0.25, 22, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cute Glossy Eye & Happy Smile near right brow
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(endX - 72, -26, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(endX - 69, -26, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Playful Mist Spout at Peak!
+        const spY = -plat.peakY;
+        const spoutH = 68 + Math.sin(time * 5) * 10;
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.8)';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(midX, spY);
+        ctx.quadraticCurveTo(midX - 4, spY - spoutH * 0.5, midX, spY - spoutH);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.92)';
+        ctx.beginPath();
+        ctx.arc(midX - 20, spY - spoutH, 15, 0, Math.PI * 2);
+        ctx.arc(midX + 20, spY - spoutH, 15, 0, Math.PI * 2);
+        ctx.arc(midX, spY - spoutH - 9, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return;
+      }
+
+      // Built-up Architectural Landmark Bridge / Lookout Pier / City Suspension Bridge / Forecastle!
+      ctx.save();
+      const fillTop =
+        plat.style === 'steel'
+          ? '#64748b'
+          : plat.style === 'log'
+          ? '#92400e'
+          : '#b45309';
+      const trimTop =
+        plat.style === 'steel'
+          ? '#38bdf8'
+          : plat.style === 'log'
+          ? '#22c55e'
+          : '#fbbf24';
+
+      // Support Pillars under high center section
+      ctx.fillStyle = plat.style === 'steel' ? '#475569' : '#78350f';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 3.5;
+      [0.32, 0.68].forEach((pf) => {
+        const px = startX + plat.width * pf;
+        const py = -Rules.getPlatformSurfaceY(plat, px);
+        ctx.fillRect(px - 12, py + 10, 24, -py + 10);
+        ctx.strokeRect(px - 12, py + 10, 24, -py + 10);
+      });
+
+      // Suspension Bridge Pylons grounded cleanly to deck & Steel Cables OR Lookout Cupola Railings OR Ship Wheel
+      if (plat.landmarkKind === 'suspension-bridge') {
+        const leftAnchorX = startX + plat.width * 0.26;
+        const rightAnchorX = startX + plat.width * 0.74;
+        const towerTopY = midY - 122;
+
+        // Vertical golden suspender cables from main cable down to curved roadway
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+        ctx.lineWidth = 2.5;
+        for (let cf = 0.32; cf <= 0.68; cf += 0.09) {
+          const cx = startX + plat.width * cf;
+          const u = (cx - leftAnchorX) / (rightAnchorX - leftAnchorX);
+          const cableY = towerTopY + 6 + 4 * u * (1 - u) * 92;
+          const deckY = -Rules.getPlatformSurfaceY(plat, cx);
+          ctx.beginPath();
+          ctx.moveTo(cx, cableY);
+          ctx.lineTo(cx, deckY);
+          ctx.stroke();
+        }
+
+        [leftAnchorX, rightAnchorX].forEach((px) => {
+          ctx.fillStyle = '#ef4444';
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 3;
+          ctx.fillRect(px - 11, towerTopY, 22, -towerTopY + 12);
+          ctx.strokeRect(px - 11, towerTopY, 22, -towerTopY + 12);
+        });
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(leftAnchorX, towerTopY + 6);
+        ctx.quadraticCurveTo(midX, towerTopY + 98, rightAnchorX, towerTopY + 6);
+        ctx.stroke();
+      } else if (plat.landmarkKind === 'lookout-pier') {
+        ctx.fillStyle = '#ef4444';
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 3;
+        ctx.fillRect(startX + plat.width * 0.3, -plat.peakY - 26, plat.width * 0.4, 8);
+        ctx.strokeRect(startX + plat.width * 0.3, -plat.peakY - 26, plat.width * 0.4, 8);
+      } else if (plat.landmarkKind === 'quarterdeck') {
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(midX, -plat.peakY - 24, 18, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(midX + 30, -plat.peakY - 58, 34, 20);
+      }
+
+      // Main Curved Walkable Bridge Deck Surface
+      ctx.fillStyle = fillTop;
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(startX, 10);
+      for (let sx = startX; sx <= endX; sx += step) {
+        ctx.lineTo(sx, -Rules.getPlatformSurfaceY(plat, sx));
+      }
+      ctx.lineTo(endX, 10);
+      for (let sx = endX; sx >= startX; sx -= step) {
+        ctx.lineTo(sx, -Rules.getPlatformSurfaceY(plat, sx) + 22);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Highlighted Top Walking Trim
+      ctx.strokeStyle = trimTop;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      for (let sx = startX + 8; sx <= endX - 8; sx += step) {
+        const sy = -Rules.getPlatformSurfaceY(plat, sx) + 4;
+        if (sx === startX + 8) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawPlatforms(level, visLeft, visRight, time) {
+      const bottomDepth = Math.max(480, (viewH - getGroundScreenY()) / worldZoom + 140);
+
+      // Draw Base Flat Ground Platforms First
+      level.platforms.forEach((plat) => {
+        if (plat.contour) return;
+        if (plat.x + plat.width < visLeft || plat.x > visRight) return;
+        const x = plat.x;
+        const y = -plat.topY;
+        const h = plat.topY > 10 ? 28 : bottomDepth;
+
+        ctx.save();
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 4;
+
+        if (plat.style === 'boardwalk' || plat.style === 'deck' || plat.style === 'shipdeck' || plat.style === 'plank') {
+          ctx.fillStyle = plat.style === 'shipdeck' ? '#92400e' : '#b45309';
+          roundRect(ctx, x, y, plat.width, h, 8);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#f59e0b';
+          ctx.fillRect(x + 4, y, plat.width - 8, 13);
+
+          // Pirate ship brass portholes OR boardwalk pilings
+          if (plat.style === 'shipdeck' && h > 100) {
+            for (let px = x + 90; px < x + plat.width - 80; px += 220) {
+              ctx.fillStyle = '#facc15';
+              ctx.beginPath();
+              ctx.arc(px, y + 62, 16, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#0284c7';
+              ctx.beginPath();
+              ctx.arc(px, y + 62, 10, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
         } else if (plat.style === 'road' || plat.style === 'steel') {
           ctx.fillStyle = plat.style === 'steel' ? '#475569' : '#334155';
-          roundRect(ctx, tl.x, tl.y, plat.width, h, 8);
+          roundRect(ctx, x, y, plat.width, h, 8);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = '#94a3b8';
-          ctx.fillRect(tl.x + 2, tl.y, plat.width - 4, 14);
+          ctx.fillRect(x + 2, y, plat.width - 4, 15);
           if (plat.style === 'road') {
             ctx.fillStyle = '#fde047';
-            for (let dx = tl.x + 24; dx < tl.x + plat.width - 36; dx += 68) {
-              ctx.fillRect(dx, tl.y + 22, 32, 6);
+            for (let dx = x + 44; dx < x + plat.width - 54; dx += 96) {
+              ctx.fillRect(dx, y + 26, 40, 8);
             }
           }
         } else {
           ctx.fillStyle = level.groundBody;
-          roundRect(ctx, tl.x, tl.y, plat.width, h, 10);
+          roundRect(ctx, x, y, plat.width, h, 10);
           ctx.fill();
           ctx.stroke();
+
+          // Warm subterranean pebble accents for richer PAW Patrol terrain depth
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.09)';
+          for (let px = x + 65; px < x + plat.width - 65; px += 190) {
+            ctx.beginPath();
+            ctx.ellipse(px, y + 66, 22, 10, 0.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
           ctx.fillStyle = level.groundTop;
-          roundRect(ctx, tl.x, tl.y, plat.width, 20, 8);
+          roundRect(ctx, x, y, plat.width, 22, 8);
           ctx.fill();
           ctx.stroke();
         }
+        ctx.restore();
+      });
+
+      // Draw Signature Walkable Contoured Landmarks (Brontosaurus, Lookout Pier, Suspension Bridge, Whale)
+      level.platforms.forEach((plat) => {
+        if (!plat.contour) return;
+        if (plat.x + plat.width < visLeft - 140 || plat.x > visRight + 140) return;
+        drawWalkableLandmark(plat, time);
       });
     }
 
-    function drawAttachedCritter(kind, cx, cy, time) {
-      ctx.save();
-      ctx.translate(cx, cy + Math.sin(time * 6) * 2.5);
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.4;
-      if (kind === 'seagull' || kind === 'pigeon' || kind === 'parrot' || kind === 'pterodactyl') {
-        const color =
-          kind === 'parrot' ? '#ef4444' : kind === 'pterodactyl' ? '#fb923c' : kind === 'pigeon' ? '#94a3b8' : '#ffffff';
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, 14, 10, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#facc15';
-        ctx.beginPath();
-        ctx.moveTo(-12, -2);
-        ctx.lineTo(-22, 2);
-        ctx.lineTo(-12, 5);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        // Crab / robo-cat / baby dino perched on top!
-        ctx.fillStyle = kind === 'robocat' ? '#7c3aed' : kind === 'baby-dino' ? '#22c55e' : '#ef4444';
-        ctx.beginPath();
-        ctx.arc(0, 0, 12, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(-4, -3, 3, 0, Math.PI * 2);
-        ctx.arc(4, -3, 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    }
-
-    function drawObstaclesAndEnemies(level, time) {
+    function drawObstaclesAndShadows(level, time, visLeft, visRight) {
       level.obstacles.forEach((obs) => {
-        const pos = worldToScreen(obs.x, obs.y);
-        if (pos.x < -120 || pos.x > viewW + 120) return;
+        if (obs.x < visLeft || obs.x > visRight) return;
+        const ox = obs.x;
+        const oy = -obs.y;
 
         ctx.save();
         ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 2.8;
+        ctx.lineWidth = 3.8;
 
         if (obs.isWater) {
           ctx.fillStyle = '#38bdf8';
           ctx.beginPath();
-          ctx.ellipse(pos.x, pos.y - 4, obs.width * 0.5, 10, 0, 0, Math.PI * 2);
+          ctx.ellipse(ox, oy - 4, obs.width * 0.5, 11, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = '#e0f2fe';
           ctx.beginPath();
-          ctx.ellipse(pos.x - 10, pos.y - 5, 14, 4, 0, 0, Math.PI * 2);
+          ctx.ellipse(ox - 10, oy - 5, 16, 4.5, 0, 0, Math.PI * 2);
           ctx.fill();
         } else if (obs.kind === 'cone') {
           ctx.fillStyle = '#f97316';
           ctx.beginPath();
-          ctx.moveTo(pos.x - 18, pos.y);
-          ctx.lineTo(pos.x - 5, pos.y - obs.height);
-          ctx.lineTo(pos.x + 5, pos.y - obs.height);
-          ctx.lineTo(pos.x + 18, pos.y);
+          ctx.moveTo(ox - 20, oy);
+          ctx.lineTo(ox - 6, oy - obs.height);
+          ctx.lineTo(ox + 6, oy - obs.height);
+          ctx.lineTo(ox + 20, oy);
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(pos.x - 10, pos.y - 28, 20, 8);
+          ctx.fillRect(ox - 11, oy - 29, 22, 9);
         } else if (obs.kind === 'hydrant') {
           ctx.fillStyle = '#ef4444';
-          roundRect(ctx, pos.x - 14, pos.y - obs.height + 10, 28, obs.height - 10, 6);
+          roundRect(ctx, ox - 15, oy - obs.height + 10, 30, obs.height - 10, 6);
           ctx.fill();
           ctx.stroke();
           ctx.beginPath();
-          ctx.arc(pos.x, pos.y - obs.height + 10, 14, Math.PI, 0);
+          ctx.arc(ox, oy - obs.height + 10, 15, Math.PI, 0);
           ctx.fill();
           ctx.stroke();
         } else if (obs.kind === 'taxi') {
           ctx.fillStyle = '#facc15';
-          roundRect(ctx, pos.x - 36, pos.y - 36, 72, 26, 8);
+          roundRect(ctx, ox - 38, oy - 36, 76, 26, 8);
           ctx.fill();
           ctx.stroke();
-          roundRect(ctx, pos.x - 20, pos.y - 52, 40, 18, 6);
+          roundRect(ctx, ox - 21, oy - 52, 42, 18, 6);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = '#1e293b';
           ctx.beginPath();
-          ctx.arc(pos.x - 20, pos.y - 8, 9, 0, Math.PI * 2);
-          ctx.arc(pos.x + 20, pos.y - 8, 9, 0, Math.PI * 2);
+          ctx.arc(ox - 20, oy - 8, 9, 0, Math.PI * 2);
+          ctx.arc(ox + 20, oy - 8, 9, 0, Math.PI * 2);
           ctx.fill();
         } else if (obs.kind === 'steam' || obs.kind === 'geyser') {
           const puff = 6 + Math.sin(time * 9) * 4;
           const isGeyser = obs.kind === 'geyser';
-          // Water jet / steam plume
           ctx.fillStyle = isGeyser ? '#38bdf8' : '#e2e8f0';
-          roundRect(ctx, pos.x - 13, pos.y - obs.height, 26, obs.height - 10, 12);
+          roundRect(ctx, ox - 13, oy - obs.height, 26, obs.height - 10, 12);
           ctx.fill();
           ctx.stroke();
-          // Rocky vent / manhole collar at base
           ctx.fillStyle = isGeyser ? '#78716c' : '#475569';
-          roundRect(ctx, pos.x - 22, pos.y - 14, 44, 14, 6);
+          roundRect(ctx, ox - 22, oy - 14, 44, 14, 6);
           ctx.fill();
           ctx.stroke();
-          // Bubbly foam top
           ctx.fillStyle = isGeyser ? '#bae6fd' : '#ffffff';
           ctx.beginPath();
-          ctx.arc(pos.x - 7, pos.y - obs.height - 2, puff + 5, 0, Math.PI * 2);
-          ctx.arc(pos.x + 7, pos.y - obs.height - 4, puff + 6, 0, Math.PI * 2);
+          ctx.arc(ox - 7, oy - obs.height - 2, puff + 5, 0, Math.PI * 2);
+          ctx.arc(ox + 7, oy - obs.height - 4, puff + 6, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         } else if (obs.kind === 'boulder') {
           ctx.fillStyle = '#78716c';
           ctx.beginPath();
-          ctx.arc(pos.x, pos.y - 26, 28, 0, Math.PI * 2);
+          ctx.arc(ox, oy - 27, 29, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         } else if (obs.kind === 'cannon') {
           ctx.fillStyle = '#334155';
-          roundRect(ctx, pos.x - 28, pos.y - 42, 52, 24, 10);
+          roundRect(ctx, ox - 28, oy - 42, 52, 24, 10);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = '#92400e';
           ctx.beginPath();
-          ctx.arc(pos.x + 4, pos.y - 14, 14, 0, Math.PI * 2);
+          ctx.arc(ox + 4, oy - 14, 14, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         } else {
-          // Crate, barrier, barrel, totem, anchor
           ctx.fillStyle = obs.kind === 'barrier' ? '#f97316' : obs.kind === 'anchor' ? '#64748b' : '#d97706';
-          roundRect(ctx, pos.x - obs.width * 0.5, pos.y - obs.height, obs.width, obs.height, 8);
+          roundRect(ctx, ox - obs.width * 0.5, oy - obs.height, obs.width, obs.height, 8);
           ctx.fill();
           ctx.stroke();
           ctx.strokeStyle = 'rgba(255,255,255,0.45)';
           ctx.beginPath();
-          ctx.moveTo(pos.x - obs.width * 0.35, pos.y - obs.height + 8);
-          ctx.lineTo(pos.x + obs.width * 0.35, pos.y - 8);
+          ctx.moveTo(ox - obs.width * 0.35, oy - obs.height + 8);
+          ctx.lineTo(ox + obs.width * 0.35, oy - 8);
           ctx.stroke();
         }
 
-        if (obs.attachedTop) {
-          drawAttachedCritter(obs.attachedTop, pos.x, pos.y - obs.height - 14, time);
+        // Only draw 2D fallback attached critter when Three.js EnemyModels isn't active
+        if (obs.attachedTop && (!renderer || !EnemyModels)) {
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath();
+          ctx.arc(ox, oy - obs.height - 14, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
         }
         ctx.restore();
       });
 
-      // Patrolling & flying enemies
+      // Soft Contact Shadows for Ground & Flying Enemies
       sim.enemies.forEach((en) => {
-        const pos = worldToScreen(en.x, en.y);
-        if (pos.x < -80 || pos.x > viewW + 80) return;
+        if (en.x < visLeft || en.x > visRight) return;
+        const surfY = en.flying ? findShadowSurfaceY(level, en.x, en.y) : en.y;
+        if (surfY === null) return;
+        const hRatio = en.flying ? Math.max(0.35, 1 - Math.max(0, en.y - surfY) / 240) : 1;
+        ctx.fillStyle = `rgba(15, 23, 42, ${0.24 * hRatio})`;
+        ctx.beginPath();
+        ctx.ellipse(en.x, -surfY + 3, en.width * 0.55 * hRatio, 8 * hRatio, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-        ctx.save();
-        const bob = en.flying ? Math.sin(time * 5 + en.baseX * 0.01) * 10 : Math.abs(Math.sin(time * 8)) * 3;
-        ctx.translate(pos.x, pos.y - en.height * 0.5 - bob);
-        if (en.dir > 0) ctx.scale(-1, 1);
-        ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 2.6;
-
-        if (en.kind === 'tire' || en.kind === 'cannonball') {
-          ctx.rotate(time * -5 * en.dir);
-          ctx.fillStyle = '#1e293b';
-          ctx.beginPath();
-          ctx.arc(0, 0, en.width * 0.48, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#94a3b8';
-          ctx.beginPath();
-          ctx.arc(0, 0, 7, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (en.flying) {
-          ctx.fillStyle = en.kind === 'parrot' ? '#ef4444' : en.kind === 'pterodactyl' ? '#f97316' : '#f8fafc';
-          ctx.beginPath();
-          ctx.ellipse(0, 0, 20, 12, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          // Flapping wing
-          ctx.fillStyle = en.kind === 'parrot' ? '#22c55e' : '#cbd5e1';
-          ctx.beginPath();
-          ctx.ellipse(2, -8 + Math.sin(time * 16) * 8, 12, 7, -0.3, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          // Eyes
-          ctx.fillStyle = '#1e293b';
-          ctx.beginPath();
-          ctx.arc(-10, -2, 3, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          const bodyColor =
-            en.kind === 'robocat'
-              ? '#7c3aed'
-              : en.kind === 'robodog'
-              ? '#64748b'
-              : en.kind === 'baby-dino' || en.kind === 'raptor'
-              ? '#16a34a'
-              : '#dc2626';
-          ctx.fillStyle = bodyColor;
-          roundRect(ctx, -en.width * 0.45, -en.height * 0.45, en.width * 0.9, en.height * 0.85, 12);
-          ctx.fill();
-          ctx.stroke();
-          // Friendly googly eyes
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(-8, -4, 5.5, 0, Math.PI * 2);
-          ctx.arc(4, -4, 5.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#0f172a';
-          ctx.beginPath();
-          ctx.arc(-9, -4, 2.8, 0, Math.PI * 2);
-          ctx.arc(3, -4, 2.8, 0, Math.PI * 2);
+        if (!renderer || !EnemyModels) {
+          ctx.fillStyle = '#7c3aed';
+          roundRect(ctx, en.x - en.width * 0.45, -en.y - en.height, en.width * 0.9, en.height, 10);
           ctx.fill();
         }
-        ctx.restore();
       });
     }
 
-    function drawTreatsAndFinish(level, time) {
-      // Dog-bone Pup Treats
+    function drawTreatsAndFinish(level, time, visLeft, visRight) {
       level.treats.forEach((tr) => {
         if (sim.collectedTreatIds[tr.id]) return;
-        const pos = worldToScreen(tr.x, tr.y);
-        if (pos.x < -40 || pos.x > viewW + 40) return;
+        if (tr.x < visLeft || tr.x > visRight) return;
         const bob = Math.sin(time * 5 + tr.x * 0.02) * 5;
 
         ctx.save();
-        ctx.translate(pos.x, pos.y + bob);
+        ctx.translate(tr.x, -tr.y + bob);
         ctx.rotate(Math.sin(time * 3 + tr.x) * 0.14);
         ctx.fillStyle = '#fde047';
         ctx.strokeStyle = '#92400e';
-        ctx.lineWidth = 2.4;
-        roundRect(ctx, -14, -6, 28, 12, 5);
+        ctx.lineWidth = 3.2;
+        roundRect(ctx, -16, -7, 32, 14, 5);
         ctx.fill();
         ctx.stroke();
         [
-          [-14, -6],
-          [-14, 6],
-          [14, -6],
-          [14, 6],
+          [-16, -7],
+          [-16, 7],
+          [16, -7],
+          [16, 7],
         ].forEach(([kx, ky]) => {
           ctx.beginPath();
-          ctx.arc(kx, ky, 6.2, 0, Math.PI * 2);
+          ctx.arc(kx, ky, 7, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         });
         ctx.restore();
       });
 
-      // Celebratory Finish Archway!
-      const fin = worldToScreen(level.finishX, 0);
-      if (fin.x > -160 && fin.x < viewW + 180) {
+      if (level.finishX >= visLeft - 240 && level.finishX <= visRight + 240) {
+        const fx = level.finishX;
         ctx.save();
         ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 3.5;
-        // Pillars
+        ctx.lineWidth = 5;
         ctx.fillStyle = '#ffffff';
-        roundRect(ctx, fin.x - 56, fin.y - 165, 18, 165, 6);
-        roundRect(ctx, fin.x + 38, fin.y - 165, 18, 165, 6);
+        roundRect(ctx, fx - 74, -220, 24, 220, 8);
+        roundRect(ctx, fx + 50, -220, 24, 220, 8);
         ctx.fill();
         ctx.stroke();
-        // Top banner
         ctx.fillStyle = '#ef4444';
-        roundRect(ctx, fin.x - 74, fin.y - 208, 148, 52, 14);
+        roundRect(ctx, fx - 110, -278, 220, 72, 18);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#fef08a';
-        ctx.font = '800 19px system-ui, sans-serif';
+        ctx.font = '800 28px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('FINISH! 🏆', fin.x, fin.y - 182);
+        ctx.fillText('FINISH! 🏆', fx, -242);
         ctx.restore();
       }
     }
 
-    function drawPupShadowAndParticles(time, dt) {
-      const pup = Rules.getPupById(sim.pupId);
-      const pos = worldToScreen(sim.x, sim.y);
-      // Drop shadow on ground below
-      const groundPos = worldToScreen(sim.x, Math.max(0, sim.safeY));
-      const heightRatio = Math.max(0.35, 1 - Math.max(0, sim.y) / 280);
-      ctx.fillStyle = `rgba(15, 23, 42, ${0.22 * heightRatio})`;
-      ctx.beginPath();
-      ctx.ellipse(pos.x, groundPos.y + 4, 28 * pup.scale * heightRatio, 8 * heightRatio, 0, 0, Math.PI * 2);
-      ctx.fill();
+    function findShadowSurfaceY(level, x, pupY) {
+      let bestTop = null;
+      for (let i = 0; i < level.platforms.length; i += 1) {
+        const p = level.platforms[i];
+        if (x >= p.x && x <= p.x + p.width) {
+          const sy = Rules.getPlatformSurfaceY(p, x);
+          if (sy <= pupY + 12 && (bestTop === null || sy > bestTop)) {
+            bestTop = sy;
+          }
+        }
+      }
+      return bestTop;
+    }
 
-      // 2D fallback silhouette if WebGL failed completely
+    function drawPupShadowAndParticles(level, dt) {
+      const pup = Rules.getPupById(sim.pupId);
+      const surfaceY = findShadowSurfaceY(level, sim.x, sim.y);
+      if (surfaceY !== null) {
+        const heightRatio = Math.max(0.32, 1 - Math.max(0, sim.y - surfaceY) / 260);
+        ctx.fillStyle = `rgba(15, 23, 42, ${0.26 * heightRatio})`;
+        ctx.beginPath();
+        ctx.ellipse(sim.x, -surfaceY + 4, 34 * pup.scale * heightRatio, 10 * heightRatio, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       if (!renderer || !heroVisual) {
         ctx.save();
-        ctx.translate(pos.x, pos.y);
+        ctx.translate(sim.x, -sim.y);
         ctx.scale(pup.scale * sim.squashX, pup.scale * sim.squashY);
         ctx.fillStyle = pup.colorPrimary;
         ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 4;
         roundRect(ctx, -22, -52, 44, 46, 14);
         ctx.fill();
         ctx.stroke();
@@ -807,24 +1402,6 @@
         ctx.restore();
       }
 
-      // Friendly speech bubble on respawn ("Try again!")
-      if (sim.respawnFlashTimer > 0) {
-        ctx.save();
-        roundRect(ctx, pos.x - 56, pos.y - 122, 112, 30, 14);
-        ctx.fillStyle = '#fef08a';
-        ctx.fill();
-        ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        ctx.fillStyle = '#1e293b';
-        ctx.font = '800 13px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('Safe Landing! ✨', pos.x, pos.y - 107);
-        ctx.restore();
-      }
-
-      // Update & draw particles
       for (let i = 0; i < MAX_PARTICLES; i += 1) {
         const pt = particles[i];
         if (!pt.active) continue;
@@ -836,35 +1413,90 @@
         pt.x += pt.vx * dt;
         pt.y += pt.vy * dt;
         pt.vy -= 360 * dt;
-        const pScreen = worldToScreen(pt.x, pt.y);
         const alpha = Math.max(0, pt.life / pt.maxLife);
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.fillStyle = pt.color;
         ctx.beginPath();
-        ctx.arc(pScreen.x, pScreen.y, pt.size * alpha, 0, Math.PI * 2);
+        ctx.arc(pt.x, -pt.y, pt.size * alpha, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
     }
 
-    function renderHeroWebGL(now, dt) {
+    function drawScreenSpaceOverlays() {
+      if (!sim || sim.respawnFlashTimer <= 0) return;
+      const pos = worldToScreen(sim.x, sim.y);
+      ctx.save();
+      roundRect(ctx, pos.x - 58, pos.y - 76, 116, 28, 12);
+      ctx.fillStyle = '#fef08a';
+      ctx.fill();
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.fillStyle = '#1e293b';
+      ctx.font = '800 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Safe Landing! ✨', pos.x, pos.y - 62);
+      ctx.restore();
+    }
+
+    function renderWebGLScene(now, dt, level, visLeft, visRight) {
       if (!renderer || !heroScene || !heroCamera || !heroAnchor || !heroVisual || !sim) return;
       if (softwareGl && now - lastWebglDraw < 32) return;
       lastWebglDraw = now;
 
+      // Sync high-detail 3D animated enemies + obstacle-attached critters
+      if (enemyLayer && EnemyModels) {
+        for (const entry of enemyVisualPool.values()) {
+          entry.anchor.visible = false;
+        }
+
+        const enemyUnitPx = Math.max(15, Math.min(48, worldZoom * 52));
+        for (let i = 0; i < sim.enemies.length; i += 1) {
+          const en = sim.enemies[i];
+          if (en.x < visLeft || en.x > visRight) continue;
+          const entry = getOrCreateEnemyActor(en.id, en.kind);
+          if (!entry) continue;
+          const bob = en.flying ? Math.sin(sim.time * 5 + en.baseX * 0.01) * 8 : 0;
+          const pos = worldToScreen(en.x, en.y + bob);
+          const scaleMult = Math.max(0.85, (en.width || 44) / 44);
+          entry.anchor.visible = true;
+          entry.anchor.position.set(pos.x, viewH - pos.y, 0);
+          entry.anchor.scale.setScalar(enemyUnitPx * scaleMult);
+          entry.visual.animate(sim.time, sim.time * (en.speed * 0.14), en.dir, Boolean(en.flying));
+        }
+
+        const critterUnitPx = Math.max(12, Math.min(34, worldZoom * 36));
+        for (let i = 0; i < level.obstacles.length; i += 1) {
+          const obs = level.obstacles[i];
+          if (!obs.attachedTop || obs.x < visLeft || obs.x > visRight) continue;
+          const entry = getOrCreateEnemyActor(`${obs.id}-att`, obs.attachedTop);
+          if (!entry) continue;
+          const pos = worldToScreen(obs.x, obs.y + obs.height + 2);
+          entry.anchor.visible = true;
+          entry.anchor.position.set(pos.x, viewH - pos.y, 0);
+          entry.anchor.scale.setScalar(critterUnitPx);
+          entry.visual.animate(sim.time, sim.time * 7, -1, true);
+        }
+      }
+
+      // Hero 3D GLB Pup
       const pup = Rules.getPupById(sim.pupId);
-      const pos = worldToScreen(sim.x, sim.y);
-      const unitPx = Math.max(54, Math.min(72, viewH * 0.11));
+      const heroPos = worldToScreen(sim.x, sim.y);
+      const unitPx = Math.max(20, Math.min(62, worldZoom * 70));
+      const invulnPulse = sim.invulnTimer > 0 ? 1 + Math.sin(sim.time * 24) * 0.06 : 1;
 
-      heroAnchor.position.set(pos.x, viewH - pos.y, 0);
-      heroAnchor.scale.set(unitPx * sim.squashX, unitPx * sim.squashY, unitPx);
+      heroAnchor.position.set(heroPos.x, viewH - heroPos.y, 0);
+      heroAnchor.scale.set(
+        unitPx * sim.squashX * invulnPulse,
+        unitPx * sim.squashY * invulnPulse,
+        unitPx * invulnPulse
+      );
+      heroAnchor.visible = true;
 
-      // Gentle invulnerability blink after bump or pit respawn
-      const blinkHide = sim.invulnTimer > 0 && Math.floor(sim.time * 16) % 2 === 1;
-      heroAnchor.visible = !blinkHide;
-
-      const walkPhase = sim.time * (pup.walkSpeed * 0.042);
+      const walkPhase = sim.time * (pup.walkSpeed * 0.046);
       heroVisual.animate(sim.time, walkPhase, sim.onGround, sim.vy, false, dt);
 
       renderer.render(heroScene, heroCamera);
@@ -878,6 +1510,10 @@
 
       const dt = paused ? 0 : Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
+      const level = Rules.getLevelById(sim.levelId);
+      const anchorFrac = Rules.CAMERA_ANCHOR_X_FRAC;
+      const maxCamX = Math.max(0, level.finishX + 340 - viewW / worldZoom);
+      let snappedCamera = false;
 
       if (!paused) {
         const res = Rules.stepSimulation(sim, dt, {
@@ -886,29 +1522,41 @@
         });
         jumpQueued = false;
 
+        if (sim.onGround && sim.vx > 60 && !sim.finished) {
+          walkDustTimer -= dt;
+          if (walkDustTimer <= 0) {
+            walkDustTimer = 0.2;
+            spawnBurst(sim.x - 18, sim.y + 4, 'rgba(255,255,255,0.75)', 2, 0.7);
+          }
+        }
+
         res.events.forEach((ev) => {
           if (ev.type === 'jump') {
             Audio && Audio.playJump(sim.pupId);
-            spawnBurst(ev.x, ev.y + 8, '#ffffff', 6);
+            spawnBurst(ev.x, ev.y + 8, '#ffffff', 8, 1.15);
+          } else if (ev.type === 'land') {
+            spawnBurst(ev.x, ev.y + 4, '#e2e8f0', 6, 0.9);
           } else if (ev.type === 'treat') {
             Audio && Audio.playTreat();
-            spawnBurst(ev.x, ev.y, '#fde047', 10);
+            spawnBurst(ev.x, ev.y, '#fde047', 10, 1.1);
           } else if (ev.type === 'bounce') {
             Audio && Audio.playBounce();
-            spawnBurst(ev.x, ev.y, '#38bdf8', 9);
+            spawnBurst(ev.x, ev.y, '#38bdf8', 9, 1.1);
           } else if (ev.type === 'bump') {
             const isTough = sim.pupId === 'rubble';
             Audio && Audio.playBump(isTough);
-            spawnBurst(ev.x, ev.y + 24, isTough ? '#fde047' : '#fb7185', 8);
+            spawnBurst(ev.x, ev.y + 24, isTough ? '#fde047' : '#fb7185', 8, 1.1);
             if (isTough && onToast) onToast('Rubble shrugs it off! 💪');
           } else if (ev.type === 'respawn') {
             Audio && Audio.playRespawn();
-            spawnBurst(ev.x, ev.y + 18, '#67e8f9', 14);
+            cameraX = Math.max(0, Math.min(maxCamX, ev.x - (viewW * anchorFrac) / worldZoom));
+            snappedCamera = true;
+            spawnBurst(ev.x, ev.y + 18, '#67e8f9', 14, 1.25);
             if (onToast) onToast('Back on safe ground! Keep going! 🌟');
           } else if (ev.type === 'finish') {
             Audio && Audio.playFinish();
-            spawnBurst(ev.x, ev.y + 80, '#fde047', 18);
-            spawnBurst(ev.x, ev.y + 100, '#ef4444', 18);
+            spawnBurst(ev.x, ev.y + 90, '#fde047', 18, 1.4);
+            spawnBurst(ev.x, ev.y + 120, '#ef4444', 18, 1.4);
             if (onFinish) onFinish(sim);
           }
         });
@@ -920,17 +1568,28 @@
         }
       }
 
-      const level = Rules.getLevelById(sim.levelId);
-      const lookaheadAnchor = viewW < 640 ? viewW * 0.21 : viewW * 0.28;
-      const targetCamX = Math.max(0, Math.min(level.finishX - viewW * 0.55, sim.x - lookaheadAnchor));
-      cameraX += (targetCamX - cameraX) * Math.min(1, (dt || 0.016) * 8);
+      if (!snappedCamera) {
+        const targetCamX = Math.max(0, Math.min(maxCamX, sim.x - (viewW * anchorFrac) / worldZoom));
+        cameraX += (targetCamX - cameraX) * Math.min(1, (dt || 0.016) * 8);
+      }
+
+      const groundScreenY = getGroundScreenY();
+      const visLeft = cameraX - 240;
+      const visRight = cameraX + viewW / worldZoom + 240;
 
       drawBackground(level, sim.time);
-      drawPlatforms(level);
-      drawObstaclesAndEnemies(level, sim.time);
-      drawTreatsAndFinish(level, sim.time);
-      drawPupShadowAndParticles(sim.time, dt);
-      renderHeroWebGL(now, dt);
+
+      ctx.save();
+      ctx.translate(-cameraX * worldZoom, groundScreenY);
+      ctx.scale(worldZoom, worldZoom);
+      drawPlatforms(level, visLeft, visRight, sim.time);
+      drawObstaclesAndShadows(level, sim.time, visLeft, visRight);
+      drawTreatsAndFinish(level, sim.time, visLeft, visRight);
+      drawPupShadowAndParticles(level, dt);
+      ctx.restore();
+
+      drawScreenSpaceOverlays();
+      renderWebGLScene(now, dt, level, visLeft, visRight);
 
       rafId = requestAnimationFrame(loop);
     }
@@ -942,6 +1601,7 @@
       stop,
       triggerJump,
       getSim: () => sim,
+      getZoom: () => worldZoom,
       refreshHeroModel() {
         if (sim) mountHeroModel(sim.pupId);
       },
