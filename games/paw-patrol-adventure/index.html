@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Paw Patrol Adventure</title>
+    <meta
+      name="description"
+      content="Pick your favorite rescue pup and jump through Adventure Bay, The City, Dino Island, and a Pirate Ship to save the day!"
+    />
+    <meta property="og:title" content="Paw Patrol Adventure" />
+    <meta
+      property="og:description"
+      content="Kid-friendly 2D auto-scrolling rescue adventure with unique pups, forgiving respawns, and 4 colorful worlds."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#0284c7" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Paw Adventure" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
+    <link rel="stylesheet" href="./styles.css?v=1" />
+    <script defer src="./vendor/three.global.js"></script>
+    <script defer src="./vendor/three-loaders.global.js"></script>
+    <script defer src="./js/rules.js?v=1"></script>
+    <script defer src="./js/audio.js?v=1"></script>
+    <script defer src="./js/pupModels.js?v=1"></script>
+    <script defer src="./js/engine.js?v=1"></script>
+    <script defer src="./js/app.js?v=1"></script>
+  </head>
+  <body data-state="title">
+    <main class="game-shell">
+      <!-- Gameplay Fullscreen Canvases -->
+      <div id="play-stage" class="play-stage" data-testid="play-stage" aria-label="Tap anywhere to jump">
+        <canvas id="world-canvas" class="stage-canvas" data-testid="world-canvas"></canvas>
+        <canvas id="hero-canvas" class="stage-canvas stage-hero-canvas" data-testid="hero-canvas"></canvas>
+      </div>
+
+      <!-- Offline Indicator -->
+      <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
+        Offline Mode Ready
+      </div>
+
+      <!-- Friendly Toast Banner -->
+      <div id="toast-banner" class="toast-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- Active Gameplay HUD -->
+      <header id="game-hud" class="game-hud hidden">
+        <div class="hud-left">
+          <div class="hud-badge-card">
+            <div class="hud-row-top">
+              <strong id="hud-pup-name">Chase</strong>
+              <span class="hud-sep" aria-hidden="true">•</span>
+              <span id="hud-level-name">Adventure Bay</span>
+              <span class="hud-sep" aria-hidden="true">•</span>
+              <span id="hud-treats" class="tabular-nums" data-testid="hud-treats">🦴 0/9</span>
+            </div>
+            <div class="progress-track" aria-label="Level progress">
+              <div id="hud-progress-fill" class="progress-fill" style="width: 0%"></div>
+              <span class="progress-flag" aria-hidden="true">🏁</span>
+            </div>
+          </div>
+        </div>
+        <div class="hud-right">
+          <button type="button" id="btn-mute" class="hud-btn" aria-label="Toggle sound">🔊</button>
+          <button type="button" id="btn-pause" class="hud-btn" aria-label="Pause game">⏸️</button>
+          <button type="button" id="btn-install-hud" class="hud-btn hud-btn-install hidden" aria-label="Install app">
+            📲 <span class="btn-install-label">Install</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="jump-hint" class="jump-hint hidden" aria-hidden="true">
+        Tap screen or Space to Jump!
+      </div>
+
+      <!-- Title / Character & Level Picker Overlay -->
+      <section id="title-screen" class="title-screen" aria-label="Pick your pup and adventure">
+        <div class="picker-shell">
+          <div class="picker-header">
+            <div class="brand-lockup">
+              <img src="./public/pwa-192x192.png" alt="" class="brand-icon" />
+              <div>
+                <h1>Paw Patrol Adventure</h1>
+                <p>Pick your pup, choose a mission, and tap to jump to the finish!</p>
+              </div>
+            </div>
+            <div class="picker-top-actions">
+              <button type="button" id="btn-install-title" class="action-btn action-install hidden">
+                📲 <span class="btn-install-label">Install App</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="picker-body">
+            <!-- Left: Live 3D Pup Spotlight -->
+            <div class="spotlight-card">
+              <div class="spotlight-stage">
+                <canvas id="preview-canvas" class="preview-canvas" data-testid="preview-canvas"></canvas>
+              </div>
+              <div class="spotlight-meta">
+                <div class="spotlight-name-row">
+                  <h2 id="selected-pup-name">Chase</h2>
+                  <span id="selected-pup-role" class="role-tag">Speed Pup</span>
+                </div>
+                <p id="selected-pup-perk" class="perk-text">Zooms fastest down every path!</p>
+                <div class="stat-bars">
+                  <div class="stat-row">
+                    <span>Speed</span>
+                    <div class="stat-bar"><div id="stat-speed" class="stat-fill"></div></div>
+                  </div>
+                  <div class="stat-row">
+                    <span>Jump</span>
+                    <div class="stat-bar"><div id="stat-jump" class="stat-fill"></div></div>
+                  </div>
+                  <div class="stat-row">
+                    <span>Toughness</span>
+                    <div class="stat-bar"><div id="stat-tough" class="stat-fill"></div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: 6 Pup Cards + 4 Level Selector + Play CTA -->
+            <div class="choices-col">
+              <div class="section-label">1. Pick Your Pup</div>
+              <div id="pup-grid" class="pup-grid" role="radiogroup" aria-label="Choose a Paw Patrol pup"></div>
+
+              <div class="section-label">2. Pick a Mission</div>
+              <div id="level-grid" class="level-grid" role="radiogroup" aria-label="Choose a level"></div>
+
+              <button type="button" id="btn-start-game" class="btn-play-primary">
+                Let's Roll! 🐾
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pause Modal -->
+      <div id="pause-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="modal-card">
+          <h2 id="pause-title">Catch Your Breath!</h2>
+          <p>Your pup is resting safely on the trail.</p>
+          <div class="modal-actions">
+            <button type="button" id="btn-resume" class="btn-play-primary">Keep Going! ▶️</button>
+            <button type="button" id="btn-restart-level" class="btn-secondary">Restart Level ↺</button>
+            <button type="button" id="btn-change-pup" class="btn-secondary">Change Pup / World 🐾</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Victory ("Saved the Day!") Modal -->
+      <div id="victory-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+        <div class="modal-card victory-card">
+          <div class="victory-trophy" aria-hidden="true">🏆🐾</div>
+          <h2 id="victory-title">You Saved the Day!</h2>
+          <p id="victory-summary">Chase made it to the finish in Adventure Bay!</p>
+          <div class="victory-stats">
+            <div class="v-stat">
+              <strong id="victory-treats">9 / 9</strong>
+              <span>Pup Treats 🦴</span>
+            </div>
+            <div class="v-stat">
+              <strong id="victory-world">Adventure Bay</strong>
+              <span>Mission Complete</span>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button type="button" id="btn-next-level" class="btn-play-primary">Next Mission! ➡️</button>
+            <button type="button" id="btn-play-again" class="btn-secondary">Play Again ↺</button>
+            <button type="button" id="btn-victory-picker" class="btn-secondary">Pick Another Pup 🐶</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- iOS / Manual Install Modal -->
+      <div id="install-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="install-title">
+        <div class="modal-card">
+          <img src="./public/pwa-192x192.png" alt="Paw Patrol Adventure icon" class="install-icon" />
+          <h2 id="install-title">Play Fullscreen App</h2>
+          <p>Add Paw Patrol Adventure to your home screen so it launches fullscreen even without Wi-Fi!</p>
+          <div class="install-steps">
+            1. Open your browser menu (<strong>⋮</strong> on Chrome or <strong>Share ⬆</strong> on Safari).<br />
+            2. Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.<br />
+            3. Launch from your home screen!
+          </div>
+          <button type="button" id="btn-close-install" class="btn-play-primary">Got It!</button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

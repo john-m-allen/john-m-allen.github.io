@@ -112,6 +112,7 @@
     getStarLabel,
     getTypeAdvantageSummary,
     getTypeColor,
+    isLegendarySpeciesPure,
     isSupremePokemon,
     normalizePokemonLevel,
     normalizeShopState,
@@ -537,6 +538,7 @@
       encounterLarge: document.getElementById('encounter-large'),
       encounterLight: document.getElementById('encounter-light'),
       encounterShiny: document.getElementById('encounter-shiny'),
+      encounterLegendary: document.getElementById('encounter-legendary'),
       encounterSupreme: document.getElementById('encounter-supreme'),
       encounterSub: document.getElementById('encounter-sub'),
       encounterBerryActive: document.getElementById('encounter-berry-active'),
@@ -572,6 +574,7 @@
       showcaseLarge: document.getElementById('showcase-large'),
       showcaseLight: document.getElementById('showcase-light'),
       showcaseShiny: document.getElementById('showcase-shiny'),
+      showcaseLegendary: document.getElementById('showcase-legendary'),
       showcaseSupreme: document.getElementById('showcase-supreme'),
       showcaseChampion: document.getElementById('showcase-champion'),
       showcaseFavorite: document.getElementById('showcase-favorite'),
@@ -901,6 +904,9 @@
         el.encounterLight.classList.toggle('hidden', !enc.isLight);
       }
       el.encounterShiny.classList.toggle('hidden', !enc.isShiny);
+      if (el.encounterLegendary) {
+        el.encounterLegendary.classList.toggle('hidden', !isLegendarySpeciesPure(enc.species));
+      }
       if (el.encounterSupreme) {
         el.encounterSupreme.classList.toggle('hidden', !isSupreme);
       }
@@ -1039,12 +1045,14 @@
 
       const is4Star = rec.stars === 4;
       const isSupreme = isSupremePokemon(rec);
+      const isLegendary = isLegendarySpeciesPure(rec.species);
       const isLight = Boolean(rec.isLight);
       const isLarge = Boolean(rec.isLarge);
       const isMega = Boolean(rec.species.isMega);
       const lv = normalizePokemonLevel(rec.level);
       const tags = [
         isSupreme ? 'Supreme' : '',
+        isLegendary ? 'Legendary' : '',
         isMega ? 'Mega' : '',
         rec.isDark ? 'Dark' : '',
         isLarge ? 'Large' : '',
@@ -1075,7 +1083,7 @@
       el.revealNatureName.textContent = rec.nature.name;
       el.revealNatureDesc.textContent = rec.nature.desc;
       el.revealPalette.textContent =
-        [isMega ? 'Mega' : '', rec.isDark ? 'Dark Shadow' : '', isLarge ? 'Large Raid' : '', isLight ? 'Light Aura' : '', rec.isShiny ? 'Shiny' : '']
+        [isLegendary ? 'Legendary' : '', isMega ? 'Mega' : '', rec.isDark ? 'Dark Shadow' : '', isLarge ? 'Large Raid' : '', isLight ? 'Light Aura' : '', rec.isShiny ? 'Shiny' : '']
           .filter(Boolean)
           .join(' · ') || 'Standard';
       el.revealAppraisalNote.textContent = isSupreme
@@ -1086,11 +1094,13 @@
             ? 'Large Power (+5% Win & 1.5× Battle Size)'
             : isMega
               ? 'Mega (+10% Rocket Win · +1 Coin)'
-              : rec.isDark
-                ? 'Rescued Dark Pokémon (+1 Coin)'
-                : rec.isShiny
-                  ? 'Rare Shiny Variant (+1 Coin)'
-                  : '+1 Poké Coin · Added to Box';
+              : isLegendary
+                ? 'Legendary Power (+5% Battle Win)'
+                : rec.isDark
+                  ? 'Rescued Dark Pokémon (+1 Coin)'
+                  : rec.isShiny
+                    ? 'Rare Shiny Variant (+1 Coin)'
+                    : '+1 Poké Coin · Added to Box';
 
       if (!revealStage) {
         revealStage = new Stage3D(el.revealCanvas);
@@ -1166,6 +1176,7 @@
       const activeLarge = Boolean(activeRecord && activeRecord.isLarge);
       const activeLight = Boolean(activeRecord && activeRecord.isLight);
       const activeMega = Boolean(activeRecord && activeRecord.species.isMega);
+      const activeLegendary = Boolean(activeRecord && isLegendarySpeciesPure(activeRecord.species));
       const activeChampion = Boolean(activeRecord && activeRecord.isChampion);
       const activeFavorite = Boolean(activeRecord && activeRecord.isFavorite);
 
@@ -1199,6 +1210,9 @@
         el.showcaseLight.classList.toggle('hidden', !activeLight);
       }
       el.showcaseShiny.classList.toggle('hidden', !(activeRecord && activeRecord.isShiny));
+      if (el.showcaseLegendary) {
+        el.showcaseLegendary.classList.toggle('hidden', !activeLegendary);
+      }
       if (el.showcaseSupreme) {
         el.showcaseSupreme.classList.toggle('hidden', !activeSupreme);
       }
@@ -1236,6 +1250,7 @@
             stars: activeRecord.stars,
             level: activeLevel,
             isMega: activeMega,
+            isLegendary: activeLegendary,
           });
           const bonusPct = Math.round(bonus.totalBonus * 100);
           const bonusText = bonusPct > 0 ? ` · +${bonusPct}% Rocket Win Boost` : '';
@@ -1379,6 +1394,7 @@
                   ${rec.isLarge ? '<span class="large-tag">Large</span>' : ''}
                   ${rec.isLight ? '<span class="light-tag">Light</span>' : ''}
                   ${rec.isShiny ? '<span class="shiny-tag">Shiny</span>' : ''}
+                  ${isLegendarySpeciesPure(rec.species) ? '<span class="legendary-tag legendary-tag-sm">Legendary</span>' : ''}
                   ${rec.isChampion ? '<span class="champion-tag champion-tag-sm">Champion</span>' : ''}
                   ${recSupreme ? '<span class="supreme-tag supreme-tag-sm">Supreme</span>' : ''}
                 </div>
@@ -1725,6 +1741,7 @@
                       ${rec.isLarge ? '<span class="large-tag">Large</span>' : ''}
                       ${rec.isLight ? '<span class="light-tag">Light</span>' : ''}
                       ${rec.isShiny ? '<span class="shiny-tag">Shiny</span>' : ''}
+                      ${isLegendarySpeciesPure(rec.species) ? '<span class="legendary-tag legendary-tag-sm">Legendary</span>' : ''}
                       ${rec.isChampion ? '<span class="champion-tag champion-tag-sm">Champion</span>' : ''}
                       ${recSupreme ? '<span class="supreme-tag supreme-tag-sm">Supreme</span>' : ''}
                       ${isSelected ? `<span class="recommended-tag">#${selectedIdx + 1}</span>` : ''}
@@ -1807,6 +1824,7 @@
           stars: playerRecord.stars,
           level: normalizePokemonLevel(playerRecord.level),
           isMega: Boolean(playerRecord.species.isMega),
+          isLegendary: isLegendarySpeciesPure(playerRecord.species),
         }
       );
       engine.enterRocketBattle({
@@ -1966,6 +1984,7 @@
           stars: playerRecord.stars,
           level: normalizePokemonLevel(playerRecord.level),
           isMega: Boolean(playerRecord.species.isMega),
+          isLegendary: isLegendarySpeciesPure(playerRecord.species),
         }
       );
       engine.enterRocketBattle({

@@ -1,0 +1,36 @@
+{
+  "id": "./",
+  "name": "Paw Patrol Adventure",
+  "short_name": "Paw Adventure",
+  "description": "Pick your favorite rescue pup and jump through Adventure Bay, The City, Dino Island, and a Pirate Ship to save the day!",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#38bdf8",
+  "theme_color": "#0284c7",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["games", "kids", "entertainment"],
+  "icons": [
+    {
+      "src": "./public/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./public/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./public/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

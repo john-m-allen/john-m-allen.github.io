@@ -439,6 +439,52 @@
     return { ok: true, record: nextRecord, shopState: shop };
   }
 
+  const LEGENDARY_BATTLE_BONUS = 0.05;
+  const LEGENDARY_SPAWN_WEIGHT_DIVISOR = 3;
+  const LEGENDARY_SPECIES_ID_SET = new Set([
+    'articuno',
+    'zapdos',
+    'moltres',
+    'mewtwo',
+    'mew',
+    'lugia',
+    'ho-oh',
+    'celebi',
+    'rayquaza',
+    'mega-rayquaza',
+    'deoxys',
+    'manaphy',
+    'darkrai',
+    'mega-darkrai',
+    'landorus',
+    'zygarde',
+    'silvally',
+    'tapu-fini',
+    'cosmoem',
+    'marshadow',
+    'mega-marshadow',
+    'zeraora',
+    'mega-zeraora',
+    'melmetal',
+    'wo-chien',
+    'chien-pao',
+    'ting-lu',
+    'chi-yu',
+    'koraidon',
+    'miraidon',
+  ]);
+
+  function isLegendarySpeciesPure(species) {
+    if (!species || typeof species !== 'object') return false;
+    return Boolean(species.isLegendary || (species.id && LEGENDARY_SPECIES_ID_SET.has(species.id)));
+  }
+
+  function getWildSpeciesSpawnWeightPure(species) {
+    if (!species) return 0;
+    const baseWeight = species.isOriginal50 ? 2.0 : 1.0;
+    return isLegendarySpeciesPure(species) ? baseWeight / LEGENDARY_SPAWN_WEIGHT_DIVISOR : baseWeight;
+  }
+
   function pickWildSpeciesForType(speciesList, targetType, rng) {
     const fn = rng || Math.random;
     const list = Array.isArray(speciesList) ? speciesList : [];
@@ -453,11 +499,11 @@
     if (pool.length === 0) return pickWeightedWildSpecies(list, fn);
     let totalWeight = 0;
     for (const s of pool) {
-      totalWeight += s.isOriginal50 ? 2.0 : 1.0;
+      totalWeight += getWildSpeciesSpawnWeightPure(s);
     }
     let roll = fn() * totalWeight;
     for (const s of pool) {
-      roll -= s.isOriginal50 ? 2.0 : 1.0;
+      roll -= getWildSpeciesSpawnWeightPure(s);
       if (roll <= 0) return s;
     }
     return pool[pool.length - 1];
@@ -525,11 +571,11 @@
     if (pool.length === 0) return null;
     let totalWeight = 0;
     for (const s of pool) {
-      totalWeight += s.isOriginal50 ? 2.0 : 1.0;
+      totalWeight += getWildSpeciesSpawnWeightPure(s);
     }
     let roll = fn() * totalWeight;
     for (const s of pool) {
-      roll -= s.isOriginal50 ? 2.0 : 1.0;
+      roll -= getWildSpeciesSpawnWeightPure(s);
       if (roll <= 0) return s;
     }
     return pool[pool.length - 1];
@@ -578,8 +624,10 @@
         : 0;
     const levelBonus = rawLevel * 0.01;
     const megaBonus = opts.isMega ? 0.10 : 0;
-    const totalBonus = Math.round((affinityBonus + starBonus + levelBonus + megaBonus) * 1000) / 1000;
-    return { darkBonus, affinityBonus, starBonus, levelBonus, megaBonus, totalBonus };
+    const legendaryBonus = opts.isLegendary ? LEGENDARY_BATTLE_BONUS : 0;
+    const totalBonus =
+      Math.round((affinityBonus + starBonus + levelBonus + megaBonus + legendaryBonus) * 1000) / 1000;
+    return { darkBonus, affinityBonus, starBonus, levelBonus, megaBonus, legendaryBonus, totalBonus };
   }
 
   function resolveRocketBattleOutcome(playerTypes, enemyTypes, rngOrOptions, maybeOptions) {
@@ -622,6 +670,7 @@
       bonus: bonusInfo.totalBonus,
       darkBonus: bonusInfo.darkBonus,
       starBonus: bonusInfo.starBonus,
+      legendaryBonus: bonusInfo.legendaryBonus,
       playerEff,
       enemyEff,
     };
@@ -2145,6 +2194,7 @@
         stars: rec.stars,
         level: lv,
         isMega: Boolean(rec.species.isMega),
+        isLegendary: isLegendarySpeciesPure(rec.species),
       });
       const candidate = {
         record: rec,
@@ -2220,6 +2270,7 @@
         if (filter === 'light' && !rec.isLight) return false;
         if (filter === 'large' && !rec.isLarge) return false;
         if (filter === 'mega' && !rec.species.isMega) return false;
+        if (filter === 'legendary' && !isLegendarySpeciesPure(rec.species)) return false;
         if (filter === 'supreme' && !isSupremePokemon(rec)) return false;
         if (filter === 'champion' && !rec.isChampion) return false;
         if (q && !(rec.species.name || '').toLowerCase().includes(q)) return false;
@@ -2351,6 +2402,7 @@
         stars: rec ? rec.stars : 0,
         level: rec ? normalizePokemonLevel(rec.level) : 1,
         isMega: Boolean(rec && rec.species && rec.species.isMega),
+        isLegendary: isLegendarySpeciesPure(rec && rec.species),
       });
       return out.winChance;
     });
@@ -2546,6 +2598,8 @@
     POKEMON_HIT_COORDS,
     TYPE_CHART,
     MAX_POKEMON_LEVEL,
+    LEGENDARY_BATTLE_BONUS,
+    LEGENDARY_SPAWN_WEIGHT_DIVISOR,
     POKEMON_3D_ASSET_BASE_URL,
     SPECIES_DEX_MAP,
     SHINY_GLB_DEX_SET,
@@ -2555,6 +2609,8 @@
     buyShopItemPure,
     applyBottleCapPure,
     purifyDarkPokemonPure,
+    isLegendarySpeciesPure,
+    getWildSpeciesSpawnWeightPure,
     pickWildSpeciesForType,
     consumeIncenseSpawnPure,
     rollNature,

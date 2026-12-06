@@ -155,6 +155,7 @@
     "hasShinyGlb": true,
     "isOriginal50": true,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": [],
     "shinyIris": "#ec4899"
@@ -278,6 +279,7 @@
     "hasShinyGlb": false,
     "isOriginal50": true,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -553,6 +555,7 @@
     "hasShinyGlb": true,
     "isOriginal50": true,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": [
       "mega-rayquaza"
@@ -1069,6 +1072,7 @@
     "hasShinyGlb": true,
     "isOriginal50": true,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -1099,6 +1103,7 @@
     "hasShinyGlb": false,
     "isOriginal50": true,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -1128,6 +1133,7 @@
     "hasShinyGlb": true,
     "isOriginal50": true,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": [],
     "shinyIris": "#16a34a"
@@ -1219,6 +1225,7 @@
     "hasShinyGlb": true,
     "isOriginal50": true,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": [],
     "shinyIris": "#be123c"
@@ -1250,6 +1257,7 @@
     "hasShinyGlb": true,
     "isOriginal50": true,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -3255,6 +3263,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -3555,6 +3564,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -3613,6 +3623,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -3642,6 +3653,7 @@
     "hasShinyGlb": false,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": [
       "mega-darkrai"
@@ -3794,6 +3806,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -4070,6 +4083,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -4311,6 +4325,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -4341,6 +4356,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -4370,6 +4386,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -4400,6 +4417,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": [
       "mega-marshadow"
@@ -4492,6 +4510,7 @@
     "hasShinyGlb": false,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": [
       "mega-zeraora"
@@ -4523,6 +4542,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -5328,6 +5348,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -5358,6 +5379,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -5388,6 +5410,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -5418,6 +5441,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -5448,6 +5472,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -5478,6 +5503,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": false,
+    "isLegendary": true,
     "evolvesTo": [],
     "megaIds": []
   },
@@ -5868,6 +5894,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": true,
+    "isLegendary": true,
     "megaBaseId": "rayquaza",
     "glbRegFolder": "mega",
     "glbShinyFolder": "megaShiny",
@@ -5966,6 +5993,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": true,
+    "isLegendary": true,
     "megaBaseId": "darkrai",
     "glbRegFolder": "mega",
     "glbShinyFolder": "megaShiny",
@@ -6130,6 +6158,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": true,
+    "isLegendary": true,
     "megaBaseId": "marshadow",
     "glbRegFolder": "za",
     "glbShinyFolder": "sza",
@@ -6162,6 +6191,7 @@
     "hasShinyGlb": true,
     "isOriginal50": false,
     "isMega": true,
+    "isLegendary": true,
     "megaBaseId": "zeraora",
     "glbRegFolder": "mega",
     "glbShinyFolder": "megaShiny",

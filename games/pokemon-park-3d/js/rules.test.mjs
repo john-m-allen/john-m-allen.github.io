@@ -14,6 +14,8 @@ const {
   MAX_BERRIES_ON_MAP,
   MAX_POKEMON_LEVEL,
   MAX_WILD_ON_MAP,
+  LEGENDARY_BATTLE_BONUS,
+  LEGENDARY_SPAWN_WEIGHT_DIVISOR,
   createInitialBallState,
   createInitialBerryState,
   tickBallRespawnsPure,
@@ -23,11 +25,14 @@ const {
   formatTypeName,
   getTypeAdvantageSummary,
   normalizePokemonLevel,
+  isLegendarySpeciesPure,
+  getWildSpeciesSpawnWeightPure,
   isSupremePokemon,
   formatLevelUpPrompt,
   formatEvolutionConfirmText,
   getEvolutionOptionsPure,
   pickWeightedWildSpecies,
+  pickWildSpeciesForType,
   rollMegaEncounter,
   getRocketBattleBonus,
   rollRandomBerryKey,
@@ -1549,4 +1554,131 @@ test('shouldRequestAndroidImmersiveFullscreenPure triggers only for Android PWA 
     false
   );
 });
+
+test('Legendary Pokemon get +5% battle boost across Rocket, Raid & Recommender and appear 3x less often', () => {
+  const sp = (id) => POKEMON_SPECIES.find((s) => s.id === id);
+
+  assert.equal(LEGENDARY_BATTLE_BONUS, 0.05);
+  assert.equal(LEGENDARY_SPAWN_WEIGHT_DIVISOR, 3);
+
+  // Legendary species tagging (base Legendaries, Mythicals, and their Megas)
+  const expectedLegendaries = [
+    'articuno', 'zapdos', 'moltres', 'mewtwo', 'mew',
+    'lugia', 'ho-oh', 'celebi',
+    'rayquaza', 'mega-rayquaza', 'deoxys',
+    'manaphy', 'darkrai', 'mega-darkrai',
+    'landorus', 'zygarde', 'silvally', 'tapu-fini', 'cosmoem',
+    'marshadow', 'mega-marshadow', 'zeraora', 'mega-zeraora', 'melmetal',
+    'wo-chien', 'chien-pao', 'ting-lu', 'chi-yu', 'koraidon', 'miraidon',
+  ];
+  for (const id of expectedLegendaries) {
+    assert.equal(isLegendarySpeciesPure(sp(id)), true, `${id} should be marked Legendary`);
+  }
+  for (const id of ['pikachu', 'dragonite', 'charizard', 'tyranitar', 'garchomp', 'poipole', 'great-tusk']) {
+    assert.equal(isLegendarySpeciesPure(sp(id)), false, `${id} should not be Legendary`);
+  }
+
+  // +5% Legendary battle boost standalone and stacked
+  const legOnly = getRocketBattleBonus({ isLegendary: true });
+  assert.equal(legOnly.legendaryBonus, 0.05);
+  assert.equal(legOnly.totalBonus, 0.05);
+
+  const stacked = getRocketBattleBonus({
+    isDark: true,
+    stars: 4,
+    level: 10,
+    isMega: true,
+    isLegendary: true,
+  });
+  assert.equal(stacked.legendaryBonus, 0.05);
+  assert.equal(stacked.totalBonus, 0.35);
+
+  // Team Rocket / E4 outcome gains +5% win chance for Legendary vs identical non-Legendary type
+  const legBattle = resolveRocketBattleOutcome(sp('mewtwo').types, ['normal'], () => 0.5, {
+    stars: 0,
+    level: 1,
+    isMega: false,
+    isLegendary: isLegendarySpeciesPure(sp('mewtwo')),
+  });
+  const nonLegBattle = resolveRocketBattleOutcome(sp('espeon').types, ['normal'], () => 0.5, {
+    stars: 0,
+    level: 1,
+    isMega: false,
+    isLegendary: isLegendarySpeciesPure(sp('espeon')),
+  });
+  assert.equal(legBattle.legendaryBonus, 0.05);
+  assert.equal(Math.round((legBattle.winChance - nonLegBattle.winChance) * 1000) / 1000, 0.05);
+
+  // Raid win chance includes +5% per Legendary team member (neutral boss so not capped at 100%)
+  const raidWithoutLeg = computeRaidWinChancePure(
+    [
+      { uid: 'r1', species: sp('espeon'), stars: 0, level: 1 },
+      { uid: 'r2', species: sp('snorlax'), stars: 0, level: 1 },
+      { uid: 'r3', species: sp('meowth'), stars: 0, level: 1 },
+    ],
+    ['water']
+  );
+  const raidWithLeg = computeRaidWinChancePure(
+    [
+      { uid: 'r1', species: sp('mewtwo'), stars: 0, level: 1 },
+      { uid: 'r2', species: sp('snorlax'), stars: 0, level: 1 },
+      { uid: 'r3', species: sp('meowth'), stars: 0, level: 1 },
+    ],
+    ['water']
+  );
+  assert.equal(raidWithoutLeg.individualPcts[0], 71);
+  assert.equal(raidWithLeg.individualPcts[0], 76);
+  assert.equal(Math.round((raidWithLeg.individualPcts[0] - raidWithoutLeg.individualPcts[0]) * 10) / 10, 5);
+
+  // Recommender ranks Legendary higher than identical non-Legendary peer
+  const rec = recommendRocketCounterPure(
+    [
+      { uid: 'esp', species: sp('espeon'), stars: 0, level: 1, isDark: false, isLight: false },
+      { uid: 'mew2', species: sp('mewtwo'), stars: 0, level: 1, isDark: false, isLight: false },
+    ],
+    ['normal']
+  );
+  assert.equal(rec.record.uid, 'mew2');
+
+  // Legendary filter in Box/Picker
+  const filteredLeg = filterAndSortBoxCollectionPure(
+    [
+      { uid: 'a', species: sp('pikachu'), stars: 3, level: 5 },
+      { uid: 'b', species: sp('rayquaza'), stars: 4, level: 8 },
+      { uid: 'c', species: sp('mega-darkrai'), stars: 4, level: 10 },
+    ],
+    { filter: 'legendary' }
+  );
+  assert.deepEqual(filteredLeg.map((r) => r.uid), ['b', 'c']);
+
+  // Spawn weights: 3x lower for Legendaries vs matching Original-50 / post-50 peers
+  assert.equal(getWildSpeciesSpawnWeightPure(sp('pikachu')), 2.0);
+  assert.ok(Math.abs(getWildSpeciesSpawnWeightPure(sp('mewtwo')) - 2.0 / 3) < 1e-9);
+  assert.equal(getWildSpeciesSpawnWeightPure(sp('bulbasaur')), 1.0);
+  assert.ok(Math.abs(getWildSpeciesSpawnWeightPure(sp('koraidon')) - 1.0 / 3) < 1e-9);
+
+  // Deterministic uniform sweep confirms 1:3 spawn ratio in pickWeightedWildSpecies & pickWildSpeciesForType
+  const pairPool = [sp('pikachu'), sp('zapdos')]; // both orig50; pikachu=2.0, zapdos=2/3 -> 3:1
+  let pikCount = 0;
+  let zapCount = 0;
+  for (let i = 0; i < 4000; i++) {
+    const pick = pickWeightedWildSpecies(pairPool, () => (i + 0.5) / 4000);
+    if (pick.id === 'pikachu') pikCount += 1;
+    else if (pick.id === 'zapdos') zapCount += 1;
+  }
+  assert.equal(pikCount, 3000);
+  assert.equal(zapCount, 1000);
+
+  const typedPairPool = [sp('fennekin'), sp('chi-yu')]; // both post-50 fire; fennekin=1.0, chi-yu=1/3 -> 3:1
+  let fenCount = 0;
+  let chiCount = 0;
+  for (let i = 0; i < 4000; i++) {
+    const pick = pickWildSpeciesForType(typedPairPool, 'fire', () => (i + 0.5) / 4000);
+    if (pick.id === 'fennekin') fenCount += 1;
+    else if (pick.id === 'chi-yu') chiCount += 1;
+  }
+  assert.equal(fenCount, 3000);
+  assert.equal(chiCount, 1000);
+});
+
 

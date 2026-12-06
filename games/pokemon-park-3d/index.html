@@ -27,19 +27,19 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=27" />
+    <link rel="stylesheet" href="./styles.css?v=28" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
-    <script defer src="./js/species.js?v=27"></script>
-    <script defer src="./js/rules.js?v=27"></script>
-    <script defer src="./js/audio.js?v=27"></script>
-    <script defer src="./js/textures.js?v=27"></script>
-    <script defer src="./js/pokemonFeatures.js?v=27"></script>
-    <script defer src="./js/pokemonBuilder.js?v=27"></script>
-    <script defer src="./js/pokemonModelLoader.js?v=27"></script>
-    <script defer src="./js/stage3d.js?v=27"></script>
-    <script defer src="./js/parkScene.js?v=27"></script>
-    <script defer src="./js/app.js?v=27"></script>
+    <script defer src="./js/species.js?v=28"></script>
+    <script defer src="./js/rules.js?v=28"></script>
+    <script defer src="./js/audio.js?v=28"></script>
+    <script defer src="./js/textures.js?v=28"></script>
+    <script defer src="./js/pokemonFeatures.js?v=28"></script>
+    <script defer src="./js/pokemonBuilder.js?v=28"></script>
+    <script defer src="./js/pokemonModelLoader.js?v=28"></script>
+    <script defer src="./js/stage3d.js?v=28"></script>
+    <script defer src="./js/parkScene.js?v=28"></script>
+    <script defer src="./js/app.js?v=28"></script>
   </head>
   <body data-state="overworld">
     <main class="app-main">
@@ -256,6 +256,7 @@
                 <span id="encounter-large" class="large-tag hidden">· Large</span>
                 <span id="encounter-light" class="light-tag hidden">Light</span>
                 <span id="encounter-shiny" class="shiny-tag hidden">· Shiny</span>
+                <span id="encounter-legendary" class="legendary-tag hidden">Legendary</span>
                 <span id="encounter-supreme" class="supreme-tag hidden">Supreme</span>
               </div>
               <div id="encounter-sub" class="encounter-sub">Wild Encounter</div>
@@ -390,6 +391,7 @@
                   <span id="showcase-large" class="large-tag hidden">· Large</span>
                   <span id="showcase-light" class="light-tag hidden">Light</span>
                   <span id="showcase-shiny" class="shiny-tag hidden">· Shiny</span>
+                  <span id="showcase-legendary" class="legendary-tag hidden">Legendary</span>
                   <span id="showcase-supreme" class="supreme-tag hidden">Supreme</span>
                   <span id="showcase-champion" class="champion-tag hidden">Champion</span>
                   <span id="showcase-favorite" class="favorite-tag hidden">♥ Favorite</span>
@@ -463,6 +465,7 @@
             <button type="button" data-filter="large" class="filter-tab">Large</button>
             <button type="button" data-filter="light" class="filter-tab">Light</button>
             <button type="button" data-filter="mega" class="filter-tab">Mega</button>
+            <button type="button" data-filter="legendary" class="filter-tab">Legendary</button>
             <button type="button" data-filter="supreme" class="filter-tab">Supreme</button>
             <button type="button" data-filter="champion" class="filter-tab">Champion</button>
           </div>
@@ -689,6 +692,7 @@
             <button type="button" data-e4-filter="shiny" class="filter-tab">Shiny</button>
             <button type="button" data-e4-filter="light" class="filter-tab">Light</button>
             <button type="button" data-e4-filter="4star" class="filter-tab">4★ Perfect</button>
+            <button type="button" data-e4-filter="legendary" class="filter-tab">Legendary</button>
             <button type="button" data-e4-filter="supreme" class="filter-tab">Supreme</button>
             <button type="button" data-e4-filter="champion" class="filter-tab">Champion</button>
           </div>
