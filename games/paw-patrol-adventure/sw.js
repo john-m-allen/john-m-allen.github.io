@@ -1,12 +1,12 @@
 // Paw Patrol Adventure - Offline Service Worker
-const CACHE_NAME = 'paw-adventure-v4';
+const CACHE_NAME = 'paw-adventure-v5';
 const MODEL_CACHE_NAME = 'paw-adventure-models-v2';
 const APP_SCOPE = self.registration.scope;
 
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=4',
+  'styles.css?v=5',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -18,12 +18,12 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/rules.js?v=4',
-  'js/audio.js?v=4',
-  'js/pupModels.js?v=4',
-  'js/enemyModels.js?v=4',
-  'js/engine.js?v=4',
-  'js/app.js?v=4',
+  'js/rules.js?v=5',
+  'js/audio.js?v=5',
+  'js/pupModels.js?v=5',
+  'js/enemyModels.js?v=5',
+  'js/engine.js?v=5',
+  'js/app.js?v=5',
   'models/chase.glb',
   'models/marshall.glb',
   'models/skye.glb',

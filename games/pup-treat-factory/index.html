@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Pup Treat Factory</title>
+    <meta
+      name="description"
+      content="Tap your favorite rescue pups to chomp yummy treats, unlock auto-eat helpers, and build a giant 16-upgrade Pup Treat Factory!"
+    />
+    <meta property="og:title" content="Pup Treat Factory" />
+    <meta
+      property="og:description"
+      content="Kid-friendly idle treat factory where all 6 rescue pups munch treats off rolling conveyors—playable offline as a fullscreen PWA."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#0284c7" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Treat Factory" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
+    <link rel="stylesheet" href="./styles.css?v=2" />
+    <script defer src="./vendor/three.global.js"></script>
+    <script defer src="./vendor/three-loaders.global.js"></script>
+    <script defer src="./js/rules.js?v=2"></script>
+    <script defer src="./js/upgradeIcons.js?v=2"></script>
+    <script defer src="./js/audio.js?v=2"></script>
+    <script defer src="./js/pupModels.js?v=2"></script>
+    <script defer src="./js/factoryScene.js?v=2"></script>
+    <script defer src="./js/app.js?v=2"></script>
+  </head>
+  <body data-state="playing">
+    <main class="factory-shell">
+      <!-- 3D Factory Conveyor Viewport -->
+      <div class="stage-wrap">
+        <canvas
+          id="factory-canvas"
+          class="factory-canvas"
+          data-testid="factory-canvas"
+          aria-label="Tap any pup to eat treats and open their upgrades, or tap the factory to upgrade ovens and belts"
+        ></canvas>
+        <div id="popup-layer" class="popup-layer" aria-hidden="true"></div>
+      </div>
+
+      <!-- Offline Indicator -->
+      <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
+        Offline Mode Ready
+      </div>
+
+      <!-- Top HUD -->
+      <header class="top-hud">
+        <div class="score-card" data-testid="treat-counter-card">
+          <img src="./public/pwa-192x192.png" alt="" class="score-icon" />
+          <div class="score-values">
+            <strong id="hud-treats" class="tabular-nums" data-testid="hud-treats">🦴 0</strong>
+            <span id="hud-rate" class="tabular-nums" data-testid="hud-rate">Tap any pup to eat!</span>
+          </div>
+        </div>
+        <div class="hud-actions">
+          <button type="button" id="btn-mute" class="hud-btn" aria-label="Mute sound">🔊</button>
+          <button type="button" id="btn-install" class="hud-btn hud-btn-install hidden" aria-label="Install app">
+            📲 <span class="btn-install-label">Install</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Phone-First Toddler Bottom Upgrade Dock (Controlled by tapping Pups or Factory in 3D!) -->
+      <section class="control-dock" aria-label="Selected pup or factory upgrades">
+        <div class="dock-inner">
+          <div class="dock-context-bar" id="dock-context-bar">
+            <div class="dock-context-left">
+              <span class="dock-badge" id="dock-badge" aria-hidden="true">🚓</span>
+              <div class="dock-title-block">
+                <strong id="dock-title" data-testid="dock-title">Chase's Upgrades</strong>
+                <span id="dock-hint">Tap a pup or the factory above!</span>
+              </div>
+            </div>
+            <div class="dock-stats-pill tabular-nums" id="dock-stats" data-testid="dock-stats">
+              1 treat/bite · 2.2s
+            </div>
+          </div>
+
+          <!-- Pup Upgrade Medallions (for tapped pup) -->
+          <div id="panel-pups" class="upgrade-panel" data-testid="panel-pups">
+            <div id="pup-upgrades-grid" class="pup-upgrades-grid"></div>
+          </div>
+
+          <!-- Factory 16-Upgrade Medallions (when Factory is tapped) -->
+          <div id="panel-factory" class="upgrade-panel hidden" data-testid="panel-factory">
+            <div id="factory-upgrades-grid" class="factory-upgrades-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Welcome Back Offline Earnings Modal -->
+      <div
+        id="welcome-modal"
+        class="modal-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="welcome-title"
+      >
+        <div class="modal-card">
+          <div class="modal-emoji" aria-hidden="true">🦴🎉</div>
+          <h2 id="welcome-title">Welcome Back!</h2>
+          <p id="welcome-desc">Your pups kept munching treats while you were away!</p>
+          <div class="offline-earned-box tabular-nums" id="welcome-amount">+0 🦴</div>
+          <button type="button" id="btn-claim-offline" class="btn-primary">Yum! Collect!</button>
+        </div>
+      </div>
+
+      <!-- iOS / Manual PWA Install Guide Modal -->
+      <div
+        id="install-modal"
+        class="modal-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="install-title"
+      >
+        <div class="modal-card">
+          <img src="./public/pwa-192x192.png" alt="Pup Treat Factory icon" class="install-icon" />
+          <h2 id="install-title">Install Pup Treat Factory</h2>
+          <p>Add to your home screen to play fullscreen and feed your pups even offline!</p>
+          <div class="install-steps">
+            1. Open your browser menu (<strong>⋮</strong> on Chrome or <strong>Share ⬆</strong> on Safari).<br />
+            2. Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.<br />
+            3. Launch from your home screen!
+          </div>
+          <button type="button" id="btn-close-install" class="btn-primary">Got It!</button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

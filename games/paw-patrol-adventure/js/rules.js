@@ -11,7 +11,7 @@
   const SAFE_RUNWAY_SECONDS = 2.0; // Guaranteed runway before any jump even at max speed
   const MAX_PUP_WALK_SPEED = 318; // Chase's walkSpeed
   const SAFE_RUNWAY_DISTANCE = 660; // > 2.0s at 318 px/s (660 / 318 = 2.075s)
-  const TARGET_AHEAD_WORLD = 1480; // Uniform horizontal draw distance ahead of pup across devices
+  const TARGET_AHEAD_WORLD = 1140; // ~30% closer zoom vs 1480 while keeping uniform horizontal draw distance across devices
   const CAMERA_ANCHOR_X_FRAC = 0.2;
 
   const MODEL_CACHE_NAME = 'paw-adventure-models-v2';
@@ -21,8 +21,8 @@
     const h = Math.max(320, Number(viewH) || 600);
     const aheadPx = w * (1 - CAMERA_ANCHOR_X_FRAC);
     const rawZoom = aheadPx / TARGET_AHEAD_WORLD;
-    const maxVertZoom = (h * 0.74) / 300;
-    return Math.max(0.16, Math.min(rawZoom, maxVertZoom, 1.45));
+    const maxVertZoom = (h * 0.74) / 250;
+    return Math.max(0.2, Math.min(rawZoom, maxVertZoom, 1.85));
   }
 
   function getPlatformSurfaceY(plat, x) {
@@ -225,12 +225,14 @@
     stepStyle,
     landmarkFeatures,
     obstacleTemplates,
+    pitTrapTypes,
     attachedKinds,
     groundEnemyTemplates,
     flyingEnemyTemplates,
   }) {
     const platforms = [];
     const obstacles = [];
+    const pits = [];
     const enemies = [];
     const treats = [];
 
@@ -371,6 +373,13 @@
 
       if (!isLastMain) {
         const gapWidth = 132 + (seg % 3) * 6;
+        const trapList = Array.isArray(pitTrapTypes) && pitTrapTypes.length > 0 ? pitTrapTypes : ['bay-water'];
+        pits.push({
+          id: `${id}-pit${seg}`,
+          x: endX,
+          width: gapWidth,
+          trapType: trapList[seg % trapList.length],
+        });
         treats.push({ id: `${id}-t${treatCounter++}`, x: endX + gapWidth * 0.5, y: 92 });
         cursorX = endX + gapWidth;
       } else {
@@ -391,6 +400,7 @@
       finishX,
       badgeIcon,
       platforms,
+      pits,
       obstacles,
       enemies,
       treats,
@@ -422,8 +432,10 @@
           { kind: 'cone', width: 42, height: 50 },
           { kind: 'hydrant', width: 44, height: 56 },
           { kind: 'crate', width: 56, height: 54 },
+          { kind: 'starfish-rock', width: 58, height: 42 },
           { kind: 'puddle', width: 92, height: 18, isWater: true },
         ],
+        pitTrapTypes: ['bay-water', 'starfish-tidepool', 'rocky-cove', 'kelp-trench'],
         attachedKinds: ['seagull', 'crab'],
         groundEnemyTemplates: [
           { kind: 'crab', speed: 56, width: 44, height: 34 },
@@ -454,8 +466,10 @@
           { kind: 'barrier', width: 58, height: 50 },
           { kind: 'taxi', width: 78, height: 52 },
           { kind: 'steam', width: 52, height: 62 },
+          { kind: 'manhole', width: 78, height: 24 },
           { kind: 'puddle', width: 94, height: 18, isWater: true },
         ],
+        pitTrapTypes: ['roadwork-trench', 'subway-chasm', 'wet-cement', 'storm-drain'],
         attachedKinds: ['pigeon', 'robocat'],
         groundEnemyTemplates: [
           { kind: 'robocat', speed: 68, width: 46, height: 38 },
@@ -484,10 +498,12 @@
         ],
         obstacleTemplates: [
           { kind: 'boulder', width: 58, height: 54 },
+          { kind: 'lava-vent', width: 66, height: 42 },
           { kind: 'geyser', width: 48, height: 64 },
+          { kind: 'tar-gloop', width: 86, height: 22 },
           { kind: 'totem', width: 48, height: 66 },
-          { kind: 'puddle', width: 98, height: 18, isWater: true },
         ],
+        pitTrapTypes: ['bubbling-lava', 'tar-pit', 'canyon-gorge', 'jungle-lagoon'],
         attachedKinds: ['pterodactyl', 'baby-dino'],
         groundEnemyTemplates: [
           { kind: 'baby-dino', speed: 66, width: 52, height: 42 },
@@ -516,10 +532,12 @@
         ],
         obstacleTemplates: [
           { kind: 'barrel', width: 52, height: 56 },
+          { kind: 'coral-cluster', width: 62, height: 46 },
           { kind: 'cannon', width: 64, height: 50 },
           { kind: 'anchor', width: 50, height: 60 },
           { kind: 'puddle', width: 96, height: 18, isWater: true },
         ],
+        pitTrapTypes: ['coral-spikes', 'shark-waters', 'whirlpool-swirl', 'sunken-wreck'],
         attachedKinds: ['parrot', 'crab'],
         groundEnemyTemplates: [
           { kind: 'pirate-crab', speed: 68, width: 46, height: 34 },

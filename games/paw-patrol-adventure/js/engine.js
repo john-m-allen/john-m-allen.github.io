@@ -575,8 +575,8 @@
           }
         }
 
-        // Rich coastal sea water under pits
-        ctx.fillStyle = '#0284c7';
+        // Under-horizon neutral sandy earth trough so each pit trap displays its own hazard theme
+        ctx.fillStyle = '#0c4a6e';
         ctx.fillRect(0, groundScreenY + 12, viewW, viewH - groundScreenY);
       } else if (level.theme === 'city') {
         // Far skyscraper silhouettes + glowing Adventure City Ferris wheel
@@ -648,7 +648,7 @@
           ctx.fillRect(trainX + tx, groundScreenY - 72, 18, 10);
         }
 
-        ctx.fillStyle = '#1e293b';
+        ctx.fillStyle = '#0f172a';
         ctx.fillRect(0, groundScreenY + 12, viewW, viewH - groundScreenY);
       } else if (level.theme === 'dino') {
         // Misty prehistoric volcano peaks + smoking crater glow
@@ -735,7 +735,7 @@
             ctx.fill();
           });
         }
-        ctx.fillStyle = '#06b6d4';
+        ctx.fillStyle = '#292524';
         ctx.fillRect(0, groundScreenY + 12, viewW, viewH - groundScreenY);
       } else {
         // Pirate Ship High Seas: Distant Tropical Treasure Isles + Tall Masts + Sparkling Sea Swells
@@ -804,17 +804,298 @@
           ctx.fillRect(mx - 36, groundScreenY - 122, 72, 16);
         }
 
-        // Layered Ocean Waves under pits
-        ctx.fillStyle = '#0369a1';
+        // Deep ocean horizon rim; individual pits draw coral spikes, shark swells, whirlpools, or wrecks
+        ctx.fillStyle = '#082f49';
         ctx.fillRect(0, groundScreenY + 8, viewW, viewH - groundScreenY);
-        ctx.fillStyle = '#38bdf8';
-        for (let wx = -40; wx < viewW + 60; wx += 42) {
-          const wy = groundScreenY + 12 + Math.sin(time * 3 + wx * 0.05) * 4;
-          ctx.beginPath();
-          ctx.arc(wx, wy, 22, Math.PI, 0);
-          ctx.fill();
-        }
       }
+    }
+
+    function drawPitTraps(level, time, visLeft, visRight) {
+      if (!Array.isArray(level.pits)) return;
+      const depth = Math.max(460, (viewH - getGroundScreenY()) / worldZoom + 140);
+
+      level.pits.forEach((pit) => {
+        if (pit.x + pit.width < visLeft - 40 || pit.x > visRight + 40) return;
+        const x = pit.x;
+        const w = pit.width;
+        const cx = x + w * 0.5;
+        const kind = pit.trapType || 'bay-water';
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x - 4, -8, w + 8, depth);
+        ctx.clip();
+
+        if (kind === 'bubbling-lava') {
+          const lavaGrad = ctx.createLinearGradient(0, 12, 0, 220);
+          lavaGrad.addColorStop(0, '#fde047');
+          lavaGrad.addColorStop(0.28, '#f97316');
+          lavaGrad.addColorStop(0.75, '#dc2626');
+          lavaGrad.addColorStop(1, '#7f1d1d');
+          ctx.fillStyle = '#292524';
+          ctx.fillRect(x - 4, 0, w + 8, depth);
+          ctx.fillStyle = lavaGrad;
+          ctx.beginPath();
+          ctx.moveTo(x - 4, 24);
+          for (let lx = x - 4; lx <= x + w + 8; lx += 16) {
+            ctx.lineTo(lx, 20 + Math.sin(time * 5 + lx * 0.1) * 4);
+          }
+          ctx.lineTo(x + w + 8, depth);
+          ctx.lineTo(x - 4, depth);
+          ctx.closePath();
+          ctx.fill();
+          // Glowing lava bubbles & floating sparks
+          for (let b = 0; b < 4; b += 1) {
+            const bx = x + 20 + ((b * 33) % Math.max(24, w - 36));
+            const phase = (time * 1.4 + b * 0.45) % 1;
+            const by = 42 - phase * 24;
+            const br = 6 + Math.sin(phase * Math.PI) * 7;
+            ctx.fillStyle = b % 2 === 0 ? '#fef08a' : '#fb923c';
+            ctx.beginPath();
+            ctx.arc(bx, by, br, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#9a3412';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+        } else if (kind === 'tar-pit') {
+          ctx.fillStyle = '#44403c';
+          ctx.fillRect(x - 4, 0, w + 8, depth);
+          const tarGrad = ctx.createLinearGradient(0, 16, 0, 200);
+          tarGrad.addColorStop(0, '#3f3f46');
+          tarGrad.addColorStop(0.5, '#18181b');
+          tarGrad.addColorStop(1, '#09090b');
+          ctx.fillStyle = tarGrad;
+          ctx.beginPath();
+          ctx.moveTo(x - 4, 22);
+          for (let tx = x - 4; tx <= x + w + 8; tx += 18) {
+            ctx.lineTo(tx, 20 + Math.cos(time * 2.5 + tx * 0.08) * 3.5);
+          }
+          ctx.lineTo(x + w + 8, depth);
+          ctx.lineTo(x - 4, depth);
+          ctx.closePath();
+          ctx.fill();
+          // Sticky glossy tar bubbles + dinosaur rib bone detail
+          for (let b = 0; b < 3; b += 1) {
+            const bx = x + 28 + b * 36;
+            const pop = Math.abs(Math.sin(time * 2.4 + b * 1.5));
+            ctx.fillStyle = '#52525b';
+            ctx.beginPath();
+            ctx.arc(bx, 24 - pop * 6, 7 + pop * 6, Math.PI, 0);
+            ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.28)';
+            ctx.beginPath();
+            ctx.arc(bx - 3, 21 - pop * 6, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (kind === 'canyon-gorge') {
+          const canyonGrad = ctx.createLinearGradient(0, 0, 0, 220);
+          canyonGrad.addColorStop(0, '#78350f');
+          canyonGrad.addColorStop(0.5, '#9a3412');
+          canyonGrad.addColorStop(1, '#431407');
+          ctx.fillStyle = canyonGrad;
+          ctx.fillRect(x - 4, 0, w + 8, depth);
+          // Pointed rocky canyon stalagmites inside pit
+          for (let s = 0; s < 4; s += 1) {
+            const sx = x + 18 + s * ((w - 24) / 3.5);
+            const sh = 52 + (s % 2) * 24;
+            ctx.fillStyle = s % 2 === 0 ? '#a8a29e' : '#78716c';
+            ctx.strokeStyle = '#1c1917';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(sx - 16, 130);
+            ctx.lineTo(sx, 118 - sh);
+            ctx.lineTo(sx + 16, 130);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(254, 243, 199, 0.25)';
+          ctx.fillRect(x - 4, 88, w + 8, 22);
+        } else if (kind === 'coral-spikes') {
+          // Shallow bright reef water + colorful spiky coral spires protruding upward!
+          const reefGrad = ctx.createLinearGradient(0, 26, 0, 220);
+          reefGrad.addColorStop(0, '#0ea5e9');
+          reefGrad.addColorStop(1, '#082f49');
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(x - 4, 18, w + 8, depth);
+          ctx.fillStyle = reefGrad;
+          ctx.fillRect(x - 4, 42, w + 8, depth);
+
+          const coralColors = ['#fb7185', '#f472b6', '#c084fc', '#fb923c'];
+          for (let c = 0; c < 4; c += 1) {
+            const spX = x + 18 + c * ((w - 30) / 3);
+            const spH = 44 + (c % 2) * 16;
+            const sway = Math.sin(time * 3 + c) * 2;
+            ctx.fillStyle = coralColors[c % coralColors.length];
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(spX - 15, 58);
+            ctx.lineTo(spX - 7 + sway, 14);
+            ctx.lineTo(spX + 2, 34);
+            ctx.lineTo(spX + 8 + sway, 10 - (c % 2) * 6);
+            ctx.lineTo(spX + 16, 58);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        } else if (kind === 'shark-waters') {
+          const seaGrad = ctx.createLinearGradient(0, 14, 0, 220);
+          seaGrad.addColorStop(0, '#0284c7');
+          seaGrad.addColorStop(1, '#0c4a6e');
+          ctx.fillStyle = seaGrad;
+          ctx.fillRect(x - 4, 14, w + 8, depth);
+          // Cruising dorsal shark fin slicing across the waves
+          const finX = cx + Math.sin(time * 2.4) * (w * 0.24);
+          const finDir = Math.cos(time * 2.4) >= 0 ? 1 : -1;
+          ctx.fillStyle = '#475569';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(finX - 18 * finDir, 24);
+          ctx.quadraticCurveTo(finX - 4 * finDir, -10, finX + 14 * finDir, 24);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // White surf crest
+          ctx.fillStyle = '#e0f2fe';
+          for (let wx = x; wx <= x + w; wx += 26) {
+            ctx.beginPath();
+            ctx.arc(wx, 18 + Math.sin(time * 5 + wx * 0.08) * 3, 14, Math.PI, 0);
+            ctx.fill();
+          }
+        } else if (kind === 'whirlpool-swirl') {
+          ctx.fillStyle = '#0369a1';
+          ctx.fillRect(x - 4, 14, w + 8, depth);
+          ctx.strokeStyle = '#bae6fd';
+          ctx.lineWidth = 4;
+          for (let r = 0; r < 3; r += 1) {
+            const rad = 18 + r * 16;
+            const rot = time * (4.5 - r * 0.9) + r;
+            ctx.beginPath();
+            ctx.ellipse(cx, 38 + r * 14, rad, rad * 0.38, 0, rot, rot + Math.PI * 1.35);
+            ctx.stroke();
+          }
+        } else if (kind === 'sunken-wreck') {
+          ctx.fillStyle = '#0e7490';
+          ctx.fillRect(x - 4, 16, w + 8, depth);
+          // Broken timber deck beams & barnacle hull shards jutting up
+          ctx.fillStyle = '#92400e';
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 3;
+          [-0.25, 0.05, 0.28].forEach((offset, idx) => {
+            ctx.save();
+            ctx.translate(cx + offset * w, 46);
+            ctx.rotate((idx - 1) * 0.28);
+            roundRect(ctx, -10, -40, 20, 56, 4);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          });
+        } else if (kind === 'roadwork-trench') {
+          ctx.fillStyle = '#3f3f46';
+          ctx.fillRect(x - 4, 6, w + 8, depth);
+          // Caution yellow/black hazard rim + orange cones down in trench
+          for (let sx = x - 8; sx < x + w + 8; sx += 24) {
+            ctx.fillStyle = (Math.floor(sx / 24) % 2) === 0 ? '#facc15' : '#18181b';
+            ctx.fillRect(sx, 8, 24, 12);
+          }
+          ctx.fillStyle = '#78716c';
+          ctx.fillRect(x, 68, w, 40);
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath();
+          ctx.moveTo(cx - 16, 68);
+          ctx.lineTo(cx, 30);
+          ctx.lineTo(cx + 16, 68);
+          ctx.closePath();
+          ctx.fill();
+        } else if (kind === 'subway-chasm') {
+          ctx.fillStyle = '#09090b';
+          ctx.fillRect(x - 4, 0, w + 8, depth);
+          // Brick vault arch + gleaming steel subway rails
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(x, 62, w, 12);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(x, 58, w, 5);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x, 76, w, 4);
+        } else if (kind === 'wet-cement') {
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillRect(x - 4, 14, w + 8, depth);
+          ctx.fillStyle = '#cbd5e1';
+          for (let i = 0; i < 3; i += 1) {
+            const rx = x + 28 + i * 38;
+            ctx.beginPath();
+            ctx.ellipse(rx, 24 + Math.sin(time * 3 + i) * 3, 18, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (kind === 'rocky-cove' || kind === 'starfish-tidepool') {
+          const poolGrad = ctx.createLinearGradient(0, 14, 0, 200);
+          poolGrad.addColorStop(0, kind === 'starfish-tidepool' ? '#22d3ee' : '#0284c7');
+          poolGrad.addColorStop(1, '#075985');
+          ctx.fillStyle = poolGrad;
+          ctx.fillRect(x - 4, 14, w + 8, depth);
+          if (kind === 'rocky-cove') {
+            ctx.fillStyle = '#78716c';
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 3;
+            [-28, 0, 28].forEach((rx, ri) => {
+              ctx.beginPath();
+              ctx.moveTo(cx + rx - 18, 66);
+              ctx.lineTo(cx + rx, 16 - (ri % 2) * 10);
+              ctx.lineTo(cx + rx + 18, 66);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            });
+          } else {
+            // Sandy rim + bright coral starfishes bobbing on tide rocks
+            ctx.fillStyle = '#fde047';
+            ctx.fillRect(x, 48, w, 24);
+            ctx.fillStyle = '#fb7185';
+            ctx.beginPath();
+            ctx.arc(cx - 20, 44, 10, 0, Math.PI * 2);
+            ctx.arc(cx + 22, 46, 9, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (kind === 'kelp-trench') {
+          ctx.fillStyle = '#0369a1';
+          ctx.fillRect(x - 4, 14, w + 8, depth);
+          ctx.strokeStyle = '#22c55e';
+          ctx.lineWidth = 8;
+          ctx.lineCap = 'round';
+          for (let k = 0; k < 4; k += 1) {
+            const kx = x + 22 + k * 28;
+            const sway = Math.sin(time * 3.5 + k) * 9;
+            ctx.beginPath();
+            ctx.moveTo(kx, 88);
+            ctx.quadraticCurveTo(kx + sway, 46, kx - sway * 0.5, 10);
+            ctx.stroke();
+          }
+        } else {
+          // bay-water / jungle-lagoon / storm-drain sparkling swells
+          const waterGrad = ctx.createLinearGradient(0, 12, 0, 200);
+          waterGrad.addColorStop(0, kind === 'jungle-lagoon' ? '#2dd4bf' : kind === 'storm-drain' ? '#334155' : '#38bdf8');
+          waterGrad.addColorStop(1, kind === 'jungle-lagoon' ? '#0f766e' : kind === 'storm-drain' ? '#0f172a' : '#0284c7');
+          ctx.fillStyle = waterGrad;
+          ctx.fillRect(x - 4, 14, w + 8, depth);
+          ctx.fillStyle = kind === 'jungle-lagoon' ? '#99f6e4' : '#e0f2fe';
+          for (let wx = x; wx <= x + w; wx += 26) {
+            ctx.beginPath();
+            ctx.arc(wx, 18 + Math.sin(time * 4 + wx * 0.08) * 3, 14, Math.PI, 0);
+            ctx.fill();
+          }
+          if (kind === 'jungle-lagoon') {
+            ctx.fillStyle = '#4ade80';
+            ctx.beginPath();
+            ctx.ellipse(cx - 22, 22, 16, 6, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx + 24, 24, 14, 5, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      });
     }
 
     // Renders custom walkable contoured theme landmarks matching Rules.getPlatformSurfaceY(plat, x)!
@@ -1249,6 +1530,70 @@
           ctx.arc(ox + 7, oy - obs.height - 4, puff + 6, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+        } else if (obs.kind === 'lava-vent') {
+          const pulse = 3 + Math.sin(time * 8) * 3;
+          ctx.fillStyle = '#57534e';
+          ctx.beginPath();
+          ctx.moveTo(ox - 32, oy);
+          ctx.lineTo(ox - 18, oy - 24);
+          ctx.lineTo(ox + 18, oy - 24);
+          ctx.lineTo(ox + 32, oy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath();
+          ctx.ellipse(ox, oy - 25, 18, 6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(ox - 6, oy - 34 - pulse, 8, 0, Math.PI * 2);
+          ctx.arc(ox + 6, oy - 37 + pulse * 0.5, 9, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (obs.kind === 'tar-gloop') {
+          ctx.fillStyle = '#27272a';
+          ctx.beginPath();
+          ctx.ellipse(ox, oy - 4, obs.width * 0.5, 12, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          const bPop = Math.abs(Math.sin(time * 4 + ox)) * 6;
+          ctx.fillStyle = '#52525b';
+          ctx.beginPath();
+          ctx.arc(ox - 12, oy - 12 - bPop * 0.5, 8 + bPop * 0.4, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (obs.kind === 'coral-cluster') {
+          ctx.fillStyle = '#fb7185';
+          ctx.beginPath();
+          ctx.moveTo(ox - 24, oy);
+          ctx.lineTo(ox - 14, oy - 42);
+          ctx.lineTo(ox - 2, oy - 20);
+          ctx.lineTo(ox + 8, oy - 46);
+          ctx.lineTo(ox + 24, oy);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (obs.kind === 'manhole') {
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath();
+          ctx.ellipse(ox, oy - 4, 34, 11, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#64748b';
+          ctx.beginPath();
+          ctx.ellipse(ox + 26, oy - 16, 16, 6, -0.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (obs.kind === 'starfish-rock') {
+          ctx.fillStyle = '#94a3b8';
+          ctx.beginPath();
+          ctx.arc(ox, oy - 16, 26, Math.PI, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fb7185';
+          ctx.beginPath();
+          ctx.arc(ox, oy - 30, 9, 0, Math.PI * 2);
+          ctx.fill();
         } else if (obs.kind === 'boulder') {
           ctx.fillStyle = '#78716c';
           ctx.beginPath();
@@ -1453,7 +1798,7 @@
           entry.anchor.visible = false;
         }
 
-        const enemyUnitPx = Math.max(15, Math.min(48, worldZoom * 52));
+        const enemyUnitPx = Math.max(15, Math.min(70, worldZoom * 54));
         for (let i = 0; i < sim.enemies.length; i += 1) {
           const en = sim.enemies[i];
           if (en.x < visLeft || en.x > visRight) continue;
@@ -1468,7 +1813,7 @@
           entry.visual.animate(sim.time, sim.time * (en.speed * 0.14), en.dir, Boolean(en.flying));
         }
 
-        const critterUnitPx = Math.max(12, Math.min(34, worldZoom * 36));
+        const critterUnitPx = Math.max(12, Math.min(50, worldZoom * 38));
         for (let i = 0; i < level.obstacles.length; i += 1) {
           const obs = level.obstacles[i];
           if (!obs.attachedTop || obs.x < visLeft || obs.x > visRight) continue;
@@ -1485,7 +1830,7 @@
       // Hero 3D GLB Pup
       const pup = Rules.getPupById(sim.pupId);
       const heroPos = worldToScreen(sim.x, sim.y);
-      const unitPx = Math.max(20, Math.min(62, worldZoom * 70));
+      const unitPx = Math.max(20, Math.min(92, worldZoom * 72));
       const invulnPulse = sim.invulnTimer > 0 ? 1 + Math.sin(sim.time * 24) * 0.06 : 1;
 
       heroAnchor.position.set(heroPos.x, viewH - heroPos.y, 0);
@@ -1582,6 +1927,7 @@
       ctx.save();
       ctx.translate(-cameraX * worldZoom, groundScreenY);
       ctx.scale(worldZoom, worldZoom);
+      drawPitTraps(level, sim.time, visLeft, visRight);
       drawPlatforms(level, visLeft, visRight, sim.time);
       drawObstaclesAndShadows(level, sim.time, visLeft, visRight);
       drawTreatsAndFinish(level, sim.time, visLeft, visRight);

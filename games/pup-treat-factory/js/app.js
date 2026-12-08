@@ -1,0 +1,507 @@
+// Pup Treat Factory - Idle + Clicker + Conveyor App Shell & Direct 3D Menu Selection
+(function (root) {
+  const Rules = root.PupFactoryRules;
+  const Icons = root.PupFactoryIcons;
+  const Audio = root.PupFactoryAudio;
+  const PupModels = root.PupFactoryModels;
+  const SceneFactory = root.PupFactoryScene;
+
+  if (!Rules || !SceneFactory) return;
+
+  const el = {
+    canvas: document.getElementById('factory-canvas'),
+    popupLayer: document.getElementById('popup-layer'),
+    offlineBanner: document.getElementById('offline-banner'),
+    hudTreats: document.getElementById('hud-treats'),
+    hudRate: document.getElementById('hud-rate'),
+    btnMute: document.getElementById('btn-mute'),
+    btnInstall: document.getElementById('btn-install'),
+    dockBadge: document.getElementById('dock-badge'),
+    dockTitle: document.getElementById('dock-title'),
+    dockHint: document.getElementById('dock-hint'),
+    dockStats: document.getElementById('dock-stats'),
+    panelPups: document.getElementById('panel-pups'),
+    panelFactory: document.getElementById('panel-factory'),
+    pupUpgradesGrid: document.getElementById('pup-upgrades-grid'),
+    factoryUpgradesGrid: document.getElementById('factory-upgrades-grid'),
+    welcomeModal: document.getElementById('welcome-modal'),
+    welcomeDesc: document.getElementById('welcome-desc'),
+    welcomeAmount: document.getElementById('welcome-amount'),
+    btnClaimOffline: document.getElementById('btn-claim-offline'),
+    installModal: document.getElementById('install-modal'),
+    btnCloseInstall: document.getElementById('btn-close-install'),
+  };
+
+  function loadInitialState() {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(Rules.SAVE_KEY);
+    } catch {}
+    const state = Rules.deserializeStatePure(raw, Date.now());
+    const offlineCalc = raw ? Rules.applyOfflineEarningsPure(state, Date.now()) : { earned: 0 };
+    return { state, offlineCalc };
+  }
+
+  const { state, offlineCalc } = loadInitialState();
+  // Menu mode ('pups' | 'factory') is controlled by clicking directly on a Pup or the Factory in the 3D view!
+  let activeMenu = 'pups';
+
+  function saveState() {
+    try {
+      localStorage.setItem(Rules.SAVE_KEY, Rules.serializeStatePure(state, Date.now()));
+    } catch {}
+  }
+
+  function spawnDomPopup(screenX, screenY, text, specialKind) {
+    if (!el.popupLayer) return;
+    if (el.popupLayer.children.length > 18) {
+      el.popupLayer.removeChild(el.popupLayer.firstChild);
+    }
+    const pop = document.createElement('div');
+    pop.className = `float-popup${specialKind && specialKind !== 'normal' ? ` ${specialKind}` : ''}`;
+    pop.style.left = `${Math.round(screenX)}px`;
+    pop.style.top = `${Math.round(screenY)}px`;
+    pop.textContent = text;
+    el.popupLayer.appendChild(pop);
+    setTimeout(() => {
+      if (pop.parentNode) pop.parentNode.removeChild(pop);
+    }, 750);
+  }
+
+  const scene = SceneFactory.createFactoryScene({
+    canvas: el.canvas,
+    getState: () => state,
+    getActiveMenu: () => activeMenu,
+    onTapPup: (pupId) => handleTapPup(pupId),
+    onSelectFactory: () => selectFactoryMenu(),
+    onFloatingPopup: (sx, sy, txt, kind) => spawnDomPopup(sx, sy, txt, kind),
+  });
+
+  function syncMenuVisibility() {
+    if (el.canvas) {
+      el.canvas.dataset.activeMenu = activeMenu;
+      el.canvas.dataset.selectedPup = state.selectedPupId;
+    }
+    el.panelPups.classList.toggle('hidden', activeMenu !== 'pups');
+    el.panelFactory.classList.toggle('hidden', activeMenu !== 'factory');
+  }
+
+  function selectFactoryMenu() {
+    activeMenu = 'factory';
+    syncMenuVisibility();
+    if (Audio) Audio.playChomp('normal', 1.15);
+    renderHudAndCards();
+  }
+
+  function handleTapPup(pupId) {
+    state.selectedPupId = pupId;
+    activeMenu = 'pups';
+    syncMenuVisibility();
+    const res = Rules.tapPupPure(state, pupId);
+    const label = `+${Rules.formatTreatCountPure(res.gained)} ${
+      res.specialKind === 'rainbow' ? '🌈' : res.specialKind === 'gold' ? '✨' : res.specialKind === 'red' ? '🍓' : '🦴'
+    }`;
+    scene.triggerPupChompEffect(pupId, label, res.specialKind);
+    if (Audio) Audio.playChomp(res.specialKind, 0.94 + Math.random() * 0.14);
+    renderHudAndCards();
+  }
+
+  let renderedUpgradePupId = null;
+  const pupCardCache = new Map();
+  let factoryCardsBuilt = false;
+  const factoryCardCache = new Map();
+
+  function getIconHtml(iconId) {
+    if (Icons && typeof Icons.getUpgradeIconSvg === 'function') {
+      return Icons.getUpgradeIconSvg(iconId);
+    }
+    return '';
+  }
+
+  function renderPupUpgrades() {
+    const pup = Rules.getPupById(state.selectedPupId);
+    const stats = Rules.getPupStatsPure(state, pup.id);
+
+    if (activeMenu === 'pups') {
+      el.dockBadge.textContent = pup.icon;
+      el.dockBadge.style.background = pup.colorPrimary;
+      el.dockTitle.textContent = `${pup.name}'s Upgrades`;
+      el.dockHint.textContent = 'Tap a pup or the factory above!';
+      el.dockStats.textContent = `${stats.bitesPerEat} treat${stats.bitesPerEat > 1 ? 's' : ''}/bite · ${stats.eatIntervalSec.toFixed(1)}s${stats.autoEatUnlocked ? ' · 🤖 Auto' : ''}`;
+    }
+
+    const order = ['autoEat', 'fasterEat', 'multiBite', 'treatPower'];
+    if (renderedUpgradePupId !== pup.id) {
+      renderedUpgradePupId = pup.id;
+      pupCardCache.clear();
+      el.pupUpgradesGrid.innerHTML = '';
+
+      order.forEach((key) => {
+        const spec = pup.upgrades[key];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'up-card is-locked';
+        btn.dataset.testid = `pup-up-${pup.id}-${key}`;
+        btn.innerHTML = `
+          <div class="up-medallion-wrap">
+            <div class="up-medallion" aria-hidden="true">${getIconHtml(`${pup.id}-${key}`)}</div>
+            <span class="up-lv-chip tabular-nums"></span>
+          </div>
+          <span class="up-title">${spec.name}</span>
+          <p class="up-desc">${spec.desc}</p>
+          <div class="up-cost tabular-nums">
+            <span class="up-cost-val"></span>
+          </div>
+        `;
+        btn.addEventListener('click', () => {
+          const res = Rules.buyPupUpgradePure(state, pup.id, key);
+          if (res.ok) {
+            if (Audio) Audio.playUpgrade();
+            saveState();
+            renderHudAndCards();
+          }
+        });
+        el.pupUpgradesGrid.appendChild(btn);
+        pupCardCache.set(key, {
+          btn,
+          lvChipEl: btn.querySelector('.up-lv-chip'),
+          costValEl: btn.querySelector('.up-cost-val'),
+        });
+      });
+    }
+
+    order.forEach((key) => {
+      const spec = pup.upgrades[key];
+      const refs = pupCardCache.get(key);
+      if (!refs) return;
+      const lv = stats.levels[key] || 0;
+      const unlocked = lv >= 1;
+      const maxed = lv >= spec.maxLevel;
+      const cost = Rules.getPupUpgradeCostPure(pup.id, key, lv);
+      const canAfford = !maxed && state.treats >= cost;
+      const nextClass = `up-card ${unlocked ? 'is-unlocked' : 'is-locked'}${maxed ? ' owned' : canAfford ? ' affordable' : ''}`;
+      if (refs.btn.className !== nextClass) refs.btn.className = nextClass;
+      const shouldDisable = maxed || !canAfford;
+      if (refs.btn.disabled !== shouldDisable) refs.btn.disabled = shouldDisable;
+
+      const nextLvText = maxed ? 'MAX' : `${lv}/${spec.maxLevel}`;
+      if (refs.lvChipEl.textContent !== nextLvText) refs.lvChipEl.textContent = nextLvText;
+      const nextVal = maxed ? '✅ Unlocked!' : `🦴 ${Rules.formatTreatCountPure(cost)}`;
+      if (refs.costValEl.textContent !== nextVal) refs.costValEl.textContent = nextVal;
+    });
+  }
+
+  function renderFactoryUpgrades() {
+    const mods = Rules.getFactoryModifiersPure(state);
+    if (activeMenu === 'factory') {
+      el.dockBadge.textContent = '🏭';
+      el.dockBadge.style.background = '#0284c7';
+      el.dockTitle.textContent = `Treat Factory (${mods.unlockedCount}/16)`;
+      el.dockHint.textContent = 'Tap any pup above to feed!';
+      const redPct = Math.round(mods.redChance * 100);
+      el.dockStats.textContent = `Speed ${mods.speedMult.toFixed(1)}x · Base ${Rules.formatTreatCountPure(mods.baseValue)}🦴${redPct > 0 ? ` · ${redPct}% Red` : ''}`;
+    }
+
+    if (!factoryCardsBuilt) {
+      factoryCardsBuilt = true;
+      factoryCardCache.clear();
+      el.factoryUpgradesGrid.innerHTML = '';
+
+      Rules.FACTORY_UPGRADES.forEach((up, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'up-card is-locked';
+        btn.dataset.testid = `factory-up-${up.id}`;
+        btn.innerHTML = `
+          <div class="up-medallion-wrap">
+            <div class="up-medallion" aria-hidden="true">${getIconHtml(up.id)}</div>
+            <span class="up-lv-chip tabular-nums">#${idx + 1}</span>
+          </div>
+          <span class="up-title">${up.name}</span>
+          <p class="up-desc">${up.desc}</p>
+          <div class="up-cost tabular-nums">
+            <span class="up-cost-val"></span>
+          </div>
+        `;
+        btn.addEventListener('click', () => {
+          const res = Rules.buyFactoryUpgradePure(state, up.id);
+          if (res.ok) {
+            if (Audio) Audio.playUpgrade();
+            scene.triggerFactoryPulse();
+            saveState();
+            renderHudAndCards();
+          }
+        });
+        el.factoryUpgradesGrid.appendChild(btn);
+        factoryCardCache.set(up.id, {
+          btn,
+          costValEl: btn.querySelector('.up-cost-val'),
+        });
+      });
+    }
+
+    Rules.FACTORY_UPGRADES.forEach((up) => {
+      const refs = factoryCardCache.get(up.id);
+      if (!refs) return;
+      const owned = Boolean(state.factoryUnlocked[up.id]);
+      const canAfford = !owned && state.treats >= up.cost;
+      const nextClass = `up-card ${owned ? 'is-unlocked owned' : 'is-locked'}${canAfford ? ' affordable' : ''}`;
+      if (refs.btn.className !== nextClass) refs.btn.className = nextClass;
+      const shouldDisable = owned || !canAfford;
+      if (refs.btn.disabled !== shouldDisable) refs.btn.disabled = shouldDisable;
+      const nextVal = owned ? '✅ Built!' : `🦴 ${Rules.formatTreatCountPure(up.cost)}`;
+      if (refs.costValEl.textContent !== nextVal) refs.costValEl.textContent = nextVal;
+    });
+  }
+
+  function renderHudAndCards() {
+    el.hudTreats.textContent = `🦴 ${Rules.formatTreatCountPure(state.treats)}`;
+    const { tps, activeAutoPups } = Rules.computeTotalAutoTreatsPerSecPure(state);
+    const rateLabel =
+      tps > 0 && tps < 10 ? tps.toFixed(1) : Rules.formatTreatCountPure(tps);
+    el.hudRate.textContent =
+      activeAutoPups > 0
+        ? `+${rateLabel} / sec · ${activeAutoPups} Auto`
+        : 'Tap any pup to eat!';
+
+    if (activeMenu === 'pups') {
+      renderPupUpgrades();
+    } else {
+      renderFactoryUpgrades();
+    }
+  }
+
+  function renderAll() {
+    syncMenuVisibility();
+    renderPupUpgrades();
+    renderFactoryUpgrades();
+    renderHudAndCards();
+  }
+
+  function syncMuteBtn() {
+    if (!Audio || !el.btnMute) return;
+    const muted = Audio.isMuted();
+    el.btnMute.textContent = muted ? '🔇' : '🔊';
+    el.btnMute.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+  }
+
+  el.btnMute.addEventListener('click', () => {
+    if (!Audio) return;
+    Audio.setMuted(!Audio.isMuted());
+    syncMuteBtn();
+  });
+
+  if (el.btnClaimOffline) {
+    el.btnClaimOffline.addEventListener('click', () => {
+      el.welcomeModal.classList.add('hidden');
+      if (Audio) Audio.playUpgrade();
+    });
+  }
+
+  // PWA Install & Offline Readiness
+  let deferredPrompt = null;
+  const standaloneMq = window.matchMedia ? window.matchMedia('(display-mode: standalone)') : null;
+  const fullscreenMq = window.matchMedia ? window.matchMedia('(display-mode: fullscreen)') : null;
+
+  function isAppStandalone() {
+    return (
+      Boolean(standaloneMq && standaloneMq.matches) ||
+      Boolean(fullscreenMq && fullscreenMq.matches) ||
+      window.navigator.standalone === true
+    );
+  }
+
+  function isIOSDevice() {
+    return /iphone|ipad|ipod/.test(((window.navigator && window.navigator.userAgent) || '').toLowerCase());
+  }
+
+  function isAndroidDevice() {
+    return /android/.test(((window.navigator && window.navigator.userAgent) || '').toLowerCase());
+  }
+
+  function isPwaLaunchContext() {
+    return (
+      isAppStandalone() ||
+      Boolean(window.matchMedia && window.matchMedia('(display-mode: minimal-ui)').matches) ||
+      (typeof document.referrer === 'string' && document.referrer.startsWith('android-app://'))
+    );
+  }
+
+  function syncPwaUi() {
+    const ui = Rules.resolvePwaInstallUiState({
+      isStandalone: isAppStandalone(),
+      hasDeferredPrompt: Boolean(deferredPrompt),
+      isIOS: isIOSDevice(),
+    });
+    if (el.btnInstall) {
+      el.btnInstall.classList.toggle('hidden', !ui.visible);
+      const lbl = el.btnInstall.querySelector('.btn-install-label');
+      if (lbl && ui.label) lbl.textContent = ui.label;
+    }
+  }
+
+  function syncOfflineBanner() {
+    if (!el.offlineBanner) return;
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    el.offlineBanner.classList.toggle('hidden', !offline);
+  }
+
+  if (el.btnInstall) {
+    el.btnInstall.addEventListener('click', async () => {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        try {
+          const choice = await deferredPrompt.userChoice;
+          if (choice && choice.outcome === 'accepted') deferredPrompt = null;
+        } catch {
+          deferredPrompt = null;
+        }
+        syncPwaUi();
+        return;
+      }
+      el.installModal.classList.remove('hidden');
+    });
+  }
+
+  if (el.btnCloseInstall) {
+    el.btnCloseInstall.addEventListener('click', () => el.installModal.classList.add('hidden'));
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    syncPwaUi();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredPrompt = null;
+    el.installModal.classList.add('hidden');
+    syncPwaUi();
+  });
+
+  window.addEventListener('online', syncOfflineBanner);
+  window.addEventListener('offline', syncOfflineBanner);
+
+  // Android Immersive Fullscreen handler
+  let lastFsAttempt = 0;
+  function tryEnterImmersiveFullscreen() {
+    const target = document.documentElement;
+    if (!target) return;
+    const allowed = Rules.shouldRequestAndroidImmersiveFullscreenPure({
+      isAndroid: isAndroidDevice(),
+      isPwaSession: isPwaLaunchContext(),
+      isFullscreenActive: Boolean(document.fullscreenElement || document.webkitFullscreenElement),
+      hasFullscreenApi:
+        typeof target.requestFullscreen === 'function' ||
+        typeof target.webkitRequestFullscreen === 'function',
+      userActivationActive:
+        window.navigator && window.navigator.userActivation
+          ? window.navigator.userActivation.isActive
+          : true,
+    });
+    if (!allowed) return;
+    const now = Date.now();
+    if (now - lastFsAttempt < 500) return;
+    lastFsAttempt = now;
+    if (typeof target.requestFullscreen === 'function') {
+      try {
+        target.requestFullscreen({ navigationUI: 'hide' }).catch(() => {
+          lastFsAttempt = 0;
+        });
+      } catch {
+        lastFsAttempt = 0;
+      }
+    }
+  }
+
+  document.addEventListener('pointerup', tryEnterImmersiveFullscreen, { capture: true, passive: true });
+  window.addEventListener('resize', () => scene.resize());
+
+  // Service Worker Registration
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('./sw.js', { scope: './', updateViaCache: 'none' })
+        .then((reg) => reg.update().catch(() => {}))
+        .catch(() => {});
+    });
+  }
+
+  // Main Simulation Tick Loop + Periodic Save
+  let lastSimMs = performance.now();
+  let uiRefreshTimer = 0;
+  let saveTimer = 0;
+
+  function simLoop(now) {
+    const dt = Math.min(0.1, Math.max(0, (now - lastSimMs) / 1000));
+    lastSimMs = now;
+
+    const stepRes = Rules.stepFactorySimulationPure(state, dt);
+    if (stepRes.events.length > 0) {
+      stepRes.events.forEach((ev) => {
+        const lbl = `+${Rules.formatTreatCountPure(ev.gained)} ${
+          ev.specialKind === 'rainbow' ? '🌈' : ev.specialKind === 'gold' ? '✨' : ev.specialKind === 'red' ? '🍓' : '🦴'
+        }`;
+        scene.triggerPupChompEffect(ev.pupId, lbl, ev.specialKind);
+      });
+      renderHudAndCards();
+    }
+
+    uiRefreshTimer += dt;
+    if (uiRefreshTimer >= 0.45) {
+      uiRefreshTimer = 0;
+      el.hudTreats.textContent = `🦴 ${Rules.formatTreatCountPure(state.treats)}`;
+    }
+
+    saveTimer += dt;
+    if (saveTimer >= 2.0) {
+      saveTimer = 0;
+      saveState();
+    }
+
+    requestAnimationFrame(simLoop);
+  }
+
+  window.addEventListener('pagehide', saveState);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      saveState();
+    } else if (document.visibilityState === 'visible') {
+      const offline = Rules.applyOfflineEarningsPure(state, Date.now());
+      if (offline.earned > 0 && el.welcomeModal) {
+        el.welcomeAmount.textContent = `+${Rules.formatTreatCountPure(offline.earned)} 🦴`;
+        el.welcomeModal.classList.remove('hidden');
+        renderHudAndCards();
+      }
+    }
+  });
+
+  // Expose helper for clean screen-point lookup of 3D click targets
+  root.PupFactoryApp = {
+    getSceneClickTargets: () => scene.getScreenPoints(),
+  };
+
+  renderAll();
+  syncMuteBtn();
+  syncPwaUi();
+  syncOfflineBanner();
+
+  // Seed initial treats on conveyor immediately so factory looks alive at first paint
+  for (let i = 0; i < 6; i += 1) {
+    Rules.stepFactorySimulationPure(state, 0.35);
+  }
+
+  if (offlineCalc && offlineCalc.earned > 0 && el.welcomeModal) {
+    el.welcomeAmount.textContent = `+${Rules.formatTreatCountPure(offlineCalc.earned)} 🦴`;
+    el.welcomeModal.classList.remove('hidden');
+    saveState();
+  }
+
+  if (PupModels) {
+    PupModels.ensurePupModelsLoaded((loadedPupId) => {
+      scene.refreshPupModel(loadedPupId);
+    });
+  }
+
+  requestAnimationFrame(simLoop);
+})(typeof globalThis !== 'undefined' ? globalThis : window);

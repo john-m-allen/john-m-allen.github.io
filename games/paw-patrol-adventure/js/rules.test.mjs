@@ -122,7 +122,8 @@ test('all 4 levels are 10x longer, feature walkable landmarks, and guarantee >= 
   });
 });
 
-test('camera zooms in on wider devices to keep uniform horizontal draw distance ahead of the pup', () => {
+test('camera zooms in ~30% vs 1480 and keeps uniform horizontal draw distance ahead of the pup', () => {
+  assert.equal(TARGET_AHEAD_WORLD, 1140);
   const viewports = [
     [390, 844],
     [844, 390],
@@ -135,14 +136,35 @@ test('camera zooms in on wider devices to keep uniform horizontal draw distance 
     return (w * (1 - CAMERA_ANCHOR_X_FRAC)) / z;
   });
 
-  // Wider screens zoom in proportionally more than narrow phones
-  assert.ok(computeCameraZoomPure(1440, 900) > computeCameraZoomPure(390, 844) * 3);
+  // Wider screens zoom in proportionally more than narrow phones, and zoom is ~30% closer than old 1480 ahead
+  const desktopZoom = computeCameraZoomPure(1440, 900);
+  const oldDesktopZoom = (1440 * 0.8) / 1480;
+  assert.ok(desktopZoom / oldDesktopZoom >= 1.28 && desktopZoom / oldDesktopZoom <= 1.32);
+  assert.ok(desktopZoom > computeCameraZoomPure(390, 844) * 3);
   aheadDistances.forEach((ahead, i) => {
     assert.ok(
       Math.abs(ahead - TARGET_AHEAD_WORLD) < 40,
       `Viewport ${viewports[i]} ahead=${ahead.toFixed(1)} matches target ${TARGET_AHEAD_WORLD}`
     );
   });
+});
+
+test('all 4 levels have diverse jump traps per level (not just water)', () => {
+  LEVELS.forEach((lvl) => {
+    assert.ok(Array.isArray(lvl.pits) && lvl.pits.length >= 6, `${lvl.id} defines pit traps`);
+    const uniqueTraps = new Set(lvl.pits.map((p) => p.trapType));
+    assert.ok(uniqueTraps.size >= 3, `${lvl.id} has >= 3 distinct pit trap types (got ${[...uniqueTraps]})`);
+  });
+
+  const dino = getLevelById('dino-island');
+  const dinoTraps = new Set(dino.pits.map((p) => p.trapType));
+  assert.ok(dinoTraps.has('bubbling-lava'), 'Dino Island includes bubbling lava pits');
+  assert.ok(dinoTraps.has('tar-pit') || dinoTraps.has('canyon-gorge'), 'Dino Island has rocky/tar pits too');
+
+  const pirate = getLevelById('pirate-ship');
+  const pirateTraps = new Set(pirate.pits.map((p) => p.trapType));
+  assert.ok(pirateTraps.has('coral-spikes'), 'Pirate Ship includes spiky coral pits');
+  assert.ok(pirateTraps.has('whirlpool-swirl') || pirateTraps.has('shark-waters'), 'Pirate Ship has diverse sea traps');
 });
 
 test('Dino Island includes a walkable Brontosaurus back that pups smoothly climb up and down', () => {
