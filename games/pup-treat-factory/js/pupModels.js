@@ -138,14 +138,26 @@
     const darkMat = makeMat('#1e293b', 0.4, 0.1);
     const whiteMat = makeMat('#ffffff', 0.25, 0.05);
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.44, 6, 12), gearMat);
-    body.rotation.x = Math.PI * 0.5;
-    body.position.set(0, 0.5, 0);
-    rig.add(body);
+    const torsoPivot = new THREE.Group();
+    torsoPivot.position.set(0, 0.36, 0.06);
+    torsoPivot.rotation.x = -0.32;
+    rig.add(torsoPivot);
+
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.42, 6, 12), gearMat);
+    body.position.set(0, 0.12, -0.04);
+    torsoPivot.add(body);
+
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(0, -0.02, -0.24);
+    torsoPivot.add(tailPivot);
+    const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.2, 4, 8), furMat);
+    tail.rotation.x = -0.75;
+    tail.position.set(0, 0.1, -0.1);
+    tailPivot.add(tail);
 
     const headPivot = new THREE.Group();
-    headPivot.position.set(0, 0.88, 0.22);
-    rig.add(headPivot);
+    headPivot.position.set(0, 0.48, 0.05);
+    torsoPivot.add(headPivot);
 
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), furMat);
     headPivot.add(head);
@@ -175,29 +187,49 @@
     badge.position.set(0, 0.36, 0.22);
     headPivot.add(dome, badge);
 
-    [-0.17, 0.17].forEach((lx) => {
-      [-0.18, 0.18].forEach((lz) => {
-        const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.26, 4, 8), muzzleMat);
-        leg.position.set(lx, 0.2, lz);
-        rig.add(leg);
-      });
+    // Seated hind paws tucked forward beside hips + front paws planted neatly in front
+    [-0.22, 0.22].forEach((lx) => {
+      const hind = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.2, 4, 8), muzzleMat);
+      hind.rotation.x = Math.PI * 0.48;
+      hind.position.set(lx, 0.09, -0.04);
+      rig.add(hind);
+    });
+
+    const frontPaws = [-0.14, 0.14].map((lx) => {
+      const fp = new THREE.Group();
+      fp.position.set(lx, 0.08, 0.2);
+      const limb = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.22, 4, 8), muzzleMat);
+      limb.position.y = 0.08;
+      fp.add(limb);
+      rig.add(fp);
+      return fp;
     });
 
     group.scale.setScalar(pup.scale);
+    const seed = (pup.stationPos ? pup.stationPos.col * 1.7 + pup.stationPos.row * 2.9 : 0);
 
     return {
       group,
       isGlb: false,
-      animate(time, chompAmount, autoEatUnlocked) {
-        const wag = Math.sin(time * (autoEatUnlocked ? 9 : 4.5));
-        const idleHop = autoEatUnlocked
-          ? Math.abs(Math.sin(time * 5)) * 0.05
-          : Math.sin(time * 3 + (pup.stationPos ? pup.stationPos.col : 0)) * 0.02;
-        rig.position.y = idleHop + chompAmount * 0.16;
-        rig.rotation.x = chompAmount * 0.32;
-        headPivot.rotation.x = chompAmount * 0.42 + wag * 0.05;
-        const sq = 1 + chompAmount * 0.16;
-        group.scale.set(pup.scale * sq, pup.scale * (1 - chompAmount * 0.1), pup.scale * sq);
+      animate(time, eatElapsed, autoEatUnlocked) {
+        const pose = Rules.evaluatePupAnimationPosePure({
+          time,
+          eatElapsed,
+          autoEatUnlocked,
+          seed,
+        });
+        rig.position.y = pose.torsoBounceY;
+        torsoPivot.rotation.x = -0.32 + pose.torsoPitch;
+        torsoPivot.scale.set(1 + pose.torsoSquash, 1 - pose.torsoSquash * 0.65, 1 + pose.torsoSquash);
+        headPivot.rotation.x = 0.28 + pose.headPitch;
+        headPivot.rotation.y = pose.headYaw;
+        headPivot.rotation.z = pose.headTilt;
+        tailPivot.rotation.y = pose.tailYaw;
+        tailPivot.rotation.x = pose.tailPitch;
+        frontPaws[0].position.y = 0.08 + pose.pawTapL * 0.06;
+        frontPaws[0].rotation.x = -pose.pawTapL * 0.38;
+        frontPaws[1].position.y = 0.08 + pose.pawTapR * 0.06;
+        frontPaws[1].rotation.x = -pose.pawTapR * 0.38;
       },
     };
   }
@@ -581,29 +613,455 @@
       };
     }
 
+  function smoothstep(e0, e1, x) {
+    const t = THREE.MathUtils.clamp((x - e0) / (e1 - e0), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  function resolvePupPartSemanticName(mesh) {
+    let cur = mesh;
+    let out = '';
+    while (cur && out.length < 120) {
+      if (cur.name) out += ' ' + cur.name;
+      cur = cur.parent;
+    }
+    return out;
+  }
+
+  function createMiniFlyingTreatMesh(kind = 'normal') {
+    const color =
+      kind === 'rainbow'
+        ? '#c084fc'
+        : kind === 'gold'
+        ? '#facc15'
+        : kind === 'red'
+        ? '#ef4444'
+        : '#f59e0b';
+    const rim =
+      kind === 'rainbow'
+        ? '#f472b6'
+        : kind === 'gold'
+        ? '#fef08a'
+        : kind === 'red'
+        ? '#fca5a5'
+        : '#fde68a';
+    const g = new THREE.Group();
+    const matMain = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.15 });
+    const matRim = new THREE.MeshStandardMaterial({ color: rim, roughness: 0.35 });
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.09, 0.13), matMain);
+    g.add(bar);
+    const knobGeo = new THREE.SphereGeometry(0.075, 8, 6);
+    [
+      [-0.14, -0.045],
+      [-0.14, 0.045],
+      [0.14, -0.045],
+      [0.14, 0.045],
+    ].forEach(([kx, kz]) => {
+      const k = new THREE.Mesh(knobGeo, matRim);
+      k.position.set(kx, 0, kz);
+      g.add(k);
+    });
+    g.userData = { matMain, matRim };
+    return g;
+  }
+
+  function buildSittingAnimatedPupController(pivot, clone, height, pup) {
+    const rawMeshes = [];
+    clone.traverse((obj) => {
+      if (obj && obj.isMesh && obj.geometry && obj.geometry.attributes && obj.geometry.attributes.position) {
+        rawMeshes.push(obj);
+      }
+    });
+    if (rawMeshes.length === 0) return null;
+
+    const H = Math.max(0.2, height);
+    pivot.updateMatrixWorld(true);
+    const pivotInv = new THREE.Matrix4().copy(pivot.matrixWorld).invert();
+
+    // First pass: bake all meshes into pivot local space & measure anatomical bounds
+    const bakedEntries = [];
+    let bodyBox = null;
+    let headBox = null;
+    let collarBox = null;
+    let tongueBox = null;
+    let browBox = null;
+
+    for (let mIdx = 0; mIdx < rawMeshes.length; mIdx += 1) {
+      const src = rawMeshes[mIdx];
+      const bakeMat = new THREE.Matrix4().multiplyMatrices(pivotInv, src.matrixWorld);
+      const geom = src.geometry.clone();
+      geom.applyMatrix4(bakeMat);
+      geom.computeBoundingBox();
+
+      const fullName = resolvePupPartSemanticName(src);
+      const isBody = /_Body_|body/i.test(fullName);
+      const isBrow = /_Brow/i.test(fullName);
+      const isTongue = /_Tongue/i.test(fullName);
+      const isTeeth = /_Teeth|_Fangs/i.test(fullName);
+      const isHeadMain = /_Head_/i.test(fullName);
+      const isHeadPart =
+        isBrow ||
+        isTongue ||
+        isTeeth ||
+        isHeadMain ||
+        /Eyes|Lash|Hat|Helmet|Goggles|HairTuft|TeamBadge/i.test(fullName);
+      const isCollar = /_Collar(?!Badge)|_Collar_/i.test(fullName);
+
+      if (isBody && geom.boundingBox) bodyBox = geom.boundingBox.clone();
+      if (isHeadMain && geom.boundingBox) headBox = geom.boundingBox.clone();
+      if (isCollar && geom.boundingBox) collarBox = geom.boundingBox.clone();
+      if (isTongue && geom.boundingBox) tongueBox = geom.boundingBox.clone();
+      if (isBrow && geom.boundingBox) {
+        if (!browBox) browBox = geom.boundingBox.clone();
+        else browBox.union(geom.boundingBox);
+      }
+
+      bakedEntries.push({
+        src,
+        geom,
+        isBody,
+        isBrow,
+        isTongue,
+        isTeeth,
+        isHeadMain,
+        isHeadPart,
+      });
+    }
+
+    const bodyMinZ = bodyBox ? bodyBox.min.z : -0.35 * H;
+    const bodyMaxZ = bodyBox ? bodyBox.max.z : 0.25 * H;
+    const bodyCenterZ = (bodyMinZ + bodyMaxZ) * 0.5;
+    const shY = 0.25 * H;
+    const shZ = bodyCenterZ + 0.06 * H;
+    const sitAngle = -0.32;
+
+    const collarBottomOrigY = collarBox ? collarBox.min.y : 0.36 * H;
+    const tongueMinY = tongueBox ? tongueBox.min.y : 0.52 * H;
+    const tongueMaxY = tongueBox ? tongueBox.max.y : 0.60 * H;
+    const tongueMinZ = tongueBox ? tongueBox.min.z : 0.16 * H;
+    const tongueMaxZ = tongueBox ? tongueBox.max.z : 0.36 * H;
+
+    function sitDeformPoint(vx, vy, vz, applyHindTuck) {
+      const nx = vx / H;
+      const ny = vy / H;
+      const nz = (vz - bodyCenterZ) / H;
+
+      const wFront = smoothstep(0.05, 0.23, ny);
+      const wRearZone = smoothstep(0.02, -0.05, nz);
+      const wTorso = Math.max(wFront, wRearZone * smoothstep(0.18, 0.28, ny));
+      const ang = sitAngle * wTorso;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const dy = vy - shY;
+      const dz = vz - shZ;
+
+      let x1 = vx;
+      let y1 = shY + dy * ca - dz * sa;
+      let z1 = shZ + dy * sa + dz * ca;
+
+      let wHind = 0;
+      if (applyHindTuck) {
+        wHind = smoothstep(0.24, 0.03, ny) * smoothstep(0.01, -0.06, nz);
+        if (wHind > 0.001) {
+          x1 = vx * (1 + 0.34 * wHind);
+          z1 = z1 + 0.16 * H * wHind;
+          const seatedY = (0.012 + (ny / 0.24) * 0.085) * H;
+          y1 = y1 * (1 - wHind) + seatedY * wHind;
+        }
+        if (nz < -0.22 && ny >= 0.22) {
+          y1 = Math.max(0.06 * H, y1);
+        }
+      }
+
+      return { x: x1, y: y1, z: z1, ang, wHind };
+    }
+
+    // Transform anchor pivots to post-sit coordinates cleanly!
+    const rawNeckY = collarBox ? collarBox.max.y - 0.02 * H : headBox ? headBox.min.y + 0.05 * H : 0.42 * H;
+    const rawNeckZ = collarBox ? (collarBox.min.z + collarBox.max.z) * 0.5 : shZ + 0.04 * H;
+    const postNeck = sitDeformPoint(0, rawNeckY, rawNeckZ, false);
+    const postMouth = sitDeformPoint(0, (tongueMinY + tongueMaxY) * 0.5, tongueMinZ, false);
+    const postBrow = browBox
+      ? sitDeformPoint(0, (browBox.min.y + browBox.max.y) * 0.5, (browBox.min.z + browBox.max.z) * 0.5, false)
+      : sitDeformPoint(0, 0.80 * H, 0.28 * H, false);
+    const postTail = sitDeformPoint(0, 0.30 * H, bodyMinZ + 0.14 * H, false);
+    const frontPawZ = bodyMaxZ - 0.07 * H;
+
+    // Build 8-Bone Puppy Animation Skeleton
+    const rootBone = new THREE.Bone();
+    const torsoBone = new THREE.Bone();
+    torsoBone.position.set(0, shY, shZ);
+    const headBone = new THREE.Bone();
+    headBone.position.set(0, postNeck.y - shY, postNeck.z - shZ);
+    const mouthBone = new THREE.Bone();
+    mouthBone.position.set(0, postMouth.y - postNeck.y, postMouth.z - postNeck.z);
+    const browBone = new THREE.Bone();
+    browBone.position.set(0, postBrow.y - postNeck.y, postBrow.z - postNeck.z);
+    const tailBone = new THREE.Bone();
+    tailBone.position.set(0, postTail.y - shY, postTail.z - shZ);
+
+    const pawX = 0.09 * H;
+    const pawL = new THREE.Bone();
+    pawL.position.set(pawX, 0.09 * H, frontPawZ);
+    const pawR = new THREE.Bone();
+    pawR.position.set(-pawX, 0.09 * H, frontPawZ);
+
+    headBone.add(mouthBone, browBone);
+    torsoBone.add(headBone, tailBone);
+    rootBone.add(torsoBone, pawL, pawR);
+    // Bone order: 0:root, 1:torso, 2:head, 3:mouth, 4:brows, 5:tail, 6:pawL, 7:pawR
+    const bones = [rootBone, torsoBone, headBone, mouthBone, browBone, tailBone, pawL, pawR];
+    const skeleton = new THREE.Skeleton(bones);
+
+    const skinnedMeshes = [];
+    for (let mIdx = 0; mIdx < bakedEntries.length; mIdx += 1) {
+      const entry = bakedEntries[mIdx];
+      const { src, geom, isBody, isBrow, isTongue, isTeeth, isHeadMain, isHeadPart } = entry;
+      const posAttr = geom.attributes.position;
+      const normAttr = geom.attributes.normal;
+      const count = posAttr.count;
+      const skinIndices = new Uint16Array(count * 4);
+      const skinWeights = new Float32Array(count * 4);
+
+      for (let i = 0; i < count; i += 1) {
+        const ox = posAttr.getX(i);
+        const oy = posAttr.getY(i);
+        const oz = posAttr.getZ(i);
+
+        const posed = sitDeformPoint(ox, oy, oz, isBody);
+        posAttr.setXYZ(i, posed.x, posed.y, posed.z);
+
+        // Rotate normals consistently for upper body / rigid parts
+        if (normAttr && posed.ang !== 0) {
+          const nrx = normAttr.getX(i);
+          const nry = normAttr.getY(i);
+          const nrz = normAttr.getZ(i);
+          const ca = Math.cos(posed.ang);
+          const sa = Math.sin(posed.ang);
+          normAttr.setXYZ(i, nrx, nry * ca - nrz * sa, nry * sa + nrz * ca);
+        }
+
+        let b0 = 1;
+        let w0 = 1;
+        let b1 = 0;
+        let w1 = 0;
+
+        if (isBrow) {
+          b0 = 4;
+          w0 = 1;
+        } else if (isTongue) {
+          b0 = 3;
+          w0 = 1;
+        } else if (isTeeth) {
+          const wMouth = smoothstep(tongueMaxY, tongueMinY, oy);
+          b0 = 3;
+          w0 = 0.35 + 0.65 * wMouth;
+          b1 = 2;
+          w1 = 1 - w0;
+        } else if (isHeadMain) {
+          // Soft lower-chin lip follow so jaw gently opens when chomping without tearing cheeks/nose
+          const wChinY = smoothstep(tongueMaxY - 0.01 * H, tongueMinY - 0.05 * H, oy);
+          const wChinZ = smoothstep(tongueMinZ - 0.02 * H, tongueMinZ + 0.04 * H, oz);
+          const wChinX = smoothstep(0.11 * H, 0.03 * H, Math.abs(ox));
+          const wChin = wChinY * wChinZ * wChinX * 0.72;
+          if (wChin > 0.01) {
+            b0 = 3;
+            w0 = wChin;
+            b1 = 2;
+            w1 = 1 - wChin;
+          } else {
+            b0 = 2;
+            w0 = 1;
+          }
+        } else if (isHeadPart) {
+          if (oy > collarBottomOrigY - 0.03 * H) {
+            b0 = 2;
+            w0 = 1;
+          } else {
+            b0 = 1;
+            w0 = 1;
+          }
+        } else if (isBody) {
+          if (isBody && posed.wHind > 0.01) {
+            // Hind legs stay seated nicely on the pad while blending into torso above the hip
+            b0 = 0;
+            w0 = posed.wHind;
+            b1 = 1;
+            w1 = 1 - posed.wHind;
+          } else if (oz < bodyMinZ + 0.18 * H && oy >= 0.22 * H) {
+            const wTail = smoothstep(bodyMinZ + 0.18 * H, bodyMinZ + 0.05 * H, oz);
+            b0 = 5;
+            w0 = wTail;
+            b1 = 1;
+            w1 = 1 - wTail;
+          } else if (oz > shZ - 0.02 * H && oy < 0.20 * H) {
+            // Front legs & paws blend smoothly from frontPaw ankle bone into torso chest
+            const wPaw = smoothstep(0.20 * H, 0.08 * H, oy);
+            b0 = ox >= 0 ? 6 : 7;
+            w0 = wPaw;
+            b1 = 1;
+            w1 = 1 - wPaw;
+          } else {
+            b0 = 1;
+            w0 = 1;
+          }
+        } else {
+          // Vest, collar, backpack move cleanly with torso
+          b0 = 1;
+          w0 = 1;
+        }
+
+        skinIndices[i * 4] = b0;
+        skinIndices[i * 4 + 1] = b1;
+        skinWeights[i * 4] = w0;
+        skinWeights[i * 4 + 1] = w1;
+      }
+
+      if (isBody) geom.computeVertexNormals();
+      posAttr.needsUpdate = true;
+      if (normAttr) normAttr.needsUpdate = true;
+
+      geom.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+      geom.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+
+      const sm = new THREE.SkinnedMesh(geom, src.material);
+      sm.castShadow = src.castShadow;
+      sm.receiveShadow = src.receiveShadow;
+      skinnedMeshes.push(sm);
+    }
+
+    pivot.remove(clone);
+    pivot.add(rootBone);
+    pivot.updateMatrixWorld(true);
+    skeleton.calculateInverses();
+    skinnedMeshes.forEach((sm) => {
+      pivot.add(sm);
+      sm.updateMatrixWorld(true);
+      sm.bind(skeleton, sm.matrixWorld);
+    });
+
+    // Base adorable chin-up head pose so sitting pups look right up at you!
+    const baseHeadCounterX = 0.24;
+    const baseMouthY = mouthBone.position.y;
+    const baseMouthZ = mouthBone.position.z;
+    const baseBrowY = browBone.position.y;
+    const basePawY = 0.09 * H;
+
+    return {
+      height: H,
+      mouthWorldY: postMouth.y,
+      mouthWorldZ: (tongueMaxZ + 0.08 * H),
+      update(pose) {
+        rootBone.position.y = pose.torsoBounceY * 0.25 * H;
+
+        torsoBone.rotation.x = pose.torsoPitch;
+        torsoBone.position.y = shY + pose.torsoBounceY * 0.45 * H;
+        torsoBone.scale.set(
+          1 + pose.torsoSquash * 0.7,
+          1 - pose.torsoSquash * 0.5,
+          1 + pose.torsoSquash * 0.7
+        );
+
+        headBone.rotation.x = baseHeadCounterX + pose.headPitch;
+        headBone.rotation.y = pose.headYaw;
+        headBone.rotation.z = pose.headTilt;
+        headBone.position.z = postNeck.z - shZ + Math.max(0, pose.headPitch) * 0.05 * H;
+        headBone.scale.set(
+          1 + pose.headSquash * 0.75,
+          1 - pose.headSquash * 0.55,
+          1 + pose.headSquash * 0.75
+        );
+
+        mouthBone.rotation.x = pose.jawOpen;
+        mouthBone.position.y = baseMouthY - pose.jawOpen * 0.03 * H;
+        mouthBone.position.z = baseMouthZ + pose.tonguePop * 1.1 * H;
+
+        browBone.position.y = baseBrowY + pose.browLift * H;
+        browBone.rotation.z = pose.headTilt * 0.35;
+
+        tailBone.rotation.y = pose.tailYaw;
+        tailBone.rotation.x = pose.tailPitch;
+
+        pawL.position.y = basePawY + pose.pawTapL * 0.075 * H;
+        pawL.rotation.x = -pose.pawTapL * 0.48;
+        pawR.position.y = basePawY + pose.pawTapR * 0.075 * H;
+        pawR.rotation.x = -pose.pawTapR * 0.48;
+      },
+    };
+  }
+
   function createPupVisual(pupId) {
     const pup = Rules.getPupById(pupId);
     const entry = glbModelsByKey.get(`pup:${pup.id}`);
 
     if (entry && entry.scene) {
       const container = new THREE.Group();
-      const { pivot } = createNormalizedGlbPivot(entry, pup.scale, 0);
-      pivot.rotation.y = 0.16;
+      const { pivot, clone, height } = createNormalizedGlbPivot(entry, pup.scale, 0);
+      pivot.rotation.y = 0.14;
       container.add(pivot);
+
+      const rigCtrl = buildSittingAnimatedPupController(pivot, clone, height, pup);
+      const flyingTreat = createMiniFlyingTreatMesh('normal');
+      flyingTreat.visible = false;
+      container.add(flyingTreat);
+
+      const seed = (pup.stationPos ? pup.stationPos.col * 1.7 + pup.stationPos.row * 2.9 : 0);
+      let activeTreatColor = '#f59e0b';
+      let activeRimColor = '#fde68a';
 
       return {
         group: container,
         isGlb: true,
-        animate(time, chompAmount, autoEatUnlocked) {
-          const bounceSpeed = autoEatUnlocked ? 6 : 3;
-          const idleY =
-            Math.abs(Math.sin(time * bounceSpeed + pup.stationPos.col)) * (autoEatUnlocked ? 0.06 : 0.024);
-          // Lift pivot higher when pitching forward so front toes stay cleanly above the pad!
-          pivot.position.y = idleY + chompAmount * 0.3;
-          pivot.rotation.x = chompAmount * 0.26;
-          pivot.rotation.y = 0.16 + Math.sin(time * 3.5 + pup.stationPos.row) * 0.07;
-          const wide = 1 + chompAmount * 0.12;
-          pivot.scale.set(wide, 1 - chompAmount * 0.07, wide);
+        setTreatKind(specialKind) {
+          if (specialKind === 'rainbow') {
+            activeTreatColor = '#c084fc';
+            activeRimColor = '#f472b6';
+          } else if (specialKind === 'gold') {
+            activeTreatColor = '#facc15';
+            activeRimColor = '#fef08a';
+          } else if (specialKind === 'red') {
+            activeTreatColor = '#ef4444';
+            activeRimColor = '#fca5a5';
+          } else {
+            activeTreatColor = '#f59e0b';
+            activeRimColor = '#fde68a';
+          }
+          flyingTreat.userData.matMain.color.set(activeTreatColor);
+          flyingTreat.userData.matRim.color.set(activeRimColor);
+        },
+        animate(time, eatElapsed, autoEatUnlocked) {
+          const pose = Rules.evaluatePupAnimationPosePure({
+            time,
+            eatElapsed,
+            autoEatUnlocked,
+            seed,
+          });
+          if (rigCtrl) {
+            rigCtrl.update(pose);
+            if (pose.treatVisible) {
+              const u = pose.treatArcFrac;
+              const endY = rigCtrl.mouthWorldY;
+              const endZ = rigCtrl.mouthWorldZ + 0.08;
+              // Pop neatly from pup's front treat dish into its mouth!
+              const startX = 0.58;
+              const startY = 0.14;
+              const startZ = 0.78;
+              flyingTreat.position.set(
+                THREE.MathUtils.lerp(startX, 0.03, u),
+                THREE.MathUtils.lerp(startY, endY, u) + Math.sin(u * Math.PI) * 0.42,
+                THREE.MathUtils.lerp(startZ, endZ, u)
+              );
+              flyingTreat.rotation.set(u * 3.5, time * 8, u * 2.2);
+              const sc = u > 0.8 ? (1 - (u - 0.8) / 0.2) : Math.min(1, u * 4);
+              flyingTreat.scale.setScalar(Math.max(0.05, sc * 0.92));
+              flyingTreat.visible = true;
+            } else {
+              flyingTreat.visible = false;
+            }
+          } else {
+            pivot.position.y = pose.torsoBounceY * 0.4;
+            pivot.rotation.x = pose.torsoPitch;
+          }
         },
       };
     }
@@ -644,12 +1102,13 @@
 
     container.add(pivot);
 
+    const cadenceMult = 0.92 + ((Math.round(seedPhase * 10) % 5) * 0.04);
     return {
       group: container,
       isGlb,
       hasLimbWalk: Boolean(walkCtrl),
       animateScurry(time, dir, chompPop = 0) {
-        const stridePhase = time * 11.5 + seedPhase;
+        const stridePhase = time * 11.5 * cadenceMult + seedPhase;
         const stepBounce = Math.abs(Math.sin(stridePhase)) * (walkCtrl ? 0.14 : 0.3) + chompPop * 0.2;
         const waddleZ = Math.sin(stridePhase) * (walkCtrl ? 0.06 : 0.2);
 

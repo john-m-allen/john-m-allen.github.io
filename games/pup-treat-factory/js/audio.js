@@ -57,10 +57,94 @@
     tone(base * 1.35, base * 1.8, 0.09, 'sine', 0.12, 0.05);
   }
 
+  const PUP_VOICES = {
+    chase: { pitch: 540, rise: 1.48, double: true },
+    marshall: { pitch: 440, rise: 1.55, double: true },
+    skye: { pitch: 690, rise: 1.62, double: false },
+    rubble: { pitch: 310, rise: 1.32, double: true },
+    rocky: { pitch: 510, rise: 1.45, double: false },
+    zuma: { pitch: 380, rise: 1.38, double: true },
+  };
+
+  function playPupVoice(pupId, specialKind, pitchJitter = 1) {
+    playChomp(specialKind, pitchJitter);
+    const v = PUP_VOICES[pupId] || PUP_VOICES.chase;
+    const p = v.pitch * pitchJitter;
+    tone(p, p * v.rise, 0.085, 'triangle', 0.14, 0.02);
+    if (v.double) {
+      tone(p * 1.12, p * v.rise * 1.12, 0.09, 'sine', 0.12, 0.11);
+    }
+  }
+
+  const HELPER_SOUNDS = {
+    cali: () => {
+      tone(760, 1080, 0.11, 'sine', 0.15, 0);
+      tone(980, 720, 0.14, 'sine', 0.14, 0.09);
+    },
+    monkey: () => {
+      [560, 720, 620, 840].forEach((n, i) => tone(n, n * 1.18, 0.07, 'triangle', 0.14, i * 0.055));
+    },
+    robo_dog: () => {
+      tone(660, 1120, 0.07, 'square', 0.07, 0);
+      tone(920, 1340, 0.09, 'triangle', 0.12, 0.07);
+    },
+    captain_turbot: () => {
+      tone(240, 320, 0.16, 'triangle', 0.16, 0);
+      tone(320, 420, 0.14, 'sine', 0.13, 0.1);
+    },
+    katie: () => {
+      [659, 880, 1046].forEach((n, i) => tone(n, n * 1.04, 0.11, 'sine', 0.13, i * 0.05));
+    },
+    carlos: () => {
+      [440, 587, 740].forEach((n, i) => tone(n, n * 1.1, 0.09, 'triangle', 0.14, i * 0.05));
+    },
+    princess: () => {
+      [784, 988, 1175, 1568].forEach((n, i) => tone(n, n, 0.12, 'sine', 0.12, i * 0.045));
+    },
+    humdinger: () => {
+      tone(320, 680, 0.11, 'sawtooth', 0.065, 0);
+      tone(680, 260, 0.16, 'triangle', 0.13, 0.09);
+    },
+    ryder: () => {
+      [523.25, 659.25, 783.99, 1046.5].forEach((n, i) => tone(n, n * 1.03, 0.1, 'triangle', 0.14, i * 0.05));
+    },
+  };
+
+  function playHelperSillySound(helperId) {
+    const fn = HELPER_SOUNDS[helperId];
+    if (fn) fn();
+    else playChomp('gold', 1.15);
+  }
+
+  const CONSOLE_SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51];
+  function playConsoleNote(btnIdx = 0) {
+    const freq = CONSOLE_SCALE[Math.abs(Math.floor(btnIdx)) % CONSOLE_SCALE.length];
+    tone(freq, freq * 1.015, 0.18, 'sine', 0.16, 0);
+    tone(freq * 2, freq * 2, 0.1, 'triangle', 0.06, 0.01);
+  }
+
+  function playBalloonTap(popped = false, hits = 1) {
+    if (popped) {
+      tone(420, 980, 0.12, 'triangle', 0.18, 0);
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((n, i) =>
+        tone(n, n * 1.04, 0.15, 'sine', 0.14, 0.06 + i * 0.045)
+      );
+    } else {
+      const f = 360 + hits * 110;
+      tone(f, f * 1.45, 0.12, 'sine', 0.17, 0);
+    }
+  }
+
+  function playPartyStart() {
+    [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((n, i) => {
+      tone(n, n * 1.02, 0.18, 'triangle', 0.16, i * 0.06);
+    });
+  }
+
   function playUpgrade() {
-    const notes = [523.25, 659.25, 783.99];
+    const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, idx) => {
-      tone(n, n * 1.03, 0.14, 'triangle', 0.16, idx * 0.065);
+      tone(n, n * 1.03, 0.14, 'triangle', 0.16, idx * 0.06);
     });
   }
 
@@ -74,6 +158,11 @@
     isMuted,
     setMuted,
     playChomp,
+    playPupVoice,
+    playHelperSillySound,
+    playConsoleNote,
+    playBalloonTap,
+    playPartyStart,
     playUpgrade,
     playWelcomeBack,
   };

@@ -175,6 +175,7 @@
   const FACTORY_MAP = Object.fromEntries(FACTORY_UPGRADES.map((u) => [u.id, u]));
 
   // 9 Help Wanted Characters (models under ./models/*.glb) that walk/scurry behind the pups
+  // Synchronized scurrySpeed keeps staggered phase offsets locked permanently so helpers never overtake/bunch up
   const HELPERS = [
     {
       id: 'robo_dog',
@@ -188,7 +189,7 @@
       walkKind: 'quadruped',
       cost: 600,
       baseTreatsPerSec: 1.8,
-      scurrySpeed: 5.44,
+      scurrySpeed: 5.85,
       eatIntervalSec: 1.6,
       colorPrimary: '#94a3b8',
     },
@@ -203,8 +204,8 @@
       modelFacingYaw: -Math.PI * 0.5,
       walkKind: 'quadruped',
       cost: 5400,
-      baseTreatsPerSec: 12,
-      scurrySpeed: 5.92,
+      baseTreatsPerSec: 5,
+      scurrySpeed: 5.85,
       eatIntervalSec: 1.5,
       colorPrimary: '#a855f7',
     },
@@ -219,8 +220,8 @@
       modelFacingYaw: -Math.PI * 0.5,
       walkKind: 'quadruped',
       cost: 44000,
-      baseTreatsPerSec: 80,
-      scurrySpeed: 6.64,
+      baseTreatsPerSec: 14,
+      scurrySpeed: 5.85,
       eatIntervalSec: 1.4,
       colorPrimary: '#b45309',
     },
@@ -236,8 +237,8 @@
       walkKind: 'humanoid',
       armDropRad: 1.24,
       cost: 400000,
-      baseTreatsPerSec: 580,
-      scurrySpeed: 5.12,
+      baseTreatsPerSec: 40,
+      scurrySpeed: 5.85,
       eatIntervalSec: 1.55,
       colorPrimary: '#0284c7',
     },
@@ -252,8 +253,8 @@
       modelFacingYaw: 0,
       walkKind: 'humanoid',
       cost: 3800000,
-      baseTreatsPerSec: 4500,
-      scurrySpeed: 5.68,
+      baseTreatsPerSec: 115,
+      scurrySpeed: 5.85,
       eatIntervalSec: 1.45,
       colorPrimary: '#ec4899',
     },
@@ -268,8 +269,8 @@
       modelFacingYaw: 0,
       walkKind: 'humanoid',
       cost: 40000000,
-      baseTreatsPerSec: 38000,
-      scurrySpeed: 6.24,
+      baseTreatsPerSec: 320,
+      scurrySpeed: 5.85,
       eatIntervalSec: 1.35,
       colorPrimary: '#16a34a',
     },
@@ -285,8 +286,8 @@
       walkKind: 'humanoid',
       armDropRad: 0.88,
       cost: 500000000,
-      baseTreatsPerSec: 340000,
-      scurrySpeed: 5.44,
+      baseTreatsPerSec: 900,
+      scurrySpeed: 5.85,
       eatIntervalSec: 1.4,
       colorPrimary: '#db2777',
     },
@@ -301,8 +302,8 @@
       modelFacingYaw: 0,
       walkKind: 'humanoid',
       cost: 8500000000,
-      baseTreatsPerSec: 3400000,
-      scurrySpeed: 7.04,
+      baseTreatsPerSec: 2500,
+      scurrySpeed: 5.85,
       eatIntervalSec: 1.25,
       colorPrimary: '#7e22ce',
     },
@@ -317,14 +318,147 @@
       modelFacingYaw: 0,
       walkKind: 'humanoid',
       cost: 185000000000,
-      baseTreatsPerSec: 38000000,
-      scurrySpeed: 6.48,
+      baseTreatsPerSec: 7000,
+      scurrySpeed: 5.85,
       eatIntervalSec: 1.2,
       colorPrimary: '#ef4444',
     },
   ];
 
+  // Shortest-to-tallest front-to-back lane ordering so shorter characters never hide behind taller ones
+  const HELPER_LANE_ORDER = [
+    'cali',
+    'monkey',
+    'robo_dog',
+    'princess',
+    'carlos',
+    'katie',
+    'captain_turbot',
+    'humdinger',
+    'ryder',
+  ];
+
+  const SCURRY_BOUND = 9.4;
+  const SCURRY_SLOT_SEC = 3.5; // Half-cycle budget (waitTimer + crossTime = 3.5s -> zero long-term drift)
+  const MAX_HELPER_START_VARIANCE_SEC = 0.5;
+  const INIT_HELPER_DELAYS = [0.08, 0.12, 0.06, 0.1, 0.38, 0.08, 0.14, 0.36, 0.42];
+
+  function createInitialHelperTimerState(h) {
+    const laneIdx = Math.max(0, HELPER_LANE_ORDER.indexOf(h.id));
+    const slotPhaseSec = ((laneIdx + 0.25) / HELPERS.length) * (SCURRY_SLOT_SEC * 2);
+    const dir = slotPhaseSec < SCURRY_SLOT_SEC ? 1 : -1;
+    const slotElapsed = slotPhaseSec % SCURRY_SLOT_SEC;
+    const startDelay = INIT_HELPER_DELAYS[laneIdx % INIT_HELPER_DELAYS.length];
+    const passSpeed = (SCURRY_BOUND * 2) / (SCURRY_SLOT_SEC - startDelay);
+    const waitTimer = Math.max(0, startDelay - slotElapsed);
+    const runElapsed = Math.max(0, slotElapsed - startDelay);
+    const x =
+      dir > 0
+        ? Math.min(SCURRY_BOUND, -SCURRY_BOUND + runElapsed * passSpeed)
+        : Math.max(-SCURRY_BOUND, SCURRY_BOUND - runElapsed * passSpeed);
+
+    return {
+      eatTimer: h.eatIntervalSec * 0.5,
+      x,
+      dir,
+      waitTimer,
+      passSpeed,
+      lastStartDelay: startDelay,
+    };
+  }
+
+  function stepSingleHelperMotion(ht, dt, rng = Math.random) {
+    let rem = dt;
+    let guard = 0;
+    while (rem > 1e-6 && guard < 4) {
+      guard += 1;
+      if (ht.waitTimer > 0) {
+        const spent = Math.min(rem, ht.waitTimer);
+        ht.waitTimer -= spent;
+        rem -= spent;
+        if (rem <= 1e-6) break;
+      }
+
+      const speed = Math.max(4.5, Number(ht.passSpeed) || 5.85);
+      const targetEdge = ht.dir > 0 ? SCURRY_BOUND : -SCURRY_BOUND;
+      const distToEdge = Math.abs(targetEdge - ht.x);
+      const timeToEdge = distToEdge / speed;
+
+      if (rem < timeToEdge) {
+        ht.x += ht.dir * speed * rem;
+        rem = 0;
+      } else {
+        rem -= timeToEdge;
+        ht.x = targetEdge;
+        ht.dir = ht.dir > 0 ? -1 : 1;
+        const r = Math.min(1, Math.max(0, Number(typeof rng === 'function' ? rng() : Math.random()) || 0));
+        const nextDelay = r * MAX_HELPER_START_VARIANCE_SEC;
+        ht.waitTimer = nextDelay;
+        ht.lastStartDelay = nextDelay;
+        ht.passSpeed = (SCURRY_BOUND * 2) / Math.max(2.4, SCURRY_SLOT_SEC - nextDelay);
+      }
+    }
+  }
+
   const HELPER_MAP = Object.fromEntries(HELPERS.map((h) => [h.id, h]));
+
+  // Precompute smooth exponential per-upgrade acquisition multipliers targeting ~6 months (180 days)
+  const UPGRADE_STEP_LOG_MULT = (() => {
+    const ordered = [];
+    for (let i = 0; i < PUPS.length; i += 1) {
+      const p = PUPS[i];
+      const keys = Object.keys(p.upgrades);
+      for (let j = 0; j < keys.length; j += 1) {
+        const k = keys[j];
+        const spec = p.upgrades[k];
+        const startLv = p.id === 'chase' && k === 'autoEat' ? 1 : 0;
+        for (let lv = startLv; lv < spec.maxLevel; lv += 1) {
+          const cost =
+            k === 'autoEat'
+              ? spec.baseCost
+              : Math.round(spec.baseCost * Math.pow(spec.costMult || 4, lv));
+          ordered.push({ id: `${p.id}.${k}.${lv + 1}`, cost });
+        }
+      }
+    }
+    for (let i = 0; i < FACTORY_UPGRADES.length; i += 1) {
+      ordered.push({ id: `fac.${FACTORY_UPGRADES[i].id}`, cost: FACTORY_UPGRADES[i].cost });
+    }
+    for (let i = 0; i < HELPERS.length; i += 1) {
+      ordered.push({ id: `help.${HELPERS[i].id}`, cost: HELPERS[i].cost });
+    }
+    ordered.sort((a, b) => a.cost - b.cost || a.id.localeCompare(b.id));
+
+    const anchorRate = 1 / PUPS[0].baseIntervalSec; // Chase base auto rate (0.2778/s)
+    const dt1 = ordered[0].cost / anchorRate; // 126s
+    const targetTotalSec = 180 * 86400; // 6 months
+    let lo = 1.001;
+    let hi = 1.05;
+    for (let it = 0; it < 60; it += 1) {
+      const mid = (lo + hi) * 0.5;
+      let sum = 0;
+      for (let k = 0; k < ordered.length; k += 1) sum += dt1 * Math.pow(mid, k);
+      if (sum < targetTotalSec) lo = mid;
+      else hi = mid;
+    }
+    const r = (lo + hi) * 0.5;
+
+    const map = Object.create(null);
+    let prevTps = anchorRate;
+    for (let k = 0; k < ordered.length; k += 1) {
+      let nextTps;
+      if (k + 1 < ordered.length) {
+        const nextDt = dt1 * Math.pow(r, k + 1);
+        const rawNext = ordered[k + 1].cost / nextDt;
+        nextTps = Math.max(prevTps * 1.015, rawNext);
+      } else {
+        nextTps = prevTps * 1.25;
+      }
+      map[ordered[k].id] = Math.log(nextTps / prevTps);
+      prevTps = nextTps;
+    }
+    return map;
+  })();
 
   function getPupById(pupId) {
     return PUP_MAP[pupId] || PUPS[0];
@@ -332,6 +466,25 @@
 
   function getHelperById(helperId) {
     return HELPER_MAP[helperId] || HELPERS[0];
+  }
+
+  const PARTY_TAP_TARGET = 18;
+  const PARTY_DURATION_SEC = 10;
+  const BALLOON_MAX_HITS = 3;
+  const BALLOON_FIRST_SPAWN_SEC = 12;
+  const BALLOON_RESPAWN_MIN_SEC = 24;
+  const BALLOON_RESPAWN_MAX_SEC = 34;
+
+  function createInitialBalloonState() {
+    return {
+      active: false,
+      hits: 0,
+      maxHits: BALLOON_MAX_HITS,
+      x: -5.8,
+      dir: 1,
+      phase: 0,
+      respawnTimer: BALLOON_FIRST_SPAWN_SEC,
+    };
   }
 
   function createInitialState(nowMs = Date.now()) {
@@ -348,12 +501,8 @@
     });
 
     const helperTimers = {};
-    HELPERS.forEach((h, idx) => {
-      helperTimers[h.id] = {
-        eatTimer: h.eatIntervalSec * 0.5,
-        x: idx % 2 === 0 ? -7.2 : 7.2,
-        dir: idx % 2 === 0 ? 1 : -1,
-      };
+    HELPERS.forEach((h) => {
+      helperTimers[h.id] = createInitialHelperTimerState(h);
     });
 
     return {
@@ -370,6 +519,9 @@
       beltItems: [],
       spawnAccumulator: 0,
       nextBeltId: 1,
+      partyCharge: 0,
+      partyTimerSec: 0,
+      bonusBalloon: createInitialBalloonState(),
     };
   }
 
@@ -475,28 +627,106 @@
     };
   }
 
+  function getProgressionAcqInfoPure(state) {
+    let sumLog = 0;
+    let unlockedCount = 0;
+    let autoEatCount = 0;
+
+    const pupUpgrades = (state && state.pupUpgrades) || {};
+    for (let i = 0; i < PUPS.length; i += 1) {
+      const p = PUPS[i];
+      const lvMap = pupUpgrades[p.id];
+      if (!lvMap) continue;
+      if ((lvMap.autoEat || 0) >= 1) autoEatCount += 1;
+      const keys = Object.keys(p.upgrades);
+      for (let j = 0; j < keys.length; j += 1) {
+        const k = keys[j];
+        const lv = Math.max(0, Math.floor(Number(lvMap[k]) || 0));
+        const startLv = p.id === 'chase' && k === 'autoEat' ? 1 : 0;
+        for (let r = startLv; r < lv; r += 1) {
+          const w = UPGRADE_STEP_LOG_MULT[`${p.id}.${k}.${r + 1}`];
+          if (w !== undefined) {
+            sumLog += w;
+            unlockedCount += 1;
+          }
+        }
+      }
+    }
+
+    const factoryUnlocked = (state && state.factoryUnlocked) || {};
+    for (let i = 0; i < FACTORY_UPGRADES.length; i += 1) {
+      const id = FACTORY_UPGRADES[i].id;
+      if (!factoryUnlocked[id]) continue;
+      const w = UPGRADE_STEP_LOG_MULT[`fac.${id}`];
+      if (w !== undefined) {
+        sumLog += w;
+        unlockedCount += 1;
+      }
+    }
+
+    const helpersUnlocked = (state && state.helpersUnlocked) || {};
+    for (let i = 0; i < HELPERS.length; i += 1) {
+      const id = HELPERS[i].id;
+      if (!helpersUnlocked[id]) continue;
+      const w = UPGRADE_STEP_LOG_MULT[`help.${id}`];
+      if (w !== undefined) {
+        sumLog += w;
+        unlockedCount += 1;
+      }
+    }
+
+    return {
+      progMult: Math.exp(sumLog),
+      unlockedCount,
+      autoEatCount,
+    };
+  }
+
   function computeTotalAutoTreatsPerSecPure(state) {
     const factory = getFactoryModifiersPure(state);
-    let tps = 0;
+    let rawPupTps = 0;
     let activeAutoPups = 0;
+    let firstAutoPupRate = 0;
+    let chaseAuto = false;
     for (let i = 0; i < PUPS.length; i += 1) {
       const stats = getPupStatsPure(state, PUPS[i].id);
       if (!stats.autoEatUnlocked) continue;
       activeAutoPups += 1;
+      if (PUPS[i].id === 'chase') chaseAuto = true;
+      if (firstAutoPupRate <= 0) firstAutoPupRate = 1 / PUPS[i].baseIntervalSec;
       const perBite = stats.bitesPerEat * factory.expectedValuePerTreat * stats.pupValueMult;
-      tps += perBite / stats.eatIntervalSec;
+      rawPupTps += perBite / stats.eatIntervalSec;
     }
 
     const helpersMap = (state && state.helpersUnlocked) || {};
     let hiredHelpersCount = 0;
+    let rawHelperTps = 0;
     for (let i = 0; i < HELPERS.length; i += 1) {
       const h = HELPERS[i];
       if (!helpersMap[h.id]) continue;
       hiredHelpersCount += 1;
-      tps += h.baseTreatsPerSec * factory.expectedValuePerTreat;
+      rawHelperTps += h.baseTreatsPerSec * factory.expectedValuePerTreat;
     }
 
-    return { tps, activeAutoPups, hiredHelpersCount };
+    const rawSum = rawPupTps + rawHelperTps;
+    const acq = getProgressionAcqInfoPure(state);
+    let tps = 0;
+    let helperTps = 0;
+    if (activeAutoPups === 0 && hiredHelpersCount === 0) {
+      tps = 0;
+      helperTps = 0;
+    } else if (activeAutoPups === 0) {
+      // Helpers hired without any pup Auto-Eat enabled
+      const otherFactor = acq.unlockedCount > 1 ? acq.progMult : 1;
+      tps = rawHelperTps * otherFactor;
+      helperTps = tps;
+    } else {
+      const anchor = chaseAuto ? 1 / PUPS[0].baseIntervalSec : firstAutoPupRate;
+      tps = anchor * acq.progMult;
+      helperTps = rawSum > 0 ? tps * (rawHelperTps / rawSum) : 0;
+    }
+
+    return { tps, activeAutoPups, hiredHelpersCount, helperTps, rawSum };
   }
 
   function rollTreatTypePure(factoryMods, rng = Math.random) {
@@ -513,7 +743,7 @@
     return { kind: 'normal', mult: 1 };
   }
 
-  function consumeBeltTreatsForPup(state, pup, stats, factoryMods, rng) {
+  function consumeBeltTreatsForPup(state, pup, stats, factoryMods, rng, scaleMult = 1) {
     const stationX = pup.stationPos.beltX;
     const row = pup.stationPos.row;
     const beltItems = state.beltItems || [];
@@ -561,7 +791,7 @@
     }
 
     return {
-      gained: Math.max(1, Math.round(gained)),
+      gained: Math.max(1, Math.round(gained * scaleMult)),
       specialKind: hitRainbow ? 'rainbow' : hitGold ? 'gold' : hitRed ? 'red' : 'normal',
       bites: stats.bitesPerEat,
     };
@@ -571,16 +801,141 @@
     const pup = getPupById(pupId);
     const factory = getFactoryModifiersPure(state);
     const stats = getPupStatsPure(state, pup.id);
-    const res = consumeBeltTreatsForPup(state, pup, stats, factory, rng);
+    const acq = getProgressionAcqInfoPure(state);
+    let tapScale = 1;
+    if (acq.unlockedCount >= 3 || (acq.autoEatCount >= 1 && acq.unlockedCount >= 1)) {
+      const tpsInfo = computeTotalAutoTreatsPerSecPure(state);
+      const rawRef = Math.max(1 / PUPS[0].baseIntervalSec, tpsInfo.rawSum);
+      tapScale = Math.max(1, tpsInfo.tps / rawRef);
+    }
+    const partyActive = (state.partyTimerSec || 0) > 0;
+    const partyMult = partyActive ? 2 : 1;
+    const res = consumeBeltTreatsForPup(state, pup, stats, factory, rng, tapScale * partyMult);
     state.treats += res.gained;
     state.lifetimeTreats += res.gained;
     state.totalEatenCount += res.bites;
+
+    let partyTriggered = false;
+    if (!partyActive) {
+      state.partyCharge = (Number(state.partyCharge) || 0) + 1;
+      if (state.partyCharge >= PARTY_TAP_TARGET) {
+        state.partyCharge = 0;
+        state.partyTimerSec = PARTY_DURATION_SEC;
+        partyTriggered = true;
+      }
+    }
+
     return {
       pupId: pup.id,
       gained: res.gained,
       bites: res.bites,
-      specialKind: res.specialKind,
+      specialKind: partyActive && res.specialKind === 'normal' ? 'gold' : res.specialKind,
+      partyTriggered,
+      partyActive: partyActive || partyTriggered,
     };
+  }
+
+  function tapHelperPure(state, helperId) {
+    const helper = getHelperById(helperId);
+    if (!state || !state.helpersUnlocked || !state.helpersUnlocked[helper.id]) {
+      return { ok: false, reason: 'locked', gained: 0 };
+    }
+    return {
+      ok: true,
+      helperId: helper.id,
+      gained: 0,
+      specialKind: 'gold',
+    };
+  }
+
+  function tapConsoleButtonPure(state, noteIndex = 0) {
+    if (!state) return { ok: false, gained: 0 };
+    return { ok: true, noteIndex, gained: 0 };
+  }
+
+  function tapBalloonPure(state, rng = Math.random) {
+    if (!state || !state.bonusBalloon || !state.bonusBalloon.active) {
+      return { ok: false, popped: false, gained: 0 };
+    }
+    const b = state.bonusBalloon;
+    b.hits = (b.hits || 0) + 1;
+    const hitCount = b.hits;
+    const popped = hitCount >= (b.maxHits || BALLOON_MAX_HITS);
+    let gained = 0;
+
+    if (popped) {
+      const tpsInfo = computeTotalAutoTreatsPerSecPure(state);
+      gained = Math.max(0, Math.round(tpsInfo.tps * 30));
+      if (gained > 0) {
+        state.treats += gained;
+        state.lifetimeTreats += gained;
+        state.totalEatenCount += 1;
+      }
+      const r = typeof rng === 'function' ? rng() : Math.random();
+      b.active = false;
+      b.hits = 0;
+      b.respawnTimer =
+        BALLOON_RESPAWN_MIN_SEC + r * (BALLOON_RESPAWN_MAX_SEC - BALLOON_RESPAWN_MIN_SEC);
+    }
+
+    return {
+      ok: true,
+      popped,
+      hits: hitCount,
+      maxHits: b.maxHits || BALLOON_MAX_HITS,
+      gained,
+      specialKind: popped ? 'rainbow' : 'gold',
+    };
+  }
+
+  function getAffordableMenuSummaryPure(state) {
+    const pupMap = {};
+    let pupsAny = false;
+    const treats = (state && state.treats) || 0;
+    for (let i = 0; i < PUPS.length; i += 1) {
+      const p = PUPS[i];
+      const lvMap = (state && state.pupUpgrades && state.pupUpgrades[p.id]) || {};
+      let canAny = false;
+      const keys = Object.keys(p.upgrades);
+      for (let j = 0; j < keys.length; j += 1) {
+        const k = keys[j];
+        const lv = lvMap[k] || 0;
+        if (lv < p.upgrades[k].maxLevel && treats >= getPupUpgradeCostPure(p.id, k, lv)) {
+          canAny = true;
+          break;
+        }
+      }
+      pupMap[p.id] = canAny;
+      if (canAny) pupsAny = true;
+    }
+
+    const facOwned = (state && state.factoryUnlocked) || {};
+    let factoryAny = false;
+    for (let i = 0; i < FACTORY_UPGRADES.length; i += 1) {
+      const u = FACTORY_UPGRADES[i];
+      if (!facOwned[u.id] && treats >= u.cost) {
+        factoryAny = true;
+        break;
+      }
+    }
+
+    const helpOwned = (state && state.helpersUnlocked) || {};
+    let helpersAny = false;
+    for (let i = 0; i < HELPERS.length; i += 1) {
+      const h = HELPERS[i];
+      if (!helpOwned[h.id] && treats >= h.cost) {
+        helpersAny = true;
+        break;
+      }
+    }
+
+    return { pupsAny, pupMap, factoryAny, helpersAny };
+  }
+
+  function getUpgradeProgressFracPure(treats, cost) {
+    const c = Number(cost);
+    if (!Number.isFinite(c) || c <= 0) return 1;
+    return Math.min(1, Math.max(0, (Number(treats) || 0) / c));
   }
 
   function buyPupUpgradePure(state, pupId, upgradeKey) {
@@ -626,9 +981,43 @@
     const events = [];
     if (!state || dt <= 0) return { state, events };
 
+    // Update Snack Party frenzy timer
+    if ((state.partyTimerSec || 0) > 0) {
+      state.partyTimerSec = Math.max(0, state.partyTimerSec - dt);
+    }
+    const partyActive = (state.partyTimerSec || 0) > 0;
+    const partyMult = partyActive ? 2 : 1;
+
+    // Update Floating Bonus Balloon (drifts gently across screen, respawns periodically)
+    if (!state.bonusBalloon) state.bonusBalloon = createInitialBalloonState();
+    const balloon = state.bonusBalloon;
+    if (balloon.active) {
+      balloon.phase = (balloon.phase || 0) + dt * 2.2;
+      balloon.x += (balloon.dir || 1) * 1.15 * dt;
+      if (balloon.x >= 5.6) {
+        balloon.x = 5.6;
+        balloon.dir = -1;
+      } else if (balloon.x <= -5.6) {
+        balloon.x = -5.6;
+        balloon.dir = 1;
+      }
+    } else {
+      balloon.respawnTimer = (Number(balloon.respawnTimer) || 0) - dt;
+      if (balloon.respawnTimer <= 0) {
+        const r = typeof rng === 'function' ? rng() : Math.random();
+        balloon.active = true;
+        balloon.hits = 0;
+        balloon.maxHits = BALLOON_MAX_HITS;
+        balloon.dir = r < 0.5 ? 1 : -1;
+        balloon.x = balloon.dir > 0 ? -5.4 : 5.4;
+        balloon.phase = 0;
+      }
+    }
+
     const factory = getFactoryModifiersPure(state);
-    const beltSpeed = 0.24 * factory.speedMult; // fraction of lane per second
-    const spawnInterval = Math.max(0.18, 0.72 / factory.spawnRateMult);
+    const partyBeltMult = partyActive ? 1.8 : 1;
+    const beltSpeed = 0.24 * factory.speedMult * partyBeltMult; // fraction of lane per second
+    const spawnInterval = Math.max(0.14, 0.72 / (factory.spawnRateMult * partyBeltMult));
 
     // Move existing belt treats and despawn past lane end
     const kept = [];
@@ -661,6 +1050,9 @@
       }
     }
 
+    const tpsInfo = computeTotalAutoTreatsPerSecPure(state);
+    const simScale = (tpsInfo.rawSum > 0 ? Math.max(0.1, tpsInfo.tps / tpsInfo.rawSum) : 1) * partyMult;
+
     // Auto-eating timer for each pup with Auto-Eat unlocked
     for (let i = 0; i < PUPS.length; i += 1) {
       const pup = PUPS[i];
@@ -671,7 +1063,7 @@
       if (state.pupTimers[pup.id] <= 0) {
         state.pupTimers[pup.id] += stats.eatIntervalSec;
         if (state.pupTimers[pup.id] < 0) state.pupTimers[pup.id] = stats.eatIntervalSec;
-        const chomp = consumeBeltTreatsForPup(state, pup, stats, factory, rng);
+        const chomp = consumeBeltTreatsForPup(state, pup, stats, factory, rng, simScale);
         state.treats += chomp.gained;
         state.lifetimeTreats += chomp.gained;
         state.totalEatenCount += chomp.bites;
@@ -685,25 +1077,22 @@
       }
     }
 
-    // Hired Help characters scurry off-screen left <-> right frantically & generate treat consumptions
+    // Hired Help characters scurry off-screen left <-> right with organic 0..0.5s turnaround start variance
     const helpersUnlocked = state.helpersUnlocked || {};
     if (!state.helperTimers) state.helperTimers = {};
-    const SCURRY_BOUND = 9.2;
     for (let i = 0; i < HELPERS.length; i += 1) {
       const h = HELPERS[i];
-      if (!helpersUnlocked[h.id]) continue;
       if (!state.helperTimers[h.id]) {
-        state.helperTimers[h.id] = { eatTimer: h.eatIntervalSec * 0.5, x: -SCURRY_BOUND, dir: 1 };
+        state.helperTimers[h.id] = createInitialHelperTimerState(h);
       }
       const ht = state.helperTimers[h.id];
-      ht.x += ht.dir * h.scurrySpeed * dt;
-      if (ht.x >= SCURRY_BOUND) {
-        ht.x = SCURRY_BOUND;
-        ht.dir = -1;
-      } else if (ht.x <= -SCURRY_BOUND) {
-        ht.x = -SCURRY_BOUND;
-        ht.dir = 1;
+      if (!Number.isFinite(ht.passSpeed)) {
+        ht.passSpeed = h.scurrySpeed || 5.85;
+        ht.waitTimer = Number(ht.waitTimer) || 0;
       }
+      stepSingleHelperMotion(ht, dt, rng);
+
+      if (!helpersUnlocked[h.id]) continue;
 
       ht.eatTimer -= dt;
       if (ht.eatTimer <= 0) {
@@ -712,7 +1101,7 @@
         const rolled = rollTreatTypePure(factory, rng);
         const gained = Math.max(
           1,
-          Math.round(h.baseTreatsPerSec * h.eatIntervalSec * factory.baseValue * rolled.mult)
+          Math.round(h.baseTreatsPerSec * h.eatIntervalSec * factory.baseValue * rolled.mult * simScale)
         );
         state.treats += gained;
         state.lifetimeTreats += gained;
@@ -839,6 +1228,138 @@
     return { visible: true, mode: 'guide', label: 'Install' };
   }
 
+  function evaluatePupAnimationPosePure({
+    time = 0,
+    eatElapsed = -1,
+    eatDuration = 0.68,
+    autoEatUnlocked = false,
+    seed = 0,
+  } = {}) {
+    const t = Math.max(0, Number(time) || 0);
+    const s = Number(seed) || 0;
+    const eating = eatElapsed >= 0 && eatElapsed < eatDuration;
+    const p = eating ? Math.min(1, Math.max(0, eatElapsed / eatDuration)) : 0;
+
+    // Gentle idle sitting animation (curious puppy head tilts, soft chest breathing, happy wag)
+    const breathe = Math.sin(t * 2.5 + s);
+    const excitedRate = autoEatUnlocked ? 1.75 : 1.0;
+    const idleHeadTilt =
+      Math.sin(t * 1.15 + s * 1.7) * 0.085 + Math.sin(t * 0.55 + s * 0.7) * 0.04;
+    const idleHeadYaw = Math.sin(t * 0.85 + s * 1.3) * 0.09;
+    const idleBrowLift =
+      Math.pow(Math.max(0, Math.sin(t * 1.4 + s * 2.3)), 8) * 0.018;
+
+    let torsoPitch = -0.02 + breathe * (autoEatUnlocked ? 0.022 : 0.012);
+    let torsoBounceY = autoEatUnlocked ? Math.abs(Math.sin(t * 5.2 + s)) * 0.022 : 0;
+    let torsoSquash = autoEatUnlocked ? Math.sin(t * 5.2 + s) * 0.025 : breathe * 0.01;
+
+    // Base upright chin-up look so sitting pups gaze warmly at the player
+    let headPitch = -0.04 + breathe * 0.028;
+    let headYaw = idleHeadYaw;
+    let headTilt = idleHeadTilt;
+    let headSquash = 0;
+
+    let jawOpen = 0.03 + Math.max(0, Math.sin(t * 4.5 + s)) * 0.035;
+    let tonguePop = autoEatUnlocked ? 0.012 + Math.max(0, Math.sin(t * 6.0 + s)) * 0.014 : 0.004;
+    let browLift = idleBrowLift;
+
+    let tailYaw = Math.sin(t * (autoEatUnlocked ? 9.5 : 5.0) + s) * (autoEatUnlocked ? 0.42 : 0.28);
+    let tailPitch = Math.sin(t * (autoEatUnlocked ? 19.0 : 10.0) + s) * 0.1;
+
+    let pawTapL = 0;
+    let pawTapR = 0;
+    let treatVisible = false;
+    let treatArcFrac = 0;
+
+    if (eating) {
+      // Smooth envelope at start/end so pose blends seamlessly out of & back into sit idle
+      const envIn = Math.min(1, p / 0.08);
+      const envOut = Math.min(1, (1 - p) / 0.14);
+      const env = envIn * envOut;
+
+      if (p < 0.28) {
+        // Stage 1: Eager Snatch & Chomp! Treat arcs from dish into opening mouth
+        const u = p / 0.28;
+        const lunge = Math.sin(u * Math.PI);
+        torsoPitch += lunge * 0.28;
+        headPitch += lunge * 0.38;
+        headTilt *= 1 - lunge * 0.6;
+        jawOpen = 0.08 + lunge * 0.52;
+        tonguePop = 0.03 + lunge * 0.07;
+        browLift += lunge * 0.045;
+        headSquash = -lunge * 0.08;
+        torsoSquash = -lunge * 0.06;
+        pawTapL = lunge * 0.82;
+        pawTapR = lunge * 0.7;
+        treatVisible = true;
+        treatArcFrac = u;
+      } else if (p < 0.80) {
+        // Stage 2: Adorable 3-Bite "Nom-Nom-Nom" Happy Chew + Alternating Tippy-Tap Paws!
+        const c = (p - 0.28) / 0.52;
+        const chewWave = Math.abs(Math.sin(c * Math.PI * 3));
+        const chewBeat = Math.sin(c * Math.PI * 6);
+        const sideWiggle = Math.sin(c * Math.PI * 3);
+
+        torsoPitch += -0.06 + chewBeat * 0.055;
+        torsoBounceY += Math.abs(chewWave) * 0.068;
+        torsoSquash = chewBeat * 0.085;
+
+        headPitch += -0.14 + chewWave * 0.24;
+        headTilt += sideWiggle * 0.20;
+        headYaw += Math.cos(c * Math.PI * 3) * 0.11;
+        headSquash = chewWave * 0.10;
+
+        jawOpen = 0.06 + chewWave * 0.44;
+        tonguePop = 0.025 + chewWave * 0.075;
+        browLift += chewWave * 0.046;
+
+        pawTapL = Math.max(0, Math.sin(c * Math.PI * 4)) * 1.15;
+        pawTapR = Math.max(0, -Math.sin(c * Math.PI * 4)) * 1.15;
+      } else {
+        // Stage 3: Happy Swallow & Proud Puppy Nod back to Cute Sit
+        const s3 = (p - 0.80) / 0.20;
+        const nod = Math.sin(s3 * Math.PI);
+        headPitch += -0.15 * nod;
+        headSquash = nod * 0.06;
+        browLift += nod * 0.03;
+        tonguePop = 0.022 * (1 - s3);
+      }
+
+      // Turbo happy puppy tail wag throughout eating
+      const turboWag = Math.sin(t * 24 + p * Math.PI * 6 + s);
+      tailYaw = tailYaw * (1 - env) + turboWag * 0.58 * env;
+      tailPitch = tailPitch * (1 - env) + Math.abs(turboWag) * 0.24 * env;
+      torsoBounceY *= env * 0.35 + 0.65;
+      headYaw *= env * 0.5 + 0.5;
+    } else if (autoEatUnlocked) {
+      headPitch += Math.sin(t * 5.2 + s) * 0.045;
+      pawTapL = Math.max(0, Math.sin(t * 5.2 + s)) * 0.14;
+      pawTapR = Math.max(0, -Math.sin(t * 5.2 + s)) * 0.14;
+    }
+
+    return {
+      eating,
+      progress: p,
+      torsoPitch,
+      torsoBounceY,
+      torsoSquash,
+      headPitch,
+      headYaw,
+      headTilt,
+      headSquash,
+      jawOpen,
+      tonguePop,
+      browLift,
+      tailYaw,
+      tailPitch,
+      pawTapL,
+      pawTapR,
+      treatVisible,
+      treatArcFrac,
+      excitedRate,
+    };
+  }
+
   function shouldRequestAndroidImmersiveFullscreenPure({
     isAndroid,
     isPwaSession,
@@ -857,6 +1378,13 @@
     PUPS,
     FACTORY_UPGRADES,
     HELPERS,
+    HELPER_LANE_ORDER,
+    SCURRY_BOUND,
+    SCURRY_SLOT_SEC,
+    MAX_HELPER_START_VARIANCE_SEC,
+    PARTY_TAP_TARGET,
+    PARTY_DURATION_SEC,
+    BALLOON_MAX_HITS,
     getPupById,
     getHelperById,
     createInitialState,
@@ -864,8 +1392,13 @@
     getPupUpgradeCostPure,
     getPupStatsPure,
     computeTotalAutoTreatsPerSecPure,
+    getAffordableMenuSummaryPure,
+    getUpgradeProgressFracPure,
     rollTreatTypePure,
     tapPupPure,
+    tapHelperPure,
+    tapConsoleButtonPure,
+    tapBalloonPure,
     buyPupUpgradePure,
     buyFactoryUpgradePure,
     buyHelperPure,
@@ -876,6 +1409,7 @@
     deserializeStatePure,
     formatTreatCountPure,
     computeGlbNormalizeScalePure,
+    evaluatePupAnimationPosePure,
     resolvePwaInstallUiState,
     shouldRequestAndroidImmersiveFullscreenPure,
   };

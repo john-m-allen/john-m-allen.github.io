@@ -180,6 +180,67 @@ body {
   text-overflow: ellipsis;
 }
 
+.party-meter {
+  pointer-events: auto;
+  position: relative;
+  flex: 0 1 228px;
+  min-width: 168px;
+  height: 38px;
+  margin-right: auto;
+  background: #ffffff;
+  border: 3px solid #1e293b;
+  border-radius: 15px;
+  box-shadow: 0 4px 0 #1e293b;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.party-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: linear-gradient(90deg, #ef4444, #f59e0b, #facc15, #22c55e, #38bdf8, #a855f7);
+  transition: width 0.16s ease-out;
+}
+
+.party-label {
+  position: relative;
+  z-index: 1;
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: #0f172a;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.88);
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.party-meter.party-active {
+  border-color: #eab308;
+  box-shadow: 0 0 0 3px #fef08a, 0 4px 0 #854d0e;
+  animation: partyPulse 0.6s ease-in-out infinite alternate;
+}
+
+.party-meter.party-active .party-fill {
+  width: 100% !important;
+  filter: saturate(1.25);
+}
+
+.party-meter.party-active .party-label {
+  color: #ffffff;
+  text-shadow: 0 1.5px 0 #1e293b;
+}
+
+@keyframes partyPulse {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.045);
+  }
+}
+
 .hud-actions {
   display: flex;
   align-items: center;
@@ -423,6 +484,17 @@ body {
   transform: scale(1.04);
   border-color: #22c55e;
   box-shadow: 0 0 0 3px #86efac, 0 3px 0 #15803d;
+  animation: medallionBounce 1.15s ease-in-out infinite;
+}
+
+@keyframes medallionBounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1.04);
+  }
+  50% {
+    transform: translateY(-3px) scale(1.09);
+  }
 }
 
 .up-card.affordable:active {
@@ -473,6 +545,8 @@ body {
 }
 
 .up-cost {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   display: flex;
   align-items: center;
@@ -486,10 +560,30 @@ body {
   color: #0f172a;
 }
 
+.up-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: linear-gradient(90deg, #fde047, #86efac);
+  opacity: 0.72;
+  transition: width 0.2s ease-out;
+  pointer-events: none;
+}
+
+.up-cost-val {
+  position: relative;
+  z-index: 1;
+}
+
 .up-card.affordable .up-cost {
   background: #22c55e;
   border-color: #15803d;
   color: #ffffff;
+}
+
+.up-card.affordable .up-progress-fill,
+.up-card.owned .up-progress-fill {
+  display: none;
 }
 
 .up-card.owned .up-cost {
@@ -588,7 +682,24 @@ body {
 /* Mobile Portrait Phone Layout (390x844 etc) */
 @media (max-width: 820px) {
   .top-hud {
-    gap: 6px;
+    flex-wrap: wrap;
+    row-gap: 6px;
+    column-gap: 6px;
+  }
+
+  .party-meter {
+    order: 3;
+    flex: 0 0 auto;
+    width: min(198px, 56vw);
+    min-width: 150px;
+    height: 26px;
+    border-radius: 12px;
+    margin-right: auto;
+  }
+
+  .party-label {
+    font-size: 0.72rem;
+    padding: 0 8px;
   }
 
   .score-card {

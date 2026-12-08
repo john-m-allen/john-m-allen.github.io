@@ -261,3 +261,276 @@ test('UI locks panel height and blocks pinch, gesture, double-tap, and wheel zoo
   assert.ok(sceneJs.includes('helpSignGroup.scale.setScalar(1)'));
 });
 
+test('pups evaluate cute idle sitting pose, multi-phase eating curves, and grounded non-clipping jumbo paw cutter', () => {
+  const { evaluatePupAnimationPosePure } = globalThis.PupFactoryRules;
+  assert.equal(typeof evaluatePupAnimationPosePure, 'function');
+
+  // Idle cute sitting pose
+  const idleA = evaluatePupAnimationPosePure({ time: 0.4, eatElapsed: -1, autoEatUnlocked: false, seed: 0 });
+  const idleB = evaluatePupAnimationPosePure({ time: 1.9, eatElapsed: -1, autoEatUnlocked: false, seed: 0 });
+  assert.equal(idleA.eating, false);
+  assert.equal(idleA.treatVisible, false);
+  assert.notEqual(idleA.headTilt, idleB.headTilt, 'Idle pup gently tilts head');
+  assert.notEqual(idleA.tailYaw, idleB.tailYaw, 'Idle pup wags tail');
+
+  // Eating Stage 1: treat arcs into opening mouth & pup lunges forward
+  const snatch = evaluatePupAnimationPosePure({ time: 2.0, eatElapsed: 0.095, autoEatUnlocked: false, seed: 0 });
+  assert.equal(snatch.eating, true);
+  assert.equal(snatch.treatVisible, true);
+  assert.ok(snatch.jawOpen > 0.25, 'Mouth opens to snatch treat');
+  assert.ok(snatch.headPitch > 0.15, 'Head lunges forward toward snack');
+
+  // Eating Stage 2: chew "nom-nom-nom" with brow lift, tongue pop, and alternating happy paw taps
+  const chew = evaluatePupAnimationPosePure({ time: 2.3, eatElapsed: 0.34, autoEatUnlocked: false, seed: 0 });
+  assert.equal(chew.eating, true);
+  assert.equal(chew.treatVisible, false);
+  assert.ok(chew.jawOpen > 0.15, 'Jaw chews during nom-nom phase');
+  assert.ok(chew.tonguePop > 0.02, 'Tongue animates happily');
+  assert.ok(chew.browLift > 0.01, 'Brows lift excitedly');
+  assert.ok(chew.pawTapL > 0.1 || chew.pawTapR > 0.1, 'Front paws tap happily while eating');
+
+  // Stage 3 settles cleanly back to idle when duration completes
+  const done = evaluatePupAnimationPosePure({ time: 2.7, eatElapsed: 0.68, autoEatUnlocked: false, seed: 0 });
+  assert.equal(done.eating, false);
+  assert.equal(done.treatVisible, false);
+
+  // Verify grounded gantry Jumbo Paw Cutter and SkinnedMesh sit controller exist cleanly
+  const sceneJs = fs.readFileSync(path.join(gameRoot, 'js/factoryScene.js'), 'utf8');
+  const modelsJs = fs.readFileSync(path.join(gameRoot, 'js/pupModels.js'), 'utf8');
+  assert.ok(sceneJs.includes('gantryBeam') && sceneJs.includes('pistonRod') && sceneJs.includes('stamperPlate'));
+  assert.ok(modelsJs.includes('buildSittingAnimatedPupController') && modelsJs.includes('sitDeformPoint'));
+});
+
+test('cheapest-to-most-expensive upgrade curve from Chase Auto-Eat follows smooth exponential growth over ~6 months', () => {
+  const {
+    PUPS,
+    FACTORY_UPGRADES,
+    HELPERS,
+    createInitialState,
+    getPupUpgradeCostPure,
+    computeTotalAutoTreatsPerSecPure,
+    buyPupUpgradePure,
+    buyFactoryUpgradePure,
+    buyHelperPure,
+  } = globalThis.PupFactoryRules;
+
+  const state = createInitialState(0);
+  state.pupUpgrades.chase.autoEat = 1;
+
+  const pickCheapest = () => {
+    const candidates = [];
+    for (const p of PUPS) {
+      for (const [k, sp] of Object.entries(p.upgrades)) {
+        const lv = state.pupUpgrades[p.id][k] || 0;
+        if (lv < sp.maxLevel) {
+          candidates.push({
+            cat: 'pup',
+            pupId: p.id,
+            key: k,
+            id: `${p.id}.${k}.${lv + 1}`,
+            cost: getPupUpgradeCostPure(p.id, k, lv),
+          });
+        }
+      }
+    }
+    for (const f of FACTORY_UPGRADES) {
+      if (!state.factoryUnlocked[f.id]) {
+        candidates.push({ cat: 'factory', facId: f.id, id: `fac.${f.id}`, cost: f.cost });
+      }
+    }
+    for (const h of HELPERS) {
+      if (!state.helpersUnlocked[h.id]) {
+        candidates.push({ cat: 'helper', helperId: h.id, id: `help.${h.id}`, cost: h.cost });
+      }
+    }
+    candidates.sort((a, b) => a.cost - b.cost || a.id.localeCompare(b.id));
+    return candidates[0] || null;
+  };
+
+  let cumSec = 0;
+  let prevTps = computeTotalAutoTreatsPerSecPure(state).tps;
+  const dts = [];
+  while (true) {
+    const next = pickCheapest();
+    if (!next) break;
+    const tpsBefore = computeTotalAutoTreatsPerSecPure(state).tps;
+    assert.ok(tpsBefore > 0);
+    const dtSec = next.cost / tpsBefore;
+    cumSec += dtSec;
+    dts.push(dtSec);
+
+    state.treats = next.cost;
+    if (next.cat === 'pup') buyPupUpgradePure(state, next.pupId, next.key);
+    else if (next.cat === 'factory') buyFactoryUpgradePure(state, next.facId);
+    else buyHelperPure(state, next.helperId);
+
+    const tpsAfter = computeTotalAutoTreatsPerSecPure(state).tps;
+    assert.ok(tpsAfter > prevTps, `TPS strictly increases after ${next.id}`);
+    prevTps = tpsAfter;
+  }
+
+  assert.equal(dts.length, 397);
+  const totalDays = cumSec / 86400;
+  assert.ok(totalDays >= 165 && totalDays <= 195, `Total time (${totalDays.toFixed(1)}d) is ~6 months`);
+  assert.ok(dts[0] >= 100 && dts[0] <= 150, `First upgrade ~2m (${dts[0]}s)`);
+  assert.ok(dts[dts.length - 1] >= 2 * 86400 && dts[dts.length - 1] <= 5 * 86400, 'Final upgrade takes ~3.5 days');
+
+  // Verify consistent smooth exponential step ratios (no sudden crashes or multi-year cliffs)
+  for (let i = 1; i < dts.length; i += 1) {
+    const ratio = dts[i] / dts[i - 1];
+    assert.ok(ratio >= 0.95 && ratio <= 1.15, `Step #${i + 1} ratio (${ratio.toFixed(4)}) is smooth`);
+  }
+});
+
+test('helpers stay timing-offset with up to 0.5s start variance, ordered shortest-to-tallest, and never stack', () => {
+  const { HELPER_LANE_ORDER, MAX_HELPER_START_VARIANCE_SEC, getHelperById } = globalThis.PupFactoryRules;
+  assert.equal(HELPER_LANE_ORDER.length, 9);
+  assert.equal(MAX_HELPER_START_VARIANCE_SEC, 0.5);
+
+  // Shortest quadrupeds in front, taller humanoids behind
+  for (let i = 1; i < HELPER_LANE_ORDER.length; i += 1) {
+    const prev = getHelperById(HELPER_LANE_ORDER[i - 1]);
+    const curr = getHelperById(HELPER_LANE_ORDER[i]);
+    assert.ok(prev.scale <= curr.scale, `${prev.id} (${prev.scale}) should not stand behind shorter ${curr.id} (${curr.scale})`);
+  }
+
+  const state = createInitialState(0);
+  HELPERS.forEach((h) => {
+    state.helpersUnlocked[h.id] = true;
+  });
+
+  // Initial x positions across all 9 helpers must be cleanly staggered
+  const initXs = HELPERS.map((h) => state.helperTimers[h.id].x).sort((a, b) => a - b);
+  for (let i = 1; i < initXs.length; i += 1) {
+    assert.ok(initXs[i] - initXs[i - 1] >= 1.0, `Initial helpers spread evenly: gap=${(initXs[i] - initXs[i - 1]).toFixed(2)}`);
+  }
+
+  // Deterministic pseudo-random sequence in [0, 1) to exercise turnaround start variance
+  let seed = 42;
+  const seqRng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const seenDelays = new Set();
+
+  // Simulate 20 seconds: same-direction helpers stay cleanly spaced, adjacent Z lanes never cross centrally, & delays vary up to 0.5s
+  for (let step = 0; step < 400; step += 1) {
+    stepFactorySimulationPure(state, 0.05, seqRng);
+    for (let i = 0; i < HELPER_LANE_ORDER.length; i += 1) {
+      const a = state.helperTimers[HELPER_LANE_ORDER[i]];
+      seenDelays.add(a.lastStartDelay);
+      assert.ok(a.lastStartDelay >= 0 && a.lastStartDelay <= 0.5, 'Start delay stays within 0..0.5s');
+      for (let j = i + 1; j < HELPER_LANE_ORDER.length; j += 1) {
+        const b = state.helperTimers[HELPER_LANE_ORDER[j]];
+        if (a.dir === b.dir && Math.abs(a.x) < 7.2 && Math.abs(b.x) < 7.2) {
+          assert.ok(Math.abs(a.x - b.x) >= 1.6, `On-screen same-dir ${HELPER_LANE_ORDER[i]} & ${HELPER_LANE_ORDER[j]} stay >=1.6u apart (${Math.abs(a.x - b.x).toFixed(2)})`);
+        }
+        if (j - i === 1 && Math.abs(a.x) < 5.6 && Math.abs(b.x) < 5.6) {
+          assert.ok(Math.abs(a.x - b.x) >= 0.8, `Adjacent Z lanes ${HELPER_LANE_ORDER[i]} & ${HELPER_LANE_ORDER[j]} never cross centrally`);
+        }
+      }
+    }
+  }
+  assert.ok(seenDelays.size >= 15, `Turnaround start delays varied naturally (${seenDelays.size} distinct delays)`);
+});
+
+test('Snack Party triggers on 18 manual taps for 2x bonus & 1.8x speed, plus balloon, console, helper taps, and visual affordance helpers', () => {
+  const {
+    PARTY_TAP_TARGET,
+    PARTY_DURATION_SEC,
+    BALLOON_MAX_HITS,
+    tapHelperPure,
+    tapConsoleButtonPure,
+    tapBalloonPure,
+    getAffordableMenuSummaryPure,
+    getUpgradeProgressFracPure,
+  } = globalThis.PupFactoryRules;
+
+  const state = createInitialState(0);
+  assert.equal(state.partyCharge, 0);
+  assert.equal(state.partyTimerSec, 0);
+
+  // 17 taps build charge without triggering party
+  for (let i = 0; i < PARTY_TAP_TARGET - 1; i += 1) {
+    const r = tapPupPure(state, 'chase', () => 0.99);
+    assert.equal(r.partyTriggered, false);
+    assert.equal(r.gained, 1);
+  }
+  assert.equal(state.partyCharge, PARTY_TAP_TARGET - 1);
+
+  // 18th tap triggers Snack Party!
+  const triggerRes = tapPupPure(state, 'chase', () => 0.99);
+  assert.equal(triggerRes.partyTriggered, true);
+  assert.equal(triggerRes.partyActive, true);
+  assert.equal(state.partyCharge, 0);
+  assert.equal(state.partyTimerSec, PARTY_DURATION_SEC);
+
+  // Tapping during Snack Party grants 2x treats & sparkles
+  const partyTap = tapPupPure(state, 'chase', () => 0.99);
+  assert.equal(partyTap.gained, 2);
+  assert.equal(partyTap.specialKind, 'gold');
+
+  // Floating balloon spawns after 12s of simulation (also lets party timer count down)
+  for (let i = 0; i < 130; i += 1) {
+    stepFactorySimulationPure(state, 0.1, () => 0.5);
+  }
+  assert.equal(state.partyTimerSec, 0, 'Party expires cleanly after 10s');
+  assert.equal(state.bonusBalloon.active, true, 'Bonus balloon spawns after initial delay');
+
+  // Enable Chase auto-eat so auto-collect rate > 0, then verify balloon awards 0 before pop and 30s auto-collect on pop
+  state.pupUpgrades.chase.autoEat = 1;
+  const autoTps = computeTotalAutoTreatsPerSecPure(state).tps;
+  const expected30s = Math.round(autoTps * 30);
+  const beforeHit1 = state.treats;
+
+  const hit1 = tapBalloonPure(state, () => 0.5);
+  const hit2 = tapBalloonPure(state, () => 0.5);
+  assert.equal(hit1.ok && !hit1.popped && hit1.gained === 0, true);
+  assert.equal(hit2.ok && !hit2.popped && hit2.hits === 2 && hit2.gained === 0, true);
+  assert.equal(state.treats, beforeHit1, 'Non-pop balloon taps award 0 points');
+
+  const hit3 = tapBalloonPure(state, () => 0.5);
+  assert.equal(hit3.ok && hit3.popped && hit3.hits === BALLOON_MAX_HITS, true);
+  assert.equal(hit3.gained, expected30s, 'Balloon pop awards exact 30s of auto-collect value');
+  assert.equal(state.treats, beforeHit1 + expected30s);
+  assert.equal(state.bonusBalloon.active, false);
+  assert.ok(state.bonusBalloon.respawnTimer >= 24 && state.bonusBalloon.respawnTimer <= 34);
+
+  // Console button musical tap gives 0 points
+  const beforeConsole = state.treats;
+  const noteRes = tapConsoleButtonPure(state, 4);
+  assert.equal(noteRes.ok, true);
+  assert.equal(noteRes.gained, 0);
+  assert.equal(state.treats, beforeConsole);
+
+  // Locked helper cannot be tapped, hired helper tap plays silly animation with 0 points
+  assert.equal(tapHelperPure(state, 'robo_dog').ok, false);
+  state.helpersUnlocked.robo_dog = true;
+  const beforeHelperTap = state.treats;
+  const helpTap = tapHelperPure(state, 'robo_dog');
+  assert.equal(helpTap.ok, true);
+  assert.equal(helpTap.gained, 0);
+  assert.equal(state.treats, beforeHelperTap);
+
+  // Affordable summary & progress fraction helpers work accurately
+  const affState = createInitialState(0);
+  affState.treats = 21;
+  assert.equal(getUpgradeProgressFracPure(21, 42), 0.5);
+  const lowAff = getAffordableMenuSummaryPure(affState);
+  assert.equal(lowAff.pupsAny, false);
+  assert.equal(lowAff.factoryAny, false);
+
+  affState.treats = 40;
+  const midAff = getAffordableMenuSummaryPure(affState);
+  assert.equal(midAff.pupMap.chase, true);
+  assert.equal(midAff.factoryAny, true);
+  assert.equal(midAff.helpersAny, false);
+
+  affState.treats = 700;
+  assert.equal(getAffordableMenuSummaryPure(affState).helpersAny, true);
+});
+
+
+
+
+

@@ -14,6 +14,9 @@
     offlineBanner: document.getElementById('offline-banner'),
     hudTreats: document.getElementById('hud-treats'),
     hudRate: document.getElementById('hud-rate'),
+    partyMeterWrap: document.getElementById('party-meter-wrap'),
+    partyFill: document.getElementById('party-fill'),
+    partyLabel: document.getElementById('party-label'),
     btnMute: document.getElementById('btn-mute'),
     btnInstall: document.getElementById('btn-install'),
     dockBadge: document.getElementById('dock-badge'),
@@ -75,6 +78,9 @@
     getState: () => state,
     getActiveMenu: () => activeMenu,
     onTapPup: (pupId) => handleTapPup(pupId),
+    onTapHelper: (helperId) => handleTapHelper(helperId),
+    onTapConsoleButton: (btnIdx, pt) => handleTapConsoleButton(btnIdx, pt),
+    onTapBalloon: () => handleTapBalloon(),
     onSelectFactory: () => selectFactoryMenu(),
     onSelectHelp: () => selectHelpMenu(),
     onFloatingPopup: (sx, sy, txt, kind) => spawnDomPopup(sx, sy, txt, kind),
@@ -105,6 +111,7 @@
   }
 
   function handleTapPup(pupId) {
+    const wasSelected = activeMenu === 'pups' && state.selectedPupId === pupId;
     state.selectedPupId = pupId;
     activeMenu = 'pups';
     syncMenuVisibility();
@@ -113,8 +120,43 @@
       res.specialKind === 'rainbow' ? '🌈' : res.specialKind === 'gold' ? '✨' : res.specialKind === 'red' ? '🍓' : '🦴'
     }`;
     scene.triggerPupChompEffect(pupId, label, res.specialKind);
-    if (Audio) Audio.playChomp(res.specialKind, 0.94 + Math.random() * 0.14);
+    if (wasSelected) {
+      scene.triggerPupTrick(pupId);
+    }
+    if (Audio) Audio.playPupVoice(pupId, res.specialKind, 0.94 + Math.random() * 0.14);
+    if (res.partyTriggered) {
+      if (Audio) Audio.playPartyStart();
+      scene.triggerCelebrationBurst('party');
+      const rect = el.canvas ? el.canvas.getBoundingClientRect() : { width: window.innerWidth, height: window.innerHeight, left: 0, top: 0 };
+      spawnDomPopup(rect.left + rect.width * 0.5, rect.top + rect.height * 0.28, '🎉 SNACK PARTY! 2x 🌈', 'rainbow');
+    }
     renderHudAndCards();
+  }
+
+  function handleTapHelper(helperId) {
+    const res = Rules.tapHelperPure(state, helperId);
+    if (!res.ok) return;
+    scene.triggerHelperTrick(helperId, '', res.specialKind);
+    if (Audio) Audio.playHelperSillySound(helperId);
+  }
+
+  function handleTapConsoleButton(btnIdx) {
+    const res = Rules.tapConsoleButtonPure(state, btnIdx);
+    if (!res.ok) return;
+    if (Audio) Audio.playConsoleNote(btnIdx);
+  }
+
+  function handleTapBalloon() {
+    const res = Rules.tapBalloonPure(state);
+    if (!res.ok) return;
+    const label = res.popped
+      ? res.gained > 0
+        ? `+${Rules.formatTreatCountPure(res.gained)} 🎉`
+        : '🎉 POP!'
+      : '';
+    scene.triggerBalloonHit(res.popped, res.hits, label, res.specialKind);
+    if (Audio) Audio.playBalloonTap(res.popped, res.hits);
+    if (res.popped) renderHudAndCards();
   }
 
   let renderedUpgradePupId = null;
@@ -163,6 +205,7 @@
           <span class="up-title">${spec.name}</span>
           <p class="up-desc">${spec.desc}</p>
           <div class="up-cost tabular-nums">
+            <div class="up-progress-fill"></div>
             <span class="up-cost-val"></span>
           </div>
         `;
@@ -170,6 +213,7 @@
           const res = Rules.buyPupUpgradePure(state, pup.id, key);
           if (res.ok) {
             if (Audio) Audio.playUpgrade();
+            scene.triggerCelebrationBurst('pup', pup.id);
             saveState();
             renderHudAndCards();
           }
@@ -178,6 +222,7 @@
         pupCardCache.set(key, {
           btn,
           lvChipEl: btn.querySelector('.up-lv-chip'),
+          fillEl: btn.querySelector('.up-progress-fill'),
           costValEl: btn.querySelector('.up-cost-val'),
         });
       });
@@ -196,6 +241,12 @@
       if (refs.btn.className !== nextClass) refs.btn.className = nextClass;
       const shouldDisable = maxed || !canAfford;
       if (refs.btn.disabled !== shouldDisable) refs.btn.disabled = shouldDisable;
+
+      if (refs.fillEl) {
+        const pct = Math.round(Rules.getUpgradeProgressFracPure(state.treats, cost) * 100);
+        const w = `${maxed ? 100 : pct}%`;
+        if (refs.fillEl.style.width !== w) refs.fillEl.style.width = w;
+      }
 
       const nextLvText = maxed ? 'MAX' : `${lv}/${spec.maxLevel}`;
       if (refs.lvChipEl.textContent !== nextLvText) refs.lvChipEl.textContent = nextLvText;
@@ -233,6 +284,7 @@
           <span class="up-title">${up.name}</span>
           <p class="up-desc">${up.desc}</p>
           <div class="up-cost tabular-nums">
+            <div class="up-progress-fill"></div>
             <span class="up-cost-val"></span>
           </div>
         `;
@@ -241,6 +293,7 @@
           if (res.ok) {
             if (Audio) Audio.playUpgrade();
             scene.triggerFactoryPulse();
+            scene.triggerCelebrationBurst('factory', up.id);
             saveState();
             renderHudAndCards();
           }
@@ -248,6 +301,7 @@
         el.factoryUpgradesGrid.appendChild(btn);
         factoryCardCache.set(up.id, {
           btn,
+          fillEl: btn.querySelector('.up-progress-fill'),
           costValEl: btn.querySelector('.up-cost-val'),
         });
       });
@@ -262,6 +316,11 @@
       if (refs.btn.className !== nextClass) refs.btn.className = nextClass;
       const shouldDisable = owned || !canAfford;
       if (refs.btn.disabled !== shouldDisable) refs.btn.disabled = shouldDisable;
+      if (refs.fillEl) {
+        const pct = Math.round(Rules.getUpgradeProgressFracPure(state.treats, up.cost) * 100);
+        const w = `${owned ? 100 : pct}%`;
+        if (refs.fillEl.style.width !== w) refs.fillEl.style.width = w;
+      }
       const nextVal = owned ? '✅ Built!' : `🦴 ${Rules.formatTreatCountPure(up.cost)}`;
       if (refs.costValEl.textContent !== nextVal) refs.costValEl.textContent = nextVal;
     });
@@ -278,11 +337,8 @@
       el.dockBadge.style.background = '#ef4444';
       el.dockTitle.textContent = `Help Wanted (${hiredCount}/${helpersList.length})`;
       el.dockHint.textContent = 'Hired friends scurry & eat treats!';
-      const helperTps = helpersList.reduce(
-        (sum, h) => sum + (state.helpersUnlocked && state.helpersUnlocked[h.id] ? h.baseTreatsPerSec * mods.expectedValuePerTreat : 0),
-        0
-      );
-      el.dockStats.textContent = `+${Rules.formatTreatCountPure(helperTps)} / sec from Help`;
+      const tpsInfo = Rules.computeTotalAutoTreatsPerSecPure(state);
+      el.dockStats.textContent = `+${Rules.formatTreatCountPure(tpsInfo.helperTps || 0)} / sec from Help`;
     }
 
     if (!helperCardsBuilt) {
@@ -303,6 +359,7 @@
           <span class="up-title">${h.name}</span>
           <p class="up-desc">${h.desc} (+${Rules.formatTreatCountPure(h.baseTreatsPerSec)}/s)</p>
           <div class="up-cost tabular-nums">
+            <div class="up-progress-fill"></div>
             <span class="up-cost-val"></span>
           </div>
         `;
@@ -311,6 +368,7 @@
           if (res.ok) {
             if (Audio) Audio.playUpgrade();
             scene.triggerHelpSignPulse();
+            scene.triggerCelebrationBurst('helper', h.id);
             if (PupModels && typeof PupModels.ensureSingleHelperLoaded === 'function') {
               PupModels.ensureSingleHelperLoaded(h.id, (loadedId) => scene.refreshHelperModel(loadedId));
             }
@@ -321,6 +379,7 @@
         el.helpersGrid.appendChild(btn);
         helperCardCache.set(h.id, {
           btn,
+          fillEl: btn.querySelector('.up-progress-fill'),
           costValEl: btn.querySelector('.up-cost-val'),
         });
       });
@@ -335,9 +394,31 @@
       if (refs.btn.className !== nextClass) refs.btn.className = nextClass;
       const shouldDisable = owned || !canAfford;
       if (refs.btn.disabled !== shouldDisable) refs.btn.disabled = shouldDisable;
+      if (refs.fillEl) {
+        const pct = Math.round(Rules.getUpgradeProgressFracPure(state.treats, h.cost) * 100);
+        const w = `${owned ? 100 : pct}%`;
+        if (refs.fillEl.style.width !== w) refs.fillEl.style.width = w;
+      }
       const nextVal = owned ? '✅ Hired!' : `🦴 ${Rules.formatTreatCountPure(h.cost)}`;
       if (refs.costValEl.textContent !== nextVal) refs.costValEl.textContent = nextVal;
     });
+  }
+
+  function renderPartyMeter() {
+    if (!el.partyMeterWrap || !el.partyFill || !el.partyLabel) return;
+    const partyLeft = Number(state.partyTimerSec) || 0;
+    const active = partyLeft > 0;
+    el.partyMeterWrap.classList.toggle('party-active', active);
+    if (active) {
+      el.partyFill.style.width = '100%';
+      el.partyLabel.textContent = `🎉 SNACK PARTY! ${Math.ceil(partyLeft)}s (2x)`;
+    } else {
+      const target = Rules.PARTY_TAP_TARGET || 18;
+      const charge = Math.min(target, Number(state.partyCharge) || 0);
+      const pct = Math.round((charge / target) * 100);
+      el.partyFill.style.width = `${pct}%`;
+      el.partyLabel.textContent = `🎉 Snack Party ${charge}/${target}`;
+    }
   }
 
   function renderHudAndCards() {
@@ -348,6 +429,8 @@
     if (activeAutoPups > 0) parts.push(`${activeAutoPups} Auto`);
     if (hiredHelpersCount > 0) parts.push(`${hiredHelpersCount} Help`);
     el.hudRate.textContent = parts.length > 0 ? `+${rateLabel} / sec · ${parts.join(' · ')}` : 'Tap any pup to eat!';
+
+    renderPartyMeter();
 
     if (activeMenu === 'pups') {
       renderPupUpgrades();
@@ -575,9 +658,9 @@
     }
 
     uiRefreshTimer += dt;
-    if (uiRefreshTimer >= 0.45) {
+    if (uiRefreshTimer >= 0.35) {
       uiRefreshTimer = 0;
-      el.hudTreats.textContent = `🦴 ${Rules.formatTreatCountPure(state.treats)}`;
+      renderHudAndCards();
     }
 
     saveTimer += dt;
