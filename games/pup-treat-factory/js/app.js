@@ -504,6 +504,43 @@
   document.addEventListener('pointerup', tryEnterImmersiveFullscreen, { capture: true, passive: true });
   window.addEventListener('resize', () => scene.resize());
 
+  // Keep renderer/camera aspect in sync with .stage-wrap without unnecessary jitter
+  const stageWrapEl = el.canvas ? el.canvas.parentElement : null;
+  if (stageWrapEl && typeof ResizeObserver === 'function') {
+    let lastStageW = 0;
+    let lastStageH = 0;
+    const ro = new ResizeObserver((entries) => {
+      for (let i = 0; i < entries.length; i += 1) {
+        const cr = entries[i].contentRect;
+        if (Math.abs(cr.width - lastStageW) > 1 || Math.abs(cr.height - lastStageH) > 1) {
+          lastStageW = cr.width;
+          lastStageH = cr.height;
+          scene.resize();
+        }
+      }
+    });
+    ro.observe(stageWrapEl);
+  }
+
+  // Strictly prevent any pinch-zoom, iOS gesture zoom, double-tap zoom, or Ctrl+wheel zoom anywhere
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+    document.addEventListener(evt, (e) => {
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+  });
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches && e.touches.length > 1 && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchmove', (e) => {
+    if (e.touches && e.touches.length > 1 && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('dblclick', (e) => {
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  window.addEventListener('wheel', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.cancelable) e.preventDefault();
+  }, { passive: false });
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker

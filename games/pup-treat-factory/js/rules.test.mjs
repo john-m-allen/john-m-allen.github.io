@@ -247,3 +247,17 @@ test('all 9 Help Wanted characters exist with valid GLBs, escalating costs, 80% 
   assert.ok(Math.max(...seenXs) > 8.5 && Math.min(...seenXs) < -8.5, 'Helper scurries across screen left to right');
   assert.ok(state.totalEatenCount >= helperChomps);
 });
+
+test('UI locks panel height and blocks pinch, gesture, double-tap, and wheel zoom across the entire game', () => {
+  const html = fs.readFileSync(path.join(gameRoot, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(gameRoot, 'styles.css'), 'utf8');
+  const appJs = fs.readFileSync(path.join(gameRoot, 'js/app.js'), 'utf8');
+  const sceneJs = fs.readFileSync(path.join(gameRoot, 'js/factoryScene.js'), 'utf8');
+
+  assert.ok(html.includes('minimum-scale=1.0') && html.includes('user-scalable=no'));
+  assert.ok(css.includes('touch-action: none;'));
+  assert.ok(css.includes('height: 176px;'));
+  assert.ok(appJs.includes('ResizeObserver') && appJs.includes('gesturestart') && appJs.includes('dblclick'));
+  assert.ok(sceneJs.includes('helpSignGroup.scale.setScalar(1)'));
+});
+

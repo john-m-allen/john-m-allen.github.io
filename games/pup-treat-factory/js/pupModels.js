@@ -303,34 +303,56 @@
     const legR = pick(/(RightUpLeg|leg_r_1|Upperleg_R)/i);
     const kneeL = pick(/(^LeftLeg|knee_l_1|Knee_L)/i);
     const kneeR = pick(/(^RightLeg|knee_r_1|Knee_R)/i);
-    const spine = pick(/(Spine1$|Spine_|spine_3|Jnt_Spine_1)/i);
+    const spine = pick(/(Spine1$|x_BN_spine_3|Jnt_Spine_1|Spine_)/i);
     const head = pick(/(^Head_|_head_|Jnt_Head_65)/i);
 
     if (!legL && !legR && !armL && !armR) return null;
 
-    // Lower T-pose / A-pose arms naturally toward hips in pivot space before walking!
+    // Lower T-pose / A-pose arms naturally toward hips in pivot space without pinching shoulder sleeves/vests!
     pivot.updateMatrixWorld(true);
     const down = new THREE.Vector3(0, -1, 0);
     const pivotWorldInv = new THREE.Matrix4();
     pivotWorldInv.copy(pivot.matrixWorld).invert();
+    const minFlare = helper.id === 'humdinger' ? 0.24 : helper.id === 'katie' ? 0.16 : 0.2;
 
     const dropArm = (armBone) => {
       if (!armBone) return;
       const child = findFirstChildBone(armBone);
       if (!child) return;
+      // If armBone is a short twist chain (e.g. x_BN_arm_l_1 -> arm_l_2), walk to elbow for direction and split rotation!
+      let midBone = null;
+      let dirEnd = child;
+      if (child && !/elbow|forearm|wrist|hand/i.test(child.name)) {
+        midBone = child;
+        let cur = child;
+        for (let step = 0; step < 3; step += 1) {
+          const next = findFirstChildBone(cur);
+          if (!next) break;
+          dirEnd = next;
+          if (/elbow|forearm/i.test(next.name)) break;
+          cur = next;
+        }
+      }
       const pA = new THREE.Vector3().setFromMatrixPosition(armBone.matrixWorld).applyMatrix4(pivotWorldInv);
-      const pB = new THREE.Vector3().setFromMatrixPosition(child.matrixWorld).applyMatrix4(pivotWorldInv);
+      const pB = new THREE.Vector3().setFromMatrixPosition(dirEnd.matrixWorld).applyMatrix4(pivotWorldInv);
       const armDir = pB.sub(pA);
       if (armDir.lengthSq() < 1e-8) return;
       armDir.normalize();
       const angleFromDown = Math.acos(THREE.MathUtils.clamp(armDir.dot(down), -1, 1));
-      if (angleFromDown > 0.38) {
+      if (angleFromDown > minFlare + 0.06) {
         const dropAxis = new THREE.Vector3().crossVectors(armDir, down);
         if (dropAxis.lengthSq() > 1e-6) {
           dropAxis.normalize();
-          const dropAngle = Math.max(0, angleFromDown - 0.32);
-          applyBoneRotationInPivotSpace(pivot, armBone, armBone.quaternion.clone(), dropAxis, dropAngle);
-          armBone.updateMatrixWorld(true);
+          const dropAngle = Math.max(0, angleFromDown - minFlare);
+          if (midBone) {
+            applyBoneRotationInPivotSpace(pivot, armBone, armBone.quaternion.clone(), dropAxis, dropAngle * 0.42);
+            armBone.updateMatrixWorld(true);
+            applyBoneRotationInPivotSpace(pivot, midBone, midBone.quaternion.clone(), dropAxis, dropAngle * 0.58);
+            midBone.updateMatrixWorld(true);
+          } else {
+            applyBoneRotationInPivotSpace(pivot, armBone, armBone.quaternion.clone(), dropAxis, dropAngle);
+            armBone.updateMatrixWorld(true);
+          }
         }
       }
     };
@@ -545,12 +567,13 @@
             bones[0].position.y = Math.abs(s) * 0.03 * H;
           } else {
             // Humanoid walk: opposite arm & leg swing around X, with dropped arm angle kept in Z!
+            const legAmp = helper.id === 'princess' ? 0.36 : 0.56;
             bones[1].rotation.z = dropLeft;
             bones[2].rotation.z = dropRight;
-            bones[1].rotation.x = s * 0.56;
-            bones[2].rotation.x = -s * 0.56;
-            bones[3].rotation.x = -s * 0.62;
-            bones[4].rotation.x = s * 0.62;
+            bones[1].rotation.x = s * 0.5;
+            bones[2].rotation.x = -s * 0.5;
+            bones[3].rotation.x = -s * legAmp;
+            bones[4].rotation.x = s * legAmp;
             bones[5].rotation.x = chompPop * 0.22 + Math.sin(phase * 2) * 0.04;
             bones[0].rotation.y = s * 0.08;
           }
@@ -565,7 +588,7 @@
     if (entry && entry.scene) {
       const container = new THREE.Group();
       const { pivot } = createNormalizedGlbPivot(entry, pup.scale, 0);
-      pivot.rotation.y = 0.18;
+      pivot.rotation.y = 0.16;
       container.add(pivot);
 
       return {
@@ -574,12 +597,13 @@
         animate(time, chompAmount, autoEatUnlocked) {
           const bounceSpeed = autoEatUnlocked ? 6 : 3;
           const idleY =
-            Math.abs(Math.sin(time * bounceSpeed + pup.stationPos.col)) * (autoEatUnlocked ? 0.065 : 0.025);
-          pivot.position.y = idleY + chompAmount * 0.18;
-          pivot.rotation.x = chompAmount * 0.36;
-          pivot.rotation.y = 0.18 + Math.sin(time * 3.5 + pup.stationPos.row) * 0.08;
-          const wide = 1 + chompAmount * 0.14;
-          pivot.scale.set(wide, 1 - chompAmount * 0.08, wide);
+            Math.abs(Math.sin(time * bounceSpeed + pup.stationPos.col)) * (autoEatUnlocked ? 0.06 : 0.024);
+          // Lift pivot higher when pitching forward so front toes stay cleanly above the pad!
+          pivot.position.y = idleY + chompAmount * 0.3;
+          pivot.rotation.x = chompAmount * 0.26;
+          pivot.rotation.y = 0.16 + Math.sin(time * 3.5 + pup.stationPos.row) * 0.07;
+          const wide = 1 + chompAmount * 0.12;
+          pivot.scale.set(wide, 1 - chompAmount * 0.07, wide);
         },
       };
     }
