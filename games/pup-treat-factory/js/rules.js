@@ -16,16 +16,16 @@
       muzzleColor: '#efc086',
       hatType: 'police',
       earType: 'pointy',
-      scale: 1.0,
+      scale: 1.32,
       modelUrl: '../paw-patrol-adventure/models/chase.glb',
-      baseIntervalSec: 2.2,
+      baseIntervalSec: 3.6,
       baseBites: 1,
       stationPos: { row: 0, col: 0, beltX: 0.22 },
       upgrades: {
-        autoEat: { name: 'Sirens On! Auto-Eat', icon: '🤖', desc: 'Chase eats treats automatically, even offline!', baseCost: 10, maxLevel: 1 },
-        fasterEat: { name: 'Turbo Paws', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 18, costMult: 4.5, maxLevel: 10 },
-        multiBite: { name: 'Double Crunch', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 35, costMult: 5.5, maxLevel: 20 },
-        treatPower: { name: 'Police Badge Bonus', icon: '⭐', desc: 'Treats worth 1.7x more!', baseCost: 65, costMult: 6.2, maxLevel: 25 },
+        autoEat: { name: 'Sirens On! Auto-Eat', icon: '🤖', desc: 'Chase eats treats automatically, even offline!', baseCost: 24, maxLevel: 1 },
+        fasterEat: { name: 'Turbo Paws', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 42, costMult: 4.8, maxLevel: 15 },
+        multiBite: { name: 'Double Crunch', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 85, costMult: 5.8, maxLevel: 20 },
+        treatPower: { name: 'Police Badge Bonus', icon: '⭐', desc: 'Treats worth 1.1x more!', baseCost: 160, costMult: 6.5, maxLevel: 25 },
       },
     },
     {
@@ -40,16 +40,16 @@
       muzzleColor: '#ffffff',
       hatType: 'fire',
       earType: 'floppy',
-      scale: 1.02,
+      scale: 1.34,
       modelUrl: '../paw-patrol-adventure/models/marshall.glb',
-      baseIntervalSec: 2.5,
+      baseIntervalSec: 4.0,
       baseBites: 1,
       stationPos: { row: 0, col: 1, beltX: 0.5 },
       upgrades: {
-        autoEat: { name: 'Firehouse Auto-Bowl', icon: '🤖', desc: 'Marshall auto-eats day & night!', baseCost: 85, maxLevel: 1 },
-        fasterEat: { name: 'Ladder Dash', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 140, costMult: 4.6, maxLevel: 11 },
-        multiBite: { name: 'Hydrant Gulp', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 260, costMult: 5.6, maxLevel: 20 },
-        treatPower: { name: 'Dalmatian Delight', icon: '⭐', desc: 'Treats worth 1.75x more!', baseCost: 480, costMult: 6.3, maxLevel: 25 },
+        autoEat: { name: 'Firehouse Auto-Bowl', icon: '🤖', desc: 'Marshall auto-eats day & night!', baseCost: 210, maxLevel: 1 },
+        fasterEat: { name: 'Ladder Dash', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 340, costMult: 4.9, maxLevel: 16 },
+        multiBite: { name: 'Hydrant Gulp', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 620, costMult: 5.9, maxLevel: 20 },
+        treatPower: { name: 'Dalmatian Delight', icon: '⭐', desc: 'Treats worth 1.14x more!', baseCost: 1150, costMult: 6.6, maxLevel: 25 },
       },
     },
     {
@@ -64,16 +64,16 @@
       muzzleColor: '#f8dfc2',
       hatType: 'pilot',
       earType: 'curly',
-      scale: 0.84,
+      scale: 1.12,
       modelUrl: '../paw-patrol-adventure/models/skye.glb',
-      baseIntervalSec: 2.4,
+      baseIntervalSec: 3.8,
       baseBites: 1,
       stationPos: { row: 0, col: 2, beltX: 0.78 },
       upgrades: {
-        autoEat: { name: 'Winged Auto-Snack', icon: '🤖', desc: 'Skye swoops treats automatically!', baseCost: 600, maxLevel: 1 },
-        fasterEat: { name: 'Propeller Spin', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 950, costMult: 4.6, maxLevel: 11 },
-        multiBite: { name: 'Airborne Grab', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 1800, costMult: 5.7, maxLevel: 20 },
-        treatPower: { name: 'Cloud Berry Charm', icon: '⭐', desc: 'Treats worth 1.8x more!', baseCost: 3400, costMult: 6.4, maxLevel: 25 },
+        autoEat: { name: 'Winged Auto-Snack', icon: '🤖', desc: 'Skye swoops treats automatically!', baseCost: 1500, maxLevel: 1 },
+        fasterEat: { name: 'Propeller Spin', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 2400, costMult: 4.9, maxLevel: 16 },
+        multiBite: { name: 'Airborne Grab', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 4400, costMult: 6.0, maxLevel: 20 },
+        treatPower: { name: 'Cloud Berry Charm', icon: '⭐', desc: 'Treats worth 1.18x more!', baseCost: 8200, costMult: 6.7, maxLevel: 25 },
       },
     },
     {
@@ -88,16 +88,16 @@
       muzzleColor: '#f5dec0',
       hatType: 'builder',
       earType: 'floppy',
-      scale: 1.12,
+      scale: 1.46,
       modelUrl: '../paw-patrol-adventure/models/rubble.glb',
-      baseIntervalSec: 2.8,
-      baseBites: 2,
+      baseIntervalSec: 4.4,
+      baseBites: 1,
       stationPos: { row: 1, col: 0, beltX: 0.22 },
       upgrades: {
-        autoEat: { name: 'Scooper Auto-Feed', icon: '🤖', desc: 'Rubble scoops treats automatically!', baseCost: 4500, maxLevel: 1 },
-        fasterEat: { name: 'Digger Speed', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 7200, costMult: 4.7, maxLevel: 12 },
-        multiBite: { name: 'Bulldozer Scoop', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 14000, costMult: 5.8, maxLevel: 20 },
-        treatPower: { name: 'Snack Lover Gold', icon: '⭐', desc: 'Treats worth 1.85x more!', baseCost: 26000, costMult: 6.5, maxLevel: 25 },
+        autoEat: { name: 'Scooper Auto-Feed', icon: '🤖', desc: 'Rubble scoops treats automatically!', baseCost: 11000, maxLevel: 1 },
+        fasterEat: { name: 'Digger Speed', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 18000, costMult: 5.0, maxLevel: 17 },
+        multiBite: { name: 'Bulldozer Scoop', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 34000, costMult: 6.1, maxLevel: 20 },
+        treatPower: { name: 'Snack Lover Gold', icon: '⭐', desc: 'Treats worth 1.22x more!', baseCost: 64000, costMult: 6.8, maxLevel: 25 },
       },
     },
     {
@@ -112,16 +112,16 @@
       muzzleColor: '#e2d7d2',
       hatType: 'cap',
       earType: 'mixed',
-      scale: 0.96,
+      scale: 1.28,
       modelUrl: '../paw-patrol-adventure/models/rocky.glb',
-      baseIntervalSec: 2.6,
+      baseIntervalSec: 4.2,
       baseBites: 1,
       stationPos: { row: 1, col: 1, beltX: 0.5 },
       upgrades: {
-        autoEat: { name: 'Robo-Bowl Arm', icon: '🤖', desc: 'Rocky builds an automatic feeder!', baseCost: 35000, maxLevel: 1 },
-        fasterEat: { name: 'Wrench Tune-Up', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 56000, costMult: 4.8, maxLevel: 12 },
-        multiBite: { name: 'Super Grabber', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 110000, costMult: 5.9, maxLevel: 20 },
-        treatPower: { name: 'Eco Mint Glaze', icon: '⭐', desc: 'Treats worth 1.9x more!', baseCost: 220000, costMult: 6.6, maxLevel: 25 },
+        autoEat: { name: 'Robo-Bowl Arm', icon: '🤖', desc: 'Rocky builds an automatic feeder!', baseCost: 85000, maxLevel: 1 },
+        fasterEat: { name: 'Wrench Tune-Up', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 140000, costMult: 5.1, maxLevel: 17 },
+        multiBite: { name: 'Super Grabber', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 270000, costMult: 6.2, maxLevel: 20 },
+        treatPower: { name: 'Eco Mint Glaze', icon: '⭐', desc: 'Treats worth 1.26x more!', baseCost: 520000, costMult: 6.9, maxLevel: 25 },
       },
     },
     {
@@ -136,46 +136,202 @@
       muzzleColor: '#e8b384',
       hatType: 'water',
       earType: 'floppy',
-      scale: 0.98,
+      scale: 1.30,
       modelUrl: '../paw-patrol-adventure/models/zuma.glb',
-      baseIntervalSec: 2.5,
+      baseIntervalSec: 4.0,
       baseBites: 1,
       stationPos: { row: 1, col: 2, beltX: 0.78 },
       upgrades: {
-        autoEat: { name: 'Hovercraft Feeder', icon: '🤖', desc: 'Zuma rides & eats automatically!', baseCost: 300000, maxLevel: 1 },
-        fasterEat: { name: 'Jet Splash Chomp', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 480000, costMult: 4.9, maxLevel: 11 },
-        multiBite: { name: 'Tidal Wave Bite', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 920000, costMult: 6.0, maxLevel: 20 },
-        treatPower: { name: 'Ocean Berry Feast', icon: '⭐', desc: 'Treats worth 2.0x more!', baseCost: 1850000, costMult: 6.7, maxLevel: 25 },
+        autoEat: { name: 'Hovercraft Feeder', icon: '🤖', desc: 'Zuma rides & eats automatically!', baseCost: 750000, maxLevel: 1 },
+        fasterEat: { name: 'Jet Splash Chomp', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 1200000, costMult: 5.2, maxLevel: 16 },
+        multiBite: { name: 'Tidal Wave Bite', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 2300000, costMult: 6.3, maxLevel: 20 },
+        treatPower: { name: 'Ocean Berry Feast', icon: '⭐', desc: 'Treats worth 1.3x more!', baseCost: 4500000, costMult: 7.0, maxLevel: 25 },
       },
     },
   ];
 
   const PUP_MAP = Object.fromEntries(PUPS.map((p) => [p.id, p]));
 
-  // Exactly 16 Factory Upgrades spanning from quick early treats to months-long bakery empires
+  // Exactly 16 Factory Upgrades paced 60% slower so progression stays rewarding over months
   const FACTORY_UPGRADES = [
-    { id: 'warm-ovens', name: 'Warm Ovens', icon: '🔥', desc: 'Belts move 25% faster & treats bake bigger!', cost: 15, effect: { speedMult: 1.25, sizeScale: 1.06 } },
-    { id: 'butter-mixer', name: 'Butter Dough Mixer', icon: '🥣', desc: 'Every baked treat counts as +1 extra treat!', cost: 45, effect: { flatValueAdd: 1, sizeScale: 1.1 } },
-    { id: 'red-treat-hopper', name: 'RedBerry Treat Vat', icon: '🍓', desc: '10% chance for a Red Pup Treat worth 5x!', cost: 150, effect: { redChanceAdd: 0.1, redMult: 5 } },
-    { id: 'double-chute', name: 'Twin Biscuit Chute', icon: '🚂', desc: 'Drops 40% more treats onto the conveyor!', cost: 520, effect: { spawnRateMult: 1.4 } },
-    { id: 'peanut-glaze', name: 'Crunchy Peanut Glaze', icon: '🥜', desc: 'Bigger coated treats worth 2x!', cost: 1850, effect: { valueMult: 2, sizeScale: 1.12 } },
-    { id: 'berry-dipper', name: 'Extra RedBerry Dip', icon: '🍒', desc: '+10% more chance for Red 5x Pup Treats!', cost: 7200, effect: { redChanceAdd: 0.1 } },
-    { id: 'turbo-rollers', name: 'Turbo Belt Rollers', icon: '⚡', desc: 'Belts roll 45% faster past the pups!', cost: 34000, effect: { speedMult: 1.45 } },
-    { id: 'jumbo-cutters', name: 'Jumbo Paw Cutters', icon: '🐾', desc: 'Giant biscuits worth 3x more!', cost: 180000, effect: { valueMult: 3, sizeScale: 1.18 } },
-    { id: 'golden-vault', name: 'Golden Bone Vault', icon: '✨', desc: '8% chance for a Golden Treat worth 20x!', cost: 1100000, effect: { goldChanceAdd: 0.08, goldMult: 20 } },
-    { id: 'twin-ovens', name: 'Twin Baking Ovens', icon: '🏭', desc: '50% faster conveyor & extra treats!', cost: 7500000, effect: { speedMult: 1.5, spawnRateMult: 1.5 } },
-    { id: 'super-red-syrup', name: 'Super Red Syrup', icon: '❤️', desc: '+15% Red Treat chance & Red = 10x!', cost: 55000000, effect: { redChanceAdd: 0.15, redMultSet: 10 } },
-    { id: 'triple-frosting', name: 'Triple-Layer Icing', icon: '🧁', desc: 'Stacked pup treats worth 3x more!', cost: 480000000, effect: { valueMult: 3, sizeScale: 1.16 } },
-    { id: 'royal-gold-press', name: 'Royal Gold Press', icon: '👑', desc: '+10% Gold Treat chance & Gold = 40x!', cost: 6000000000, effect: { goldChanceAdd: 0.1, goldMultSet: 40 } },
-    { id: 'rocket-belts', name: 'Rocket Belt Turbines', icon: '🚀', desc: 'Rocket belts 60% faster & 4x treat size!', cost: 110000000000, effect: { speedMult: 1.6, valueMult: 4 } },
-    { id: 'rainbow-foundry', name: 'Rainbow Bark Foundry', icon: '🌈', desc: '5% chance for Rainbow Treat worth 100x!', cost: 2500000000000, effect: { rainbowChanceAdd: 0.05, rainbowMult: 100 } },
-    { id: 'lookout-bakery', name: 'Lookout Grand Bakery', icon: '🏰', desc: 'Ultimate 10x Cosmic Pup Treat Feast!', cost: 85000000000000, effect: { valueMult: 10, sizeScale: 1.25 } },
+    { id: 'warm-ovens', name: 'Warm Ovens', icon: '🔥', desc: 'Belts move 15% faster & glowing ovens bake bigger!', cost: 35, effect: { speedMult: 1.15, sizeScale: 1.05 } },
+    { id: 'butter-mixer', name: 'Butter Dough Mixer', icon: '🥣', desc: 'Adds a Lookout Dough Mixer! +1 extra treat value!', cost: 110, effect: { flatValueAdd: 1, sizeScale: 1.08 } },
+    { id: 'red-treat-hopper', name: 'RedBerry Treat Vat', icon: '🍓', desc: 'Adds berry vat! 10% chance for Red Treat worth 5x!', cost: 380, effect: { redChanceAdd: 0.1, redMult: 5 } },
+    { id: 'lookout-slide', name: 'Lookout Treat Slide', icon: '🛝', desc: 'Builds the purple Lookout Slide! +25% more treats!', cost: 1300, effect: { spawnRateMult: 1.25 } },
+    { id: 'peanut-glaze', name: 'Crunchy Peanut Glaze', icon: '🥜', desc: 'Adds glaze arches! Coated treats worth 1.5x!', cost: 4600, effect: { valueMult: 1.5, sizeScale: 1.1 } },
+    { id: 'berry-dipper', name: 'Extra RedBerry Dip', icon: '🍒', desc: 'Adds twin berry tanks! +10% Red 5x Treat chance!', cost: 18000, effect: { redChanceAdd: 0.1 } },
+    { id: 'turbo-rollers', name: 'Turbo Belt Rollers', icon: '⚡', desc: 'Adds turbo cyan rollers! Belts roll 25% faster!', cost: 85000, effect: { speedMult: 1.25 } },
+    { id: 'jumbo-cutters', name: 'Jumbo Paw Cutters', icon: '🐾', desc: 'Adds paw stamper arches! Giant biscuits worth 1.8x!', cost: 450000, effect: { valueMult: 1.8, sizeScale: 1.14 } },
+    { id: 'golden-vault', name: 'Golden Bone Vault', icon: '✨', desc: 'Adds golden vault! 6% Golden Treat worth 12x!', cost: 2800000, effect: { goldChanceAdd: 0.06, goldMult: 12 } },
+    { id: 'twin-ovens', name: 'Twin Baking Ovens', icon: '🏭', desc: 'Tall double-decker ovens! +30% speed & treats!', cost: 18500000, effect: { speedMult: 1.3, spawnRateMult: 1.3 } },
+    { id: 'super-red-syrup', name: 'Super Red Syrup', icon: '❤️', desc: 'Adds neon syrup pipes! +12% Red chance & Red = 8x!', cost: 140000000, effect: { redChanceAdd: 0.12, redMultSet: 8 } },
+    { id: 'triple-frosting', name: 'Triple-Layer Icing', icon: '🧁', desc: 'Adds giant cake tower! Stacked treats worth 2x!', cost: 1200000000, effect: { valueMult: 2, sizeScale: 1.14 } },
+    { id: 'royal-gold-press', name: 'Royal Gold Press', icon: '👑', desc: 'Royal crown ovens & gold pillars! Gold = 25x!', cost: 15000000000, effect: { goldChanceAdd: 0.08, goldMultSet: 25 } },
+    { id: 'rocket-belts', name: 'Rocket Belt Turbines', icon: '🚀', desc: 'Adds rocket thrusters! 35% faster & 2.5x treat size!', cost: 280000000000, effect: { speedMult: 1.35, valueMult: 2.5 } },
+    { id: 'rainbow-foundry', name: 'Rainbow Bark Foundry', icon: '🌈', desc: 'Spans a giant Lookout rainbow! 4% Rainbow = 60x!', cost: 6500000000000, effect: { rainbowChanceAdd: 0.04, rainbowMult: 60 } },
+    { id: 'lookout-bakery', name: 'Lookout Grand Bakery', icon: '🏰', desc: 'Golden floor & star crown! 5x Cosmic Treat Feast!', cost: 220000000000000, effect: { valueMult: 5, sizeScale: 1.2 } },
   ];
 
   const FACTORY_MAP = Object.fromEntries(FACTORY_UPGRADES.map((u) => [u.id, u]));
 
+  // 9 Help Wanted Characters (models under ./models/*.glb) that walk/scurry behind the pups
+  const HELPERS = [
+    {
+      id: 'robo_dog',
+      name: 'Robo-Dog',
+      role: 'Turbo Fetcher',
+      icon: '🤖',
+      desc: 'Zooms back & forth gobbling treats!',
+      modelUrl: './models/robo_dog.glb',
+      scale: 1.05,
+      modelFacingYaw: 0,
+      walkKind: 'quadruped',
+      cost: 600,
+      baseTreatsPerSec: 1.8,
+      scurrySpeed: 5.44,
+      eatIntervalSec: 1.6,
+      colorPrimary: '#94a3b8',
+    },
+    {
+      id: 'cali',
+      name: 'Cali',
+      role: 'Sassy Snacker',
+      icon: '🐱',
+      desc: 'Katie’s kitty dashes for treats!',
+      modelUrl: './models/cali_katies_kitty.glb',
+      scale: 0.95,
+      modelFacingYaw: -Math.PI * 0.5,
+      walkKind: 'quadruped',
+      cost: 5400,
+      baseTreatsPerSec: 12,
+      scurrySpeed: 5.92,
+      eatIntervalSec: 1.5,
+      colorPrimary: '#a855f7',
+    },
+    {
+      id: 'monkey',
+      name: 'Mandy',
+      role: 'Monkey Dasher',
+      icon: '🐒',
+      desc: 'Scampers wildly for extra snacks!',
+      modelUrl: './models/monkey.glb',
+      scale: 1.12,
+      modelFacingYaw: -Math.PI * 0.5,
+      walkKind: 'quadruped',
+      cost: 44000,
+      baseTreatsPerSec: 80,
+      scurrySpeed: 6.64,
+      eatIntervalSec: 1.4,
+      colorPrimary: '#b45309',
+    },
+    {
+      id: 'captain_turbot',
+      name: "Cap'n Turbot",
+      role: 'Sea Biscuit Mate',
+      icon: '⚓',
+      desc: 'Walks across deck for treats!',
+      modelUrl: './models/captain_turbot.glb',
+      scale: 1.48,
+      modelFacingYaw: -Math.PI * 0.5,
+      walkKind: 'humanoid',
+      armDropRad: 1.18,
+      cost: 400000,
+      baseTreatsPerSec: 580,
+      scurrySpeed: 5.12,
+      eatIntervalSec: 1.55,
+      colorPrimary: '#0284c7',
+    },
+    {
+      id: 'katie',
+      name: 'Katie',
+      role: 'Pet Parlor Chef',
+      icon: '🎀',
+      desc: 'Speeds treats to every hungry pup!',
+      modelUrl: './models/katie.glb',
+      scale: 1.42,
+      modelFacingYaw: 0,
+      walkKind: 'humanoid',
+      cost: 3800000,
+      baseTreatsPerSec: 4500,
+      scurrySpeed: 5.68,
+      eatIntervalSec: 1.45,
+      colorPrimary: '#ec4899',
+    },
+    {
+      id: 'carlos',
+      name: 'Carlos',
+      role: 'Jungle Sprinter',
+      icon: '🌴',
+      desc: 'Dashes back and forth with snacks!',
+      modelUrl: './models/carlos_paw_patrol.glb',
+      scale: 1.4,
+      modelFacingYaw: 0,
+      walkKind: 'humanoid',
+      cost: 40000000,
+      baseTreatsPerSec: 38000,
+      scurrySpeed: 6.24,
+      eatIntervalSec: 1.35,
+      colorPrimary: '#16a34a',
+    },
+    {
+      id: 'princess',
+      name: 'Princess',
+      role: 'Royal Treat Taster',
+      icon: '👑',
+      desc: 'Royal Barkingburg treat speed-run!',
+      modelUrl: './models/princess_of_barkingburg.glb',
+      scale: 1.42,
+      modelFacingYaw: -Math.PI * 0.5,
+      walkKind: 'humanoid',
+      armDropRad: 0.92,
+      cost: 500000000,
+      baseTreatsPerSec: 340000,
+      scurrySpeed: 5.44,
+      eatIntervalSec: 1.4,
+      colorPrimary: '#db2777',
+    },
+    {
+      id: 'humdinger',
+      name: 'Humdinger',
+      role: 'Sneaky Snatcher',
+      icon: '🎩',
+      desc: 'Frantically swipes huge treat piles!',
+      modelUrl: './models/humdinger_paw_patrol_movie.glb',
+      scale: 1.5,
+      modelFacingYaw: 0,
+      walkKind: 'humanoid',
+      cost: 8500000000,
+      baseTreatsPerSec: 3400000,
+      scurrySpeed: 7.04,
+      eatIntervalSec: 1.25,
+      colorPrimary: '#7e22ce',
+    },
+    {
+      id: 'ryder',
+      name: 'Ryder',
+      role: 'Lookout Leader',
+      icon: '📱',
+      desc: 'Leads an unstoppable treat frenzy!',
+      modelUrl: './models/ryder_from_paw_patrol.glb',
+      scale: 1.46,
+      modelFacingYaw: 0,
+      walkKind: 'humanoid',
+      cost: 185000000000,
+      baseTreatsPerSec: 38000000,
+      scurrySpeed: 6.48,
+      eatIntervalSec: 1.2,
+      colorPrimary: '#ef4444',
+    },
+  ];
+
+  const HELPER_MAP = Object.fromEntries(HELPERS.map((h) => [h.id, h]));
+
   function getPupById(pupId) {
     return PUP_MAP[pupId] || PUPS[0];
+  }
+
+  function getHelperById(helperId) {
+    return HELPER_MAP[helperId] || HELPERS[0];
   }
 
   function createInitialState(nowMs = Date.now()) {
@@ -191,12 +347,23 @@
       pupTimers[p.id] = p.baseIntervalSec * 0.45;
     });
 
+    const helperTimers = {};
+    HELPERS.forEach((h, idx) => {
+      helperTimers[h.id] = {
+        eatTimer: h.eatIntervalSec * 0.5,
+        x: idx % 2 === 0 ? -7.2 : 7.2,
+        dir: idx % 2 === 0 ? 1 : -1,
+      };
+    });
+
     return {
       treats: 0,
       lifetimeTreats: 0,
       totalEatenCount: 0,
       selectedPupId: PUPS[0].id,
       factoryUnlocked: {},
+      helpersUnlocked: {},
+      helperTimers,
       pupUpgrades,
       pupTimers,
       lastSavedAt: nowMs,
@@ -287,10 +454,10 @@
     const multiLv = levels.multiBite || 0;
     const powerLv = levels.treatPower || 0;
 
-    const eatIntervalSec = Math.max(0.2, Math.round((pup.baseIntervalSec - fasterLv * 0.2) * 100) / 100);
+    const eatIntervalSec = Math.max(0.4, Math.round((pup.baseIntervalSec - fasterLv * 0.2) * 100) / 100);
     const bitesPerEat = pup.baseBites + multiLv;
     const powerSpec = pup.upgrades.treatPower;
-    const perLvFactor = Number(powerSpec.desc.match(/([\d.]+)x/)?.[1]) || 1.7;
+    const perLvFactor = Number(powerSpec.desc.match(/([\d.]+)x/)?.[1]) || 1.1;
     const pupValueMult = Math.pow(perLvFactor, powerLv);
 
     return {
@@ -319,7 +486,17 @@
       const perBite = stats.bitesPerEat * factory.expectedValuePerTreat * stats.pupValueMult;
       tps += perBite / stats.eatIntervalSec;
     }
-    return { tps, activeAutoPups };
+
+    const helpersMap = (state && state.helpersUnlocked) || {};
+    let hiredHelpersCount = 0;
+    for (let i = 0; i < HELPERS.length; i += 1) {
+      const h = HELPERS[i];
+      if (!helpersMap[h.id]) continue;
+      hiredHelpersCount += 1;
+      tps += h.baseTreatsPerSec * factory.expectedValuePerTreat;
+    }
+
+    return { tps, activeAutoPups, hiredHelpersCount };
   }
 
   function rollTreatTypePure(factoryMods, rng = Math.random) {
@@ -432,6 +609,18 @@
     return { ok: true, upgradeId: up.id, cost: up.cost };
   }
 
+  function buyHelperPure(state, helperId) {
+    const helper = HELPER_MAP[helperId];
+    if (!helper) return { ok: false, reason: 'invalid' };
+    if (state.helpersUnlocked && state.helpersUnlocked[helper.id]) return { ok: false, reason: 'owned' };
+    if (state.treats < helper.cost) return { ok: false, reason: 'funds', cost: helper.cost };
+
+    if (!state.helpersUnlocked) state.helpersUnlocked = {};
+    state.treats -= helper.cost;
+    state.helpersUnlocked[helper.id] = true;
+    return { ok: true, helperId: helper.id, cost: helper.cost };
+  }
+
   function stepFactorySimulationPure(state, dtRaw, rng = Math.random) {
     const dt = Math.min(0.1, Math.max(0, Number(dtRaw) || 0));
     const events = [];
@@ -496,17 +685,59 @@
       }
     }
 
+    // Hired Help characters scurry off-screen left <-> right frantically & generate treat consumptions
+    const helpersUnlocked = state.helpersUnlocked || {};
+    if (!state.helperTimers) state.helperTimers = {};
+    const SCURRY_BOUND = 9.2;
+    for (let i = 0; i < HELPERS.length; i += 1) {
+      const h = HELPERS[i];
+      if (!helpersUnlocked[h.id]) continue;
+      if (!state.helperTimers[h.id]) {
+        state.helperTimers[h.id] = { eatTimer: h.eatIntervalSec * 0.5, x: -SCURRY_BOUND, dir: 1 };
+      }
+      const ht = state.helperTimers[h.id];
+      ht.x += ht.dir * h.scurrySpeed * dt;
+      if (ht.x >= SCURRY_BOUND) {
+        ht.x = SCURRY_BOUND;
+        ht.dir = -1;
+      } else if (ht.x <= -SCURRY_BOUND) {
+        ht.x = -SCURRY_BOUND;
+        ht.dir = 1;
+      }
+
+      ht.eatTimer -= dt;
+      if (ht.eatTimer <= 0) {
+        ht.eatTimer += h.eatIntervalSec;
+        if (ht.eatTimer < 0) ht.eatTimer = h.eatIntervalSec;
+        const rolled = rollTreatTypePure(factory, rng);
+        const gained = Math.max(
+          1,
+          Math.round(h.baseTreatsPerSec * h.eatIntervalSec * factory.baseValue * rolled.mult)
+        );
+        state.treats += gained;
+        state.lifetimeTreats += gained;
+        state.totalEatenCount += 1;
+        events.push({
+          type: 'helper-chomp',
+          helperId: h.id,
+          gained,
+          specialKind: rolled.kind,
+          x: ht.x,
+        });
+      }
+    }
+
     return { state, events };
   }
 
   function computeOfflineEarningsPure(state, elapsedSecRaw) {
     const elapsedSec = Math.max(0, Number(elapsedSecRaw) || 0);
-    const { tps, activeAutoPups } = computeTotalAutoTreatsPerSecPure(state);
-    if (activeAutoPups <= 0 || tps <= 0 || elapsedSec < 2) {
-      return { earned: 0, elapsedSec, tps: 0, activeAutoPups: 0 };
+    const { tps, activeAutoPups, hiredHelpersCount } = computeTotalAutoTreatsPerSecPure(state);
+    if ((activeAutoPups <= 0 && hiredHelpersCount <= 0) || tps <= 0 || elapsedSec < 2) {
+      return { earned: 0, elapsedSec, tps: 0, activeAutoPups: 0, hiredHelpersCount: 0 };
     }
     const earned = Math.floor(tps * elapsedSec);
-    return { earned, elapsedSec, tps, activeAutoPups };
+    return { earned, elapsedSec, tps, activeAutoPups, hiredHelpersCount };
   }
 
   function applyOfflineEarningsPure(state, nowMs = Date.now()) {
@@ -528,6 +759,7 @@
       totalEatenCount: state.totalEatenCount,
       selectedPupId: state.selectedPupId,
       factoryUnlocked: state.factoryUnlocked,
+      helpersUnlocked: state.helpersUnlocked,
       pupUpgrades: state.pupUpgrades,
       lastSavedAt: nowMs,
     });
@@ -552,6 +784,13 @@
         for (const id of Object.keys(parsed.factoryUnlocked)) {
           if (FACTORY_MAP[id] && parsed.factoryUnlocked[id]) {
             fresh.factoryUnlocked[id] = true;
+          }
+        }
+      }
+      if (parsed.helpersUnlocked && typeof parsed.helpersUnlocked === 'object') {
+        for (const id of Object.keys(parsed.helpersUnlocked)) {
+          if (HELPER_MAP[id] && parsed.helpersUnlocked[id]) {
+            fresh.helpersUnlocked[id] = true;
           }
         }
       }
@@ -617,7 +856,9 @@
     MODEL_CACHE_NAME,
     PUPS,
     FACTORY_UPGRADES,
+    HELPERS,
     getPupById,
+    getHelperById,
     createInitialState,
     getFactoryModifiersPure,
     getPupUpgradeCostPure,
@@ -627,6 +868,7 @@
     tapPupPure,
     buyPupUpgradePure,
     buyFactoryUpgradePure,
+    buyHelperPure,
     stepFactorySimulationPure,
     computeOfflineEarningsPure,
     applyOfflineEarningsPure,

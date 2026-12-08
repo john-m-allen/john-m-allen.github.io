@@ -1,4 +1,4 @@
-// Interactive 3D Lookout Treat Factory Stage (Three.js + Tap-Pup / Tap-Factory Raycasting + Lookout Backdrop)
+// Interactive 3D Lookout Treat Factory Stage (16 Visual Upgrades + Help Wanted Sign + 9 Scurrying Helpers)
 (function (root) {
   const THREE = root.THREE;
   const Rules = root.PupFactoryRules;
@@ -27,7 +27,6 @@
     const ctx = c.getContext('2d');
     if (!ctx) return null;
 
-    // Bright Adventure Bay sky gradient
     const sky = ctx.createLinearGradient(0, 0, 0, 210);
     sky.addColorStop(0, '#0284c7');
     sky.addColorStop(0.55, '#38bdf8');
@@ -35,13 +34,11 @@
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, 512, 210);
 
-    // Distant ocean horizon band
     ctx.fillStyle = '#0369a1';
     ctx.fillRect(0, 200, 512, 56);
     ctx.fillStyle = '#7dd3fc';
     ctx.fillRect(0, 198, 512, 5);
 
-    // Fluffy PAW Patrol stylized clouds
     function drawCloud(cx, cy, s) {
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.beginPath();
@@ -54,6 +51,69 @@
     drawCloud(190, 52, 1.05);
     drawCloud(338, 82, 0.85);
     drawCloud(430, 54, 0.95);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function createHelpWantedSignTexture() {
+    if (typeof document === 'undefined') return null;
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 320;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+
+    // Bright cream signboard with red PAW frame
+    ctx.fillStyle = '#fef9c3';
+    ctx.fillRect(0, 0, 512, 320);
+
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 22;
+    ctx.strokeRect(11, 11, 490, 298);
+
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(22, 22, 468, 276);
+
+    // Top Red Header Ribbon
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(36, 36, 440, 82);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 50px "Trebuchet MS", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('HELP WANTED!', 256, 79);
+
+    // Cute Paw Emblem in center + CTA bottom pill
+    ctx.fillStyle = '#0284c7';
+    ctx.beginPath();
+    ctx.ellipse(256, 178, 30, 24, 0, 0, Math.PI * 2);
+    ctx.fill();
+    [
+      [216, 146],
+      [242, 134],
+      [270, 134],
+      [296, 146],
+    ].forEach(([tx, ty]) => {
+      ctx.beginPath();
+      ctx.arc(tx, ty, 11, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.roundRect(76, 222, 360, 58, 16);
+    ctx.fill();
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 34px "Trebuchet MS", sans-serif';
+    ctx.fillText('TAP TO HIRE HELP!', 256, 252);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -104,15 +164,25 @@
     return g;
   }
 
-  function createFactoryScene({ canvas, getState, getActiveMenu, onTapPup, onSelectFactory, onFloatingPopup }) {
+  function createFactoryScene({
+    canvas,
+    getState,
+    getActiveMenu,
+    onTapPup,
+    onSelectFactory,
+    onSelectHelp,
+    onFloatingPopup,
+  }) {
     if (!THREE || !Rules || !PupModels || !canvas) {
       return {
         resize() {},
         refreshPupModel() {},
+        refreshHelperModel() {},
         triggerPupChompEffect() {},
+        triggerHelperChompEffect() {},
         triggerFactoryPulse() {},
         getScreenPoints() {
-          return { pups: {}, factory: { x: 0, y: 0 } };
+          return { pups: {}, factory: { x: 0, y: 0 }, helpSign: { x: 0, y: 0 } };
         },
         dispose() {},
       };
@@ -129,10 +199,12 @@
       return {
         resize() {},
         refreshPupModel() {},
+        refreshHelperModel() {},
         triggerPupChompEffect() {},
+        triggerHelperChompEffect() {},
         triggerFactoryPulse() {},
         getScreenPoints() {
-          return { pups: {}, factory: { x: 0, y: 0 } };
+          return { pups: {}, factory: { x: 0, y: 0 }, helpSign: { x: 0, y: 0 } };
         },
         dispose() {},
       };
@@ -150,7 +222,6 @@
 
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 90);
 
-    // Bright daytime Lookout lighting
     const hemi = new THREE.HemisphereLight('#ffffff', '#fde047', 1.25);
     const dir = new THREE.DirectionalLight('#fffbeb', 1.32);
     dir.position.set(5, 13, 9);
@@ -159,30 +230,26 @@
     scene.add(hemi, dir, rim);
 
     const pupClickTargets = [];
+    const helpSignClickTargets = [];
     const factoryClickTargets = [];
 
     // =========================================================================
-    // PAW PATROL LOOKOUT OBSERVATION DECK ENVIRONMENT (Reference: image_329cc117)
+    // PAW PATROL LOOKOUT OBSERVATION DECK ENVIRONMENT
     // =========================================================================
     const lookoutGroup = new THREE.Group();
 
-    // Sunny Lookout Yellow Floor + Radial Seams + Central Teal/White/Red Rings
-    const floorBase = new THREE.Mesh(
-      new THREE.PlaneGeometry(54, 42),
-      new THREE.MeshStandardMaterial({ color: '#fde047', roughness: 0.65, metalness: 0.03 })
-    );
+    const floorMat = new THREE.MeshStandardMaterial({ color: '#fde047', roughness: 0.65, metalness: 0.03 });
+    const floorBase = new THREE.Mesh(new THREE.PlaneGeometry(54, 42), floorMat);
     floorBase.rotation.x = -Math.PI * 0.5;
     floorBase.position.y = -0.02;
     lookoutGroup.add(floorBase);
     factoryClickTargets.push(floorBase);
 
-    // Central Observation Ring Platform (teal outer -> white ring -> red center ring)
+    // Central Observation Ring Platform
     const centerRingGroup = new THREE.Group();
     centerRingGroup.position.set(0, -0.005, -0.4);
-    const ringTeal = new THREE.Mesh(
-      new THREE.RingGeometry(2.65, 3.35, 48),
-      new THREE.MeshStandardMaterial({ color: '#0d9488', roughness: 0.5, side: THREE.DoubleSide })
-    );
+    const ringTealMat = new THREE.MeshStandardMaterial({ color: '#0d9488', roughness: 0.5, side: THREE.DoubleSide });
+    const ringTeal = new THREE.Mesh(new THREE.RingGeometry(2.65, 3.35, 48), ringTealMat);
     ringTeal.rotation.x = -Math.PI * 0.5;
     const ringWhite = new THREE.Mesh(
       new THREE.RingGeometry(2.1, 2.65, 48),
@@ -201,7 +268,6 @@
     ringCore.rotation.x = -Math.PI * 0.5;
     centerRingGroup.add(ringTeal, ringWhite, ringRed, ringCore);
 
-    // Subtle crisp white floor seam spokes radiating out from the center deck
     for (let a = 0; a < 6; a += 1) {
       const ang = (a / 6) * Math.PI * 2 + 0.35;
       const spoke = new THREE.Mesh(
@@ -215,7 +281,7 @@
     }
     lookoutGroup.add(centerRingGroup);
 
-    // Panoramic Sky & Ocean Window Backdrop (Curved-style multi-bay windows)
+    // Panoramic Sky & Ocean Window Backdrop
     const skyTex = createLookoutSkyTexture();
     const skyWindowMat = new THREE.MeshBasicMaterial({
       map: skyTex || null,
@@ -226,7 +292,6 @@
     lookoutGroup.add(backPanorama);
     factoryClickTargets.push(backPanorama);
 
-    // White Lookout Ceiling Header Ring/Beam above the panoramic windows
     const ceilingRim = new THREE.Mesh(
       new THREE.BoxGeometry(34, 1.1, 1.2),
       new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.45 })
@@ -239,12 +304,10 @@
     tealCeilingTrim.position.set(0, 8.18, -7.95);
     lookoutGroup.add(ceilingRim, tealCeilingTrim);
 
-    // Tall Teal Cylindrical Lookout Pillars dividing the panoramic windows
+    // Tall Teal Cylindrical Lookout Pillars (change color on Royal Gold Press!)
+    const pillarMat = new THREE.MeshStandardMaterial({ color: '#0d9488', roughness: 0.38, metalness: 0.12 });
     [-11.2, -5.8, 0.2, 5.8, 11.2].forEach((px) => {
-      const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.46, 0.52, 9.2, 16),
-        new THREE.MeshStandardMaterial({ color: '#0d9488', roughness: 0.38, metalness: 0.12 })
-      );
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 9.2, 16), pillarMat);
       pillar.position.set(px, 4.5, -7.85);
       lookoutGroup.add(pillar);
       factoryClickTargets.push(pillar);
@@ -285,126 +348,169 @@
       lookoutGroup.add(btn);
     }
 
-    // Left-Side Iconic Curved Purple Arch + Gray Slide Tube + Yellow Swoosh Rail (from image_329cc117)
-    const slideGroup = new THREE.Group();
-    slideGroup.position.set(-7.6, 0, -5.8);
-    const purpleArch = new THREE.Mesh(
-      new THREE.TorusGeometry(2.15, 0.28, 12, 24, Math.PI),
-      new THREE.MeshStandardMaterial({
-        color: '#9333ea',
-        roughness: 0.28,
-        transparent: true,
-        opacity: 0.88,
-      })
-    );
-    purpleArch.position.set(0, 0.2, 0.9);
-    purpleArch.rotation.y = 0.28;
-    const tubeBody = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.68, 0.78, 3.8, 16),
-      new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.45, metalness: 0.18 })
-    );
-    tubeBody.rotation.z = 1.05;
-    tubeBody.rotation.y = -0.35;
-    tubeBody.position.set(1.4, 0.85, -0.1);
-    const yellowRail = new THREE.Mesh(
-      new THREE.TorusGeometry(2.35, 0.13, 8, 20, Math.PI * 0.75),
-      new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.35 })
-    );
-    yellowRail.position.set(0.3, 0.4, 1.25);
-    yellowRail.rotation.y = 0.35;
-    slideGroup.add(purpleArch, tubeBody, yellowRail);
-    lookoutGroup.add(slideGroup);
-    factoryClickTargets.push(purpleArch, tubeBody);
+    // =========================================================================
+    // TOP-RIGHT "HELP WANTED!" SIGN BEHIND THE PUPS (Mounted cleanly atop console sill)
+    // =========================================================================
+    const helpSignGroup = new THREE.Group();
+    helpSignGroup.position.set(3.3, 3.04, -7.52);
+    helpSignGroup.rotation.y = -0.12;
 
-    // Right-Side Lookout Mission Screen + Red/White Shield Emblem (from image_329cc117)
-    const monitorGroup = new THREE.Group();
-    monitorGroup.position.set(7.4, 3.35, -7.25);
-    monitorGroup.rotation.y = -0.22;
-    const monFrame = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 2.35, 0.28),
-      new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.25 })
+    const signPost = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.16, 0.65, 10),
+      new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.6 })
     );
-    const monScreen = new THREE.Mesh(
-      new THREE.BoxGeometry(2.75, 1.9, 0.3),
-      new THREE.MeshStandardMaterial({
-        color: '#0ea5e9',
-        emissive: '#38bdf8',
-        emissiveIntensity: 0.38,
-        roughness: 0.2,
-      })
+    signPost.position.set(0, -0.98, -0.04);
+
+    const signBackingMat = new THREE.MeshStandardMaterial({
+      color: '#dc2626',
+      roughness: 0.38,
+      emissive: '#f59e0b',
+      emissiveIntensity: 0,
+    });
+    const signBacking = new THREE.Mesh(new THREE.BoxGeometry(3.15, 1.94, 0.2), signBackingMat);
+
+    const helpTex = createHelpWantedSignTexture();
+    const signFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.95, 1.76),
+      new THREE.MeshBasicMaterial({ map: helpTex || null, color: '#ffffff' })
     );
-    const shieldRed = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 0.42, 0.14, 6),
-      new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.35 })
+    signFace.position.z = 0.11;
+
+    // Generous invisible hitbox over Help Wanted sign so toddlers & mobile taps hit cleanly
+    const helpHitBox = new THREE.Mesh(
+      new THREE.BoxGeometry(3.7, 2.5, 1.2),
+      new THREE.MeshBasicMaterial({ visible: false })
     );
-    shieldRed.rotation.x = Math.PI * 0.5;
-    shieldRed.position.set(0, 0, 0.14);
-    const shieldRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.45, 0.08, 8, 16),
-      new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3 })
-    );
-    shieldRing.position.set(0, 0, 0.21);
-    monitorGroup.add(monFrame, monScreen, shieldRed, shieldRing);
-    lookoutGroup.add(monitorGroup);
-    factoryClickTargets.push(monFrame, monScreen);
+    helpSignGroup.add(signPost, signBacking, signFace, helpHitBox);
+    lookoutGroup.add(helpSignGroup);
+    helpSignClickTargets.push(signBacking, signFace, helpHitBox);
 
     scene.add(lookoutGroup);
 
     // =========================================================================
-    // 2 SPACED CONVEYOR LANES & TREAT DISPENSERS (5.9 units apart!)
-    // Back lane: z = -3.35 (pups stand behind at z = -4.60)
-    // Front lane: z = 2.55 (pups stand behind at z = 1.30)
+    // 2 FOREGROUND CONVEYOR LANES & TREAT DISPENSERS (Pups closer & larger!)
     // =========================================================================
-    const LANE_Z = [-3.35, 2.55];
-    const BELT_LEN = 9.6;
+    const LANE_Z = [-1.45, 2.25];
+    const BELT_LEN = 7.4;
+    const BELT_CENTER_X = 0.3;
     const beltSlatMeshes = [];
+    const beltSlatMats = [];
+    const beltBandMats = [];
+    const beltFrameMats = [];
     const ovenGroups = [];
+    const ovenBodyMats = [];
     const ovenRimMats = [];
 
     function beltFracToWorldX(frac) {
       return -BELT_LEN * 0.5 + frac * BELT_LEN;
     }
 
+    const railTrimGroup = new THREE.Group();
+    const rocketClusterGroup = new THREE.Group();
+    const turboRollerMeshes = [];
+    const turboRollerGroup = new THREE.Group();
+    const cutterStampers = [];
+    const cutterGroup = new THREE.Group();
+    const twinOvenGroup = new THREE.Group();
+    const royalCrownGroup = new THREE.Group();
+    const warmOvenExtrasGroup = new THREE.Group();
+    const glazeArchGroup = new THREE.Group();
+
     LANE_Z.forEach((lz, rowIdx) => {
       const beltGroup = new THREE.Group();
-      beltGroup.position.set(0.35, 0, lz);
+      beltGroup.position.set(BELT_CENTER_X, 0, lz);
 
-      // Conveyor frame bed
-      const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(BELT_LEN + 0.5, 0.38, 1.12),
-        new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.25 })
-      );
+      const frameMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.25 });
+      beltFrameMats.push(frameMat);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(BELT_LEN + 0.5, 0.38, 1.12), frameMat);
       frame.position.y = 0.19;
       beltGroup.add(frame);
       factoryClickTargets.push(frame);
 
-      const band = new THREE.Mesh(
-        new THREE.BoxGeometry(BELT_LEN, 0.09, 0.88),
-        new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.5 })
-      );
+      const bandMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.5 });
+      beltBandMats.push(bandMat);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(BELT_LEN, 0.09, 0.88), bandMat);
       band.position.y = 0.41;
       beltGroup.add(band);
       factoryClickTargets.push(band);
 
-      // Moving yellow stripes along belt
+      const slatMat = new THREE.MeshStandardMaterial({ color: '#fde047', roughness: 0.38 });
+      beltSlatMats.push(slatMat);
       for (let s = 0; s < 14; s += 1) {
-        const slat = new THREE.Mesh(
-          new THREE.BoxGeometry(0.15, 0.035, 0.8),
-          new THREE.MeshStandardMaterial({ color: '#fde047', roughness: 0.38 })
-        );
+        const slat = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.035, 0.8), slatMat);
         slat.position.set(-BELT_LEN * 0.5 + (s / 14) * BELT_LEN, 0.455, 0);
         beltGroup.add(slat);
         beltSlatMeshes.push({ mesh: slat, rowIdx, phase: s / 14 });
       }
 
-      // Cute Treat Oven Dispenser at left end of each conveyor
+      // RedBerry side trim rails (#3 red-treat-hopper visual)
+      [-0.58, 0.58].forEach((rz) => {
+        const rail = new THREE.Mesh(
+          new THREE.BoxGeometry(BELT_LEN + 0.4, 0.12, 0.08),
+          new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.35 })
+        );
+        rail.position.set(BELT_CENTER_X, 0.42, lz + rz);
+        railTrimGroup.add(rail);
+      });
+
+      // Peanut Glaze Arch (#5 peanut-glaze visual)
+      const gArch = new THREE.Mesh(
+        new THREE.TorusGeometry(0.68, 0.1, 8, 18, Math.PI),
+        new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.38 })
+      );
+      gArch.rotation.y = Math.PI * 0.5;
+      gArch.position.set(BELT_CENTER_X - BELT_LEN * 0.3, 0.4, lz);
+      glazeArchGroup.add(gArch);
+
+      // Turbo Side Roller Wheels (#7 turbo-rollers visual)
+      for (let w = 0; w < 5; w += 1) {
+        const wheel = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.18, 0.1, 10),
+          new THREE.MeshStandardMaterial({ color: '#fde047', roughness: 0.3, emissive: '#facc15', emissiveIntensity: 0.25 })
+        );
+        wheel.rotation.x = Math.PI * 0.5;
+        wheel.position.set(BELT_CENTER_X - BELT_LEN * 0.4 + w * (BELT_LEN * 0.2), 0.24, lz + 0.62);
+        turboRollerGroup.add(wheel);
+        turboRollerMeshes.push(wheel);
+      }
+
+      // Giant Paw Cookie Stamper Arch (#8 jumbo-cutters visual)
+      const stamperArch = new THREE.Mesh(
+        new THREE.TorusGeometry(0.75, 0.12, 8, 18, Math.PI),
+        new THREE.MeshStandardMaterial({ color: '#9333ea', roughness: 0.35 })
+      );
+      stamperArch.rotation.y = Math.PI * 0.5;
+      stamperArch.position.set(BELT_CENTER_X + BELT_LEN * 0.16, 0.4, lz);
+      const stamperHead = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.36, 0.2, 12),
+        new THREE.MeshStandardMaterial({ color: '#c084fc', roughness: 0.3 })
+      );
+      stamperHead.position.set(BELT_CENTER_X + BELT_LEN * 0.16, 0.95, lz);
+      cutterGroup.add(stamperArch, stamperHead);
+      cutterStampers.push(stamperHead);
+
+      // Rocket Thruster Booster at right belt end (#14 rocket-belts visual)
+      const rocketBody = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.32, 1.05, 12),
+        new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.32, metalness: 0.3 })
+      );
+      rocketBody.rotation.z = Math.PI * 0.5;
+      rocketBody.position.set(BELT_CENTER_X + BELT_LEN * 0.5 + 0.45, 0.36, lz);
+      const rocketFlame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.26, 0.72, 10),
+        new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#f97316', emissiveIntensity: 0.95 })
+      );
+      rocketFlame.rotation.z = -Math.PI * 0.5;
+      rocketFlame.position.set(BELT_CENTER_X + BELT_LEN * 0.5 + 1.2, 0.36, lz);
+      rocketClusterGroup.add(rocketBody, rocketFlame);
+
+      // Treat Oven Dispenser at left end
       const oven = new THREE.Group();
       oven.position.set(-BELT_LEN * 0.5 - 0.38, 0, 0);
 
-      const ovenBody = new THREE.Mesh(
-        new THREE.BoxGeometry(1.22, 1.62, 1.38),
-        new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.4, metalness: 0.12 })
-      );
+      const ovenBodyMat = new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.4, metalness: 0.12 });
+      ovenBodyMats.push(ovenBodyMat);
+      const ovenBody = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.62, 1.38), ovenBodyMat);
       ovenBody.position.y = 0.81;
 
       const ovenRoofMat = new THREE.MeshStandardMaterial({
@@ -427,11 +533,7 @@
 
       const ovenGlow = new THREE.Mesh(
         new THREE.BoxGeometry(0.22, 0.52, 0.76),
-        new THREE.MeshStandardMaterial({
-          color: '#fb923c',
-          emissive: '#f97316',
-          emissiveIntensity: 0.9,
-        })
+        new THREE.MeshStandardMaterial({ color: '#fb923c', emissive: '#f97316', emissiveIntensity: 0.9 })
       );
       ovenGlow.position.set(0.55, 0.62, 0);
 
@@ -440,8 +542,263 @@
       ovenGroups.push(oven);
       factoryClickTargets.push(ovenBody, ovenRoof, ovenChimney, ovenGlow);
 
+      // Warm Oven Brass Trim & Amber Lamp (#1 warm-ovens visual)
+      const warmLamp = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 10, 8),
+        new THREE.MeshStandardMaterial({ color: '#fbbf24', emissive: '#f97316', emissiveIntensity: 0.9 })
+      );
+      warmLamp.position.set(BELT_CENTER_X - BELT_LEN * 0.5 + 0.18, 1.45, lz);
+      const brassPlate = new THREE.Mesh(
+        new THREE.BoxGeometry(1.3, 0.18, 1.44),
+        new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.45, roughness: 0.3 })
+      );
+      brassPlate.position.set(BELT_CENTER_X - BELT_LEN * 0.5 - 0.38, 1.56, lz);
+      warmOvenExtrasGroup.add(warmLamp, brassPlate);
+
+      // Twin Oven Second Story (#10 twin-ovens visual)
+      const upperOven = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.9, 1.05),
+        new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.38 })
+      );
+      upperOven.position.set(BELT_CENTER_X - BELT_LEN * 0.5 - 0.38, 2.35, lz);
+      const upperRoof = new THREE.Mesh(
+        new THREE.ConeGeometry(0.75, 0.55, 4),
+        new THREE.MeshStandardMaterial({ color: '#fde047', roughness: 0.3 })
+      );
+      upperRoof.rotation.y = Math.PI * 0.25;
+      upperRoof.position.set(BELT_CENTER_X - BELT_LEN * 0.5 - 0.38, 3.05, lz);
+      twinOvenGroup.add(upperOven, upperRoof);
+
+      // Royal Crown Finial atop Oven (#13 royal-gold-press visual)
+      const crownRing = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.26, 0.32, 8),
+        new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.55, roughness: 0.22, emissive: '#eab308', emissiveIntensity: 0.3 })
+      );
+      crownRing.position.set(BELT_CENTER_X - BELT_LEN * 0.5 - 0.38, 2.55, lz);
+      royalCrownGroup.add(crownRing);
+
       scene.add(beltGroup);
     });
+
+    // =========================================================================
+    // 16 FACTORY UPGRADE VISUAL PROPS (Flush against console wall/window so Help has the full foreground!)
+    // =========================================================================
+    // #2 Butter Dough Mixer (flush against back console wall)
+    const mixerGroup = new THREE.Group();
+    mixerGroup.position.set(-4.0, 0, -7.24);
+    mixerGroup.scale.setScalar(0.54);
+    const mixerBowl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.72, 0.52, 1.15, 16),
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.35 })
+    );
+    mixerBowl.position.y = 0.58;
+    const mixerDough = new THREE.Mesh(
+      new THREE.SphereGeometry(0.56, 12, 10),
+      new THREE.MeshStandardMaterial({ color: '#fef08a', roughness: 0.6 })
+    );
+    mixerDough.position.y = 1.05;
+    const mixerPaddle = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.75, 0.85),
+      new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.3 })
+    );
+    mixerPaddle.position.y = 1.45;
+    mixerGroup.add(mixerBowl, mixerDough, mixerPaddle);
+
+    // #3 RedBerry Treat Vat (flush against back console wall)
+    const berryVatGroup = new THREE.Group();
+    berryVatGroup.position.set(-2.2, 0, -7.24);
+    berryVatGroup.scale.setScalar(0.52);
+    const vatBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.68, 1.55, 16),
+      new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.35 })
+    );
+    vatBody.position.y = 0.78;
+    const vatCap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.68, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.4 })
+    );
+    vatCap.position.y = 1.52;
+    berryVatGroup.add(vatBody, vatCap);
+
+    // #4 Lookout Treat Slide (REMOVED from default! Flush in far-left back corner against wall when unlocked)
+    const slideUpgradeGroup = new THREE.Group();
+    slideUpgradeGroup.position.set(-6.75, 0, -7.42);
+    slideUpgradeGroup.scale.setScalar(0.48);
+    const purpleArch = new THREE.Mesh(
+      new THREE.TorusGeometry(2.15, 0.28, 12, 24, Math.PI),
+      new THREE.MeshStandardMaterial({ color: '#9333ea', roughness: 0.28, transparent: true, opacity: 0.88 })
+    );
+    purpleArch.position.set(0, 0.2, 0.9);
+    purpleArch.rotation.y = 0.28;
+    const tubeBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.78, 3.8, 16),
+      new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.45, metalness: 0.18 })
+    );
+    tubeBody.rotation.z = 1.05;
+    tubeBody.rotation.y = -0.35;
+    tubeBody.position.set(1.4, 0.85, -0.1);
+    const yellowRail = new THREE.Mesh(
+      new THREE.TorusGeometry(2.35, 0.13, 8, 20, Math.PI * 0.75),
+      new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.35 })
+    );
+    yellowRail.position.set(0.3, 0.4, 1.25);
+    yellowRail.rotation.y = 0.35;
+    slideUpgradeGroup.add(purpleArch, tubeBody, yellowRail);
+
+    // #6 Twin Cherry Berry Dipper Tanks (flush against back console wall)
+    const berryDipperGroup = new THREE.Group();
+    berryDipperGroup.position.set(1.95, 0, -7.24);
+    berryDipperGroup.scale.setScalar(0.52);
+    [-0.55, 0.55].forEach((dx) => {
+      const tank = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.42, 1.45, 14),
+        new THREE.MeshStandardMaterial({ color: '#e11d48', roughness: 0.32 })
+      );
+      tank.position.set(dx, 0.72, 0);
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 0.45, 8),
+        new THREE.MeshStandardMaterial({ color: '#22c55e' })
+      );
+      stem.position.set(dx, 1.6, 0);
+      berryDipperGroup.add(tank, stem);
+    });
+
+    // #9 Golden Bone Treasure Vault (flush against back console wall)
+    const goldVaultGroup = new THREE.Group();
+    goldVaultGroup.position.set(-5.65, 0, -7.24);
+    goldVaultGroup.scale.setScalar(0.52);
+    const vaultBox = new THREE.Mesh(
+      new THREE.BoxGeometry(1.45, 1.5, 1.05),
+      new THREE.MeshStandardMaterial({ color: '#facc15', metalness: 0.55, roughness: 0.25 })
+    );
+    vaultBox.position.y = 0.75;
+    const vaultWheel = new THREE.Mesh(
+      new THREE.TorusGeometry(0.36, 0.08, 8, 16),
+      new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.4, roughness: 0.3 })
+    );
+    vaultWheel.position.set(0, 0.78, 0.56);
+    goldVaultGroup.add(vaultBox, vaultWheel);
+
+    // #11 Super Red Neon Syrup Pipes flush against back window sill
+    const syrupPipesGroup = new THREE.Group();
+    const pipe1 = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.11, 20, 12),
+      new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 0.6 })
+    );
+    pipe1.rotation.z = Math.PI * 0.5;
+    pipe1.position.set(0, 2.15, -7.75);
+    syrupPipesGroup.add(pipe1);
+
+    // #12 Triple-Layer Frosting Tower Cake (flush against back console wall center)
+    const cakeTowerGroup = new THREE.Group();
+    cakeTowerGroup.position.set(0.0, 0, -7.24);
+    cakeTowerGroup.scale.setScalar(0.52);
+    const tier1 = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 1.05, 0.7, 18),
+      new THREE.MeshStandardMaterial({ color: '#f472b6', roughness: 0.4 })
+    );
+    tier1.position.y = 0.35;
+    const tier2 = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.7, 0.78, 0.65, 18),
+      new THREE.MeshStandardMaterial({ color: '#fde047', roughness: 0.4 })
+    );
+    tier2.position.y = 1.0;
+    const tier3 = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.5, 0.6, 18),
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.35 })
+    );
+    tier3.position.y = 1.62;
+    const cherryTop = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 10, 10),
+      new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.25 })
+    );
+    cherryTop.position.y = 2.08;
+    cakeTowerGroup.add(tier1, tier2, tier3, cherryTop);
+
+    // #15 Rainbow Arch directly against Lookout glass window
+    const rainbowGroup = new THREE.Group();
+    rainbowGroup.position.set(-0.6, 2.0, -7.95);
+    rainbowGroup.scale.setScalar(0.76);
+    [
+      { r: 5.4, c: '#ef4444' },
+      { r: 5.05, c: '#facc15' },
+      { r: 4.7, c: '#22c55e' },
+      { r: 4.35, c: '#38bdf8' },
+      { r: 4.0, c: '#a855f7' },
+    ].forEach((band) => {
+      const arc = new THREE.Mesh(
+        new THREE.TorusGeometry(band.r, 0.16, 8, 36, Math.PI),
+        new THREE.MeshStandardMaterial({ color: band.c, emissive: band.c, emissiveIntensity: 0.22, roughness: 0.35 })
+      );
+      rainbowGroup.add(arc);
+    });
+
+    // #16 Lookout Grand Bakery Golden Star Crest against upper glass window
+    const grandStarGroup = new THREE.Group();
+    grandStarGroup.position.set(0, 5.9, -7.95);
+    grandStarGroup.scale.setScalar(0.72);
+    const starCore = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.95, 0),
+      new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#eab308', emissiveIntensity: 0.65, metalness: 0.4 })
+    );
+    grandStarGroup.add(starCore);
+
+    const upgradeVisuals = {
+      'warm-ovens': warmOvenExtrasGroup,
+      'butter-mixer': mixerGroup,
+      'red-treat-hopper': [berryVatGroup, railTrimGroup],
+      'lookout-slide': slideUpgradeGroup,
+      'peanut-glaze': glazeArchGroup,
+      'berry-dipper': berryDipperGroup,
+      'turbo-rollers': turboRollerGroup,
+      'jumbo-cutters': cutterGroup,
+      'golden-vault': goldVaultGroup,
+      'twin-ovens': twinOvenGroup,
+      'super-red-syrup': syrupPipesGroup,
+      'triple-frosting': cakeTowerGroup,
+      'royal-gold-press': royalCrownGroup,
+      'rocket-belts': rocketClusterGroup,
+      'rainbow-foundry': rainbowGroup,
+      'lookout-bakery': grandStarGroup,
+    };
+
+    Object.values(upgradeVisuals).forEach((entry) => {
+      const arr = Array.isArray(entry) ? entry : [entry];
+      arr.forEach((grp) => {
+        grp.visible = false;
+        scene.add(grp);
+      });
+    });
+
+    function syncFactoryVisualUpgrades(state) {
+      const unlocked = (state && state.factoryUnlocked) || {};
+      Object.entries(upgradeVisuals).forEach(([id, entry]) => {
+        const show = Boolean(unlocked[id]);
+        const arr = Array.isArray(entry) ? entry : [entry];
+        arr.forEach((grp) => {
+          grp.visible = show;
+        });
+      });
+
+      // Dynamic material color upgrades tied to specific factory machines
+      const turboOn = Boolean(unlocked['turbo-rollers']);
+      beltBandMats.forEach((m) => m.color.set(turboOn ? '#06b6d4' : '#0284c7'));
+
+      const berryOn = Boolean(unlocked['berry-dipper']);
+      beltSlatMats.forEach((m) => m.color.set(berryOn ? '#fda4af' : '#fde047'));
+
+      const syrupOn = Boolean(unlocked['super-red-syrup']);
+      ovenBodyMats.forEach((m) => m.color.set(syrupOn ? '#991b1b' : '#ef4444'));
+
+      const goldVaultOn = Boolean(unlocked['golden-vault']);
+      ringTealMat.color.set(goldVaultOn ? '#eab308' : '#0d9488');
+
+      const royalOn = Boolean(unlocked['royal-gold-press']);
+      pillarMat.color.set(royalOn ? '#eab308' : '#0d9488');
+
+      const grandOn = Boolean(unlocked['lookout-bakery']);
+      floorMat.color.set(grandOn ? '#fef08a' : '#fde047');
+    }
 
     // =========================================================================
     // 6 PUP STATIONS WITH GENEROUS CLICK DOMES
@@ -450,23 +807,22 @@
 
     Rules.PUPS.forEach((pup) => {
       const st = pup.stationPos;
-      const sx = 0.35 + beltFracToWorldX(st.beltX);
-      const sz = LANE_Z[st.row] - 1.25;
+      const sx = BELT_CENTER_X + beltFracToWorldX(st.beltX);
+      const sz = LANE_Z[st.row] - 1.15;
 
       const stationRoot = new THREE.Group();
       stationRoot.position.set(sx, 0, sz);
       scene.add(stationRoot);
 
-      // Colored Pad + Rim + Feeding Bowl
       const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.88, 0.96, 0.16, 20),
+        new THREE.CylinderGeometry(0.84, 0.92, 0.16, 20),
         new THREE.MeshStandardMaterial({ color: pup.colorPrimary, roughness: 0.4 })
       );
       pad.position.y = 0.08;
       stationRoot.add(pad);
 
       const padRim = new THREE.Mesh(
-        new THREE.TorusGeometry(0.88, 0.07, 8, 22),
+        new THREE.TorusGeometry(0.84, 0.07, 8, 22),
         new THREE.MeshStandardMaterial({ color: '#fde047', roughness: 0.35 })
       );
       padRim.rotation.x = Math.PI * 0.5;
@@ -474,15 +830,14 @@
       stationRoot.add(padRim);
 
       const bowl = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.24, 0.18, 16),
+        new THREE.CylinderGeometry(0.3, 0.22, 0.18, 16),
         new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.3 })
       );
-      bowl.position.set(0, 0.16, 0.72);
+      bowl.position.set(0, 0.16, 0.7);
       stationRoot.add(bowl);
 
-      // Generous invisible collider cylinder for easy 3yo tapping
       const hitMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.08, 1.08, 2.4, 12),
+        new THREE.CylinderGeometry(0.96, 0.96, 2.4, 12),
         new THREE.MeshBasicMaterial({ visible: false })
       );
       hitMesh.position.y = 1.15;
@@ -507,7 +862,40 @@
       });
     });
 
-    // Pool of active 3D Treat meshes & Crumb particles
+    // =========================================================================
+    // 9 HELP WANTED WALKING CHARACTERS (Foreground corridor behind pups: z = -4.1..-4.6)
+    // =========================================================================
+    const helperActors = new Map();
+    const helpersList = Rules.HELPERS || [];
+    helpersList.forEach((h, idx) => {
+      const rootNode = new THREE.Group();
+      rootNode.visible = false;
+      rootNode.position.set(-8.5, 0, -4.1 - (idx % 3) * 0.24);
+      scene.add(rootNode);
+
+      const visual = PupModels.createHelperVisual(h.id, idx * 1.45);
+      rootNode.add(visual.group);
+
+      helperActors.set(h.id, {
+        helper: h,
+        rootNode,
+        visual,
+        chompPop: 0,
+      });
+    });
+
+    function refreshHelperModel(helperId) {
+      const actor = helperActors.get(helperId);
+      if (!actor) return;
+      actor.rootNode.remove(actor.visual.group);
+      const idx = helpersList.findIndex((h) => h.id === helperId);
+      actor.visual = PupModels.createHelperVisual(helperId, Math.max(0, idx) * 1.45);
+      actor.rootNode.add(actor.visual.group);
+    }
+
+    // =========================================================================
+    // ACTIVE 3D TREAT MESHES & CRUMB BURSTS
+    // =========================================================================
     const beltMeshMap = new Map();
     const particleGroup = new THREE.Group();
     scene.add(particleGroup);
@@ -522,9 +910,7 @@
       return { mesh: m, active: false, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 1 };
     });
 
-    function spawnCrumbs(pupId, specialKind) {
-      const st = pupStations.get(pupId);
-      if (!st) return;
+    function spawnCrumbsAt(worldPos, specialKind) {
       const color =
         specialKind === 'rainbow'
           ? '#c084fc'
@@ -533,7 +919,6 @@
           : specialKind === 'red'
           ? '#ef4444'
           : '#fbbf24';
-      const basePos = st.stationRoot.position;
       let count = 0;
       for (let i = 0; i < MAX_CRUMBS && count < 7; i += 1) {
         const c = crumbs[i];
@@ -546,7 +931,7 @@
         c.vz = Math.sin(ang) * (1.2 + Math.random() * 1.3);
         c.vy = 2.6 + Math.random() * 1.8;
         c.mesh.material.color.set(color);
-        c.mesh.position.set(basePos.x, 0.85, basePos.z + 0.55);
+        c.mesh.position.set(worldPos.x, 0.85, worldPos.z + 0.35);
         c.mesh.scale.setScalar(1);
         c.mesh.visible = true;
         count += 1;
@@ -572,14 +957,6 @@
       };
     }
 
-    function getPupScreenPosition(pupId) {
-      const st = pupStations.get(pupId);
-      if (!st) return null;
-      return projectWorldToScreen(
-        new THREE.Vector3(st.stationRoot.position.x, st.stationRoot.position.y + 1.45, st.stationRoot.position.z)
-      );
-    }
-
     function getScreenPoints() {
       const pups = {};
       for (const [pupId, st] of pupStations.entries()) {
@@ -587,27 +964,52 @@
           new THREE.Vector3(st.stationRoot.position.x, st.stationRoot.position.y + 0.95, st.stationRoot.position.z)
         );
       }
-      // Front oven screen point for deterministic factory clicking
       const factory = projectWorldToScreen(
-        new THREE.Vector3(0.35 - BELT_LEN * 0.5 - 0.38, 1.0, LANE_Z[1])
+        new THREE.Vector3(BELT_CENTER_X - BELT_LEN * 0.5 - 0.38, 1.0, LANE_Z[1])
       );
-      return { pups, factory };
+      const helpSign = projectWorldToScreen(
+        new THREE.Vector3(helpSignGroup.position.x, helpSignGroup.position.y, helpSignGroup.position.z)
+      );
+      return { pups, factory, helpSign };
     }
 
     let factoryPulseAnim = 0;
+    let helpSignPulseAnim = 0;
 
     function triggerFactoryPulse() {
       factoryPulseAnim = 1.0;
+    }
+
+    function triggerHelpSignPulse() {
+      helpSignPulseAnim = 1.0;
     }
 
     function triggerPupChompEffect(pupId, gainedText, specialKind) {
       const st = pupStations.get(pupId);
       if (!st) return;
       st.chompAnim = 1.0;
-      spawnCrumbs(pupId, specialKind);
+      spawnCrumbsAt(st.stationRoot.position, specialKind);
       if (onFloatingPopup) {
-        const pt = getPupScreenPosition(pupId);
-        if (pt) onFloatingPopup(pt.x, pt.y, gainedText, specialKind, pupId);
+        const pt = projectWorldToScreen(
+          new THREE.Vector3(st.stationRoot.position.x, st.stationRoot.position.y + 1.45, st.stationRoot.position.z)
+        );
+        if (pt) onFloatingPopup(pt.x, pt.y, gainedText, specialKind);
+      }
+    }
+
+    function triggerHelperChompEffect(helperId, gainedText, specialKind) {
+      const actor = helperActors.get(helperId);
+      if (!actor || !actor.rootNode.visible) return;
+      actor.chompPop = 1.0;
+      // Only show popup/crumbs when walking inside visible center window
+      if (Math.abs(actor.rootNode.position.x) <= 6.2) {
+        spawnCrumbsAt(actor.rootNode.position, specialKind);
+        if (onFloatingPopup) {
+          const pt = projectWorldToScreen(
+            new THREE.Vector3(actor.rootNode.position.x, 1.65, actor.rootNode.position.z)
+          );
+          if (pt) onFloatingPopup(pt.x, pt.y, gainedText, specialKind);
+        }
       }
     }
 
@@ -618,20 +1020,19 @@
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
 
-      // Adapt framing cleanly for both portrait phones (390x844) and wide desktops (1440x900)
       if (w / h < 1.0) {
-        camera.fov = 52;
-        camera.position.set(0.0, 8.6, 15.2);
-        camera.lookAt(0.0, 0.75, -1.1);
+        camera.fov = 45;
+        camera.position.set(0.0, 5.75, 10.8);
+        camera.lookAt(0.0, 1.15, -0.75);
       } else {
-        camera.fov = 42;
-        camera.position.set(0.0, 7.6, 12.6);
-        camera.lookAt(0.0, 0.85, -1.15);
+        camera.fov = 38;
+        camera.position.set(0.0, 5.15, 9.0);
+        camera.lookAt(0.0, 1.25, -0.85);
       }
       camera.updateProjectionMatrix();
     }
 
-    // Raycast tap/click: Pups take priority -> otherwise Factory (ovens/belts/Lookout)
+    // Raycast priority: 1) Pups -> 2) Help Wanted Sign -> 3) Factory (ovens/belts/floor)
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     canvas.addEventListener('pointerdown', (e) => {
@@ -647,6 +1048,13 @@
         return;
       }
 
+      const helpHits = raycaster.intersectObjects(helpSignClickTargets, false);
+      if (helpHits.length > 0) {
+        triggerHelpSignPulse();
+        if (onSelectHelp) onSelectHelp();
+        return;
+      }
+
       const facHits = raycaster.intersectObjects(factoryClickTargets, false);
       if (facHits.length > 0 || ndc.y > -0.98) {
         triggerFactoryPulse();
@@ -657,7 +1065,6 @@
     let disposed = false;
     let rafId = 0;
     let lastTime = performance.now();
-    let lastDrawMs = 0;
 
     function tick(now) {
       if (disposed) return;
@@ -669,14 +1076,32 @@
       const tSec = now * 0.001;
       const mods = state ? Rules.getFactoryModifiersPure(state) : { speedMult: 1 };
 
-      // Animate conveyor belt yellow slats
+      if (state) syncFactoryVisualUpgrades(state);
+
+      // Animate conveyor belt yellow slats & optional upgrade props
       for (let i = 0; i < beltSlatMeshes.length; i += 1) {
         const sl = beltSlatMeshes[i];
         const frac = (sl.phase + tSec * 0.24 * mods.speedMult) % 1;
         sl.mesh.position.x = beltFracToWorldX(frac);
       }
 
-      // Animate oven bounce & golden highlight when Factory menu is active
+      if (mixerGroup.visible) mixerPaddle.rotation.y = tSec * 4.5;
+      if (turboRollerGroup.visible) {
+        for (let i = 0; i < turboRollerMeshes.length; i += 1) {
+          turboRollerMeshes[i].rotation.y = tSec * 7.5;
+        }
+      }
+      if (cutterGroup.visible) {
+        for (let i = 0; i < cutterStampers.length; i += 1) {
+          cutterStampers[i].position.y = 0.86 + Math.abs(Math.sin(tSec * 4.2 + i)) * 0.26;
+        }
+      }
+      if (grandStarGroup.visible) {
+        starCore.rotation.y = tSec * 1.8;
+        starCore.position.y = Math.sin(tSec * 2.5) * 0.16;
+      }
+
+      // Animate oven bounce & highlights
       if (factoryPulseAnim > 0) factoryPulseAnim = Math.max(0, factoryPulseAnim - dt * 4.2);
       const ovenScale = 1 + Math.sin(factoryPulseAnim * Math.PI) * 0.1;
       for (let i = 0; i < ovenGroups.length; i += 1) {
@@ -684,10 +1109,17 @@
       }
       for (let i = 0; i < ovenRimMats.length; i += 1) {
         ovenRimMats[i].emissiveIntensity =
-          activeMenu === 'factory' ? 0.35 + Math.sin(tSec * 5) * 0.15 : 0.04;
+          activeMenu === 'factory' ? 0.38 + Math.sin(tSec * 5) * 0.15 : 0.04;
       }
 
-      // Sync active 3D treats on spaced conveyor lanes
+      // Animate Help Wanted Sign pulse when hovered/selected/affordable
+      if (helpSignPulseAnim > 0) helpSignPulseAnim = Math.max(0, helpSignPulseAnim - dt * 4.2);
+      const signScale = 1 + Math.sin(helpSignPulseAnim * Math.PI) * 0.12;
+      helpSignGroup.scale.setScalar(signScale);
+      helpSignGroup.rotation.z = Math.sin(tSec * 2.4) * 0.025;
+      signBackingMat.emissiveIntensity = activeMenu === 'helpers' ? 0.45 + Math.sin(tSec * 5) * 0.2 : 0.04;
+
+      // Sync active 3D treats on conveyor lanes
       if (state && Array.isArray(state.beltItems)) {
         const activeIds = new Set();
         for (let i = 0; i < state.beltItems.length; i += 1) {
@@ -701,7 +1133,7 @@
             beltMeshMap.set(item.id, entry);
           }
           entry.mesh.position.set(
-            0.35 + beltFracToWorldX(item.x),
+            BELT_CENTER_X + beltFracToWorldX(item.x),
             0.55 + Math.sin(tSec * 5 + item.id) * 0.035,
             LANE_Z[item.row]
           );
@@ -715,7 +1147,7 @@
         }
       }
 
-      // Animate 6 3D Pups & highlight selected pup pad rim when Pup menu is open
+      // Animate 6 3D Pups
       for (const [pupId, st] of pupStations.entries()) {
         if (st.chompAnim > 0) st.chompAnim = Math.max(0, st.chompAnim - dt * 3.8);
         const stats = state ? Rules.getPupStatsPure(state, pupId) : { autoEatUnlocked: false };
@@ -723,6 +1155,21 @@
         st.padRim.material.color.set(isSelected ? '#fde047' : stats.autoEatUnlocked ? '#4ade80' : '#ffffff');
         st.padRim.scale.setScalar(isSelected ? 1.09 + Math.sin(tSec * 5) * 0.03 : 1);
         st.visual.animate(tSec, st.chompAnim, stats.autoEatUnlocked);
+      }
+
+      // Animate unlocked Help Wanted characters scurrying frantically behind the pups
+      const helpersUnlocked = (state && state.helpersUnlocked) || {};
+      const helperTimers = (state && state.helperTimers) || {};
+      for (const [helperId, actor] of helperActors.entries()) {
+        const hired = Boolean(helpersUnlocked[helperId]);
+        actor.rootNode.visible = hired;
+        if (!hired) continue;
+        if (actor.chompPop > 0) actor.chompPop = Math.max(0, actor.chompPop - dt * 4.5);
+        const ht = helperTimers[helperId];
+        if (ht) {
+          actor.rootNode.position.x = ht.x;
+          actor.visual.animateScurry(tSec, ht.dir, actor.chompPop);
+        }
       }
 
       // Animate treat crumb bursts
@@ -742,12 +1189,15 @@
         c.mesh.scale.setScalar(Math.max(0.1, c.life / c.maxLife));
       }
 
-      if (!softwareGl || now - lastDrawMs >= 85) {
-        lastDrawMs = now;
+      if (!softwareGl) {
         renderer.render(scene, camera);
+        rafId = requestAnimationFrame(tick);
+      } else {
+        renderer.render(scene, camera);
+        setTimeout(() => {
+          if (!disposed) rafId = requestAnimationFrame(tick);
+        }, 110);
       }
-
-      rafId = requestAnimationFrame(tick);
     }
 
     resize();
@@ -757,8 +1207,11 @@
     return {
       resize,
       refreshPupModel,
+      refreshHelperModel,
       triggerPupChompEffect,
+      triggerHelperChompEffect,
       triggerFactoryPulse,
+      triggerHelpSignPulse,
       getScreenPoints,
       dispose() {
         disposed = true;

@@ -198,11 +198,10 @@
       <circle cx="36" cy="35" r="2" fill="#fef08a"/>
       <circle cx="31" cy="41" r="2" fill="#fef08a"/>
     `),
-    'double-chute': svgWrap('#e0f2fe', '#0284c7', `
-      <rect x="13" y="20" width="16" height="24" rx="3" fill="#f97316" stroke="#1e293b" stroke-width="2.3"/>
-      <rect x="35" y="20" width="16" height="24" rx="3" fill="#facc15" stroke="#1e293b" stroke-width="2.3"/>
-      <circle cx="21" cy="48" r="4" fill="#fbbf24" stroke="#1e293b" stroke-width="2"/>
-      <circle cx="43" cy="48" r="4" fill="#fbbf24" stroke="#1e293b" stroke-width="2"/>
+    'lookout-slide': svgWrap('#f3e8ff', '#7e22ce', `
+      <path d="M16 44 A16 16 0 0 1 48 44" fill="none" stroke="#9333ea" stroke-width="6" stroke-linecap="round"/>
+      <path d="M22 44 C26 30, 38 30, 48 46" fill="none" stroke="#facc15" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="48" cy="46" r="4" fill="#fbbf24" stroke="#1e293b" stroke-width="2"/>
     `),
     'peanut-glaze': svgWrap('#fde68a', '#b45309', `
       <ellipse cx="28" cy="27" rx="8" ry="10" transform="rotate(-25 28 27)" fill="#d97706" stroke="#1e293b" stroke-width="2.3"/>
@@ -276,6 +275,73 @@
       <path d="M16 24 L48 24 L44 15 L20 15 Z" fill="#ef4444" stroke="#1e293b" stroke-width="2.3"/>
       <rect x="19" y="24" width="26" height="7" rx="2" fill="#38bdf8" stroke="#1e293b" stroke-width="2"/>
       <circle cx="32" cy="40" r="4" fill="#facc15" stroke="#1e293b" stroke-width="2"/>
+    `),
+
+    // --- 9 HELP WANTED CHARACTERS ---
+    'helper-robo_dog': svgWrap('#e2e8f0', '#475569', `
+      <rect x="20" y="22" width="24" height="22" rx="6" fill="#cbd5e1" stroke="#1e293b" stroke-width="2.5"/>
+      <line x1="32" y1="12" x2="32" y2="22" stroke="#1e293b" stroke-width="2.5"/>
+      <circle cx="32" cy="12" r="3.5" fill="#22c55e" stroke="#1e293b" stroke-width="2"/>
+      <circle cx="26" cy="31" r="3" fill="#38bdf8"/>
+      <circle cx="38" cy="31" r="3" fill="#38bdf8"/>
+      <rect x="26" y="38" width="12" height="3" rx="1.5" fill="#1e293b"/>
+    `),
+    'helper-cali': svgWrap('#f3e8ff', '#9333ea', `
+      <polygon points="18,28 21,15 29,24" fill="#e2e8f0" stroke="#1e293b" stroke-width="2.2"/>
+      <polygon points="46,28 43,15 35,24" fill="#e2e8f0" stroke="#1e293b" stroke-width="2.2"/>
+      <circle cx="32" cy="34" r="14" fill="#f8fafc" stroke="#1e293b" stroke-width="2.5"/>
+      <circle cx="27" cy="33" r="2.5" fill="#22c55e"/>
+      <circle cx="37" cy="33" r="2.5" fill="#22c55e"/>
+      <polygon points="30,38 34,38 32,41" fill="#ec4899"/>
+    `),
+    'helper-monkey': svgWrap('#fef3c7', '#b45309', `
+      <circle cx="17" cy="32" r="6" fill="#d97706" stroke="#1e293b" stroke-width="2.2"/>
+      <circle cx="47" cy="32" r="6" fill="#d97706" stroke="#1e293b" stroke-width="2.2"/>
+      <circle cx="32" cy="33" r="13" fill="#92400e" stroke="#1e293b" stroke-width="2.5"/>
+      <ellipse cx="32" cy="38" rx="9" ry="7" fill="#fde68a"/>
+      <circle cx="27" cy="30" r="2.2" fill="#1e293b"/>
+      <circle cx="37" cy="30" r="2.2" fill="#1e293b"/>
+    `),
+    'helper-captain_turbot': svgWrap('#bae6fd', '#0369a1', `
+      <path d="M18 28 L46 28 L42 19 L22 19 Z" fill="#facc15" stroke="#1e293b" stroke-width="2.3"/>
+      <rect x="16" y="28" width="32" height="5" rx="2" fill="#eab308" stroke="#1e293b" stroke-width="2"/>
+      <circle cx="32" cy="40" r="9" fill="#fed7aa" stroke="#1e293b" stroke-width="2.2"/>
+      <rect x="23" y="36" width="8" height="5" rx="1.5" fill="#ffffff" stroke="#1e293b" stroke-width="1.8"/>
+      <rect x="33" y="36" width="8" height="5" rx="1.5" fill="#ffffff" stroke="#1e293b" stroke-width="1.8"/>
+    `),
+    'helper-katie': svgWrap('#fce7f3', '#db2777', `
+      <circle cx="32" cy="35" r="12" fill="#fed7aa" stroke="#1e293b" stroke-width="2.3"/>
+      <path d="M18 32 C18 18, 46 18, 46 32" fill="#facc15" stroke="#1e293b" stroke-width="2.3"/>
+      <circle cx="44" cy="21" r="6" fill="#ec4899" stroke="#1e293b" stroke-width="2"/>
+      <circle cx="28" cy="35" r="2" fill="#1e293b"/>
+      <circle cx="36" cy="35" r="2" fill="#1e293b"/>
+    `),
+    'helper-carlos': svgWrap('#dcfce7', '#15803d', `
+      <circle cx="32" cy="35" r="13" fill="#e5a97c" stroke="#1e293b" stroke-width="2.3"/>
+      <path d="M20 26 C22 16, 42 16, 44 26 Z" fill="#16a34a" stroke="#1e293b" stroke-width="2.3"/>
+      <rect x="20" y="25" width="24" height="4" rx="2" fill="#fde047" stroke="#1e293b" stroke-width="2"/>
+      <circle cx="27" cy="35" r="2" fill="#1e293b"/>
+      <circle cx="37" cy="35" r="2" fill="#1e293b"/>
+    `),
+    'helper-princess': svgWrap('#fbcfe8', '#be185d', `
+      <polygon points="18,32 22,17 28,26 32,14 36,26 42,17 46,32" fill="#facc15" stroke="#1e293b" stroke-width="2.4" stroke-linejoin="round"/>
+      <circle cx="32" cy="40" r="11" fill="#fed7aa" stroke="#1e293b" stroke-width="2.3"/>
+      <circle cx="32" cy="25" r="2.5" fill="#ec4899"/>
+      <circle cx="28" cy="40" r="2" fill="#1e293b"/>
+      <circle cx="36" cy="40" r="2" fill="#1e293b"/>
+    `),
+    'helper-humdinger': svgWrap('#e9d5ff', '#581c87', `
+      <rect x="22" y="12" width="20" height="17" rx="2" fill="#7e22ce" stroke="#1e293b" stroke-width="2.3"/>
+      <rect x="16" y="28" width="32" height="5" rx="2.5" fill="#581c87" stroke="#1e293b" stroke-width="2.2"/>
+      <circle cx="32" cy="41" r="10" fill="#fed7aa" stroke="#1e293b" stroke-width="2.2"/>
+      <path d="M22 44 C26 40, 38 40, 42 44" fill="none" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
+    `),
+    'helper-ryder': svgWrap('#fee2e2', '#dc2626', `
+      <polygon points="20,27 25,13 31,21 37,12 43,23 46,27" fill="#78350f" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/>
+      <circle cx="32" cy="35" r="12" fill="#fed7aa" stroke="#1e293b" stroke-width="2.3"/>
+      <rect x="22" y="44" width="20" height="8" rx="3" fill="#ef4444" stroke="#1e293b" stroke-width="2"/>
+      <circle cx="28" cy="34" r="2" fill="#1e293b"/>
+      <circle cx="36" cy="34" r="2" fill="#1e293b"/>
     `),
   };
 

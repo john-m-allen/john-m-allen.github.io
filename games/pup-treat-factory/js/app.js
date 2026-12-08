@@ -1,4 +1,4 @@
-// Pup Treat Factory - Idle + Clicker + Conveyor App Shell & Direct 3D Menu Selection
+// Pup Treat Factory - Idle + Clicker + Conveyor App Shell & Direct 3D Menu Selection (Pups, Factory, Help Wanted)
 (function (root) {
   const Rules = root.PupFactoryRules;
   const Icons = root.PupFactoryIcons;
@@ -22,8 +22,10 @@
     dockStats: document.getElementById('dock-stats'),
     panelPups: document.getElementById('panel-pups'),
     panelFactory: document.getElementById('panel-factory'),
+    panelHelpers: document.getElementById('panel-helpers'),
     pupUpgradesGrid: document.getElementById('pup-upgrades-grid'),
     factoryUpgradesGrid: document.getElementById('factory-upgrades-grid'),
+    helpersGrid: document.getElementById('helpers-grid'),
     welcomeModal: document.getElementById('welcome-modal'),
     welcomeDesc: document.getElementById('welcome-desc'),
     welcomeAmount: document.getElementById('welcome-amount'),
@@ -43,7 +45,7 @@
   }
 
   const { state, offlineCalc } = loadInitialState();
-  // Menu mode ('pups' | 'factory') is controlled by clicking directly on a Pup or the Factory in the 3D view!
+  // Menu mode ('pups' | 'factory' | 'helpers') is controlled by clicking Pups, Factory, or Help Wanted sign in 3D!
   let activeMenu = 'pups';
 
   function saveState() {
@@ -74,6 +76,7 @@
     getActiveMenu: () => activeMenu,
     onTapPup: (pupId) => handleTapPup(pupId),
     onSelectFactory: () => selectFactoryMenu(),
+    onSelectHelp: () => selectHelpMenu(),
     onFloatingPopup: (sx, sy, txt, kind) => spawnDomPopup(sx, sy, txt, kind),
   });
 
@@ -84,12 +87,20 @@
     }
     el.panelPups.classList.toggle('hidden', activeMenu !== 'pups');
     el.panelFactory.classList.toggle('hidden', activeMenu !== 'factory');
+    if (el.panelHelpers) el.panelHelpers.classList.toggle('hidden', activeMenu !== 'helpers');
   }
 
   function selectFactoryMenu() {
     activeMenu = 'factory';
     syncMenuVisibility();
     if (Audio) Audio.playChomp('normal', 1.15);
+    renderHudAndCards();
+  }
+
+  function selectHelpMenu() {
+    activeMenu = 'helpers';
+    syncMenuVisibility();
+    if (Audio) Audio.playChomp('normal', 1.25);
     renderHudAndCards();
   }
 
@@ -110,6 +121,8 @@
   const pupCardCache = new Map();
   let factoryCardsBuilt = false;
   const factoryCardCache = new Map();
+  let helperCardsBuilt = false;
+  const helperCardCache = new Map();
 
   function getIconHtml(iconId) {
     if (Icons && typeof Icons.getUpgradeIconSvg === 'function') {
@@ -126,7 +139,7 @@
       el.dockBadge.textContent = pup.icon;
       el.dockBadge.style.background = pup.colorPrimary;
       el.dockTitle.textContent = `${pup.name}'s Upgrades`;
-      el.dockHint.textContent = 'Tap a pup or the factory above!';
+      el.dockHint.textContent = 'Tap a pup, Help Sign, or factory!';
       el.dockStats.textContent = `${stats.bitesPerEat} treat${stats.bitesPerEat > 1 ? 's' : ''}/bite · ${stats.eatIntervalSec.toFixed(1)}s${stats.autoEatUnlocked ? ' · 🤖 Auto' : ''}`;
     }
 
@@ -197,7 +210,7 @@
       el.dockBadge.textContent = '🏭';
       el.dockBadge.style.background = '#0284c7';
       el.dockTitle.textContent = `Treat Factory (${mods.unlockedCount}/16)`;
-      el.dockHint.textContent = 'Tap any pup above to feed!';
+      el.dockHint.textContent = 'Tap a pup or Help Sign above!';
       const redPct = Math.round(mods.redChance * 100);
       el.dockStats.textContent = `Speed ${mods.speedMult.toFixed(1)}x · Base ${Rules.formatTreatCountPure(mods.baseValue)}🦴${redPct > 0 ? ` · ${redPct}% Red` : ''}`;
     }
@@ -254,20 +267,94 @@
     });
   }
 
+  function renderHelpers() {
+    if (!el.helpersGrid) return;
+    const helpersList = Rules.HELPERS || [];
+    const hiredCount = helpersList.filter((h) => Boolean(state.helpersUnlocked && state.helpersUnlocked[h.id])).length;
+    const mods = Rules.getFactoryModifiersPure(state);
+
+    if (activeMenu === 'helpers') {
+      el.dockBadge.textContent = '📋';
+      el.dockBadge.style.background = '#ef4444';
+      el.dockTitle.textContent = `Help Wanted (${hiredCount}/${helpersList.length})`;
+      el.dockHint.textContent = 'Hired friends scurry & eat treats!';
+      const helperTps = helpersList.reduce(
+        (sum, h) => sum + (state.helpersUnlocked && state.helpersUnlocked[h.id] ? h.baseTreatsPerSec * mods.expectedValuePerTreat : 0),
+        0
+      );
+      el.dockStats.textContent = `+${Rules.formatTreatCountPure(helperTps)} / sec from Help`;
+    }
+
+    if (!helperCardsBuilt) {
+      helperCardsBuilt = true;
+      helperCardCache.clear();
+      el.helpersGrid.innerHTML = '';
+
+      helpersList.forEach((h, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'up-card is-locked';
+        btn.dataset.testid = `helper-up-${h.id}`;
+        btn.innerHTML = `
+          <div class="up-medallion-wrap">
+            <div class="up-medallion" aria-hidden="true">${getIconHtml(`helper-${h.id}`)}</div>
+            <span class="up-lv-chip tabular-nums">#${idx + 1}</span>
+          </div>
+          <span class="up-title">${h.name}</span>
+          <p class="up-desc">${h.desc} (+${Rules.formatTreatCountPure(h.baseTreatsPerSec)}/s)</p>
+          <div class="up-cost tabular-nums">
+            <span class="up-cost-val"></span>
+          </div>
+        `;
+        btn.addEventListener('click', () => {
+          const res = Rules.buyHelperPure(state, h.id);
+          if (res.ok) {
+            if (Audio) Audio.playUpgrade();
+            scene.triggerHelpSignPulse();
+            if (PupModels && typeof PupModels.ensureSingleHelperLoaded === 'function') {
+              PupModels.ensureSingleHelperLoaded(h.id, (loadedId) => scene.refreshHelperModel(loadedId));
+            }
+            saveState();
+            renderHudAndCards();
+          }
+        });
+        el.helpersGrid.appendChild(btn);
+        helperCardCache.set(h.id, {
+          btn,
+          costValEl: btn.querySelector('.up-cost-val'),
+        });
+      });
+    }
+
+    helpersList.forEach((h) => {
+      const refs = helperCardCache.get(h.id);
+      if (!refs) return;
+      const owned = Boolean(state.helpersUnlocked && state.helpersUnlocked[h.id]);
+      const canAfford = !owned && state.treats >= h.cost;
+      const nextClass = `up-card ${owned ? 'is-unlocked owned' : 'is-locked'}${canAfford ? ' affordable' : ''}`;
+      if (refs.btn.className !== nextClass) refs.btn.className = nextClass;
+      const shouldDisable = owned || !canAfford;
+      if (refs.btn.disabled !== shouldDisable) refs.btn.disabled = shouldDisable;
+      const nextVal = owned ? '✅ Hired!' : `🦴 ${Rules.formatTreatCountPure(h.cost)}`;
+      if (refs.costValEl.textContent !== nextVal) refs.costValEl.textContent = nextVal;
+    });
+  }
+
   function renderHudAndCards() {
     el.hudTreats.textContent = `🦴 ${Rules.formatTreatCountPure(state.treats)}`;
-    const { tps, activeAutoPups } = Rules.computeTotalAutoTreatsPerSecPure(state);
-    const rateLabel =
-      tps > 0 && tps < 10 ? tps.toFixed(1) : Rules.formatTreatCountPure(tps);
-    el.hudRate.textContent =
-      activeAutoPups > 0
-        ? `+${rateLabel} / sec · ${activeAutoPups} Auto`
-        : 'Tap any pup to eat!';
+    const { tps, activeAutoPups, hiredHelpersCount } = Rules.computeTotalAutoTreatsPerSecPure(state);
+    const rateLabel = tps > 0 && tps < 10 ? tps.toFixed(1) : Rules.formatTreatCountPure(tps);
+    const parts = [];
+    if (activeAutoPups > 0) parts.push(`${activeAutoPups} Auto`);
+    if (hiredHelpersCount > 0) parts.push(`${hiredHelpersCount} Help`);
+    el.hudRate.textContent = parts.length > 0 ? `+${rateLabel} / sec · ${parts.join(' · ')}` : 'Tap any pup to eat!';
 
     if (activeMenu === 'pups') {
       renderPupUpgrades();
-    } else {
+    } else if (activeMenu === 'factory') {
       renderFactoryUpgrades();
+    } else {
+      renderHelpers();
     }
   }
 
@@ -275,6 +362,7 @@
     syncMenuVisibility();
     renderPupUpgrades();
     renderFactoryUpgrades();
+    renderHelpers();
     renderHudAndCards();
   }
 
@@ -382,7 +470,6 @@
   window.addEventListener('online', syncOfflineBanner);
   window.addEventListener('offline', syncOfflineBanner);
 
-  // Android Immersive Fullscreen handler
   let lastFsAttempt = 0;
   function tryEnterImmersiveFullscreen() {
     const target = document.documentElement;
@@ -417,7 +504,6 @@
   document.addEventListener('pointerup', tryEnterImmersiveFullscreen, { capture: true, passive: true });
   window.addEventListener('resize', () => scene.resize());
 
-  // Service Worker Registration
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker
@@ -442,7 +528,11 @@
         const lbl = `+${Rules.formatTreatCountPure(ev.gained)} ${
           ev.specialKind === 'rainbow' ? '🌈' : ev.specialKind === 'gold' ? '✨' : ev.specialKind === 'red' ? '🍓' : '🦴'
         }`;
-        scene.triggerPupChompEffect(ev.pupId, lbl, ev.specialKind);
+        if (ev.type === 'helper-chomp') {
+          scene.triggerHelperChompEffect(ev.helperId, lbl, ev.specialKind);
+        } else {
+          scene.triggerPupChompEffect(ev.pupId, lbl, ev.specialKind);
+        }
       });
       renderHudAndCards();
     }
@@ -476,7 +566,6 @@
     }
   });
 
-  // Expose helper for clean screen-point lookup of 3D click targets
   root.PupFactoryApp = {
     getSceneClickTargets: () => scene.getScreenPoints(),
   };
@@ -486,7 +575,6 @@
   syncPwaUi();
   syncOfflineBanner();
 
-  // Seed initial treats on conveyor immediately so factory looks alive at first paint
   for (let i = 0; i < 6; i += 1) {
     Rules.stepFactorySimulationPure(state, 0.35);
   }
@@ -498,8 +586,22 @@
   }
 
   if (PupModels) {
+    const hiredIds = Object.keys(state.helpersUnlocked || {}).filter((id) => state.helpersUnlocked[id]);
+    hiredIds.forEach((helperId) => {
+      if (typeof PupModels.ensureSingleHelperLoaded === 'function') {
+        PupModels.ensureSingleHelperLoaded(helperId, (loadedHelperId) => {
+          scene.refreshHelperModel(loadedHelperId);
+        });
+      }
+    });
     PupModels.ensurePupModelsLoaded((loadedPupId) => {
       scene.refreshPupModel(loadedPupId);
+    }).then(() => {
+      if (typeof PupModels.ensureHelperModelsLoaded === 'function') {
+        PupModels.ensureHelperModelsLoaded((loadedHelperId) => {
+          scene.refreshHelperModel(loadedHelperId);
+        });
+      }
     });
   }
 

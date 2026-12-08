@@ -10,6 +10,7 @@ const {
   MODEL_CACHE_NAME,
   PUPS,
   FACTORY_UPGRADES,
+  HELPERS,
   getPupById,
   createInitialState,
   getFactoryModifiersPure,
@@ -20,6 +21,7 @@ const {
   tapPupPure,
   buyPupUpgradePure,
   buyFactoryUpgradePure,
+  buyHelperPure,
   stepFactorySimulationPure,
   computeOfflineEarningsPure,
   applyOfflineEarningsPure,
@@ -54,7 +56,7 @@ test('tapping a pup earns treats, and pup upgrades reduce cooldown (-0.2s) & add
   assert.equal(state.treats, 1);
 
   const chaseBefore = getPupStatsPure(state, 'chase');
-  assert.equal(chaseBefore.eatIntervalSec, 2.2);
+  assert.equal(chaseBefore.eatIntervalSec, 3.6);
   assert.equal(chaseBefore.bitesPerEat, 1);
 
   state.treats = 1000;
@@ -64,7 +66,7 @@ test('tapping a pup earns treats, and pup upgrades reduce cooldown (-0.2s) & add
   assert.equal(biteBuy.ok, true);
 
   const chaseAfter = getPupStatsPure(state, 'chase');
-  assert.equal(chaseAfter.eatIntervalSec, 2.0); // 2.2 - 0.2 = 2.0s!
+  assert.equal(chaseAfter.eatIntervalSec, 3.4); // 3.6 - 0.2 = 3.4s!
   assert.equal(chaseAfter.bitesPerEat, 2); // Eats 2 treats at once!
 
   const tap2 = tapPupPure(state, 'chase', () => 0.99);
@@ -79,8 +81,8 @@ test('factory has exactly 16 upgrades including 10% Red Pup Treat worth 5x, scal
   assert.equal(redVat.effect.redChanceAdd, 0.1);
   assert.equal(redVat.effect.redMult, 5);
 
-  // Early upgrades are super fast; final upgrade reaches multi-trillion scale requiring months of gameplay
-  assert.ok(FACTORY_UPGRADES[0].cost <= 20);
+  // Early upgrades are super fast (60% slower overall scaling); final upgrade reaches multi-trillion scale
+  assert.ok(FACTORY_UPGRADES[0].cost <= 50);
   const lastUpgrade = FACTORY_UPGRADES[FACTORY_UPGRADES.length - 1];
   assert.ok(lastUpgrade.cost >= 5e13, `Final factory upgrade (${lastUpgrade.cost}) scales to months-long progression`);
 
@@ -114,7 +116,7 @@ test('auto-eat feeds pups automatically over simulation ticks and grants offline
   assert.equal(noOffline.activeAutoPups, 0);
 
   // Unlock Chase Auto-Eat
-  lockedState.treats = 25;
+  lockedState.treats = 40;
   const unlock = buyPupUpgradePure(lockedState, 'chase', 'autoEat');
   assert.equal(unlock.ok, true);
 
@@ -125,13 +127,13 @@ test('auto-eat feeds pups automatically over simulation ticks and grants offline
     chompEvents += res.events.length;
   }
   assert.ok(chompEvents >= 1, 'Auto-eat triggered automatic biting on the belt');
-  assert.ok(lockedState.treats > 15, 'Treats increased while idling');
+  assert.ok(lockedState.treats > 16, 'Treats increased while idling');
 
   // Offline earnings work accurately when auto-eat is unlocked
   const tpsInfo = computeTotalAutoTreatsPerSecPure(lockedState);
   assert.ok(tpsInfo.tps > 0);
   const offlineRes = applyOfflineEarningsPure(lockedState, 1000 + 3600 * 1000); // 1 hour offline
-  assert.ok(offlineRes.earned > 1000, `1 hour offline with Chase earned ${offlineRes.earned} treats`);
+  assert.ok(offlineRes.earned >= 900, `1 hour offline with Chase earned ${offlineRes.earned} treats`);
 
   // Serialization round-trip preserves unlocked upgrades and bank
   const saved = serializeStatePure(lockedState, 9000);
@@ -165,8 +167,15 @@ test('number formatting and PWA manifest + offline SW precaching checks', () => 
   for (const pup of PUPS) {
     assert.ok(swText.includes(`${pup.id}.glb`), `sw.js precaches ${pup.id}.glb`);
   }
+  for (const h of HELPERS) {
+    const fileName = path.basename(h.modelUrl);
+    assert.ok(swText.includes(fileName), `sw.js precaches helper ${fileName}`);
+  }
 
-  // Verify all 24 pup upgrades + 16 factory upgrades have unique SVG icons
+  // Verify lookout-slide replaced double-chute inside 16 factory upgrades
+  assert.ok(FACTORY_UPGRADES.some((u) => u.id === 'lookout-slide'), 'lookout-slide upgrade exists');
+
+  // Verify all 24 pup upgrades + 16 factory upgrades + 9 help wanted characters have unique SVG icons (49 total)
   const iconsMod = globalThis.PupFactoryIcons;
   assert.ok(iconsMod);
   const seenSvgs = new Set();
@@ -184,5 +193,57 @@ test('number formatting and PWA manifest + offline SW precaching checks', () => 
     assert.equal(seenSvgs.has(svg), false, `Icon for ${up.id} is unique`);
     seenSvgs.add(svg);
   }
-  assert.equal(seenSvgs.size, 40);
+  for (const h of HELPERS) {
+    const svg = iconsMod.getUpgradeIconSvg(`helper-${h.id}`);
+    assert.ok(svg.includes('<svg') && svg.includes('</svg>'), `SVG exists for helper-${h.id}`);
+    assert.equal(seenSvgs.has(svg), false, `Icon for helper-${h.id} is unique`);
+    seenSvgs.add(svg);
+  }
+  assert.equal(seenSvgs.size, 49);
+});
+
+test('all 9 Help Wanted characters exist with valid GLBs, escalating costs, 80% scurry speeds & treat generation', () => {
+  // Verify pup treatPower multipliers stay modest (1.1x Chase up to 1.3x Zuma)
+  assert.equal(getPupStatsPure({ pupUpgrades: { chase: { treatPower: 1 } } }, 'chase').pupValueMult, 1.1);
+  assert.equal(getPupStatsPure({ pupUpgrades: { zuma: { treatPower: 1 } } }, 'zuma').pupValueMult, 1.3);
+  PUPS.forEach((p) => {
+    const mult = Number(p.upgrades.treatPower.desc.match(/([\d.]+)x/)?.[1]);
+    assert.ok(mult >= 1.1 && mult <= 1.3, `${p.id} treatPower (${mult}x) stays within 1.1x-1.3x`);
+  });
+
+  assert.equal(HELPERS.length, 9);
+  for (let i = 0; i < HELPERS.length; i += 1) {
+    const h = HELPERS[i];
+    const glbPath = path.resolve(gameRoot, h.modelUrl);
+    assert.ok(fs.existsSync(glbPath), `${h.id} GLB exists at ${glbPath}`);
+    const bytes = fs.statSync(glbPath).size;
+    assert.ok(bytes > 1024 && bytes < 25 * 1024 * 1024, `${h.id} GLB under 25MB limit`);
+    assert.ok(h.scurrySpeed >= 5.0 && h.scurrySpeed <= 7.2, `${h.id} speed (${h.scurrySpeed}) scaled to 80%`);
+    assert.ok(h.walkKind === 'humanoid' || h.walkKind === 'quadruped', `${h.id} has valid walkKind`);
+    assert.ok(typeof h.modelFacingYaw === 'number', `${h.id} has modelFacingYaw`);
+    if (i > 0) {
+      assert.ok(h.cost > HELPERS[i - 1].cost, `Helper ${h.id} cost strictly increases`);
+    }
+  }
+
+  const state = createInitialState(1000);
+  state.treats = 650;
+  const hire = buyHelperPure(state, 'robo_dog');
+  assert.equal(hire.ok, true);
+  assert.equal(state.helpersUnlocked.robo_dog, true);
+
+  const tpsBefore = computeTotalAutoTreatsPerSecPure(state);
+  assert.ok(tpsBefore.hiredHelpersCount === 1 && tpsBefore.tps >= 1.5);
+
+  // Simulate scurrying left <-> right indefinitely & generating helper-chomp events
+  let helperChomps = 0;
+  const seenXs = [];
+  for (let step = 0; step < 120; step += 1) {
+    const res = stepFactorySimulationPure(state, 0.08, () => 0.99);
+    seenXs.push(state.helperTimers.robo_dog.x);
+    helperChomps += res.events.filter((e) => e.type === 'helper-chomp').length;
+  }
+  assert.ok(helperChomps >= 4, 'Scurrying helper triggered multiple treat consumption events');
+  assert.ok(Math.max(...seenXs) > 8.5 && Math.min(...seenXs) < -8.5, 'Helper scurries across screen left to right');
+  assert.ok(state.totalEatenCount >= helperChomps);
 });
