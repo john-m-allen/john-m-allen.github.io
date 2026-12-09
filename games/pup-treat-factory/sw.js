@@ -1,12 +1,12 @@
 // Pup Treat Factory - Offline Service Worker (Precaches UI, Vendor libs & Shared GLB Models)
-const CACHE_NAME = 'pup-treat-factory-v13';
+const CACHE_NAME = 'pup-treat-factory-v14';
 const MODEL_CACHE_NAME = 'paw-treat-factory-models-v1';
 const APP_SCOPE = self.registration.scope;
 
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=12',
+  'styles.css?v=14',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -18,12 +18,12 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/rules.js?v=12',
-  'js/upgradeIcons.js?v=12',
-  'js/audio.js?v=12',
-  'js/pupModels.js?v=12',
-  'js/factoryScene.js?v=12',
-  'js/app.js?v=12',
+  'js/rules.js?v=14',
+  'js/upgradeIcons.js?v=14',
+  'js/audio.js?v=14',
+  'js/pupModels.js?v=14',
+  'js/factoryScene.js?v=14',
+  'js/app.js?v=14',
   '../paw-patrol-adventure/models/chase.glb',
   '../paw-patrol-adventure/models/marshall.glb',
   '../paw-patrol-adventure/models/skye.glb',
@@ -42,6 +42,19 @@ const PRECACHE_ASSETS = [
 ].map((asset) => new URL(asset, APP_SCOPE).href);
 
 const appUrl = (path) => new URL(path, APP_SCOPE).href;
+
+async function fetchWithTimeout(req, timeoutMs = 1500) {
+  if (typeof AbortController !== 'function') {
+    return fetch(req);
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(req, { signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -89,7 +102,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Serve & cache shared .glb pup models offline even from sibling folder
+  // Serve & cache shared .glb pup & helper models offline even from sibling folder
   if (/\.glb$/i.test(url.pathname)) {
     event.respondWith(
       caches.open(MODEL_CACHE_NAME).then(async (cache) => {
@@ -113,47 +126,51 @@ self.addEventListener('fetch', (event) => {
 
   if (!url.href.startsWith(APP_SCOPE)) return;
 
+  // Navigation requests (installed PWA launch / reload): fast network race -> reliable offline HTML shell fallback
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(new Request(request, { cache: 'no-cache' }))
-        .then((response) => {
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        try {
+          const response = await fetchWithTimeout(new Request(request, { cache: 'no-cache' }), 1500);
           if (response && response.status === 200) {
             const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, clone.clone());
-              cache.put(appUrl('index.html'), clone);
-            });
+            cache.put(request, clone.clone()).catch(() => {});
+            cache.put(appUrl('./'), clone.clone()).catch(() => {});
+            cache.put(appUrl('index.html'), clone).catch(() => {});
+            return response;
           }
-          return response;
-        })
-        .catch(async () => {
-          const cache = await caches.open(CACHE_NAME);
-          return (
-            (await cache.match(request, { ignoreSearch: true })) ||
-            (await cache.match(appUrl('index.html'))) ||
-            new Response('Offline', { status: 503, statusText: 'Offline' })
-          );
-        })
+        } catch {
+          // Fall through to cached offline HTML shell
+        }
+        return (
+          (await cache.match(request, { ignoreSearch: true })) ||
+          (await cache.match(appUrl('index.html'))) ||
+          (await cache.match(appUrl('./'))) ||
+          new Response('Offline', { status: 503, statusText: 'Offline' })
+        );
+      })()
     );
     return;
   }
 
+  // Static app shell, scripts, vendor libs, Draco decoders, and icons: Cache-First for instant offline launch
   event.respondWith(
-    fetch(new Request(request, { cache: 'no-cache' }))
-      .then((response) => {
-        if (response && response.status === 200) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached =
+        (await cache.match(request)) ||
+        (await cache.match(request, { ignoreSearch: true }));
+      if (cached && cached.ok) return cached;
+
+      try {
+        const networkResp = await fetch(request);
+        if (networkResp && networkResp.status === 200) {
+          await cache.put(request, networkResp.clone());
         }
-        return response;
-      })
-      .catch(async () => {
-        const cache = await caches.open(CACHE_NAME);
-        return (
-          (await cache.match(request)) ||
-          (await cache.match(request, { ignoreSearch: true })) ||
-          new Response(null, { status: 404 })
-        );
-      })
+        return networkResp;
+      } catch {
+        return new Response(null, { status: 404 });
+      }
+    })
   );
 });

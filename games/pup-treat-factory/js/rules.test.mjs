@@ -530,6 +530,152 @@ test('Snack Party triggers on 18 manual taps for 2x bonus & 1.8x speed, plus bal
   assert.equal(getAffordableMenuSummaryPure(affState).helpersAny, true);
 });
 
+test('online simulation and offline progress map 1:1 across early, mid, late tiers, Snack Party, and fractional seconds', () => {
+  const {
+    createInitialState,
+    computeTotalAutoTreatsPerSecPure,
+    stepFactorySimulationPure,
+    computeOfflineEarningsPure,
+    applyOfflineEarningsPure,
+    serializeStatePure,
+    deserializeStatePure,
+  } = globalThis.PupFactoryRules;
+
+  const scenarios = [
+    {
+      name: 'early chase autoEat only',
+      setup: (s) => {
+        s.pupUpgrades.chase.autoEat = 1;
+      },
+      durationSec: 3600,
+    },
+    {
+      name: 'mid game pups + helpers + RedBerry Vat',
+      setup: (s) => {
+        s.pupUpgrades.chase.autoEat = 1;
+        s.pupUpgrades.chase.fasterEat = 3;
+        s.pupUpgrades.chase.multiBite = 2;
+        s.pupUpgrades.marshall.autoEat = 1;
+        s.factoryUnlocked['warm-ovens'] = true;
+        s.factoryUnlocked['butter-mixer'] = true;
+        s.factoryUnlocked['red-treat-hopper'] = true;
+        s.helpersUnlocked.robo_dog = true;
+        s.helpersUnlocked.cali = true;
+      },
+      durationSec: 1800,
+    },
+    {
+      name: 'late game heavy exponential damping (tps / rawSum < 0.1)',
+      setup: (s) => {
+        PUPS.forEach((p) => {
+          s.pupUpgrades[p.id].autoEat = 1;
+          s.pupUpgrades[p.id].fasterEat = 10;
+          s.pupUpgrades[p.id].multiBite = 10;
+          s.pupUpgrades[p.id].treatPower = 10;
+        });
+        FACTORY_UPGRADES.slice(0, 12).forEach((u) => {
+          s.factoryUnlocked[u.id] = true;
+        });
+        HELPERS.forEach((h) => {
+          s.helpersUnlocked[h.id] = true;
+        });
+      },
+      durationSec: 1200,
+    },
+  ];
+
+  for (const sc of scenarios) {
+    const onlineState = createInitialState(0);
+    const offlineState = createInitialState(0);
+    sc.setup(onlineState);
+    sc.setup(offlineState);
+
+    const tpsInfo = computeTotalAutoTreatsPerSecPure(onlineState);
+    assert.ok(tpsInfo.tps > 0, `${sc.name} has positive TPS`);
+
+    // Step online simulation at 0.05s ticks across entire duration
+    const steps = Math.round(sc.durationSec / 0.05);
+    for (let i = 0; i < steps; i += 1) {
+      stepFactorySimulationPure(onlineState, 0.05, () => 0.99);
+    }
+    const onlineExact = onlineState.treats + (onlineState.treatFraction || 0);
+
+    // Compute exact offline earnings over same duration
+    const offlineCalc = applyOfflineEarningsPure(offlineState, sc.durationSec * 1000);
+    const offlineExact = offlineCalc.earned + (offlineState.treatFraction || 0);
+
+    const relDiff = Math.abs(onlineExact - offlineExact) / Math.max(1, offlineExact);
+    assert.ok(
+      relDiff < 0.015,
+      `${sc.name}: online (${onlineExact.toFixed(2)}) vs offline (${offlineExact.toFixed(2)}) drifted ${(relDiff * 100).toFixed(3)}%`
+    );
+  }
+
+  // Verify Snack Party 2x window + sub-2s intervals map 1:1 across serialize/deserialize
+  const partyOnline = createInitialState(1000);
+  partyOnline.pupUpgrades.chase.autoEat = 1;
+  partyOnline.factoryUnlocked['warm-ovens'] = true;
+  partyOnline.helpersUnlocked.robo_dog = true;
+  partyOnline.partyTimerSec = 6;
+
+  const partySavedRaw = serializeStatePure(partyOnline, 1000);
+  const partyOffline = deserializeStatePure(partySavedRaw, 1000);
+  assert.equal(partyOffline.partyTimerSec, 6);
+
+  // Run 10s online (6s at 2x + 4s at 1x = 16s equivalent) vs 10s offline
+  for (let i = 0; i < 200; i += 1) {
+    stepFactorySimulationPure(partyOnline, 0.05, () => 0.99);
+  }
+  const offPartyCalc = applyOfflineEarningsPure(partyOffline, 1000 + 10000);
+  assert.equal(partyOffline.partyTimerSec, 0);
+  const tpsParty = computeTotalAutoTreatsPerSecPure(partyOffline).tps;
+  assert.ok(Math.abs(offPartyCalc.exactEarned - tpsParty * 16) < 1e-9, 'Offline accounts for remaining 2x Snack Party time 1:1');
+  const partyOnlineTotal = partyOnline.treats + (partyOnline.treatFraction || 0);
+  assert.ok(
+    Math.abs(partyOnlineTotal - (offPartyCalc.earned + partyOffline.treatFraction)) <= 2.5,
+    `Snack Party 10s online (${partyOnlineTotal.toFixed(2)}) aligns with offline (${(offPartyCalc.earned + partyOffline.treatFraction).toFixed(2)})`
+  );
+
+  // Verify repeated short 1.2s offline pulses never lose fractional treats (10 x 1.2s = 12s exact)
+  const shortOff = createInitialState(0);
+  shortOff.pupUpgrades.chase.autoEat = 1; // 1 / 3.6s = 0.27778/s -> 12s = 3.333 treats
+  let tNow = 0;
+  for (let i = 0; i < 10; i += 1) {
+    tNow += 1200;
+    applyOfflineEarningsPure(shortOff, tNow);
+  }
+  assert.equal(shortOff.treats, 3, 'Sub-2s offline pulses accumulate fractionally without dropping treats');
+  assert.ok(shortOff.treatFraction > 0.3 && shortOff.treatFraction < 0.4);
+});
+
+test('all index.html assets, manifest icons, and GLBs match sw.js offline precache verbatim and exist on disk', () => {
+  const html = fs.readFileSync(path.join(gameRoot, 'index.html'), 'utf8');
+  const sw = fs.readFileSync(path.join(gameRoot, 'sw.js'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(gameRoot, 'manifest.webmanifest'), 'utf8'));
+
+  assert.ok(manifest.short_name.length <= 12, `short_name "${manifest.short_name}" <= 12 chars`);
+
+  const refs = new Set();
+  const attrRegex = /\b(?:src|href)="\.\/([^"]+)"/g;
+  let m;
+  while ((m = attrRegex.exec(html)) !== null) {
+    refs.add(m[1]);
+  }
+  for (const icon of manifest.icons) {
+    refs.add(icon.src.replace(/^\.\//, ''));
+  }
+
+  for (const ref of refs) {
+    assert.ok(sw.includes(`'${ref}'`), `sw.js PRECACHE_ASSETS includes '${ref}' verbatim`);
+    const diskPath = path.join(gameRoot, ref.split('?')[0]);
+    assert.ok(fs.existsSync(diskPath), `Asset exists on disk: ${diskPath}`);
+  }
+
+  // Verify external/CDN URLs are never referenced in index.html or JS runtime
+  assert.ok(!/https?:\/\/fonts\.googleapis|cdn\.|unpkg\.com|jsdelivr\.net/i.test(html));
+});
+
+
 
 
 

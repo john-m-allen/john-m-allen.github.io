@@ -624,13 +624,18 @@
     if ((e.ctrlKey || e.metaKey) && e.cancelable) e.preventDefault();
   }, { passive: false });
 
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker
-        .register('./sw.js', { scope: './', updateViaCache: 'none' })
-        .then((reg) => reg.update().catch(() => {}))
-        .catch(() => {});
-    });
+  function registerOfflineServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker
+      .register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
+  }
+
+  if (document.readyState === 'complete') {
+    registerOfflineServiceWorker();
+  } else {
+    window.addEventListener('load', registerOfflineServiceWorker, { once: true });
   }
 
   // Main Simulation Tick Loop + Periodic Save
@@ -638,32 +643,56 @@
   let uiRefreshTimer = 0;
   let saveTimer = 0;
 
+  function formatChompLabel(gained, specialKind) {
+    const emoji =
+      specialKind === 'rainbow' ? '🌈' : specialKind === 'gold' ? '✨' : specialKind === 'red' ? '🍓' : '🦴';
+    return gained > 0 ? `+${Rules.formatTreatCountPure(gained)} ${emoji}` : emoji;
+  }
+
   function simLoop(now) {
-    const dt = Math.min(0.1, Math.max(0, (now - lastSimMs) / 1000));
+    const rawDt = Math.max(0, (now - lastSimMs) / 1000);
     lastSimMs = now;
 
-    const stepRes = Rules.stepFactorySimulationPure(state, dt);
-    if (stepRes.events.length > 0) {
-      stepRes.events.forEach((ev) => {
-        const lbl = `+${Rules.formatTreatCountPure(ev.gained)} ${
-          ev.specialKind === 'rainbow' ? '🌈' : ev.specialKind === 'gold' ? '✨' : ev.specialKind === 'red' ? '🍓' : '🦴'
-        }`;
-        if (ev.type === 'helper-chomp') {
-          scene.triggerHelperChompEffect(ev.helperId, lbl, ev.specialKind);
-        } else {
-          scene.triggerPupChompEffect(ev.pupId, lbl, ev.specialKind);
-        }
-      });
+    if (rawDt > 1.0) {
+      // Throttled tab/window catch-up uses exact 1:1 idle progression so zero time is lost
+      const catchup = Rules.computeOfflineEarningsPure(state, rawDt);
+      if (catchup.earned > 0) {
+        state.treats += catchup.earned;
+        state.lifetimeTreats += catchup.earned;
+      }
+      state.treatFraction = catchup.nextTreatFraction;
+      state.partyTimerSec = catchup.nextPartyTimerSec;
+      state.lastSavedAt = Date.now();
+      Rules.stepFactorySimulationPure(state, 0.1);
       renderHudAndCards();
+    } else {
+      let rem = rawDt;
+      while (rem > 1e-6) {
+        const chunk = Math.min(0.1, rem);
+        rem -= chunk;
+        const stepRes = Rules.stepFactorySimulationPure(state, chunk);
+        if (stepRes.events.length > 0) {
+          stepRes.events.forEach((ev) => {
+            const lbl = formatChompLabel(ev.gained, ev.specialKind);
+            if (ev.type === 'helper-chomp') {
+              scene.triggerHelperChompEffect(ev.helperId, lbl, ev.specialKind);
+            } else {
+              scene.triggerPupChompEffect(ev.pupId, lbl, ev.specialKind);
+            }
+          });
+          renderHudAndCards();
+        }
+      }
     }
 
-    uiRefreshTimer += dt;
+    const stepUiDt = Math.min(0.5, rawDt);
+    uiRefreshTimer += stepUiDt;
     if (uiRefreshTimer >= 0.35) {
       uiRefreshTimer = 0;
       renderHudAndCards();
     }
 
-    saveTimer += dt;
+    saveTimer += stepUiDt;
     if (saveTimer >= 2.0) {
       saveTimer = 0;
       saveState();
@@ -677,11 +706,16 @@
     if (document.visibilityState === 'hidden') {
       saveState();
     } else if (document.visibilityState === 'visible') {
+      lastSimMs = performance.now();
       const offline = Rules.applyOfflineEarningsPure(state, Date.now());
-      if (offline.earned > 0 && el.welcomeModal) {
-        el.welcomeAmount.textContent = `+${Rules.formatTreatCountPure(offline.earned)} 🦴`;
-        el.welcomeModal.classList.remove('hidden');
+      if (offline.earned > 0) {
+        saveState();
         renderHudAndCards();
+        if (offline.elapsedSec >= 3 && el.welcomeModal) {
+          el.welcomeAmount.textContent = `+${Rules.formatTreatCountPure(offline.earned)} 🦴`;
+          el.welcomeModal.classList.remove('hidden');
+          if (Audio) Audio.playWelcomeBack();
+        }
       }
     }
   });
@@ -699,10 +733,14 @@
     Rules.stepFactorySimulationPure(state, 0.35);
   }
 
-  if (offlineCalc && offlineCalc.earned > 0 && el.welcomeModal) {
-    el.welcomeAmount.textContent = `+${Rules.formatTreatCountPure(offlineCalc.earned)} 🦴`;
-    el.welcomeModal.classList.remove('hidden');
+  if (offlineCalc && offlineCalc.earned > 0) {
     saveState();
+    renderHudAndCards();
+    if (el.welcomeModal) {
+      el.welcomeAmount.textContent = `+${Rules.formatTreatCountPure(offlineCalc.earned)} 🦴`;
+      el.welcomeModal.classList.remove('hidden');
+      if (Audio) Audio.playWelcomeBack();
+    }
   }
 
   if (PupModels) {

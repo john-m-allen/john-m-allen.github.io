@@ -277,15 +277,15 @@ body {
 
 .offline-banner {
   position: fixed;
-  top: max(12px, env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
+  top: max(68px, calc(env(safe-area-inset-top) + 58px));
+  left: max(10px, env(safe-area-inset-left));
   padding: 5px 12px;
   background: #fef08a;
   border: 2.5px solid #1e293b;
   border-radius: 12px;
+  box-shadow: 0 3px 0 #1e293b;
   font-weight: 800;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   z-index: 45;
 }
 
@@ -729,6 +729,13 @@ body {
 
   .btn-install-label {
     display: none;
+  }
+
+  .offline-banner {
+    top: max(92px, calc(env(safe-area-inset-top) + 84px));
+    left: max(10px, env(safe-area-inset-left));
+    font-size: 0.72rem;
+    padding: 4px 10px;
   }
 
   .control-dock {

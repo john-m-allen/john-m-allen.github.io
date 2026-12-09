@@ -516,6 +516,7 @@
       pupUpgrades,
       pupTimers,
       lastSavedAt: nowMs,
+      treatFraction: 0,
       beltItems: [],
       spawnAccumulator: 0,
       nextBeltId: 1,
@@ -523,6 +524,19 @@
       partyTimerSec: 0,
       bonusBalloon: createInitialBalloonState(),
     };
+  }
+
+  function creditFractionalTreats(state, exactAmount) {
+    const amt = Number(exactAmount) || 0;
+    if (!state || !Number.isFinite(amt) || amt <= 0) return 0;
+    const sum = (Number(state.treatFraction) || 0) + amt;
+    const whole = Math.floor(sum);
+    state.treatFraction = sum - whole;
+    if (whole > 0) {
+      state.treats += whole;
+      state.lifetimeTreats += whole;
+    }
+    return whole;
   }
 
   function getFactoryModifiersPure(state) {
@@ -981,12 +995,14 @@
     const events = [];
     if (!state || dt <= 0) return { state, events };
 
-    // Update Snack Party frenzy timer
-    if ((state.partyTimerSec || 0) > 0) {
-      state.partyTimerSec = Math.max(0, state.partyTimerSec - dt);
+    // Update Snack Party frenzy timer and exact effective 2x multiplier over dt
+    const prevPartySec = Math.max(0, Number(state.partyTimerSec) || 0);
+    const partyDt = Math.min(dt, prevPartySec);
+    if (prevPartySec > 0) {
+      state.partyTimerSec = Math.max(0, prevPartySec - dt);
     }
-    const partyActive = (state.partyTimerSec || 0) > 0;
-    const partyMult = partyActive ? 2 : 1;
+    const partyActive = (state.partyTimerSec || 0) > 0 || partyDt > 0;
+    const effectivePartyMult = dt > 0 ? 1 + partyDt / dt : 1;
 
     // Update Floating Bonus Balloon (drifts gently across screen, respawns periodically)
     if (!state.bonusBalloon) state.bonusBalloon = createInitialBalloonState();
@@ -1051,26 +1067,26 @@
     }
 
     const tpsInfo = computeTotalAutoTreatsPerSecPure(state);
-    const simScale = (tpsInfo.rawSum > 0 ? Math.max(0.1, tpsInfo.tps / tpsInfo.rawSum) : 1) * partyMult;
+    const simScale = (tpsInfo.rawSum > 0 ? tpsInfo.tps / tpsInfo.rawSum : 1) * effectivePartyMult;
 
-    // Auto-eating timer for each pup with Auto-Eat unlocked
+    // Auto-eating timer for each pup with Auto-Eat unlocked (exact 1:1 rate parity with offline)
     for (let i = 0; i < PUPS.length; i += 1) {
       const pup = PUPS[i];
       const stats = getPupStatsPure(state, pup.id);
       if (!stats.autoEatUnlocked) continue;
 
       state.pupTimers[pup.id] = (state.pupTimers[pup.id] || 0) - dt;
-      if (state.pupTimers[pup.id] <= 0) {
+      while (state.pupTimers[pup.id] <= 0) {
         state.pupTimers[pup.id] += stats.eatIntervalSec;
-        if (state.pupTimers[pup.id] < 0) state.pupTimers[pup.id] = stats.eatIntervalSec;
-        const chomp = consumeBeltTreatsForPup(state, pup, stats, factory, rng, simScale);
-        state.treats += chomp.gained;
-        state.lifetimeTreats += chomp.gained;
+        const chomp = consumeBeltTreatsForPup(state, pup, stats, factory, rng, 0);
+        const exactShare =
+          stats.bitesPerEat * factory.expectedValuePerTreat * stats.pupValueMult * simScale;
+        const gained = creditFractionalTreats(state, exactShare);
         state.totalEatenCount += chomp.bites;
         events.push({
           type: 'auto-chomp',
           pupId: pup.id,
-          gained: chomp.gained,
+          gained,
           bites: chomp.bites,
           specialKind: chomp.specialKind,
         });
@@ -1095,16 +1111,12 @@
       if (!helpersUnlocked[h.id]) continue;
 
       ht.eatTimer -= dt;
-      if (ht.eatTimer <= 0) {
+      while (ht.eatTimer <= 0) {
         ht.eatTimer += h.eatIntervalSec;
-        if (ht.eatTimer < 0) ht.eatTimer = h.eatIntervalSec;
         const rolled = rollTreatTypePure(factory, rng);
-        const gained = Math.max(
-          1,
-          Math.round(h.baseTreatsPerSec * h.eatIntervalSec * factory.baseValue * rolled.mult * simScale)
-        );
-        state.treats += gained;
-        state.lifetimeTreats += gained;
+        const exactShare =
+          h.baseTreatsPerSec * h.eatIntervalSec * factory.expectedValuePerTreat * simScale;
+        const gained = creditFractionalTreats(state, exactShare);
         state.totalEatenCount += 1;
         events.push({
           type: 'helper-chomp',
@@ -1122,22 +1134,53 @@
   function computeOfflineEarningsPure(state, elapsedSecRaw) {
     const elapsedSec = Math.max(0, Number(elapsedSecRaw) || 0);
     const { tps, activeAutoPups, hiredHelpersCount } = computeTotalAutoTreatsPerSecPure(state);
-    if ((activeAutoPups <= 0 && hiredHelpersCount <= 0) || tps <= 0 || elapsedSec < 2) {
-      return { earned: 0, elapsedSec, tps: 0, activeAutoPups: 0, hiredHelpersCount: 0 };
+    const curPartySec = Math.max(0, Number(state && state.partyTimerSec) || 0);
+    const prevFrac = Math.max(0, Number(state && state.treatFraction) || 0);
+    if ((activeAutoPups <= 0 && hiredHelpersCount <= 0) || tps <= 0 || elapsedSec <= 0) {
+      return {
+        earned: 0,
+        exactEarned: 0,
+        elapsedSec,
+        tps: 0,
+        activeAutoPups: 0,
+        hiredHelpersCount: 0,
+        nextTreatFraction: prevFrac,
+        nextPartyTimerSec: Math.max(0, curPartySec - elapsedSec),
+      };
     }
-    const earned = Math.floor(tps * elapsedSec);
-    return { earned, elapsedSec, tps, activeAutoPups, hiredHelpersCount };
+    const partyDt = Math.min(elapsedSec, curPartySec);
+    const normalDt = Math.max(0, elapsedSec - partyDt);
+    const exactEarned = tps * (partyDt * 2 + normalDt);
+    const totalWithFrac = prevFrac + exactEarned;
+    const earned = Math.floor(totalWithFrac);
+    const nextTreatFraction = totalWithFrac - earned;
+    const nextPartyTimerSec = Math.max(0, curPartySec - elapsedSec);
+    return {
+      earned,
+      exactEarned,
+      elapsedSec,
+      tps,
+      activeAutoPups,
+      hiredHelpersCount,
+      nextTreatFraction,
+      nextPartyTimerSec,
+    };
   }
 
   function applyOfflineEarningsPure(state, nowMs = Date.now()) {
-    const prevSaved = Number(state && state.lastSavedAt) || nowMs;
+    const rawSaved = state ? Number(state.lastSavedAt) : NaN;
+    const prevSaved = Number.isFinite(rawSaved) ? rawSaved : nowMs;
     const elapsedSec = Math.max(0, (nowMs - prevSaved) / 1000);
     const calc = computeOfflineEarningsPure(state, elapsedSec);
-    if (calc.earned > 0) {
-      state.treats += calc.earned;
-      state.lifetimeTreats += calc.earned;
+    if (state) {
+      if (calc.earned > 0) {
+        state.treats += calc.earned;
+        state.lifetimeTreats += calc.earned;
+      }
+      state.treatFraction = calc.nextTreatFraction;
+      state.partyTimerSec = calc.nextPartyTimerSec;
+      state.lastSavedAt = nowMs;
     }
-    state.lastSavedAt = nowMs;
     return calc;
   }
 
@@ -1146,10 +1189,14 @@
       treats: state.treats,
       lifetimeTreats: state.lifetimeTreats,
       totalEatenCount: state.totalEatenCount,
+      treatFraction: Number(state.treatFraction) || 0,
+      partyCharge: Number(state.partyCharge) || 0,
+      partyTimerSec: Math.max(0, Number(state.partyTimerSec) || 0),
       selectedPupId: state.selectedPupId,
       factoryUnlocked: state.factoryUnlocked,
       helpersUnlocked: state.helpersUnlocked,
       pupUpgrades: state.pupUpgrades,
+      pupTimers: state.pupTimers,
       lastSavedAt: nowMs,
     });
   }
@@ -1194,7 +1241,24 @@
           });
         });
       }
-      if (Number.isFinite(parsed.lastSavedAt) && parsed.lastSavedAt > 0) {
+      if (Number.isFinite(parsed.treatFraction) && parsed.treatFraction >= 0 && parsed.treatFraction < 1) {
+        fresh.treatFraction = parsed.treatFraction;
+      }
+      if (Number.isFinite(parsed.partyCharge) && parsed.partyCharge >= 0) {
+        fresh.partyCharge = Math.min(PARTY_TAP_TARGET - 1, Math.floor(parsed.partyCharge));
+      }
+      if (Number.isFinite(parsed.partyTimerSec) && parsed.partyTimerSec >= 0) {
+        fresh.partyTimerSec = Math.min(PARTY_DURATION_SEC, parsed.partyTimerSec);
+      }
+      if (parsed.pupTimers && typeof parsed.pupTimers === 'object') {
+        PUPS.forEach((p) => {
+          const val = Number(parsed.pupTimers[p.id]);
+          if (Number.isFinite(val) && val > 0 && val <= p.baseIntervalSec) {
+            fresh.pupTimers[p.id] = val;
+          }
+        });
+      }
+      if (Number.isFinite(parsed.lastSavedAt) && parsed.lastSavedAt >= 0) {
         fresh.lastSavedAt = parsed.lastSavedAt;
       }
       return fresh;

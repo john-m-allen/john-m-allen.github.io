@@ -37,6 +37,11 @@
     const job = (async () => {
       if (!GLTFLoader) return null;
       const loader = new GLTFLoader();
+      if (root.DRACOLoader) {
+        const draco = new root.DRACOLoader();
+        draco.setDecoderPath(new URL('./vendor/draco/', root.location.href).href);
+        loader.setDRACOLoader(draco);
+      }
       const absUrl = new URL(modelUrl, root.location.href).href;
       const baseDirUrl = absUrl.slice(0, absUrl.lastIndexOf('/') + 1);
       const cache = sharedCache !== undefined ? sharedCache : await openModelCache();

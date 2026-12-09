@@ -1,7 +1,7 @@
 {
   "id": "./",
   "name": "Pup Treat Factory",
-  "short_name": "Treat Factory",
+  "short_name": "Pup Treats",
   "description": "Tap the pups to munch yummy treats, unlock auto-eat helpers, and build a giant 16-upgrade Pup Treat Factory!",
   "start_url": "./",
   "scope": "./",
