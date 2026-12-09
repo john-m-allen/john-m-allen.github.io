@@ -169,6 +169,9 @@
     getState,
     getActiveMenu,
     onTapPup,
+    onHoldPupStart,
+    onHoldPupMove,
+    onHoldPupEnd,
     onTapHelper,
     onTapConsoleButton,
     onTapBalloon,
@@ -181,6 +184,8 @@
       refreshPupModel() {},
       refreshHelperModel() {},
       triggerPupChompEffect() {},
+      triggerPupIdleReaction() {},
+      setHeldPup() {},
       triggerPupTrick() {},
       triggerHelperChompEffect() {},
       triggerHelperTrick() {},
@@ -1037,10 +1042,10 @@
       stationRoot.add(padStarBeacon);
 
       const hitMesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.84, 0.84, 2.2, 12),
+        new THREE.CylinderGeometry(0.95, 0.95, 2.4, 12),
         new THREE.MeshBasicMaterial({ visible: false })
       );
-      hitMesh.position.y = 1.1;
+      hitMesh.position.y = 1.2;
       hitMesh.userData.pupId = pup.id;
       stationRoot.add(hitMesh);
       pupClickTargets.push(hitMesh);
@@ -1063,6 +1068,10 @@
         visual,
         eatElapsed: -1,
         trickAnim: 0,
+        idleReactionKind: null,
+        idleReactionElapsed: -1,
+        idleReactionDuration: 0,
+        isHeld: false,
       });
     });
 
@@ -1308,6 +1317,27 @@
       st.trickAnim = 1.0;
     }
 
+    function setHeldPup(pupId) {
+      for (const [id, st] of pupStations.entries()) {
+        st.isHeld = Boolean(pupId && id === pupId);
+      }
+    }
+
+    function triggerPupIdleReaction(pupId, kind, emoji) {
+      const st = pupStations.get(pupId);
+      if (!st || st.eatElapsed >= 0) return;
+      st.idleReactionKind = kind || 'hum';
+      st.idleReactionElapsed = 0;
+      st.idleReactionDuration =
+        (Rules.IDLE_REACTION_DURATIONS && Rules.IDLE_REACTION_DURATIONS[st.idleReactionKind]) || 1.1;
+      if (onFloatingPopup && emoji) {
+        const pt = projectWorldToScreen(
+          new THREE.Vector3(st.stationRoot.position.x, st.stationRoot.position.y + 1.48, st.stationRoot.position.z)
+        );
+        if (pt) onFloatingPopup(pt.x, pt.y, emoji, 'normal');
+      }
+    }
+
     function triggerHelperTrick(helperId, gainedText, specialKind) {
       const actor = helperActors.get(helperId);
       if (!actor || !actor.rootNode.visible) return;
@@ -1359,6 +1389,8 @@
       const st = pupStations.get(pupId);
       if (!st) return;
       st.eatElapsed = 0;
+      st.idleReactionKind = null;
+      st.idleReactionElapsed = -1;
       if (st.visual && typeof st.visual.setTreatKind === 'function') {
         st.visual.setTreatKind(specialKind);
       }
@@ -1409,6 +1441,36 @@
     // Raycast priority: 1) Balloon -> 2) Pups -> 3) Visible Helpers -> 4) Console Buttons -> 5) Help Sign -> 6) Factory
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
+    let activeHoldPointerId = null;
+    let activeHoldPupId = null;
+
+    function raycastPupAtClientPos(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(ndc, camera);
+      const pupHits = raycaster.intersectObjects(pupClickTargets, false);
+      if (pupHits.length > 0 && pupHits[0].object && pupHits[0].object.userData.pupId) {
+        return pupHits[0].object.userData.pupId;
+      }
+      return null;
+    }
+
+    function endHoldGesture(pointerId = null) {
+      if (activeHoldPointerId === null) return;
+      if (pointerId !== null && pointerId !== activeHoldPointerId) return;
+      const endedId = activeHoldPointerId;
+      activeHoldPointerId = null;
+      activeHoldPupId = null;
+      if (canvas.releasePointerCapture && canvas.hasPointerCapture && canvas.hasPointerCapture(endedId)) {
+        try {
+          canvas.releasePointerCapture(endedId);
+        } catch {}
+      }
+      if (onHoldPupEnd) onHoldPupEnd(endedId);
+    }
+
     canvas.addEventListener(
       'pointerdown',
       (e) => {
@@ -1429,7 +1491,16 @@
 
         const pupHits = raycaster.intersectObjects(pupClickTargets, false);
         if (pupHits.length > 0 && pupHits[0].object && pupHits[0].object.userData.pupId) {
-          if (onTapPup) onTapPup(pupHits[0].object.userData.pupId);
+          const hitPupId = pupHits[0].object.userData.pupId;
+          activeHoldPointerId = e.pointerId;
+          activeHoldPupId = hitPupId;
+          if (canvas.setPointerCapture) {
+            try {
+              canvas.setPointerCapture(e.pointerId);
+            } catch {}
+          }
+          if (onHoldPupStart) onHoldPupStart(hitPupId, e.pointerId);
+          if (onTapPup) onTapPup(hitPupId);
           return;
         }
 
@@ -1475,6 +1546,72 @@
       },
       { passive: false }
     );
+
+    canvas.addEventListener(
+      'contextmenu',
+      (e) => {
+        if (e.cancelable) e.preventDefault();
+      },
+      { passive: false }
+    );
+    canvas.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.cancelable) e.preventDefault();
+      },
+      { passive: false }
+    );
+    canvas.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.cancelable) e.preventDefault();
+      },
+      { passive: false }
+    );
+
+    const handleHoldMove = (e) => {
+      if (activeHoldPointerId === null || e.pointerId !== activeHoldPointerId) return;
+      const rect = canvas.getBoundingClientRect();
+      let nextPupId = raycastPupAtClientPos(e.clientX, e.clientY);
+      if (!nextPupId && activeHoldPupId) {
+        const heldSt = pupStations.get(activeHoldPupId);
+        if (heldSt) {
+          const pt = projectWorldToScreen(
+            new THREE.Vector3(
+              heldSt.stationRoot.position.x,
+              heldSt.stationRoot.position.y + 0.95,
+              heldSt.stationRoot.position.z
+            )
+          );
+          const keepRadius = Math.max(110, (rect.height || 500) * 0.22);
+          const distSq = (e.clientX - pt.x) ** 2 + (e.clientY - pt.y) ** 2;
+          if (distSq <= keepRadius * keepRadius) {
+            nextPupId = activeHoldPupId;
+          }
+        }
+      }
+      if (nextPupId) {
+        if (nextPupId !== activeHoldPupId) {
+          activeHoldPupId = nextPupId;
+          if (onHoldPupMove) onHoldPupMove(nextPupId, e.pointerId);
+        }
+      } else {
+        endHoldGesture(e.pointerId);
+      }
+    };
+
+    const handleReleaseEvent = (e) => endHoldGesture(e.pointerId);
+    const handleTouchEndCleanup = (e) => {
+      if (activeHoldPointerId !== null && (!e.touches || e.touches.length === 0)) {
+        endHoldGesture(null);
+      }
+    };
+    window.addEventListener('pointermove', handleHoldMove, { passive: true });
+    window.addEventListener('pointerup', handleReleaseEvent, { passive: true });
+    window.addEventListener('pointercancel', handleReleaseEvent, { passive: true });
+    window.addEventListener('touchend', handleTouchEndCleanup, { passive: true });
+    window.addEventListener('touchcancel', handleTouchEndCleanup, { passive: true });
+    window.addEventListener('blur', () => endHoldGesture(null));
 
     let disposed = false;
     let rafId = 0;
@@ -1626,7 +1763,15 @@
       for (const [pupId, st] of pupStations.entries()) {
         if (st.eatElapsed >= 0) {
           st.eatElapsed += dt;
+          st.idleReactionKind = null;
+          st.idleReactionElapsed = -1;
           if (st.eatElapsed >= 0.68) st.eatElapsed = -1;
+        } else if (st.idleReactionElapsed >= 0) {
+          st.idleReactionElapsed += dt;
+          if (st.idleReactionElapsed >= (st.idleReactionDuration || 1.1)) {
+            st.idleReactionElapsed = -1;
+            st.idleReactionKind = null;
+          }
         }
         if (st.trickAnim > 0) {
           st.trickAnim = Math.max(0, st.trickAnim - dt * 1.9);
@@ -1666,9 +1811,23 @@
         }
 
         const isSelected = activeMenu === 'pups' && state && state.selectedPupId === pupId;
-        st.padRim.material.color.set(isSelected ? '#fde047' : stats.autoEatUnlocked ? '#4ade80' : '#ffffff');
-        st.padRim.scale.setScalar(isSelected ? 1.07 + Math.sin(tSec * 5) * 0.025 : 1);
-        st.visual.animate(tSec, st.eatElapsed, stats.autoEatUnlocked || partyActive);
+        st.padRim.material.color.set(
+          st.isHeld || isSelected ? '#fde047' : stats.autoEatUnlocked ? '#4ade80' : '#ffffff'
+        );
+        st.padRim.scale.setScalar(
+          st.isHeld
+            ? 1.13 + Math.sin(tSec * 14) * 0.035
+            : isSelected
+            ? 1.07 + Math.sin(tSec * 5) * 0.025
+            : 1
+        );
+        st.visual.animate(
+          tSec,
+          st.eatElapsed,
+          stats.autoEatUnlocked || partyActive,
+          st.idleReactionKind,
+          st.idleReactionElapsed
+        );
       }
 
       // Animate unlocked Help Wanted characters scurrying cleanly + playful tap tricks
@@ -1753,6 +1912,8 @@
       refreshPupModel,
       refreshHelperModel,
       triggerPupChompEffect,
+      triggerPupIdleReaction,
+      setHeldPup,
       triggerPupTrick,
       triggerHelperChompEffect,
       triggerHelperTrick,

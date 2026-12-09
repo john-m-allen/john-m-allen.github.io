@@ -1,12 +1,12 @@
 // Pup Treat Factory - Offline Service Worker (Precaches UI, Vendor libs & Shared GLB Models)
-const CACHE_NAME = 'pup-treat-factory-v14';
+const CACHE_NAME = 'pup-treat-factory-v16';
 const MODEL_CACHE_NAME = 'paw-treat-factory-models-v1';
 const APP_SCOPE = self.registration.scope;
 
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=14',
+  'styles.css?v=16',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -18,12 +18,12 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/rules.js?v=14',
-  'js/upgradeIcons.js?v=14',
-  'js/audio.js?v=14',
-  'js/pupModels.js?v=14',
-  'js/factoryScene.js?v=14',
-  'js/app.js?v=14',
+  'js/rules.js?v=16',
+  'js/upgradeIcons.js?v=16',
+  'js/audio.js?v=16',
+  'js/pupModels.js?v=16',
+  'js/factoryScene.js?v=16',
+  'js/app.js?v=16',
   '../paw-patrol-adventure/models/chase.glb',
   '../paw-patrol-adventure/models/marshall.glb',
   '../paw-patrol-adventure/models/skye.glb',

@@ -1,6 +1,7 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -58,6 +59,9 @@ body {
   height: 100%;
   cursor: pointer;
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .popup-layer {
@@ -286,6 +290,7 @@ body {
   box-shadow: 0 3px 0 #1e293b;
   font-weight: 800;
   font-size: 0.78rem;
+  pointer-events: none;
   z-index: 45;
 }
 

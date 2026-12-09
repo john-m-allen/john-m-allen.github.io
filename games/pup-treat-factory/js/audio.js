@@ -2,6 +2,7 @@
 (function (root) {
   let ctx = null;
   let muted = false;
+  let unlocked = false;
 
   try {
     muted = localStorage.getItem('pup_treat_factory_muted') === '1';
@@ -9,6 +10,12 @@
 
   function ensureCtx() {
     if (muted) return null;
+    const hasActivation =
+      unlocked ||
+      (typeof navigator !== 'undefined' &&
+        navigator.userActivation &&
+        navigator.userActivation.isActive);
+    if (!hasActivation) return null;
     if (!ctx) {
       const AC = root.AudioContext || root.webkitAudioContext;
       if (AC) ctx = new AC();
@@ -17,6 +24,15 @@
       ctx.resume().catch(() => {});
     }
     return ctx;
+  }
+
+  function unlockFromGesture() {
+    unlocked = true;
+    return ensureCtx();
+  }
+
+  function isUnlocked() {
+    return unlocked;
   }
 
   function setMuted(next) {
@@ -73,6 +89,25 @@
     tone(p, p * v.rise, 0.085, 'triangle', 0.14, 0.02);
     if (v.double) {
       tone(p * 1.12, p * v.rise * 1.12, 0.09, 'sine', 0.12, 0.11);
+    }
+  }
+
+  function playPupIdleReaction(pupId, kind) {
+    if (muted || !unlocked) return;
+    const v = PUP_VOICES[pupId] || PUP_VOICES.chase;
+    if (kind === 'yawn') {
+      tone(v.pitch * 0.85, v.pitch * 1.05, 0.24, 'sine', 0.075, 0);
+      tone(v.pitch * 1.05, v.pitch * 0.62, 0.42, 'sine', 0.085, 0.22);
+    } else if (kind === 'giggle') {
+      [0, 0.11, 0.22].forEach((delay, idx) => {
+        const f = v.pitch * (1.05 + idx * 0.1);
+        tone(f, f * 1.24, 0.085, 'triangle', 0.095, delay);
+      });
+    } else {
+      [1.0, 1.125, 1.25].forEach((mult, idx) => {
+        const f = v.pitch * 0.78 * mult;
+        tone(f, f * 1.025, 0.16, 'sine', 0.08, idx * 0.15);
+      });
     }
   }
 
@@ -149,6 +184,7 @@
   }
 
   function playWelcomeBack() {
+    if (!unlocked) return;
     [440, 554.37, 659.25, 880].forEach((n, i) => {
       tone(n, n * 1.02, 0.18, 'sine', 0.15, i * 0.08);
     });
@@ -157,8 +193,11 @@
   root.PupFactoryAudio = {
     isMuted,
     setMuted,
+    unlockFromGesture,
+    isUnlocked,
     playChomp,
     playPupVoice,
+    playPupIdleReaction,
     playHelperSillySound,
     playConsoleNote,
     playBalloonTap,

@@ -1292,12 +1292,149 @@
     return { visible: true, mode: 'guide', label: 'Install' };
   }
 
+  const HOLD_INITIAL_DELAY_SEC = 0.28;
+  const HOLD_REPEAT_INTERVAL_SEC = 0.16;
+
+  function createHoldFeedStatePure() {
+    return {
+      activePupId: null,
+      pointerId: null,
+      elapsedSec: 0,
+      repeatTimerSec: 0,
+      hasRepeated: false,
+    };
+  }
+
+  function startHoldFeedPure(holdState, pupId, pointerId = null) {
+    if (!holdState || !pupId) return holdState;
+    holdState.activePupId = pupId;
+    holdState.pointerId = pointerId === undefined ? null : pointerId;
+    holdState.elapsedSec = 0;
+    holdState.repeatTimerSec = 0;
+    holdState.hasRepeated = false;
+    return holdState;
+  }
+
+  function stopHoldFeedPure(holdState, pointerId = null) {
+    if (!holdState || !holdState.activePupId) return false;
+    if (
+      pointerId !== null &&
+      pointerId !== undefined &&
+      holdState.pointerId !== null &&
+      holdState.pointerId !== pointerId
+    ) {
+      return false;
+    }
+    holdState.activePupId = null;
+    holdState.pointerId = null;
+    holdState.elapsedSec = 0;
+    holdState.repeatTimerSec = 0;
+    holdState.hasRepeated = false;
+    return true;
+  }
+
+  function stepHoldFeedPure(holdState, dt) {
+    if (!holdState || !holdState.activePupId) {
+      return { triggers: 0, activePupId: null };
+    }
+    const stepDt = Math.min(0.25, Math.max(0, Number(dt) || 0));
+    if (stepDt <= 0) {
+      return { triggers: 0, activePupId: holdState.activePupId };
+    }
+
+    let triggers = 0;
+    if (!holdState.hasRepeated) {
+      holdState.elapsedSec += stepDt;
+      if (holdState.elapsedSec >= HOLD_INITIAL_DELAY_SEC) {
+        holdState.hasRepeated = true;
+        holdState.repeatTimerSec = holdState.elapsedSec - HOLD_INITIAL_DELAY_SEC;
+        triggers = 1;
+      }
+    } else {
+      holdState.repeatTimerSec += stepDt;
+    }
+
+    while (holdState.hasRepeated && holdState.repeatTimerSec >= HOLD_REPEAT_INTERVAL_SEC && triggers < 4) {
+      holdState.repeatTimerSec -= HOLD_REPEAT_INTERVAL_SEC;
+      triggers += 1;
+    }
+    if (holdState.repeatTimerSec >= HOLD_REPEAT_INTERVAL_SEC) {
+      holdState.repeatTimerSec %= HOLD_REPEAT_INTERVAL_SEC;
+    }
+
+    return { triggers, activePupId: holdState.activePupId };
+  }
+
+  const IDLE_REACTION_TYPES = ['yawn', 'giggle', 'hum'];
+  const IDLE_REACTION_DURATIONS = { yawn: 1.35, giggle: 0.95, hum: 1.1 };
+  const IDLE_REACTION_EMOJIS = { yawn: '🥱', giggle: '🤭', hum: '🎵' };
+  const IDLE_QUIET_AFTER_TAP_SEC = 3.2;
+  const IDLE_REACTION_MIN_SEC = 5.5;
+  const IDLE_REACTION_MAX_SEC = 10.5;
+
+  function createIdleReactionStatePure(rng = Math.random) {
+    const r = Math.min(0.999999, Math.max(0, Number(rng()) || 0));
+    return {
+      timerSec: 0,
+      nextWaitSec: IDLE_REACTION_MIN_SEC + r * (IDLE_REACTION_MAX_SEC - IDLE_REACTION_MIN_SEC),
+      lastPupIdx: -1,
+      lastKindIdx: -1,
+    };
+  }
+
+  function stepIdleReactionSchedulerPure(
+    idleState,
+    dt,
+    idleSinceLastTapSec = 0,
+    isBlocked = false,
+    rng = Math.random
+  ) {
+    if (!idleState || isBlocked || (Number(idleSinceLastTapSec) || 0) < IDLE_QUIET_AFTER_TAP_SEC) {
+      return null;
+    }
+    const stepDt = Math.min(0.25, Math.max(0, Number(dt) || 0));
+    if (stepDt <= 0) return null;
+
+    idleState.timerSec += stepDt;
+    if (idleState.timerSec < idleState.nextWaitSec) return null;
+
+    const r1 = Math.min(0.999999, Math.max(0, Number(rng()) || 0));
+    const r2 = Math.min(0.999999, Math.max(0, Number(rng()) || 0));
+    const r3 = Math.min(0.999999, Math.max(0, Number(rng()) || 0));
+
+    let pupIdx = Math.floor(r1 * PUPS.length);
+    if (PUPS.length > 1 && pupIdx === idleState.lastPupIdx) {
+      pupIdx = (pupIdx + 1) % PUPS.length;
+    }
+    let kindIdx = Math.floor(r2 * IDLE_REACTION_TYPES.length);
+    if (IDLE_REACTION_TYPES.length > 1 && kindIdx === idleState.lastKindIdx) {
+      kindIdx = (kindIdx + 1) % IDLE_REACTION_TYPES.length;
+    }
+
+    idleState.lastPupIdx = pupIdx;
+    idleState.lastKindIdx = kindIdx;
+    idleState.timerSec = 0;
+    idleState.nextWaitSec = IDLE_REACTION_MIN_SEC + r3 * (IDLE_REACTION_MAX_SEC - IDLE_REACTION_MIN_SEC);
+
+    const pup = PUPS[pupIdx];
+    const kind = IDLE_REACTION_TYPES[kindIdx];
+    return {
+      pupId: pup.id,
+      kind,
+      durationSec: IDLE_REACTION_DURATIONS[kind] || 1.1,
+      emoji: IDLE_REACTION_EMOJIS[kind] || '🎵',
+      gained: 0,
+    };
+  }
+
   function evaluatePupAnimationPosePure({
     time = 0,
     eatElapsed = -1,
     eatDuration = 0.68,
     autoEatUnlocked = false,
     seed = 0,
+    idleReactionKind = null,
+    idleReactionElapsed = -1,
   } = {}) {
     const t = Math.max(0, Number(time) || 0);
     const s = Number(seed) || 0;
@@ -1334,6 +1471,9 @@
     let pawTapR = 0;
     let treatVisible = false;
     let treatArcFrac = 0;
+    const idleDuration = (idleReactionKind && IDLE_REACTION_DURATIONS[idleReactionKind]) || 0;
+    const idleReacting =
+      !eating && idleDuration > 0 && idleReactionElapsed >= 0 && idleReactionElapsed < idleDuration;
 
     if (eating) {
       // Smooth envelope at start/end so pose blends seamlessly out of & back into sit idle
@@ -1401,8 +1541,47 @@
       pawTapR = Math.max(0, -Math.sin(t * 5.2 + s)) * 0.14;
     }
 
+    if (idleReacting) {
+      const ip = Math.min(1, Math.max(0, idleReactionElapsed / idleDuration));
+      const env = Math.sin(ip * Math.PI);
+      if (idleReactionKind === 'yawn') {
+        const mouthCurve = Math.pow(Math.sin(ip * Math.PI), 0.75);
+        torsoPitch += -0.055 * mouthCurve;
+        torsoSquash += -mouthCurve * 0.038;
+        headPitch += -0.18 * mouthCurve;
+        headTilt += Math.sin(ip * Math.PI * 2) * 0.065 * env;
+        jawOpen = 0.05 + mouthCurve * 0.56;
+        tonguePop = 0.015 + mouthCurve * 0.045;
+        browLift += mouthCurve * 0.042;
+      } else if (idleReactionKind === 'giggle') {
+        const giggles = Math.abs(Math.sin(ip * Math.PI * 3));
+        torsoBounceY += giggles * 0.048 * env;
+        torsoSquash += Math.sin(ip * Math.PI * 6) * 0.055 * env;
+        headTilt += Math.sin(ip * Math.PI * 4) * 0.22 * env;
+        headYaw += Math.cos(ip * Math.PI * 3) * 0.14 * env;
+        headPitch += -0.08 * env + giggles * 0.1 * env;
+        jawOpen = 0.06 + giggles * 0.28 * env;
+        tonguePop = 0.02 + giggles * 0.05 * env;
+        browLift += giggles * 0.036 * env;
+        tailYaw += Math.sin(ip * Math.PI * 10) * 0.42 * env;
+        pawTapL = Math.max(pawTapL, Math.max(0, Math.sin(ip * Math.PI * 4)) * 0.55 * env);
+        pawTapR = Math.max(pawTapR, Math.max(0, -Math.sin(ip * Math.PI * 4)) * 0.55 * env);
+      } else if (idleReactionKind === 'hum') {
+        const sway = Math.sin(ip * Math.PI * 3);
+        const bob = Math.abs(Math.sin(ip * Math.PI * 4));
+        torsoPitch += Math.sin(ip * Math.PI * 2) * 0.035 * env;
+        headTilt += sway * 0.19 * env;
+        headPitch += -0.06 * env + bob * 0.11 * env;
+        headYaw += sway * 0.08 * env;
+        jawOpen = 0.04 + bob * 0.14 * env;
+        browLift += bob * 0.024 * env;
+        tailYaw += Math.sin(ip * Math.PI * 6) * 0.34 * env;
+      }
+    }
+
     return {
       eating,
+      idleReacting,
       progress: p,
       torsoPitch,
       torsoBounceY,
@@ -1449,6 +1628,14 @@
     PARTY_TAP_TARGET,
     PARTY_DURATION_SEC,
     BALLOON_MAX_HITS,
+    HOLD_INITIAL_DELAY_SEC,
+    HOLD_REPEAT_INTERVAL_SEC,
+    IDLE_REACTION_TYPES,
+    IDLE_REACTION_DURATIONS,
+    IDLE_REACTION_EMOJIS,
+    IDLE_QUIET_AFTER_TAP_SEC,
+    IDLE_REACTION_MIN_SEC,
+    IDLE_REACTION_MAX_SEC,
     getPupById,
     getHelperById,
     createInitialState,
@@ -1473,6 +1660,12 @@
     deserializeStatePure,
     formatTreatCountPure,
     computeGlbNormalizeScalePure,
+    createHoldFeedStatePure,
+    startHoldFeedPure,
+    stopHoldFeedPure,
+    stepHoldFeedPure,
+    createIdleReactionStatePure,
+    stepIdleReactionSchedulerPure,
     evaluatePupAnimationPosePure,
     resolvePwaInstallUiState,
     shouldRequestAndroidImmersiveFullscreenPure,

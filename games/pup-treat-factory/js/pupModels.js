@@ -216,12 +216,14 @@
     return {
       group,
       isGlb: false,
-      animate(time, eatElapsed, autoEatUnlocked) {
+      animate(time, eatElapsed, autoEatUnlocked, idleReactionKind = null, idleReactionElapsed = -1) {
         const pose = Rules.evaluatePupAnimationPosePure({
           time,
           eatElapsed,
           autoEatUnlocked,
           seed,
+          idleReactionKind,
+          idleReactionElapsed,
         });
         rig.position.y = pose.torsoBounceY;
         torsoPivot.rotation.x = -0.32 + pose.torsoPitch;
@@ -1034,12 +1036,14 @@
           flyingTreat.userData.matMain.color.set(activeTreatColor);
           flyingTreat.userData.matRim.color.set(activeRimColor);
         },
-        animate(time, eatElapsed, autoEatUnlocked) {
+        animate(time, eatElapsed, autoEatUnlocked, idleReactionKind = null, idleReactionElapsed = -1) {
           const pose = Rules.evaluatePupAnimationPosePure({
             time,
             eatElapsed,
             autoEatUnlocked,
             seed,
+            idleReactionKind,
+            idleReactionElapsed,
           });
           if (rigCtrl) {
             rigCtrl.update(pose);

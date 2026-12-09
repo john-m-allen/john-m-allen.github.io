@@ -675,6 +675,107 @@ test('all index.html assets, manifest icons, and GLBs match sw.js offline precac
   assert.ok(!/https?:\/\/fonts\.googleapis|cdn\.|unpkg\.com|jsdelivr\.net/i.test(html));
 });
 
+test('hold-to-feed triggers continuous chomps after hold threshold and isolates pointer release', () => {
+  const {
+    HOLD_INITIAL_DELAY_SEC,
+    HOLD_REPEAT_INTERVAL_SEC,
+    createHoldFeedStatePure,
+    startHoldFeedPure,
+    stopHoldFeedPure,
+    stepHoldFeedPure,
+  } = globalThis.PupFactoryRules;
+
+  const hold = createHoldFeedStatePure();
+  assert.equal(stepHoldFeedPure(hold, 0.2).triggers, 0);
+
+  startHoldFeedPure(hold, 'chase', 11);
+  // Before 0.28s delay finishes, no hold repeats trigger yet
+  assert.equal(stepHoldFeedPure(hold, HOLD_INITIAL_DELAY_SEC - 0.05).triggers, 0);
+  // Crossing 0.28s fires the first continuous repeat
+  const firstCross = stepHoldFeedPure(hold, 0.06);
+  assert.equal(firstCross.triggers, 1);
+  assert.equal(firstCross.activePupId, 'chase');
+
+  // Holding another 0.48s (~3 intervals of 0.16s) fires 3 more rapid chomps
+  let repeatCount = 0;
+  for (let i = 0; i < 12; i += 1) {
+    repeatCount += stepHoldFeedPure(hold, HOLD_REPEAT_INTERVAL_SEC / 4).triggers;
+  }
+  assert.equal(repeatCount, 3);
+
+  // Unrelated pointer release does NOT cancel active pointer 11
+  assert.equal(stopHoldFeedPure(hold, 99), false);
+  assert.equal(hold.activePupId, 'chase');
+
+  // Releasing pointer 11 cleanly stops hold feeding
+  assert.equal(stopHoldFeedPure(hold, 11), true);
+  assert.equal(hold.activePupId, null);
+  assert.equal(stepHoldFeedPure(hold, 0.25).triggers, 0);
+});
+
+test('idle pup reactions wait for quiet time, award 0 treats, and drive yawn/giggle/hum poses', () => {
+  const {
+    IDLE_QUIET_AFTER_TAP_SEC,
+    createIdleReactionStatePure,
+    stepIdleReactionSchedulerPure,
+    evaluatePupAnimationPosePure,
+  } = globalThis.PupFactoryRules;
+
+  const idleState = createIdleReactionStatePure(() => 0);
+  assert.ok(idleState.nextWaitSec >= 5.5 && idleState.nextWaitSec <= 10.5);
+
+  // Blocked while holding / modal open or too soon after tap
+  assert.equal(stepIdleReactionSchedulerPure(idleState, 0.25, IDLE_QUIET_AFTER_TAP_SEC - 0.5, false, () => 0.1), null);
+  assert.equal(stepIdleReactionSchedulerPure(idleState, 0.25, IDLE_QUIET_AFTER_TAP_SEC + 2, true, () => 0.1), null);
+  assert.equal(idleState.timerSec, 0);
+
+  // Step until reaction fires deterministically
+  let emitted = null;
+  for (let i = 0; i < 30 && !emitted; i += 1) {
+    emitted = stepIdleReactionSchedulerPure(idleState, 0.25, 6.0, false, () => 0.2);
+  }
+  assert.ok(emitted !== null, 'Idle reaction emitted after quiet window');
+  assert.equal(emitted.gained, 0, 'Idle reactions give zero points');
+  assert.ok(['yawn', 'giggle', 'hum'].includes(emitted.kind));
+
+  // Verify idle reaction poses deform head/jaw distinctly when idle, and yield while eating
+  const baseIdle = evaluatePupAnimationPosePure({ time: 2.0, eatElapsed: -1 });
+  const yawnPose = evaluatePupAnimationPosePure({
+    time: 2.0,
+    eatElapsed: -1,
+    idleReactionKind: 'yawn',
+    idleReactionElapsed: 0.65,
+  });
+  const gigglePose = evaluatePupAnimationPosePure({
+    time: 2.0,
+    eatElapsed: -1,
+    idleReactionKind: 'giggle',
+    idleReactionElapsed: 0.35,
+  });
+  const humPose = evaluatePupAnimationPosePure({
+    time: 2.0,
+    eatElapsed: -1,
+    idleReactionKind: 'hum',
+    idleReactionElapsed: 0.4,
+  });
+  const eatingPose = evaluatePupAnimationPosePure({
+    time: 2.0,
+    eatElapsed: 0.2,
+    idleReactionKind: 'yawn',
+    idleReactionElapsed: 0.65,
+  });
+
+  assert.equal(yawnPose.idleReacting, true);
+  assert.ok(yawnPose.jawOpen > baseIdle.jawOpen + 0.35, 'Yawn opens jaw wide');
+  assert.equal(gigglePose.idleReacting, true);
+  assert.ok(gigglePose.torsoBounceY > baseIdle.torsoBounceY + 0.01, 'Giggle adds playful bounce');
+  assert.equal(humPose.idleReacting, true);
+  assert.notEqual(humPose.headTilt, baseIdle.headTilt, 'Hum gently sways head');
+  assert.equal(eatingPose.eating, true);
+  assert.equal(eatingPose.idleReacting, false, 'Active chomp overrides idle reaction');
+});
+
+
 
 
 

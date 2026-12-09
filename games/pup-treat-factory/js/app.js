@@ -73,11 +73,45 @@
     }, 750);
   }
 
+  const holdState = Rules.createHoldFeedStatePure();
+  const idleReactionState = Rules.createIdleReactionStatePure();
+  let lastManualInteractionMs = performance.now();
+
+  function noteUserInteraction() {
+    lastManualInteractionMs = performance.now();
+    if (Audio && typeof Audio.unlockFromGesture === 'function') {
+      Audio.unlockFromGesture();
+    }
+  }
+
+  document.addEventListener('pointerdown', noteUserInteraction, { capture: true, passive: true });
+  document.addEventListener('keydown', noteUserInteraction, { capture: true, passive: true });
+
   const scene = SceneFactory.createFactoryScene({
     canvas: el.canvas,
     getState: () => state,
     getActiveMenu: () => activeMenu,
-    onTapPup: (pupId) => handleTapPup(pupId),
+    onTapPup: (pupId) => handleTapPup(pupId, { isHoldRepeat: false }),
+    onHoldPupStart: (pupId, pointerId) => {
+      noteUserInteraction();
+      Rules.startHoldFeedPure(holdState, pupId, pointerId);
+      scene.setHeldPup(pupId);
+      if (el.canvas) el.canvas.dataset.holdingPup = pupId || '';
+    },
+    onHoldPupMove: (pupId, pointerId) => {
+      noteUserInteraction();
+      if (holdState.activePupId !== pupId) {
+        Rules.startHoldFeedPure(holdState, pupId, pointerId);
+        scene.setHeldPup(pupId);
+        if (el.canvas) el.canvas.dataset.holdingPup = pupId || '';
+      }
+    },
+    onHoldPupEnd: (pointerId) => {
+      if (Rules.stopHoldFeedPure(holdState, pointerId)) {
+        scene.setHeldPup(null);
+        if (el.canvas) el.canvas.dataset.holdingPup = '';
+      }
+    },
     onTapHelper: (helperId) => handleTapHelper(helperId),
     onTapConsoleButton: (btnIdx, pt) => handleTapConsoleButton(btnIdx, pt),
     onTapBalloon: () => handleTapBalloon(),
@@ -97,6 +131,7 @@
   }
 
   function selectFactoryMenu() {
+    noteUserInteraction();
     activeMenu = 'factory';
     syncMenuVisibility();
     if (Audio) Audio.playChomp('normal', 1.15);
@@ -104,13 +139,16 @@
   }
 
   function selectHelpMenu() {
+    noteUserInteraction();
     activeMenu = 'helpers';
     syncMenuVisibility();
     if (Audio) Audio.playChomp('normal', 1.25);
     renderHudAndCards();
   }
 
-  function handleTapPup(pupId) {
+  function handleTapPup(pupId, opts = {}) {
+    noteUserInteraction();
+    const isHoldRepeat = Boolean(opts && opts.isHoldRepeat);
     const wasSelected = activeMenu === 'pups' && state.selectedPupId === pupId;
     state.selectedPupId = pupId;
     activeMenu = 'pups';
@@ -120,7 +158,7 @@
       res.specialKind === 'rainbow' ? '🌈' : res.specialKind === 'gold' ? '✨' : res.specialKind === 'red' ? '🍓' : '🦴'
     }`;
     scene.triggerPupChompEffect(pupId, label, res.specialKind);
-    if (wasSelected) {
+    if (wasSelected && !isHoldRepeat) {
       scene.triggerPupTrick(pupId);
     }
     if (Audio) Audio.playPupVoice(pupId, res.specialKind, 0.94 + Math.random() * 0.14);
@@ -612,10 +650,22 @@
     }, { passive: false });
   });
   document.addEventListener('touchstart', (e) => {
+    noteUserInteraction();
+    if (el.canvas && e.target === el.canvas && e.cancelable) {
+      e.preventDefault();
+      return;
+    }
     if (e.touches && e.touches.length > 1 && e.cancelable) e.preventDefault();
   }, { passive: false });
   document.addEventListener('touchmove', (e) => {
+    if (el.canvas && e.target === el.canvas && e.cancelable) {
+      e.preventDefault();
+      return;
+    }
     if (e.touches && e.touches.length > 1 && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('contextmenu', (e) => {
+    if (el.canvas && e.target === el.canvas && e.cancelable) e.preventDefault();
   }, { passive: false });
   document.addEventListener('dblclick', (e) => {
     if (e.cancelable) e.preventDefault();
@@ -685,6 +735,35 @@
       }
     }
 
+    const actionDt = Math.min(0.25, rawDt);
+    const holdStep = Rules.stepHoldFeedPure(holdState, actionDt);
+    if (holdStep.triggers > 0 && holdStep.activePupId) {
+      for (let i = 0; i < holdStep.triggers; i += 1) {
+        handleTapPup(holdStep.activePupId, { isHoldRepeat: true });
+      }
+    }
+
+    const hasModalOpen =
+      (el.welcomeModal && !el.welcomeModal.classList.contains('hidden')) ||
+      (el.installModal && !el.installModal.classList.contains('hidden'));
+    const isIdleBlocked =
+      hasModalOpen ||
+      document.visibilityState === 'hidden' ||
+      Boolean(holdState.activePupId);
+    const idleSinceLastTapSec = Math.max(0, (now - lastManualInteractionMs) * 0.001);
+    const idleEv = Rules.stepIdleReactionSchedulerPure(
+      idleReactionState,
+      actionDt,
+      idleSinceLastTapSec,
+      isIdleBlocked
+    );
+    if (idleEv) {
+      scene.triggerPupIdleReaction(idleEv.pupId, idleEv.kind, idleEv.emoji);
+      if (Audio && typeof Audio.playPupIdleReaction === 'function') {
+        Audio.playPupIdleReaction(idleEv.pupId, idleEv.kind);
+      }
+    }
+
     const stepUiDt = Math.min(0.5, rawDt);
     uiRefreshTimer += stepUiDt;
     if (uiRefreshTimer >= 0.35) {
@@ -701,9 +780,15 @@
     requestAnimationFrame(simLoop);
   }
 
-  window.addEventListener('pagehide', saveState);
+  window.addEventListener('pagehide', () => {
+    Rules.stopHoldFeedPure(holdState, null);
+    scene.setHeldPup(null);
+    saveState();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+      Rules.stopHoldFeedPure(holdState, null);
+      scene.setHeldPup(null);
       saveState();
     } else if (document.visibilityState === 'visible') {
       lastSimMs = performance.now();
@@ -722,6 +807,14 @@
 
   root.PupFactoryApp = {
     getSceneClickTargets: () => scene.getScreenPoints(),
+    triggerTestIdleReaction: (pupId = 'chase', kind = 'yawn') => {
+      const emoji = (Rules.IDLE_REACTION_EMOJIS && Rules.IDLE_REACTION_EMOJIS[kind]) || '🥱';
+      scene.triggerPupIdleReaction(pupId, kind, emoji);
+      if (Audio && typeof Audio.playPupIdleReaction === 'function') {
+        Audio.playPupIdleReaction(pupId, kind);
+      }
+      return { pupId, kind, emoji, treats: state.treats };
+    },
   };
 
   renderAll();
