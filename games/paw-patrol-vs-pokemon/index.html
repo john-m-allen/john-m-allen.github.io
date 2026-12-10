@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Paw Patrol vs Pokémon</title>
+    <meta
+      name="description"
+      content="Place Paw Patrol heroes on the lane grid, master the Warrior-Ranger-Mage triangle, and guard Ryder against 30 Pokémon waves and Endless Finale!"
+    />
+    <meta property="og:title" content="Paw Patrol vs Pokémon" />
+    <meta
+      property="og:description"
+      content="Kid-friendly 3D lane defense: build your Paw Patrol squad, defend Ryder against themed Pokémon waves, and battle giant Legendary bosses!"
+    />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#0284c7" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Paw vs Poké" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
+    <link rel="stylesheet" href="./styles.css?v=9" />
+    <script defer src="./vendor/three.global.js"></script>
+    <script defer src="./vendor/three-loaders.global.js"></script>
+    <!-- Reused Pokémon 3D Engine & Species from pokemon-park-3d -->
+    <script defer src="../pokemon-park-3d/js/species.js"></script>
+    <script defer src="../pokemon-park-3d/js/rules.js"></script>
+    <script defer src="../pokemon-park-3d/js/textures.js"></script>
+    <script defer src="../pokemon-park-3d/js/pokemonFeatures.js"></script>
+    <script defer src="../pokemon-park-3d/js/pokemonBuilder.js"></script>
+    <script defer src="../pokemon-park-3d/js/pokemonModelLoader.js"></script>
+    <!-- Paw Patrol vs Pokémon Core Modules -->
+    <script defer src="./js/rules.js?v=9"></script>
+    <script defer src="./js/uiArt.js?v=9"></script>
+    <script defer src="./js/audio.js?v=9"></script>
+    <script defer src="./js/unitModels.js?v=9"></script>
+    <script defer src="./js/battleScene.js?v=9"></script>
+    <script defer src="./js/app.js?v=9"></script>
+  </head>
+  <body data-state="title">
+    <main class="arena-shell">
+      <!-- Fullscreen 3D Battle Viewport -->
+      <div class="stage-wrap">
+        <canvas
+          id="battle-canvas"
+          class="battle-canvas"
+          data-testid="battle-canvas"
+          aria-label="3D Paw Patrol vs Pokémon Battle Arena"
+        ></canvas>
+        <div id="popup-layer" class="popup-layer" aria-hidden="true"></div>
+      </div>
+
+      <!-- Offline Indicator -->
+      <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
+        Offline Mode Ready
+      </div>
+
+      <!-- Top Compact Hand-Drawn HUD -->
+      <header id="hud-top" class="hud-top hidden">
+        <div class="hud-left-card sketch-card" data-testid="hud-wave-card">
+          <div class="wave-badge-row">
+            <span id="hud-wave-num" class="wave-num tabular-nums" data-testid="hud-wave-num">Wave 1/30</span>
+            <span id="hud-wave-class" class="wave-class-tag" data-testid="hud-wave-class">Mage</span>
+          </div>
+          <div id="hud-wave-title" class="wave-title" data-testid="hud-wave-title">Electric Sparks</div>
+          <div id="hud-endless-counter" class="endless-counter hidden tabular-nums" data-testid="hud-endless-counter">
+            <span id="endless-flame-slot" class="inline-art-slot" aria-hidden="true"></span>
+            Defeated: <strong id="endless-kills-val">0</strong> · Best: <strong id="endless-best-val">0</strong>
+          </div>
+        </div>
+
+        <div class="hud-center-col">
+          <div class="ryder-card sketch-card" data-testid="ryder-hp-card">
+            <div class="ryder-top-row">
+              <span class="ryder-label">Ryder</span>
+              <span id="ryder-hp-text" class="ryder-hp-text tabular-nums" data-testid="ryder-hp-text">420 / 420</span>
+            </div>
+            <div class="ryder-hp-track">
+              <div id="ryder-hp-fill" class="ryder-hp-fill" style="width: 100%"></div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            id="btn-start-wave"
+            class="btn-start-wave sketch-btn"
+            data-testid="btn-start-wave"
+          >
+            <span id="start-wave-art" class="inline-art-slot" aria-hidden="true"></span>
+            <span>Battle Now! (<span id="build-timer-val" class="tabular-nums">30</span>s)</span>
+          </button>
+        </div>
+
+        <div class="hud-right-col">
+          <div class="gold-pill sketch-card" data-testid="hud-gold">
+            <span id="gold-coin-slot" class="inline-art-slot" aria-hidden="true"></span>
+            <strong id="gold-val" class="tabular-nums" data-testid="gold-val">145</strong>
+          </div>
+          <div class="hud-btn-row">
+            <button type="button" id="btn-speed" class="hud-btn sketch-btn tabular-nums" data-testid="btn-speed" aria-label="Toggle battle speed">1x</button>
+            <button type="button" id="btn-mute" class="hud-btn sketch-btn" data-testid="btn-mute" aria-label="Mute sound"></button>
+            <button type="button" id="btn-install" class="hud-btn sketch-btn hud-btn-install hidden" aria-label="Install app"></button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Floating Wave/Boss Toast Banner -->
+      <div id="wave-banner" class="wave-banner sketch-card hidden" role="status" aria-live="polite"></div>
+
+      <!-- Occupied Tile Context Popover (Move / Sell) -->
+      <div id="tile-popover" class="tile-popover sketch-card hidden" data-testid="tile-popover">
+        <div id="tile-pop-name" class="tile-pop-name">Unit</div>
+        <div class="tile-pop-actions">
+          <button type="button" id="btn-tile-move" class="btn-tile-move sketch-btn" data-testid="btn-tile-move">Move</button>
+          <button type="button" id="btn-tile-sell" class="btn-tile-sell sketch-btn" data-testid="btn-tile-sell">Sell</button>
+          <button type="button" id="btn-tile-cancel" class="btn-tile-cancel sketch-btn" aria-label="Close"></button>
+        </div>
+      </div>
+
+      <!-- Simplified Visual Combat Triangle Infographic Widget (In-Game) -->
+      <div id="hud-triangle-widget" class="hud-triangle-card sketch-card hidden" data-testid="hud-triangle-widget"></div>
+
+      <!-- Bottom Kid-Friendly Sketchbook Defender Dock -->
+      <section id="unit-dock-wrap" class="unit-dock-wrap hidden" aria-label="Choose Paw Patrol Defenders">
+        <div class="dock-hint-row">
+          <span id="dock-hint" class="dock-hint" data-testid="dock-hint">Tap a Pup, then tap a glowing pad!</span>
+        </div>
+        <div id="unit-dock" class="unit-dock" data-testid="unit-dock"></div>
+      </section>
+
+      <!-- Hand-Drawn Children's Drawing Title Screen Menu -->
+      <div id="title-overlay" class="overlay-backdrop" data-testid="title-overlay">
+        <div class="title-card sketch-card">
+          <div class="title-art-frame">
+            <img
+              src="../../public/assets/aistudio/image_0087c087.png"
+              alt="Paw Patrol vs Pokémon hand-drawn illustration"
+              class="title-hero-art"
+            />
+          </div>
+          <h1 class="title-heading">Paw Patrol vs Pokémon</h1>
+          <p class="title-sub">
+            Place rescue heroes on the airport lane and guard Ryder for 30 waves!
+          </p>
+          <div id="title-triangle-slot" class="title-triangle" data-testid="title-triangle"></div>
+          <div id="title-best-row" class="title-best-row hidden tabular-nums"></div>
+          <button type="button" id="btn-play" class="btn-play-main sketch-btn" data-start="true" data-testid="btn-play">
+            <span id="play-art-slot" class="inline-art-slot" aria-hidden="true"></span>
+            <span>Play Now!</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Hand-Drawn Game Over / Endless Run Summary Modal -->
+      <div
+        id="gameover-modal"
+        class="overlay-backdrop hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="gameover-title"
+        data-testid="gameover-modal"
+      >
+        <div class="summary-card sketch-card">
+          <div id="gameover-badge" class="summary-badge" aria-hidden="true"></div>
+          <h2 id="gameover-title" class="summary-title">Battle Complete!</h2>
+          <p id="gameover-sub" class="summary-sub">Great job defending Adventure Bay!</p>
+          <div class="summary-stats">
+            <div class="stat-box">
+              <span class="stat-label">Wave Reached</span>
+              <strong id="sum-wave" class="stat-val tabular-nums" data-testid="sum-wave">1 / 30</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Pokémon Defeated</span>
+              <strong id="sum-kills" class="stat-val tabular-nums" data-testid="sum-kills">0</strong>
+            </div>
+            <div class="stat-box" id="sum-endless-box">
+              <span class="stat-label">Endless Defeated</span>
+              <strong id="sum-endless" class="stat-val tabular-nums" data-testid="sum-endless">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Best Endless</span>
+              <strong id="sum-best-endless" class="stat-val tabular-nums" data-testid="sum-best-endless">0</strong>
+            </div>
+          </div>
+          <button type="button" id="btn-play-again" class="btn-play-main sketch-btn" data-start="true" data-testid="btn-play-again">
+            <span id="replay-art-slot" class="inline-art-slot" aria-hidden="true"></span>
+            <span>Play Again</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- iOS Safari Add to Home Screen Modal -->
+      <div
+        id="ios-install-modal"
+        class="overlay-backdrop hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Install on iPhone or iPad"
+      >
+        <div class="summary-card sketch-card">
+          <h3 class="summary-title">Install Paw Patrol vs Pokémon</h3>
+          <p class="summary-sub">
+            1. Tap <strong>Share</strong> in Safari.<br />
+            2. Tap <strong>Add to Home Screen</strong> to play offline!
+          </p>
+          <button type="button" id="btn-close-ios-install" class="btn-play-main sketch-btn">Got It!</button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

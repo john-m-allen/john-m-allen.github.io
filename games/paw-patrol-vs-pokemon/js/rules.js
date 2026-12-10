@@ -1,0 +1,1539 @@
+// Pure game rules, combat triangle, 30-wave + endless simulation, and save persistence for Paw Patrol vs Pokémon
+// Works both in browser (<script>) and in Node unit tests (via globalThis / module.exports).
+(function (root) {
+  const SAVE_KEY = 'paw_vs_pokemon_save_v1';
+  const MODEL_CACHE_NAME = 'paw-vs-pokemon-models-v1';
+
+  const GRID_COLS = 5;
+  const GRID_ROWS = 6;
+  const BUILD_DURATION_SEC = 30;
+  const MAX_STORY_WAVES = 30;
+  const ENDLESS_WAVE_NUM = 31;
+  const STARTING_GOLD = 145;
+  const INTEREST_RATE = 0.10;
+  const POKEMON_SIZE_MULT = 1.95; // +30% base boost then +50% additional boost (1.30 * 1.50)
+  const ENEMY_HP_DIFFICULTY_MULT = 1.30;
+  const SPAWN_GOLD_MULT = 0.50;
+  const SPAWN_PORTAL_Z = -12.6;
+  const RYDER_Z = 9.4;
+  const RYDER_ENGAGE_Z = 6.9;
+
+  // Triangle advantages: Warrior > Ranger > Mage > Warrior
+  const TRIANGLE = {
+    warrior: { id: 'warrior', label: 'Warrior', icon: 'warrior', beats: 'ranger', weakTo: 'mage', color: '#ef4444', badgeBg: '#fee2e2' },
+    ranger: { id: 'ranger', label: 'Ranger', icon: 'ranger', beats: 'mage', weakTo: 'warrior', color: '#16a34a', badgeBg: '#dcfce7' },
+    mage: { id: 'mage', label: 'Mage', icon: 'mage', beats: 'warrior', weakTo: 'ranger', color: '#7c3aed', badgeBg: '#ede9fe' },
+  };
+
+  const TRIANGLE_STRONG_MULT = 1.38;
+  const TRIANGLE_WEAK_MULT = 0.76;
+
+  function getTriangleMultiplierPure(attackerClass, defenderClass) {
+    const atk = TRIANGLE[attackerClass];
+    if (!atk || !TRIANGLE[defenderClass]) return 1.0;
+    if (atk.beats === defenderClass) return TRIANGLE_STRONG_MULT;
+    if (atk.weakTo === defenderClass) return TRIANGLE_WEAK_MULT;
+    return 1.0;
+  }
+
+  // All 14 purchasable Paw Patrol & Helper models from paw-patrol-adventure & pup-treat-factory.
+  // Ryder (ryder_from_paw_patrol.glb) is the King guarding the base!
+  // Balanced class distribution: 4 Warriors, 5 Rangers, 5 Mages.
+  // Pups are stronger and pricier than Helpers; Marshall is the strongest and most expensive unit.
+  const DEFENDER_UNITS = [
+    // --- HELPERS (Tier 1 & 2, 15g - 88g) ---
+    {
+      id: 'cali',
+      name: 'Cali',
+      shortName: 'Cali',
+      tier: 'helper',
+      combatClass: 'mage',
+      icon: 'mage',
+      roleLabel: 'Spark Kitty',
+      cost: 15,
+      hp: 82,
+      atk: 13,
+      attackInterval: 1.02,
+      range: 4.1,
+      splashRadius: 0,
+      moveSpeed: 2.5,
+      scale: 0.76,
+      modelUrl: '../pup-treat-factory/models/cali_katies_kitty.glb',
+      modelFacingYaw: -Math.PI * 0.5,
+      walkKind: 'quadruped',
+      projectileColor: '#c084fc',
+      projectileKind: 'magic',
+      colorPrimary: '#a855f7',
+    },
+    {
+      id: 'mandy',
+      name: 'Mandy',
+      shortName: 'Mandy',
+      tier: 'helper',
+      combatClass: 'ranger',
+      icon: 'ranger',
+      roleLabel: 'Coconut Tosser',
+      cost: 22,
+      hp: 96,
+      atk: 16,
+      attackInterval: 0.92,
+      range: 4.7,
+      splashRadius: 0,
+      moveSpeed: 2.6,
+      scale: 0.80,
+      modelUrl: '../pup-treat-factory/models/monkey.glb',
+      modelFacingYaw: -Math.PI * 0.5,
+      walkKind: 'quadruped',
+      projectileColor: '#a16207',
+      projectileKind: 'arrow',
+      colorPrimary: '#b45309',
+    },
+    {
+      id: 'robo_dog',
+      name: 'Robo-Dog',
+      shortName: 'Robo',
+      tier: 'helper',
+      combatClass: 'warrior',
+      icon: 'warrior',
+      roleLabel: 'Mech Guard',
+      cost: 28,
+      hp: 255,
+      atk: 17,
+      attackInterval: 1.0,
+      range: 1.95,
+      splashRadius: 0,
+      moveSpeed: 3.0,
+      scale: 0.88,
+      modelUrl: '../pup-treat-factory/models/robo_dog.glb',
+      modelFacingYaw: 0,
+      walkKind: 'quadruped',
+      projectileColor: '#94a3b8',
+      projectileKind: 'melee',
+      colorPrimary: '#64748b',
+    },
+    {
+      id: 'carlos',
+      name: 'Carlos',
+      shortName: 'Carlos',
+      tier: 'helper',
+      combatClass: 'ranger',
+      icon: 'ranger',
+      roleLabel: 'Vine Slinger',
+      cost: 38,
+      hp: 140,
+      atk: 25,
+      attackInterval: 0.90,
+      range: 4.9,
+      splashRadius: 0,
+      moveSpeed: 2.55,
+      scale: 1.12,
+      modelUrl: '../pup-treat-factory/models/carlos_paw_patrol.glb',
+      modelFacingYaw: 0,
+      walkKind: 'humanoid',
+      projectileColor: '#22c55e',
+      projectileKind: 'arrow',
+      colorPrimary: '#16a34a',
+    },
+    {
+      id: 'katie',
+      name: 'Katie',
+      shortName: 'Katie',
+      tier: 'helper',
+      combatClass: 'mage',
+      icon: 'mage',
+      roleLabel: 'Star Healer-Mage',
+      cost: 48,
+      hp: 135,
+      atk: 31,
+      attackInterval: 1.02,
+      range: 4.3,
+      splashRadius: 1.25,
+      moveSpeed: 2.4,
+      scale: 1.12,
+      modelUrl: '../pup-treat-factory/models/katie.glb',
+      modelFacingYaw: 0,
+      walkKind: 'humanoid',
+      projectileColor: '#f472b6',
+      projectileKind: 'magic',
+      colorPrimary: '#ec4899',
+    },
+    {
+      id: 'captain_turbot',
+      name: "Cap'n Turbot",
+      shortName: 'Turbot',
+      tier: 'helper',
+      combatClass: 'warrior',
+      icon: 'warrior',
+      roleLabel: 'Anchor Tank',
+      cost: 60,
+      hp: 460,
+      atk: 28,
+      attackInterval: 1.10,
+      range: 2.05,
+      splashRadius: 0,
+      moveSpeed: 2.6,
+      scale: 1.16,
+      modelUrl: '../pup-treat-factory/models/captain_turbot.glb',
+      modelFacingYaw: -Math.PI * 0.5,
+      walkKind: 'humanoid',
+      armDropRad: 1.24,
+      projectileColor: '#0284c7',
+      projectileKind: 'melee',
+      colorPrimary: '#0284c7',
+    },
+    {
+      id: 'princess',
+      name: 'Princess',
+      shortName: 'Princess',
+      tier: 'helper',
+      combatClass: 'ranger',
+      icon: 'ranger',
+      roleLabel: 'Royal Marksman',
+      cost: 74,
+      hp: 195,
+      atk: 42,
+      attackInterval: 0.86,
+      range: 5.2,
+      splashRadius: 0,
+      moveSpeed: 2.5,
+      scale: 1.10,
+      modelUrl: '../pup-treat-factory/models/princess_of_barkingburg.glb',
+      modelFacingYaw: -Math.PI * 0.5,
+      walkKind: 'humanoid',
+      armDropRad: 0.88,
+      projectileColor: '#facc15',
+      projectileKind: 'arrow',
+      colorPrimary: '#db2777',
+    },
+    {
+      id: 'humdinger',
+      name: 'Humdinger',
+      shortName: 'Mayor H',
+      tier: 'helper',
+      combatClass: 'mage',
+      icon: 'mage',
+      roleLabel: 'Storm Top-Hat',
+      cost: 88,
+      hp: 205,
+      atk: 54,
+      attackInterval: 1.05,
+      range: 4.5,
+      splashRadius: 1.65,
+      moveSpeed: 2.4,
+      scale: 1.16,
+      modelUrl: '../pup-treat-factory/models/humdinger_paw_patrol_movie.glb',
+      modelFacingYaw: 0,
+      walkKind: 'humanoid',
+      projectileColor: '#a855f7',
+      projectileKind: 'magic',
+      colorPrimary: '#7e22ce',
+    },
+
+    // --- PAW PATROL PUPS (Hero Tier, stronger & costlier, 115g - 320g) ---
+    {
+      id: 'zuma',
+      name: 'Zuma',
+      shortName: 'Zuma',
+      tier: 'pup',
+      combatClass: 'warrior',
+      icon: 'warrior',
+      roleLabel: 'Wave Tank',
+      cost: 115,
+      hp: 860,
+      atk: 54,
+      attackInterval: 0.92,
+      range: 2.15,
+      splashRadius: 1.2,
+      moveSpeed: 3.3,
+      scale: 1.12,
+      modelUrl: '../paw-patrol-adventure/models/zuma.glb',
+      modelFacingYaw: 0,
+      walkKind: 'pup',
+      projectileColor: '#38bdf8',
+      projectileKind: 'melee',
+      colorPrimary: '#f97316',
+    },
+    {
+      id: 'rocky',
+      name: 'Rocky',
+      shortName: 'Rocky',
+      tier: 'pup',
+      combatClass: 'ranger',
+      icon: 'ranger',
+      roleLabel: 'Tool Launcher',
+      cost: 138,
+      hp: 400,
+      atk: 70,
+      attackInterval: 0.80,
+      range: 5.5,
+      splashRadius: 0,
+      moveSpeed: 2.75,
+      scale: 1.10,
+      modelUrl: '../paw-patrol-adventure/models/rocky.glb',
+      modelFacingYaw: 0,
+      walkKind: 'pup',
+      projectileColor: '#4ade80',
+      projectileKind: 'arrow',
+      colorPrimary: '#22c55e',
+    },
+    {
+      id: 'skye',
+      name: 'Skye',
+      shortName: 'Skye',
+      tier: 'pup',
+      combatClass: 'mage',
+      icon: 'mage',
+      roleLabel: 'Sky Storm Mage',
+      cost: 168,
+      hp: 360,
+      atk: 90,
+      attackInterval: 0.90,
+      range: 4.7,
+      splashRadius: 1.95,
+      moveSpeed: 2.85,
+      scale: 1.05,
+      modelUrl: '../paw-patrol-adventure/models/skye.glb',
+      modelFacingYaw: 0,
+      walkKind: 'pup',
+      projectileColor: '#f472b6',
+      projectileKind: 'magic',
+      colorPrimary: '#ec4899',
+    },
+    {
+      id: 'rubble',
+      name: 'Rubble',
+      shortName: 'Rubble',
+      tier: 'pup',
+      combatClass: 'warrior',
+      icon: 'warrior',
+      roleLabel: 'Bulldozer Tank',
+      cost: 198,
+      hp: 1520,
+      atk: 80,
+      attackInterval: 0.98,
+      range: 2.25,
+      splashRadius: 1.5,
+      moveSpeed: 3.1,
+      scale: 1.22,
+      modelUrl: '../paw-patrol-adventure/models/rubble.glb',
+      modelFacingYaw: 0,
+      walkKind: 'pup',
+      projectileColor: '#facc15',
+      projectileKind: 'melee',
+      colorPrimary: '#eab308',
+    },
+    {
+      id: 'chase',
+      name: 'Chase',
+      shortName: 'Chase',
+      tier: 'pup',
+      combatClass: 'ranger',
+      icon: 'ranger',
+      roleLabel: 'Net & Drone Sniper',
+      cost: 235,
+      hp: 560,
+      atk: 114,
+      attackInterval: 0.72,
+      range: 5.8,
+      splashRadius: 0,
+      moveSpeed: 2.85,
+      scale: 1.15,
+      modelUrl: '../paw-patrol-adventure/models/chase.glb',
+      modelFacingYaw: 0,
+      walkKind: 'pup',
+      projectileColor: '#38bdf8',
+      projectileKind: 'arrow',
+      colorPrimary: '#2563eb',
+    },
+    {
+      id: 'marshall',
+      name: 'Marshall',
+      shortName: 'Marshall',
+      tier: 'pup',
+      combatClass: 'mage',
+      icon: 'mage',
+      roleLabel: 'Supreme Fire-Cannon',
+      cost: 320,
+      hp: 1080,
+      atk: 165,
+      attackInterval: 0.78,
+      range: 5.0,
+      splashRadius: 2.45,
+      moveSpeed: 2.95,
+      scale: 1.18,
+      modelUrl: '../paw-patrol-adventure/models/marshall.glb',
+      modelFacingYaw: 0,
+      walkKind: 'pup',
+      projectileColor: '#ef4444',
+      projectileKind: 'magic',
+      colorPrimary: '#ef4444',
+    },
+  ];
+
+  const DEFENDER_MAP = Object.fromEntries(DEFENDER_UNITS.map((u) => [u.id, u]));
+
+  const RYDER_KING_CONFIG = {
+    id: 'ryder',
+    name: 'Ryder',
+    roleLabel: 'Lookout King',
+    icon: 'crest',
+    modelUrl: '../pup-treat-factory/models/ryder_from_paw_patrol.glb',
+    scale: 1.38,
+    baseHp: 420,
+    hpPerWave: 170,
+    baseAtk: 34,
+    atkPerWave: 18,
+    attackInterval: 0.88,
+    range: 4.3,
+    splashRadius: 1.5,
+  };
+
+  function getRyderMaxHpPure(wave) {
+    const w = Math.max(1, Math.floor(wave || 1));
+    return Math.round(RYDER_KING_CONFIG.baseHp + (w - 1) * RYDER_KING_CONFIG.hpPerWave);
+  }
+
+  function getRyderAtkPure(wave) {
+    const w = Math.max(1, Math.floor(wave || 1));
+    return Math.round(RYDER_KING_CONFIG.baseAtk + (w - 1) * RYDER_KING_CONFIG.atkPerWave);
+  }
+
+  function computeDefenderPowerScore(unit) {
+    if (!unit) return 0;
+    const dps = unit.atk / Math.max(0.2, unit.attackInterval);
+    const splashBonus = unit.splashRadius > 0 ? 1.24 : 1.0;
+    const rangeBonus = unit.range >= 5 ? 1.12 : 1.0;
+    return unit.hp * 0.42 + dps * 14 * splashBonus * rangeBonus;
+  }
+
+  // Balanced Pokémon Enemy Archetypes (~16 per Combat Triangle Category)
+  // stage: 1 = First Evolution (weakest), 2 = Full Evolution (strong), 3 = Legendary (strongest)
+  const POKEMON_CATALOG = [
+    // --- WARRIORS (Stage 1) ---
+    { speciesId: 'bulbasaur', name: 'Bulbasaur', stage: 1, combatClass: 'warrior', baseHp: 68, baseAtk: 6, interval: 1.15, range: 1.7, speed: 1.85, gold: 4, scale: 0.85 },
+    { speciesId: 'totodile', name: 'Totodile', stage: 1, combatClass: 'warrior', baseHp: 72, baseAtk: 7, interval: 1.05, range: 1.7, speed: 1.95, gold: 4, scale: 0.85 },
+    { speciesId: 'nacli', name: 'Nacli', stage: 1, combatClass: 'warrior', baseHp: 82, baseAtk: 6, interval: 1.2, range: 1.65, speed: 1.7, gold: 4, scale: 0.82 },
+    { speciesId: 'corphish', name: 'Corphish', stage: 1, combatClass: 'warrior', baseHp: 74, baseAtk: 7, interval: 1.1, range: 1.7, speed: 1.9, gold: 4, scale: 0.84 },
+    { speciesId: 'growlithe', name: 'Growlithe', stage: 1, combatClass: 'warrior', baseHp: 70, baseAtk: 8, interval: 1.0, range: 1.75, speed: 2.05, gold: 4, scale: 0.86 },
+    { speciesId: 'snorunt', name: 'Snorunt', stage: 1, combatClass: 'warrior', baseHp: 76, baseAtk: 6, interval: 1.15, range: 1.7, speed: 1.85, gold: 4, scale: 0.84 },
+    { speciesId: 'wooper', name: 'Wooper', stage: 1, combatClass: 'warrior', baseHp: 80, baseAtk: 6, interval: 1.15, range: 1.65, speed: 1.8, gold: 4, scale: 0.82 },
+    { speciesId: 'caterpie', name: 'Caterpie', stage: 1, combatClass: 'warrior', baseHp: 62, baseAtk: 5, interval: 1.15, range: 1.65, speed: 1.9, gold: 3, scale: 0.8 },
+
+    // --- WARRIORS (Stage 2 Full Evolutions) ---
+    { speciesId: 'snorlax', name: 'Snorlax', stage: 2, combatClass: 'warrior', baseHp: 560, baseAtk: 34, interval: 1.25, range: 1.95, speed: 1.55, gold: 13, scale: 1.45 },
+    { speciesId: 'machamp', name: 'Machamp', stage: 2, combatClass: 'warrior', baseHp: 420, baseAtk: 38, interval: 1.0, range: 1.95, speed: 1.85, gold: 12, scale: 1.28 },
+    { speciesId: 'tyranitar', name: 'Tyranitar', stage: 2, combatClass: 'warrior', baseHp: 520, baseAtk: 42, interval: 1.15, range: 2.0, speed: 1.7, gold: 14, scale: 1.38 },
+    { speciesId: 'garganacl', name: 'Garganacl', stage: 2, combatClass: 'warrior', baseHp: 510, baseAtk: 32, interval: 1.25, range: 1.95, speed: 1.6, gold: 13, scale: 1.35 },
+    { speciesId: 'steelix', name: 'Steelix', stage: 2, combatClass: 'warrior', baseHp: 540, baseAtk: 36, interval: 1.2, range: 2.05, speed: 1.65, gold: 14, scale: 1.42 },
+    { speciesId: 'poliwrath', name: 'Poliwrath', stage: 2, combatClass: 'warrior', baseHp: 390, baseAtk: 32, interval: 1.05, range: 1.9, speed: 1.9, gold: 11, scale: 1.22 },
+    { speciesId: 'venusaur', name: 'Venusaur', stage: 2, combatClass: 'warrior', baseHp: 470, baseAtk: 34, interval: 1.15, range: 2.0, speed: 1.75, gold: 12, scale: 1.32 },
+    { speciesId: 'coalossal', name: 'Coalossal', stage: 2, combatClass: 'warrior', baseHp: 495, baseAtk: 36, interval: 1.2, range: 1.95, speed: 1.65, gold: 13, scale: 1.35 },
+    { speciesId: 'donphan', name: 'Donphan', stage: 2, combatClass: 'warrior', baseHp: 410, baseAtk: 31, interval: 1.1, range: 1.9, speed: 1.85, gold: 11, scale: 1.22 },
+    { speciesId: 'kingambit', name: 'Kingambit', stage: 2, combatClass: 'warrior', baseHp: 460, baseAtk: 40, interval: 1.08, range: 2.0, speed: 1.8, gold: 13, scale: 1.28 },
+    { speciesId: 'great-tusk', name: 'Great Tusk', stage: 2, combatClass: 'warrior', baseHp: 530, baseAtk: 41, interval: 1.15, range: 2.0, speed: 1.75, gold: 14, scale: 1.36 },
+    { speciesId: 'tangrowth', name: 'Tangrowth', stage: 2, combatClass: 'warrior', baseHp: 455, baseAtk: 33, interval: 1.18, range: 2.0, speed: 1.7, gold: 12, scale: 1.3 },
+    { speciesId: 'naclstack', name: 'Naclstack', stage: 2, combatClass: 'warrior', baseHp: 260, baseAtk: 19, interval: 1.2, range: 1.8, speed: 1.7, gold: 8, scale: 1.05 },
+    { speciesId: 'onix', name: 'Onix', stage: 2, combatClass: 'warrior', baseHp: 300, baseAtk: 21, interval: 1.2, range: 1.9, speed: 1.75, gold: 9, scale: 1.25 },
+    { speciesId: 'wartortle', name: 'Wartortle', stage: 2, combatClass: 'warrior', baseHp: 240, baseAtk: 20, interval: 1.05, range: 1.85, speed: 1.9, gold: 8, scale: 1.05 },
+    { speciesId: 'vileplume', name: 'Vileplume', stage: 2, combatClass: 'warrior', baseHp: 330, baseAtk: 28, interval: 1.15, range: 1.9, speed: 1.75, gold: 10, scale: 1.15 },
+    { speciesId: 'arcanine', name: 'Arcanine', stage: 2, combatClass: 'warrior', baseHp: 440, baseAtk: 39, interval: 1.05, range: 1.95, speed: 1.95, gold: 12, scale: 1.3 },
+    { speciesId: 'swampert', name: 'Swampert', stage: 2, combatClass: 'warrior', baseHp: 465, baseAtk: 37, interval: 1.12, range: 1.95, speed: 1.8, gold: 13, scale: 1.32 },
+    { speciesId: 'annihilape', name: 'Annihilape', stage: 2, combatClass: 'warrior', baseHp: 450, baseAtk: 44, interval: 1.0, range: 1.95, speed: 1.9, gold: 13, scale: 1.25 },
+    { speciesId: 'falinks', name: 'Falinks', stage: 2, combatClass: 'warrior', baseHp: 385, baseAtk: 34, interval: 1.08, range: 1.9, speed: 1.85, gold: 11, scale: 1.16 },
+
+    // --- WARRIORS (Stage 3 Legendaries) ---
+    { speciesId: 'melmetal', name: 'Melmetal', stage: 3, combatClass: 'warrior', baseHp: 1450, baseAtk: 74, interval: 1.15, range: 2.3, speed: 1.45, gold: 45, scale: 1.95, isLegendary: true },
+    { speciesId: 'zygarde', name: 'Zygarde', stage: 3, combatClass: 'warrior', baseHp: 1250, baseAtk: 66, interval: 1.1, range: 2.2, speed: 1.65, gold: 35, scale: 1.6, isLegendary: true },
+    { speciesId: 'koraidon', name: 'Koraidon', stage: 3, combatClass: 'warrior', baseHp: 1320, baseAtk: 72, interval: 1.05, range: 2.2, speed: 1.75, gold: 38, scale: 1.65, isLegendary: true },
+    { speciesId: 'ting-lu', name: 'Ting-Lu', stage: 3, combatClass: 'warrior', baseHp: 1480, baseAtk: 70, interval: 1.18, range: 2.2, speed: 1.5, gold: 40, scale: 1.72, isLegendary: true },
+
+    // --- RANGERS (Stage 1) ---
+    { speciesId: 'rowlet', name: 'Rowlet', stage: 1, combatClass: 'ranger', baseHp: 50, baseAtk: 7, interval: 0.98, range: 4.5, speed: 2.05, gold: 4, scale: 0.8 },
+    { speciesId: 'pikipek', name: 'Pikipek', stage: 1, combatClass: 'ranger', baseHp: 46, baseAtk: 7, interval: 0.94, range: 4.6, speed: 2.15, gold: 4, scale: 0.8 },
+    { speciesId: 'spearow', name: 'Spearow', stage: 1, combatClass: 'ranger', baseHp: 52, baseAtk: 8, interval: 0.96, range: 4.5, speed: 2.1, gold: 4, scale: 0.82 },
+    { speciesId: 'diglett', name: 'Diglett', stage: 1, combatClass: 'ranger', baseHp: 48, baseAtk: 8, interval: 1.0, range: 4.2, speed: 2.05, gold: 4, scale: 0.78 },
+    { speciesId: 'weedle', name: 'Weedle', stage: 1, combatClass: 'ranger', baseHp: 44, baseAtk: 6, interval: 0.95, range: 4.0, speed: 2.05, gold: 3, scale: 0.78 },
+    { speciesId: 'rattata', name: 'Rattata', stage: 1, combatClass: 'ranger', baseHp: 50, baseAtk: 7, interval: 0.92, range: 4.1, speed: 2.2, gold: 4, scale: 0.8 },
+    { speciesId: 'sentret', name: 'Sentret', stage: 1, combatClass: 'ranger', baseHp: 54, baseAtk: 7, interval: 0.95, range: 4.2, speed: 2.1, gold: 4, scale: 0.82 },
+    { speciesId: 'arrokuda', name: 'Arrokuda', stage: 1, combatClass: 'ranger', baseHp: 52, baseAtk: 9, interval: 0.90, range: 4.4, speed: 2.25, gold: 5, scale: 0.85 },
+
+    // --- RANGERS (Stage 2 Full Evolutions) ---
+    { speciesId: 'greninja', name: 'Greninja', stage: 2, combatClass: 'ranger', baseHp: 295, baseAtk: 42, interval: 0.82, range: 5.8, speed: 2.2, gold: 12, scale: 1.18 },
+    { speciesId: 'scizor', name: 'Scizor', stage: 2, combatClass: 'ranger', baseHp: 340, baseAtk: 40, interval: 0.88, range: 5.2, speed: 2.1, gold: 12, scale: 1.22 },
+    { speciesId: 'tinkaton', name: 'Tinkaton', stage: 2, combatClass: 'ranger', baseHp: 325, baseAtk: 41, interval: 0.92, range: 5.5, speed: 2.05, gold: 12, scale: 1.12 },
+    { speciesId: 'aerodactyl', name: 'Aerodactyl', stage: 2, combatClass: 'ranger', baseHp: 310, baseAtk: 39, interval: 0.88, range: 5.4, speed: 2.15, gold: 12, scale: 1.28 },
+    { speciesId: 'toucannon', name: 'Toucannon', stage: 2, combatClass: 'ranger', baseHp: 285, baseAtk: 37, interval: 0.90, range: 5.6, speed: 2.0, gold: 11, scale: 1.16 },
+    { speciesId: 'fearow', name: 'Fearow', stage: 2, combatClass: 'ranger', baseHp: 230, baseAtk: 28, interval: 0.90, range: 5.2, speed: 2.15, gold: 9, scale: 1.15 },
+    { speciesId: 'skarmory', name: 'Skarmory', stage: 2, combatClass: 'ranger', baseHp: 290, baseAtk: 29, interval: 0.92, range: 5.3, speed: 2.05, gold: 10, scale: 1.2 },
+    { speciesId: 'lucario', name: 'Lucario', stage: 2, combatClass: 'ranger', baseHp: 315, baseAtk: 38, interval: 0.85, range: 5.5, speed: 2.15, gold: 12, scale: 1.16 },
+    { speciesId: 'garchomp', name: 'Garchomp', stage: 2, combatClass: 'ranger', baseHp: 380, baseAtk: 46, interval: 0.86, range: 5.2, speed: 2.1, gold: 14, scale: 1.32 },
+    { speciesId: 'salamence', name: 'Salamence', stage: 2, combatClass: 'ranger', baseHp: 370, baseAtk: 45, interval: 0.88, range: 5.4, speed: 2.1, gold: 14, scale: 1.3 },
+    { speciesId: 'noivern', name: 'Noivern', stage: 2, combatClass: 'ranger', baseHp: 300, baseAtk: 38, interval: 0.85, range: 5.6, speed: 2.2, gold: 12, scale: 1.22 },
+    { speciesId: 'feraligatr', name: 'Feraligatr', stage: 2, combatClass: 'ranger', baseHp: 345, baseAtk: 36, interval: 0.95, range: 4.8, speed: 1.95, gold: 12, scale: 1.24 },
+    { speciesId: 'metagross', name: 'Metagross', stage: 2, combatClass: 'ranger', baseHp: 420, baseAtk: 44, interval: 0.92, range: 5.2, speed: 1.9, gold: 14, scale: 1.32 },
+    { speciesId: 'ceruledge', name: 'Ceruledge', stage: 2, combatClass: 'ranger', baseHp: 350, baseAtk: 48, interval: 0.82, range: 5.2, speed: 2.15, gold: 14, scale: 1.22 },
+    { speciesId: 'beedrill', name: 'Beedrill', stage: 2, combatClass: 'ranger', baseHp: 225, baseAtk: 36, interval: 0.80, range: 5.4, speed: 2.25, gold: 10, scale: 1.12 },
+    { speciesId: 'dugtrio', name: 'Dugtrio', stage: 2, combatClass: 'ranger', baseHp: 235, baseAtk: 34, interval: 0.86, range: 5.0, speed: 2.1, gold: 10, scale: 1.1 },
+    { speciesId: 'lycanroc', name: 'Lycanroc', stage: 2, combatClass: 'ranger', baseHp: 270, baseAtk: 38, interval: 0.84, range: 5.3, speed: 2.2, gold: 11, scale: 1.14 },
+    { speciesId: 'blaziken', name: 'Blaziken', stage: 2, combatClass: 'ranger', baseHp: 330, baseAtk: 45, interval: 0.84, range: 5.3, speed: 2.15, gold: 13, scale: 1.22 },
+    { speciesId: 'absol', name: 'Absol', stage: 2, combatClass: 'ranger', baseHp: 265, baseAtk: 41, interval: 0.82, range: 5.5, speed: 2.2, gold: 11, scale: 1.16 },
+
+    // --- RANGERS (Stage 3 Legendaries) ---
+    { speciesId: 'rayquaza', name: 'Rayquaza', stage: 3, combatClass: 'ranger', baseHp: 1750, baseAtk: 96, interval: 0.92, range: 6.0, speed: 1.45, gold: 65, scale: 2.15, isLegendary: true },
+    { speciesId: 'landorus', name: 'Landorus', stage: 3, combatClass: 'ranger', baseHp: 1050, baseAtk: 68, interval: 0.90, range: 5.8, speed: 1.8, gold: 34, scale: 1.55, isLegendary: true },
+    { speciesId: 'chien-pao', name: 'Chien-Pao', stage: 3, combatClass: 'ranger', baseHp: 980, baseAtk: 74, interval: 0.84, range: 5.4, speed: 1.95, gold: 34, scale: 1.5, isLegendary: true },
+    { speciesId: 'zeraora', name: 'Zeraora', stage: 3, combatClass: 'ranger', baseHp: 1120, baseAtk: 76, interval: 0.82, range: 5.6, speed: 2.0, gold: 38, scale: 1.55, isLegendary: true },
+
+    // --- MAGES (Stage 1) ---
+    { speciesId: 'pikachu', name: 'Pikachu', stage: 1, combatClass: 'mage', baseHp: 48, baseAtk: 8, interval: 1.0, range: 4.8, speed: 2.1, gold: 4, scale: 0.84 },
+    { speciesId: 'squirtle', name: 'Squirtle', stage: 1, combatClass: 'mage', baseHp: 56, baseAtk: 7, interval: 1.05, range: 4.6, speed: 1.95, gold: 4, scale: 0.84 },
+    { speciesId: 'piplup', name: 'Piplup', stage: 1, combatClass: 'mage', baseHp: 54, baseAtk: 7, interval: 1.05, range: 4.6, speed: 1.95, gold: 4, scale: 0.82 },
+    { speciesId: 'charmander', name: 'Charmander', stage: 1, combatClass: 'mage', baseHp: 52, baseAtk: 9, interval: 1.02, range: 4.7, speed: 2.0, gold: 4, scale: 0.84 },
+    { speciesId: 'fuecoco', name: 'Fuecoco', stage: 1, combatClass: 'mage', baseHp: 58, baseAtk: 8, interval: 1.05, range: 4.5, speed: 1.9, gold: 4, scale: 0.84 },
+    { speciesId: 'psyduck', name: 'Psyduck', stage: 1, combatClass: 'mage', baseHp: 60, baseAtk: 8, interval: 1.05, range: 4.6, speed: 1.95, gold: 4, scale: 0.86 },
+    { speciesId: 'mudkip', name: 'Mudkip', stage: 1, combatClass: 'mage', baseHp: 58, baseAtk: 8, interval: 1.05, range: 4.6, speed: 1.95, gold: 4, scale: 0.82 },
+    { speciesId: 'eevee', name: 'Eevee', stage: 1, combatClass: 'mage', baseHp: 56, baseAtk: 8, interval: 0.98, range: 4.5, speed: 2.1, gold: 4, scale: 0.84 },
+
+    // --- MAGES (Stage 2 Full Evolutions) ---
+    { speciesId: 'charizard', name: 'Charizard', stage: 2, combatClass: 'mage', baseHp: 325, baseAtk: 48, interval: 0.95, range: 5.8, speed: 2.0, gold: 14, scale: 1.32 },
+    { speciesId: 'blastoise', name: 'Blastoise', stage: 2, combatClass: 'mage', baseHp: 395, baseAtk: 42, interval: 1.02, range: 5.6, speed: 1.85, gold: 13, scale: 1.3 },
+    { speciesId: 'gengar', name: 'Gengar', stage: 2, combatClass: 'mage', baseHp: 270, baseAtk: 46, interval: 0.90, range: 5.7, speed: 2.1, gold: 12, scale: 1.2 },
+    { speciesId: 'alakazam', name: 'Alakazam', stage: 2, combatClass: 'mage', baseHp: 255, baseAtk: 50, interval: 0.92, range: 6.0, speed: 2.05, gold: 12, scale: 1.2 },
+    { speciesId: 'gardevoir', name: 'Gardevoir', stage: 2, combatClass: 'mage', baseHp: 295, baseAtk: 46, interval: 0.94, range: 6.0, speed: 2.0, gold: 13, scale: 1.22 },
+    { speciesId: 'raichu', name: 'Raichu', stage: 2, combatClass: 'mage', baseHp: 280, baseAtk: 44, interval: 0.88, range: 5.7, speed: 2.1, gold: 12, scale: 1.18 },
+    { speciesId: 'lapras', name: 'Lapras', stage: 2, combatClass: 'mage', baseHp: 410, baseAtk: 39, interval: 1.05, range: 5.5, speed: 1.8, gold: 13, scale: 1.32 },
+    { speciesId: 'dragonite', name: 'Dragonite', stage: 2, combatClass: 'mage', baseHp: 385, baseAtk: 46, interval: 0.96, range: 5.6, speed: 2.0, gold: 14, scale: 1.34 },
+    { speciesId: 'gyarados', name: 'Gyarados', stage: 2, combatClass: 'mage', baseHp: 390, baseAtk: 45, interval: 1.0, range: 5.6, speed: 1.95, gold: 14, scale: 1.4 },
+    { speciesId: 'electabuzz', name: 'Electabuzz', stage: 2, combatClass: 'mage', baseHp: 220, baseAtk: 28, interval: 0.94, range: 5.4, speed: 2.0, gold: 9, scale: 1.14 },
+    { speciesId: 'jolteon', name: 'Jolteon', stage: 2, combatClass: 'mage', baseHp: 215, baseAtk: 30, interval: 0.86, range: 5.5, speed: 2.15, gold: 9, scale: 1.1 },
+    { speciesId: 'charmeleon', name: 'Charmeleon', stage: 2, combatClass: 'mage', baseHp: 205, baseAtk: 27, interval: 0.96, range: 5.2, speed: 2.0, gold: 8, scale: 1.08 },
+    { speciesId: 'ninetales', name: 'Ninetales', stage: 2, combatClass: 'mage', baseHp: 245, baseAtk: 33, interval: 0.95, range: 5.6, speed: 2.05, gold: 10, scale: 1.14 },
+    { speciesId: 'braixen', name: 'Braixen', stage: 2, combatClass: 'mage', baseHp: 220, baseAtk: 31, interval: 0.95, range: 5.5, speed: 2.0, gold: 9, scale: 1.1 },
+    { speciesId: 'espeon', name: 'Espeon', stage: 2, combatClass: 'mage', baseHp: 240, baseAtk: 35, interval: 0.92, range: 5.7, speed: 2.05, gold: 10, scale: 1.12 },
+    { speciesId: 'reuniclus', name: 'Reuniclus', stage: 2, combatClass: 'mage', baseHp: 285, baseAtk: 37, interval: 1.02, range: 5.6, speed: 1.85, gold: 11, scale: 1.18 },
+    { speciesId: 'chimecho', name: 'Chimecho', stage: 2, combatClass: 'mage', baseHp: 245, baseAtk: 36, interval: 0.96, range: 5.8, speed: 2.0, gold: 10, scale: 1.1 },
+    { speciesId: 'delphox', name: 'Delphox', stage: 2, combatClass: 'mage', baseHp: 295, baseAtk: 44, interval: 0.95, range: 5.9, speed: 1.98, gold: 12, scale: 1.2 },
+    { speciesId: 'vaporeon', name: 'Vaporeon', stage: 2, combatClass: 'mage', baseHp: 335, baseAtk: 38, interval: 0.98, range: 5.5, speed: 1.95, gold: 12, scale: 1.16 },
+
+    // --- MAGES (Stage 3 Legendaries) ---
+    { speciesId: 'zapdos', name: 'Zapdos', stage: 3, combatClass: 'mage', baseHp: 1120, baseAtk: 68, interval: 0.95, range: 5.9, speed: 1.65, gold: 34, scale: 1.7, isLegendary: true },
+    { speciesId: 'mewtwo', name: 'Mewtwo', stage: 3, combatClass: 'mage', baseHp: 1380, baseAtk: 78, interval: 0.90, range: 6.2, speed: 1.75, gold: 42, scale: 1.7, isLegendary: true },
+    { speciesId: 'articuno', name: 'Articuno', stage: 3, combatClass: 'mage', baseHp: 1180, baseAtk: 68, interval: 0.95, range: 6.0, speed: 1.7, gold: 36, scale: 1.7, isLegendary: true },
+    { speciesId: 'moltres', name: 'Moltres', stage: 3, combatClass: 'mage', baseHp: 1220, baseAtk: 74, interval: 0.94, range: 6.0, speed: 1.7, gold: 36, scale: 1.72, isLegendary: true },
+    { speciesId: 'lugia', name: 'Lugia', stage: 3, combatClass: 'mage', baseHp: 1600, baseAtk: 80, interval: 0.98, range: 6.0, speed: 1.55, gold: 45, scale: 1.9, isLegendary: true },
+    { speciesId: 'ho-oh', name: 'Ho-Oh', stage: 3, combatClass: 'mage', baseHp: 1580, baseAtk: 82, interval: 0.96, range: 6.0, speed: 1.55, gold: 45, scale: 1.9, isLegendary: true },
+
+    // --- MEGAS (Stage 4: BOSS ROUNDS ONLY) ---
+    { speciesId: 'mega-raichu-y', name: 'Mega Raichu Y', stage: 4, combatClass: 'mage', baseHp: 940, baseAtk: 56, interval: 0.94, range: 5.9, speed: 1.5, gold: 40, scale: 1.95, isMega: true },
+    { speciesId: 'mega-blastoise', name: 'Mega Blastoise', stage: 4, combatClass: 'warrior', baseHp: 1560, baseAtk: 72, interval: 1.15, range: 2.3, speed: 1.45, gold: 52, scale: 2.0, isMega: true },
+    { speciesId: 'mega-rayquaza', name: 'Mega Rayquaza', stage: 4, combatClass: 'ranger', baseHp: 1850, baseAtk: 96, interval: 0.92, range: 6.0, speed: 1.45, gold: 75, scale: 2.2, isMega: true },
+  ];
+
+  const POKEMON_MAP = Object.fromEntries(POKEMON_CATALOG.map((p) => [p.speciesId, p]));
+
+  // 30 Visually & Triangle Cohesive Waves + Wave 31 Endless Rush
+  // Rules:
+  // - Waves 1-9: First-stage Pokémon only (except explicit Wave 5 Mini-Boss Charizard)
+  // - Waves 11-19: Max/Evolved Pokémon appear after Wave 10 (plus explicit Wave 15 Mini-Boss Lugia)
+  // - Waves 21-29: Legendaries arrive after Wave 20 alongside Max Evolutions (Mewtwo ONLY at Wave 25 Mini-Boss)
+  // - Mini-Boss Rounds (5, 15, 25): Larger & tougher solo Mini-Bosses (Charizard, Lugia, Mewtwo)
+  // - Full Boss Rounds (10, 20, 30): Extra-large Megas ONLY
+  const WAVES = [
+    // Rounds 1-9: Easy onboarding tier
+    { wave: 1, title: 'Electric Sparks', themeColor: '#facc15', combatClass: 'mage', spawns: [{ id: 'pikachu', count: 4 }], clearBonus: 26, fastSec: 16, hpMult: 0.72, atkMult: 0.65 },
+    { wave: 2, title: 'Squirtle Splashers', themeColor: '#38bdf8', combatClass: 'mage', spawns: [{ id: 'squirtle', count: 3 }, { id: 'piplup', count: 2 }], clearBonus: 28, fastSec: 17, hpMult: 0.78, atkMult: 0.70 },
+    { wave: 3, title: 'Sprout March', themeColor: '#22c55e', combatClass: 'warrior', spawns: [{ id: 'bulbasaur', count: 3 }, { id: 'caterpie', count: 3 }], clearBonus: 30, fastSec: 17, hpMult: 0.84, atkMult: 0.75 },
+    { wave: 4, title: 'Wing Scouts', themeColor: '#84cc16', combatClass: 'ranger', spawns: [{ id: 'rowlet', count: 3 }, { id: 'pikipek', count: 3 }], clearBonus: 32, fastSec: 18, hpMult: 0.90, atkMult: 0.80 },
+    // Round 5: Mini-Boss #1 — Charizard (Mage) + Stage 1 Flame Escorts
+    { wave: 5, title: 'MINI-BOSS: Charizard', themeColor: '#ef4444', combatClass: 'mage', isMiniBoss: true, miniBossId: 'charizard', spawns: [{ id: 'charizard', count: 1 }, { id: 'charmander', count: 3 }, { id: 'fuecoco', count: 2 }], clearBonus: 48, fastSec: 22, hpMult: 0.78, atkMult: 0.65, miniBossHpMult: 1.25, miniBossAtkMult: 0.45, miniBossScale: 1.35 },
+    { wave: 6, title: 'Salt & Mud Pack', themeColor: '#a8a29e', combatClass: 'warrior', spawns: [{ id: 'nacli', count: 4 }, { id: 'wooper', count: 3 }], clearBonus: 40, fastSec: 19, hpMult: 1.06, atkMult: 0.90 },
+    { wave: 7, title: 'Tunnel Dart Flock', themeColor: '#d97706', combatClass: 'ranger', spawns: [{ id: 'diglett', count: 4 }, { id: 'spearow', count: 3 }], clearBonus: 44, fastSec: 19, hpMult: 1.15, atkMult: 0.95 },
+    { wave: 8, title: 'Pond Friends', themeColor: '#0ea5e9', combatClass: 'mage', spawns: [{ id: 'psyduck', count: 4 }, { id: 'mudkip', count: 4 }], clearBonus: 48, fastSec: 20, hpMult: 1.24, atkMult: 1.00 },
+    { wave: 9, title: 'Fluffy Tail Dash', themeColor: '#f59e0b', combatClass: 'ranger', spawns: [{ id: 'rattata', count: 4 }, { id: 'sentret', count: 4 }], clearBonus: 54, fastSec: 20, hpMult: 1.32, atkMult: 1.06 },
+
+    // Round 10: Giant Mega Boss #1 — Mega Raichu Y (Mage)
+    { wave: 10, title: 'BOSS: Mega Raichu Y', themeColor: '#facc15', combatClass: 'mage', isBoss: true, spawns: [{ id: 'mega-raichu-y', count: 1 }], clearBonus: 95, fastSec: 22, hpMult: 1.05, atkMult: 0.88, bossScale: 1.22 },
+
+    // Rounds 11-19: Positioning Tier (Max Evolutions arrive AFTER Wave 10; Warriors in front of Rangers & Mages!)
+    { wave: 11, title: 'Rock Fortress', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'naclstack', count: 4 }, { id: 'onix', count: 2 }], clearBonus: 62, fastSec: 22, hpMult: 1.05, atkMult: 1.08 },
+    { wave: 12, title: 'Thunder Battery', themeColor: '#eab308', combatClass: 'mage', spawns: [{ id: 'electabuzz', count: 3 }, { id: 'jolteon', count: 3 }, { id: 'pikachu', count: 3 }], clearBonus: 68, fastSec: 22, hpMult: 1.12, atkMult: 1.12 },
+    { wave: 13, title: 'Steel Feather Airforce', themeColor: '#94a3b8', combatClass: 'ranger', spawns: [{ id: 'skarmory', count: 3 }, { id: 'fearow', count: 4 }], clearBonus: 72, fastSec: 23, hpMult: 1.16, atkMult: 1.15 },
+    { wave: 14, title: 'Tidal Breakers', themeColor: '#2563eb', combatClass: 'warrior', spawns: [{ id: 'wartortle', count: 4 }, { id: 'poliwrath', count: 3 }], clearBonus: 78, fastSec: 23, hpMult: 1.18, atkMult: 1.18 },
+    // Round 15: Mini-Boss #2 — Lugia ONLY on Wave 15 (Mage) + Stage 2 Escort Pack
+    { wave: 15, title: 'MINI-BOSS: Lugia', themeColor: '#38bdf8', combatClass: 'mage', isMiniBoss: true, miniBossId: 'lugia', spawns: [{ id: 'lugia', count: 1 }, { id: 'vaporeon', count: 2 }, { id: 'espeon', count: 2 }, { id: 'chimecho', count: 2 }], clearBonus: 108, fastSec: 25, hpMult: 1.06, atkMult: 1.02, miniBossHpMult: 1.55, miniBossAtkMult: 0.86, miniBossScale: 1.02 },
+    { wave: 16, title: 'Dojo Heavyweights', themeColor: '#c2410c', combatClass: 'warrior', spawns: [{ id: 'machamp', count: 4 }, { id: 'donphan', count: 3 }], clearBonus: 88, fastSec: 24, hpMult: 1.15, atkMult: 1.22 },
+    { wave: 17, title: 'Blade & Hammer Rangers', themeColor: '#ec4899', combatClass: 'ranger', spawns: [{ id: 'scizor', count: 3 }, { id: 'tinkaton', count: 3 }, { id: 'lucario', count: 2 }], clearBonus: 94, fastSec: 24, hpMult: 1.20, atkMult: 1.26 },
+    { wave: 18, title: 'Psychic Council', themeColor: '#a855f7', combatClass: 'mage', spawns: [{ id: 'espeon', count: 4 }, { id: 'reuniclus', count: 3 }, { id: 'alakazam', count: 2 }], clearBonus: 100, fastSec: 24, hpMult: 1.26, atkMult: 1.28 },
+    { wave: 19, title: 'Boulder Colossi', themeColor: '#57534e', combatClass: 'warrior', spawns: [{ id: 'coalossal', count: 3 }, { id: 'garganacl', count: 3 }, { id: 'tyranitar', count: 2 }], clearBonus: 110, fastSec: 25, hpMult: 1.25, atkMult: 1.32 },
+
+    // Round 20: Giant Mega Boss #2 — Mega Blastoise (Tank / Warrior)
+    { wave: 20, title: 'BOSS: Mega Blastoise', themeColor: '#2563eb', combatClass: 'warrior', isBoss: true, spawns: [{ id: 'mega-blastoise', count: 1 }], clearBonus: 165, fastSec: 26, hpMult: 1.85, atkMult: 1.28, bossScale: 1.24 },
+
+    // Rounds 21-29: Mastery, Triangle Counter Ratios & Legendaries (Legendaries ONLY after Wave 20, except Wave 15 Mini-Boss Lugia!)
+    { wave: 21, title: 'Aqua Shinobi', themeColor: '#1d4ed8', combatClass: 'ranger', spawns: [{ id: 'greninja', count: 5 }, { id: 'feraligatr', count: 3 }], clearBonus: 120, fastSec: 25, hpMult: 1.32, atkMult: 1.36 },
+    { wave: 22, title: 'Jungle Guardians', themeColor: '#15803d', combatClass: 'warrior', spawns: [{ id: 'venusaur', count: 4 }, { id: 'tangrowth', count: 3 }, { id: 'vileplume', count: 3 }], clearBonus: 128, fastSec: 25, hpMult: 1.36, atkMult: 1.38 },
+    { wave: 23, title: 'Phantom Coven', themeColor: '#6366f1', combatClass: 'mage', spawns: [{ id: 'gengar', count: 4 }, { id: 'delphox', count: 3 }, { id: 'chimecho', count: 3 }], clearBonus: 138, fastSec: 26, hpMult: 1.42, atkMult: 1.42 },
+    { wave: 24, title: 'Earth & Order Titans', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'steelix', count: 3 }, { id: 'tyranitar', count: 3 }, { id: 'zygarde', count: 1 }], clearBonus: 150, fastSec: 26, hpMult: 1.40, atkMult: 1.44 },
+    // Round 25: Mini-Boss #3 — Mewtwo ONLY on Wave 25 (Mage) + Stage 2 Escort Pack
+    { wave: 25, title: 'MINI-BOSS: Mewtwo', themeColor: '#9333ea', combatClass: 'mage', isMiniBoss: true, miniBossId: 'mewtwo', spawns: [{ id: 'mewtwo', count: 1 }, { id: 'alakazam', count: 2 }, { id: 'gardevoir', count: 2 }, { id: 'gengar', count: 2 }], clearBonus: 185, fastSec: 28, hpMult: 1.30, atkMult: 1.34, miniBossHpMult: 2.95, miniBossAtkMult: 1.35, miniBossScale: 1.15 },
+    { wave: 26, title: 'Sky Storm Legend', themeColor: '#3b82f6', combatClass: 'ranger', spawns: [{ id: 'salamence', count: 3 }, { id: 'garchomp', count: 3 }, { id: 'landorus', count: 1 }], clearBonus: 170, fastSec: 27, hpMult: 1.44, atkMult: 1.48 },
+    { wave: 27, title: 'Crimson Brawler Legion', themeColor: '#0e7490', combatClass: 'warrior', spawns: [{ id: 'snorlax', count: 4 }, { id: 'great-tusk', count: 3 }, { id: 'koraidon', count: 1 }], clearBonus: 185, fastSec: 27, hpMult: 1.52, atkMult: 1.55 },
+    { wave: 28, title: 'Solar & Winged Legends', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'blastoise', count: 3 }, { id: 'moltres', count: 1 }, { id: 'zapdos', count: 1 }, { id: 'articuno', count: 1 }, { id: 'ho-oh', count: 1 }], clearBonus: 205, fastSec: 28, hpMult: 1.54, atkMult: 1.60 },
+    { wave: 29, title: 'Mythic Vanguard', themeColor: '#4f46e5', combatClass: 'ranger', spawns: [{ id: 'metagross', count: 3 }, { id: 'ceruledge', count: 4 }, { id: 'zeraora', count: 1 }, { id: 'chien-pao', count: 1 }], clearBonus: 230, fastSec: 28, hpMult: 1.64, atkMult: 1.68 },
+
+    // Round 30: Grand Finale Mega Boss #3 — Mega Rayquaza (Ranger)
+    { wave: 30, title: 'BOSS: Mega Rayquaza', themeColor: '#16a34a', combatClass: 'ranger', isBoss: true, spawns: [{ id: 'mega-rayquaza', count: 1 }], clearBonus: 300, fastSec: 32, hpMult: 2.55, atkMult: 1.76, bossScale: 1.28 },
+  ];
+
+  function getWaveDefinitionPure(waveNum) {
+    const w = Math.max(1, Math.floor(waveNum || 1));
+    if (w <= MAX_STORY_WAVES) {
+      return WAVES[w - 1];
+    }
+    return {
+      wave: ENDLESS_WAVE_NUM,
+      title: 'Endless Pokémon Rush',
+      themeColor: '#dc2626',
+      combatClass: 'mixed',
+      isEndless: true,
+      spawns: [],
+      clearBonus: 0,
+      fastSec: 30,
+      hpMult: 1.9,
+      atkMult: 1.8,
+    };
+  }
+
+  function tileToWorldPosPure(col, row) {
+    const c = Math.max(0, Math.min(GRID_COLS - 1, col));
+    const r = Math.max(0, Math.min(GRID_ROWS - 1, row));
+    const x = (c - (GRID_COLS - 1) * 0.5) * 2.15;
+    const z = -4.8 + r * 1.9;
+    return { x, z };
+  }
+
+  function loadHighScoresPure(rawJson) {
+    if (!rawJson) return { bestEndlessKills: 0, bestWave: 1, totalVictories: 0 };
+    try {
+      const parsed = JSON.parse(rawJson);
+      return {
+        bestEndlessKills: Math.max(0, Math.floor(Number(parsed.bestEndlessKills) || 0)),
+        bestWave: Math.max(1, Math.floor(Number(parsed.bestWave) || 1)),
+        totalVictories: Math.max(0, Math.floor(Number(parsed.totalVictories) || 0)),
+      };
+    } catch {
+      return { bestEndlessKills: 0, bestWave: 1, totalVictories: 0 };
+    }
+  }
+
+  function serializeHighScoresPure(scores) {
+    return JSON.stringify({
+      bestEndlessKills: Math.max(0, Math.floor(Number(scores && scores.bestEndlessKills) || 0)),
+      bestWave: Math.max(1, Math.floor(Number(scores && scores.bestWave) || 1)),
+      totalVictories: Math.max(0, Math.floor(Number(scores && scores.totalVictories) || 0)),
+    });
+  }
+
+  function createInitialGameStatePure(highScores = null) {
+    const hs = highScores || loadHighScoresPure(null);
+    return {
+      status: 'playing', // 'title' | 'playing' | 'gameover'
+      phase: 'build', // 'build' | 'combat'
+      wave: 1,
+      gold: STARTING_GOLD,
+      buildTimerSec: BUILD_DURATION_SEC,
+      combatElapsedSec: 0,
+      ryderHp: getRyderMaxHpPure(1),
+      ryderMaxHp: getRyderMaxHpPure(1),
+      ryderAtk: getRyderAtkPure(1),
+      ryderAtkCooldown: 0,
+      selectedUnitId: 'robo_dog',
+      nextPlacementUid: 1,
+      nextEnemyUid: 1,
+      nextProjUid: 1,
+      placements: [], // { uid, unitId, col, row, x, z, hp, maxHp, alive, atkCooldown, faceYaw, animState }
+      enemies: [], // Active wave enemies
+      spawnQueue: [], // Delayed spawn entries for wave pacing / endless
+      projectiles: [],
+      events: [], // { type: 'kill'|'hit'|'clear'|'boss'|'gameover'|'endlessUnlock'|'ryderHit', ... }
+      speedMult: 1,
+      totalKills: 0,
+      endlessKills: 0,
+      endlessWaveTimer: 0,
+      endlessSpawnRateSec: 1.5,
+      endlessTier: 0,
+      bestEndlessKills: hs.bestEndlessKills || 0,
+      bestWave: hs.bestWave || 1,
+      totalVictories: hs.totalVictories || 0,
+      beatStoryMode: false,
+      lastClearBonus: 0,
+      lastSpeedBonus: 0,
+      lastInterestBonus: 0,
+    };
+  }
+
+  function getPlacementAtTilePure(state, col, row) {
+    if (!state || !Array.isArray(state.placements)) return null;
+    return state.placements.find((p) => p.col === col && p.row === row) || null;
+  }
+
+  function placeUnitOnGridPure(state, unitId, col, row) {
+    if (!state || state.status !== 'playing') return { ok: false, reason: 'not-playing' };
+    if (state.phase !== 'build') return { ok: false, reason: 'combat-locked' };
+    const unit = DEFENDER_MAP[unitId];
+    if (!unit) return { ok: false, reason: 'unknown-unit' };
+    if (col < 0 || col >= GRID_COLS || row < 0 || row >= GRID_ROWS) return { ok: false, reason: 'out-of-bounds' };
+    if (getPlacementAtTilePure(state, col, row)) return { ok: false, reason: 'tile-occupied' };
+    if (state.gold < unit.cost) return { ok: false, reason: 'insufficient-gold' };
+
+    state.gold -= unit.cost;
+    const world = tileToWorldPosPure(col, row);
+    const placement = {
+      uid: state.nextPlacementUid++,
+      unitId: unit.id,
+      col,
+      row,
+      baseX: world.x,
+      baseZ: world.z,
+      x: world.x,
+      z: world.z,
+      hp: unit.hp,
+      maxHp: unit.hp,
+      alive: true,
+      atkCooldown: 0.15,
+      faceYaw: Math.PI, // Facing north (-Z) toward incoming Pokémon!
+      animState: 'idle',
+      attackAnimTimer: 0,
+    };
+    state.placements.push(placement);
+    return { ok: true, placement };
+  }
+
+  function movePlacementPure(state, uid, toCol, toRow) {
+    if (!state || state.status !== 'playing' || state.phase !== 'build') return { ok: false };
+    if (toCol < 0 || toCol >= GRID_COLS || toRow < 0 || toRow >= GRID_ROWS) return { ok: false };
+    if (getPlacementAtTilePure(state, toCol, toRow)) return { ok: false };
+    const pl = state.placements.find((p) => p.uid === uid);
+    if (!pl) return { ok: false };
+    const world = tileToWorldPosPure(toCol, toRow);
+    pl.col = toCol;
+    pl.row = toRow;
+    pl.baseX = world.x;
+    pl.baseZ = world.z;
+    pl.x = world.x;
+    pl.z = world.z;
+    return { ok: true, placement: pl };
+  }
+
+  function sellPlacementPure(state, uid) {
+    if (!state || state.status !== 'playing' || state.phase !== 'build') return { ok: false, refund: 0 };
+    const idx = state.placements.findIndex((p) => p.uid === uid);
+    if (idx === -1) return { ok: false, refund: 0 };
+    const pl = state.placements[idx];
+    const unit = DEFENDER_MAP[pl.unitId];
+    const refund = unit ? Math.round(unit.cost * 0.8) : 0;
+    state.placements.splice(idx, 1);
+    state.gold += refund;
+    return { ok: true, refund };
+  }
+
+  function createEnemyFromSpec(state, specId, waveDef, laneIndex, totalCount, powerScale = 1.0) {
+    const proto = POKEMON_MAP[specId] || POKEMON_CATALOG[0];
+    const isBossUnit = Boolean(waveDef.isBoss);
+    const isFeaturedMiniBoss = Boolean(
+      waveDef.isMiniBoss && (!waveDef.miniBossId || specId === waveDef.miniBossId)
+    );
+    const isFeaturedBoss = isBossUnit || isFeaturedMiniBoss;
+
+    const baseWaveHpMult = isFeaturedMiniBoss && waveDef.miniBossHpMult ? waveDef.miniBossHpMult : (waveDef.hpMult || 1.0);
+    const baseWaveAtkMult = isFeaturedMiniBoss && waveDef.miniBossAtkMult ? waveDef.miniBossAtkMult : (waveDef.atkMult || 1.0);
+    const hpMult = baseWaveHpMult * ENEMY_HP_DIFFICULTY_MULT * powerScale;
+    const atkMult = baseWaveAtkMult * Math.pow(powerScale, 0.8);
+    const maxHp = Math.max(20, Math.round(proto.baseHp * hpMult));
+    const atk = Math.max(3, Math.round(proto.baseAtk * atkMult));
+
+    // Featured Boss/Mini-Boss spawns down the center; escort pack spreads cleanly across the 5 lanes
+    const colFloat = isFeaturedBoss
+      ? 2
+      : ((laneIndex * 1.7 + (laneIndex % 2) * 0.6) % GRID_COLS);
+    const xOffset = (colFloat - (GRID_COLS - 1) * 0.5) * 1.95;
+    const clampedX = Math.max(-4.5, Math.min(4.5, xOffset));
+
+    const tierScale = isBossUnit && waveDef.bossScale
+      ? waveDef.bossScale
+      : isFeaturedMiniBoss && waveDef.miniBossScale
+        ? waveDef.miniBossScale
+        : 1.0;
+    const scale = (proto.scale || 1.0) * POKEMON_SIZE_MULT * tierScale;
+    return {
+      uid: state.nextEnemyUid++,
+      speciesId: proto.speciesId,
+      name: proto.name,
+      stage: proto.stage,
+      combatClass: proto.combatClass,
+      isBoss: isBossUnit,
+      isMiniBoss: isFeaturedMiniBoss,
+      isLegendary: Boolean(proto.isLegendary),
+      x: clampedX,
+      z: SPAWN_PORTAL_Z - (isFeaturedBoss ? 0 : (laneIndex % 3) * 0.45),
+      hp: maxHp,
+      maxHp,
+      atk,
+      attackInterval: proto.interval,
+      range: proto.range,
+      speed: proto.speed * (isBossUnit ? 0.92 : isFeaturedMiniBoss ? 0.95 : 1.0),
+      gold: Math.max(1, Math.floor(proto.gold * SPAWN_GOLD_MULT * (waveDef.isEndless ? 1 + Math.min(1.5, (powerScale - 1) * 0.3) : 1))),
+      scale,
+      atkCooldown: 0.25,
+      faceYaw: 0, // Facing south (+Z) toward Ryder!
+      attackAnimTimer: 0,
+      alive: true,
+    };
+  }
+
+  function startWaveCombatPure(state) {
+    if (!state || state.status !== 'playing' || state.phase !== 'build') return false;
+    state.phase = 'combat';
+    state.combatElapsedSec = 0;
+    state.enemies = [];
+    state.spawnQueue = [];
+    state.projectiles = [];
+    state.ryderAtkCooldown = 0;
+
+    // Ensure every defender is full HP & at assigned grid position at wave start
+    for (const pl of state.placements) {
+      const unit = DEFENDER_MAP[pl.unitId];
+      if (!unit) continue;
+      pl.maxHp = unit.hp;
+      pl.hp = unit.hp;
+      pl.alive = true;
+      pl.x = pl.baseX;
+      pl.z = pl.baseZ;
+      pl.atkCooldown = 0.15 + ((pl.uid * 17) % 10) * 0.025;
+      pl.faceYaw = Math.PI;
+      pl.animState = 'idle';
+      pl.attackAnimTimer = 0;
+      pl.targetUid = null;
+    }
+
+    const waveDef = getWaveDefinitionPure(state.wave);
+    if (waveDef.isEndless) {
+      state.endlessWaveTimer = 0;
+      state.endlessSpawnRateSec = 1.45;
+      state.endlessTier = 0;
+      // Kick off endless immediately with 3 scouts
+      const starterIds = ['charizard', 'snorlax', 'greninja'];
+      for (let i = 0; i < starterIds.length; i++) {
+        state.spawnQueue.push({
+          delay: i * 0.55,
+          speciesId: starterIds[i],
+          powerScale: 1.55,
+          laneIdx: i,
+        });
+      }
+      state.events.push({ type: 'boss', wave: state.wave, title: waveDef.title });
+      return true;
+    }
+
+    const flatList = [];
+    for (const group of waveDef.spawns) {
+      for (let c = 0; c < group.count; c++) {
+        flatList.push(group.id);
+      }
+    }
+    const spacing = waveDef.isBoss ? 0 : Math.max(0.42, Math.min(0.85, 5.2 / Math.max(1, flatList.length)));
+    flatList.forEach((speciesId, idx) => {
+      state.spawnQueue.push({
+        delay: idx * spacing,
+        speciesId,
+        powerScale: 1.0,
+        laneIdx: idx,
+      });
+    });
+
+    if (waveDef.isBoss || waveDef.isMiniBoss) {
+      state.events.push({ type: 'boss', wave: state.wave, title: waveDef.title, isMiniBoss: Boolean(waveDef.isMiniBoss) });
+    }
+    return true;
+  }
+
+  function respawnAllDefendersPure(state) {
+    for (const pl of state.placements) {
+      const unit = DEFENDER_MAP[pl.unitId];
+      if (!unit) continue;
+      pl.maxHp = unit.hp;
+      pl.hp = unit.hp;
+      pl.alive = true;
+      pl.x = pl.baseX;
+      pl.z = pl.baseZ;
+      pl.atkCooldown = 0.2;
+      pl.faceYaw = Math.PI;
+      pl.animState = 'idle';
+      pl.attackAnimTimer = 0;
+      pl.targetUid = null;
+    }
+  }
+
+  function pickEndlessSpeciesPure(endlessTimeSec, spawnCounter) {
+    const tier = Math.floor(endlessTimeSec / 14);
+    const poolBase = POKEMON_CATALOG.filter(
+      (p) => !p.isMega && p.speciesId !== 'lugia' && p.speciesId !== 'mewtwo'
+    );
+    const stage1Pool = poolBase.filter((p) => p.stage === 1);
+    const stage2Pool = poolBase.filter((p) => p.stage === 2);
+    const legPool = poolBase.filter((p) => p.stage === 3);
+
+    if (tier === 0) {
+      const pool = spawnCounter % 3 === 0 ? stage1Pool : stage2Pool;
+      return pool[spawnCounter % pool.length].speciesId;
+    }
+    if (tier === 1) {
+      return stage2Pool[spawnCounter % stage2Pool.length].speciesId;
+    }
+    if (tier >= 2 && spawnCounter % Math.max(2, 6 - Math.min(4, tier - 1)) === 0) {
+      return legPool[spawnCounter % legPool.length].speciesId;
+    }
+    return stage2Pool[spawnCounter % stage2Pool.length].speciesId;
+  }
+
+  function updateHighScoresOnState(state) {
+    if (state.wave > state.bestWave) {
+      state.bestWave = Math.min(ENDLESS_WAVE_NUM, state.wave);
+    }
+    if (state.endlessKills > state.bestEndlessKills) {
+      state.bestEndlessKills = state.endlessKills;
+    }
+  }
+
+  function advanceToNextWaveBuildPure(state) {
+    const prevWave = state.wave;
+    const waveDef = getWaveDefinitionPure(prevWave);
+    const clearBonus = waveDef.clearBonus || 30;
+    const isFast = state.combatElapsedSec <= (waveDef.fastSec || 20);
+    const speedBonus = isFast ? Math.max(3, Math.round(clearBonus * 0.1)) : 0; // small/trivial speed bonus
+    const interestBonus = Math.floor(Math.max(0, state.gold) * INTEREST_RATE); // 10% income on unspent gold
+    state.gold += clearBonus + speedBonus + interestBonus;
+    state.lastClearBonus = clearBonus;
+    state.lastSpeedBonus = speedBonus;
+    state.lastInterestBonus = interestBonus;
+    state.projectiles = [];
+    state.enemies = [];
+    state.spawnQueue = [];
+
+    if (prevWave >= MAX_STORY_WAVES) {
+      state.beatStoryMode = true;
+      state.totalVictories += 1;
+      state.wave = ENDLESS_WAVE_NUM;
+      state.events.push({ type: 'endlessUnlock', wave: MAX_STORY_WAVES, clearBonus, speedBonus, interestBonus });
+    } else {
+      state.wave = prevWave + 1;
+      state.events.push({ type: 'clear', wave: prevWave, nextWave: state.wave, clearBonus, speedBonus, interestBonus });
+    }
+
+    // Scale Ryder King HP max & Attack for new level WITHOUT regenerating lost HP!
+    const prevMaxHp = state.ryderMaxHp;
+    const nextMaxHp = getRyderMaxHpPure(state.wave);
+    state.ryderMaxHp = nextMaxHp;
+    state.ryderAtk = getRyderAtkPure(state.wave);
+    if (state.ryderHp >= prevMaxHp) {
+      // Untouched Ryder gains full new max pool
+      state.ryderHp = nextMaxHp;
+    }
+    // Note: if Ryder has taken ANY damage (< prevMaxHp), ryderHp NEVER increases!
+
+    respawnAllDefendersPure(state);
+    updateHighScoresOnState(state);
+    state.phase = 'build';
+    state.buildTimerSec = BUILD_DURATION_SEC;
+  }
+
+  function dist2D(ax, az, bx, bz) {
+    return Math.hypot(ax - bx, az - bz);
+  }
+
+  function findClosestTarget(ax, az, list) {
+    let best = null;
+    let bestD = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (!item.alive) continue;
+      const d = dist2D(ax, az, item.x, item.z);
+      if (d < bestD) {
+        bestD = d;
+        best = item;
+      }
+    }
+    return { target: best, dist: bestD };
+  }
+
+  function stepBattlePure(state, dt, rng = Math.random) {
+    if (!state || state.status !== 'playing') return;
+    const clampedDt = Math.max(0, Math.min(0.1, dt));
+    if (clampedDt <= 0) return;
+
+    if (state.phase === 'build') {
+      state.buildTimerSec = Math.max(0, state.buildTimerSec - clampedDt);
+      if (state.buildTimerSec <= 0) {
+        startWaveCombatPure(state);
+      }
+      return;
+    }
+
+    state.combatElapsedSec += clampedDt;
+    const waveDef = getWaveDefinitionPure(state.wave);
+
+    // 1. Drain wave spawn queue
+    for (let i = state.spawnQueue.length - 1; i >= 0; i--) {
+      const item = state.spawnQueue[i];
+      if (state.combatElapsedSec >= item.delay) {
+        const enemy = createEnemyFromSpec(
+          state,
+          item.speciesId,
+          waveDef,
+          item.laneIdx,
+          Math.max(1, state.spawnQueue.length),
+          item.powerScale || 1.0
+        );
+        state.enemies.push(enemy);
+        state.spawnQueue.splice(i, 1);
+      }
+    }
+
+    // 1b. Endless wave continuous stream (increases strength and quantity over time, with smooth swarm soft-cap)
+    if (waveDef.isEndless) {
+      state.endlessWaveTimer += clampedDt;
+      const elapsedE = state.endlessWaveTimer;
+      state.endlessSpawnRateSec = Math.max(0.32, 1.45 * Math.pow(0.96, elapsedE / 5));
+      state.endlessTier = Math.floor(elapsedE / 12);
+      const nextSpawnDue = state._nextEndlessAt || 0;
+      if (elapsedE >= nextSpawnDue) {
+        const rawBatch = 1 + Math.floor(elapsedE / 28);
+        const softCap = 28;
+        const roomLeft = Math.max(0, softCap - state.enemies.length);
+        const batchSize = state.enemies.length >= softCap ? 0 : Math.min(rawBatch, Math.max(1, roomLeft));
+        const compressedMult = rawBatch > batchSize && batchSize > 0 ? rawBatch / batchSize : 1;
+        const powerScale = (1.55 + elapsedE * 0.032 + Math.pow(elapsedE / 35, 1.55)) * compressedMult;
+        for (let b = 0; b < batchSize; b++) {
+          const counter = state.nextEnemyUid;
+          const speciesId = pickEndlessSpeciesPure(elapsedE, counter + b);
+          const e = createEnemyFromSpec(state, speciesId, waveDef, counter + b, batchSize, powerScale);
+          state.enemies.push(e);
+        }
+        state._nextEndlessAt = elapsedE + state.endlessSpawnRateSec;
+      }
+    }
+
+    const aliveEnemies = state.enemies.filter((e) => e.alive);
+    const aliveDefenders = state.placements.filter((p) => p.alive);
+
+    // 2. Step Defenders
+    for (let i = 0; i < aliveDefenders.length; i++) {
+      const pl = aliveDefenders[i];
+      const unit = DEFENDER_MAP[pl.unitId];
+      if (!unit) continue;
+      pl.atkCooldown = Math.max(0, pl.atkCooldown - clampedDt);
+      pl.attackAnimTimer = Math.max(0, (pl.attackAnimTimer || 0) - clampedDt);
+
+      // Maintain target lock while target is alive, or acquire/switch cleanly to closest enemy
+      const closest = findClosestTarget(pl.x, pl.z, aliveEnemies);
+      let target = null;
+      let dist = Infinity;
+      if (pl.targetUid) {
+        const locked = aliveEnemies.find((e) => e.uid === pl.targetUid);
+        if (locked) {
+          const lockedDist = dist2D(pl.x, pl.z, locked.x, locked.z);
+          if (closest.target && closest.dist + 0.55 < lockedDist) {
+            target = closest.target;
+            dist = closest.dist;
+          } else {
+            target = locked;
+            dist = lockedDist;
+          }
+        }
+      }
+      if (!target) {
+        target = closest.target;
+        dist = closest.dist;
+      }
+      pl.targetUid = target ? target.uid : null;
+
+      if (target) {
+        pl.faceYaw = Math.atan2(target.x - pl.x, target.z - pl.z);
+        const canAttackNow = dist <= unit.range;
+        if (canAttackNow) {
+          // Only stop & attack when firing or comfortably inside attack range;
+          // if right on the outer edge between reloads, keep closing in smoothly so ranged units stay active!
+          const comfortablyInRange = dist <= unit.range * 0.90 || pl.atkCooldown <= 0.14 || pl.attackAnimTimer > 0;
+          if (!comfortablyInRange) {
+            const dx = target.x - pl.x;
+            const dz = target.z - pl.z;
+            const len = Math.max(0.001, Math.hypot(dx, dz));
+            const step = Math.min(len, unit.moveSpeed * clampedDt);
+            pl.x = Math.max(-5.1, Math.min(5.1, pl.x + (dx / len) * step));
+            pl.z = Math.max(SPAWN_PORTAL_Z + 1.1, Math.min(RYDER_Z - 1.2, pl.z + (dz / len) * step));
+            pl.animState = 'move';
+          } else {
+            pl.animState = 'attack';
+            if (pl.atkCooldown <= 0) {
+              pl.atkCooldown = unit.attackInterval;
+              pl.attackAnimTimer = 0.28;
+              const mult = getTriangleMultiplierPure(unit.combatClass, target.combatClass);
+              const rawDmg = unit.atk * mult;
+              if (unit.combatClass === 'warrior') {
+                // Instant melee strike (+ cleave if splashRadius > 0)
+                applyDamageToEnemy(state, target, rawDmg, aliveEnemies, unit.splashRadius, pl.unitId);
+              } else {
+                // Visible ranged projectile
+                state.projectiles.push({
+                  uid: state.nextProjUid++,
+                  fromUnitId: pl.unitId,
+                  kind: unit.projectileKind,
+                  color: unit.projectileColor,
+                  x: pl.x,
+                  y: 0.95,
+                  z: pl.z,
+                  targetUid: target.uid,
+                  targetX: target.x,
+                  targetZ: target.z,
+                  speed: unit.combatClass === 'ranger' ? 12.5 : 10.5,
+                  dmg: rawDmg,
+                  splashRadius: unit.splashRadius || 0,
+                  combatClass: unit.combatClass,
+                  baseAtk: unit.atk,
+                });
+              }
+            }
+          }
+        } else {
+          // Map-wide aggression radius: keep moving until entering attack range of target!
+          const dx = target.x - pl.x;
+          const dz = target.z - pl.z;
+          const len = Math.max(0.001, Math.hypot(dx, dz));
+          const step = Math.min(len, unit.moveSpeed * clampedDt);
+          pl.x = Math.max(-5.1, Math.min(5.1, pl.x + (dx / len) * step));
+          pl.z = Math.max(SPAWN_PORTAL_Z + 1.1, Math.min(RYDER_Z - 1.2, pl.z + (dz / len) * step));
+          pl.animState = 'move';
+        }
+      } else if (state.spawnQueue.length > 0 || waveDef.isEndless) {
+        // More enemies are mid-spawn: advance toward center-north portal lane instead of retreating south!
+        const scoutX = pl.baseX * 0.65;
+        const scoutZ = Math.min(pl.z, -2.5);
+        const dScout = dist2D(pl.x, pl.z, scoutX, scoutZ);
+        if (dScout > 0.2) {
+          const step = Math.min(dScout, unit.moveSpeed * clampedDt);
+          pl.x += ((scoutX - pl.x) / dScout) * step;
+          pl.z += ((scoutZ - pl.z) / dScout) * step;
+          pl.faceYaw = Math.atan2(scoutX - pl.x, scoutZ - pl.z);
+          pl.animState = 'move';
+        } else {
+          pl.faceYaw = Math.PI;
+          pl.animState = 'idle';
+        }
+      } else {
+        // Walk calmly back to tile once the wave is empty
+        const dHome = dist2D(pl.x, pl.z, pl.baseX, pl.baseZ);
+        if (dHome > 0.08) {
+          const step = Math.min(dHome, unit.moveSpeed * clampedDt);
+          pl.x += ((pl.baseX - pl.x) / dHome) * step;
+          pl.z += ((pl.baseZ - pl.z) / dHome) * step;
+          pl.faceYaw = Math.atan2(pl.baseX - pl.x, pl.baseZ - pl.z);
+          pl.animState = 'move';
+        } else {
+          pl.faceYaw = Math.PI;
+          pl.animState = 'idle';
+        }
+      }
+    }
+
+    // 2b. Defender–Defender Anti-Collision Separation (prevents Robo-Dog & Turbot stacking on top of each other)
+    const minDefSep = 1.28;
+    for (let i = 0; i < aliveDefenders.length; i++) {
+      for (let j = i + 1; j < aliveDefenders.length; j++) {
+        const a = aliveDefenders[i];
+        const b = aliveDefenders[j];
+        let dx = b.x - a.x;
+        let dz = b.z - a.z;
+        let d = Math.hypot(dx, dz);
+        if (d < minDefSep) {
+          if (d < 0.001) {
+            dx = ((a.uid % 2 === 0) ? 1 : -1) * 0.1;
+            dz = 0.02;
+            d = Math.hypot(dx, dz);
+          }
+          const push = (minDefSep - d) * 0.45;
+          const nx = dx / d;
+          const nz = dz / d;
+          a.x = Math.max(-5.1, Math.min(5.1, a.x - nx * push));
+          a.z = Math.max(SPAWN_PORTAL_Z + 1.1, Math.min(RYDER_Z - 1.2, a.z - nz * push));
+          b.x = Math.max(-5.1, Math.min(5.1, b.x + nx * push));
+          b.z = Math.max(SPAWN_PORTAL_Z + 1.1, Math.min(RYDER_Z - 1.2, b.z + nz * push));
+        }
+      }
+    }
+
+    // 3. Step Projectiles (both Defender and Enemy ranged shots!)
+    for (let i = state.projectiles.length - 1; i >= 0; i--) {
+      const pr = state.projectiles[i];
+      if (pr.fromSide === 'enemy') {
+        if (pr.targetKind === 'ryder') {
+          pr.targetX = 0;
+          pr.targetZ = RYDER_Z;
+        } else {
+          const liveDef = state.placements.find((p) => p.uid === pr.targetUid && p.alive);
+          if (liveDef) {
+            pr.targetX = liveDef.x;
+            pr.targetZ = liveDef.z;
+          }
+        }
+        const dx = pr.targetX - pr.x;
+        const dz = pr.targetZ - pr.z;
+        const d = Math.hypot(dx, dz);
+        const step = pr.speed * clampedDt;
+        if (d <= step + 0.28) {
+          if (pr.targetKind === 'ryder') {
+            if (state.ryderHp > 0) {
+              const dmg = Math.max(1, Math.round(pr.dmg));
+              state.ryderHp = Math.max(0, state.ryderHp - dmg);
+              state.events.push({ type: 'ryderHit', dmg, ryderHp: state.ryderHp, x: 0, z: RYDER_Z });
+              if (state.ryderHp <= 0) {
+                state.status = 'gameover';
+                updateHighScoresOnState(state);
+                state.events.push({ type: 'gameover', wave: state.wave, endlessKills: state.endlessKills });
+                return;
+              }
+            }
+          } else {
+            const liveDef = state.placements.find((p) => p.uid === pr.targetUid && p.alive);
+            if (liveDef) {
+              const dmg = Math.max(1, Math.round(pr.dmg));
+              liveDef.hp = Math.max(0, liveDef.hp - dmg);
+              if (liveDef.hp <= 0) {
+                liveDef.alive = false;
+                liveDef.animState = 'ko';
+              }
+            }
+          }
+          state.projectiles.splice(i, 1);
+        } else {
+          pr.x += (dx / d) * step;
+          pr.z += (dz / d) * step;
+        }
+        continue;
+      }
+
+      const liveTarget = state.enemies.find((e) => e.uid === pr.targetUid && e.alive);
+      if (liveTarget) {
+        pr.targetX = liveTarget.x;
+        pr.targetZ = liveTarget.z;
+      }
+      const dx = pr.targetX - pr.x;
+      const dz = pr.targetZ - pr.z;
+      const d = Math.hypot(dx, dz);
+      const step = pr.speed * clampedDt;
+      if (d <= step + 0.25) {
+        if (liveTarget) {
+          const mult = getTriangleMultiplierPure(pr.combatClass, liveTarget.combatClass);
+          const dmg = pr.combatClass === 'neutral' ? pr.baseAtk : pr.baseAtk * mult;
+          applyDamageToEnemy(state, liveTarget, dmg, state.enemies.filter((e) => e.alive), pr.splashRadius, pr.fromUnitId);
+        } else if (pr.splashRadius > 0) {
+          for (const e of state.enemies) {
+            if (e.alive && dist2D(e.x, e.z, pr.targetX, pr.targetZ) <= pr.splashRadius) {
+              const mult = pr.combatClass === 'neutral' ? 1 : getTriangleMultiplierPure(pr.combatClass, e.combatClass);
+              applyDamageToEnemy(state, e, pr.baseAtk * mult, [], 0, pr.fromUnitId);
+            }
+          }
+        }
+        state.projectiles.splice(i, 1);
+      } else {
+        pr.x += (dx / d) * step;
+        pr.z += (dz / d) * step;
+      }
+    }
+
+    // 4. Step Enemies (March smoothly onto battle lane -> engage defenders -> break through to Ryder!)
+    for (let i = 0; i < aliveEnemies.length; i++) {
+      const e = aliveEnemies[i];
+      if (!e.alive) continue;
+      e.atkCooldown = Math.max(0, e.atkCooldown - clampedDt);
+      e.attackAnimTimer = Math.max(0, (e.attackAnimTimer || 0) - clampedDt);
+      const prevX = e.x;
+      const prevZ = e.z;
+
+      // Find nearest defender blocking path (ahead or beside enemy)
+      let engageDef = null;
+      let engageDist = Infinity;
+      const currentAliveDefs = state.placements.filter((p) => p.alive);
+      for (let j = 0; j < currentAliveDefs.length; j++) {
+        const def = currentAliveDefs[j];
+        if (def.z >= e.z - 2.2) {
+          const d = dist2D(e.x, e.z, def.x, def.z);
+          if (d < engageDist) {
+            engageDist = d;
+            engageDef = def;
+          }
+        }
+      }
+
+      const distToRyder = dist2D(e.x, e.z, 0, RYDER_Z);
+      const ryderHitDist = Math.max(2.1, e.range * 0.72);
+      // Ensure ranged Pokémon always step clearly out of the portal onto the lane before locking into ranged combat,
+      // unless a defender is already right next to them (dist <= 2.5).
+      const canHoldAndShoot = e.z >= -8.0 || engageDist <= 2.5;
+      let activelyAttacking = false;
+
+      // Did enemy break through to Ryder?
+      if (e.z >= RYDER_ENGAGE_Z && distToRyder <= Math.max(ryderHitDist, 2.75) && (!engageDef || engageDist > e.range)) {
+        activelyAttacking = true;
+        e.faceYaw = Math.atan2(-e.x, RYDER_Z - e.z);
+        if (e.atkCooldown <= 0) {
+          e.atkCooldown = e.attackInterval;
+          e.attackAnimTimer = 0.25;
+          const dmg = Math.max(1, Math.round(e.atk));
+          if (e.combatClass === 'warrior') {
+            state.ryderHp = Math.max(0, state.ryderHp - dmg);
+            state.events.push({ type: 'ryderHit', dmg, ryderHp: state.ryderHp, x: 0, z: RYDER_Z });
+            if (state.ryderHp <= 0) {
+              state.status = 'gameover';
+              updateHighScoresOnState(state);
+              state.events.push({ type: 'gameover', wave: state.wave, endlessKills: state.endlessKills });
+              return;
+            }
+          } else {
+            state.projectiles.push({
+              uid: state.nextProjUid++,
+              fromSide: 'enemy',
+              targetKind: 'ryder',
+              color: TRIANGLE[e.combatClass]?.color || '#facc15',
+              x: e.x,
+              y: 0.85,
+              z: e.z,
+              targetX: 0,
+              targetZ: RYDER_Z,
+              speed: 14.5,
+              dmg,
+            });
+          }
+        }
+      } else if (engageDef && engageDist <= e.range && canHoldAndShoot) {
+        // Battle blocking Paw Patrol defender!
+        activelyAttacking = true;
+        e.faceYaw = Math.atan2(engageDef.x - e.x, engageDef.z - e.z);
+        if (e.atkCooldown <= 0) {
+          e.atkCooldown = e.attackInterval;
+          e.attackAnimTimer = 0.25;
+          const defSpec = DEFENDER_MAP[engageDef.unitId];
+          const mult = defSpec ? getTriangleMultiplierPure(e.combatClass, defSpec.combatClass) : 1;
+          const dmg = Math.max(1, Math.round(e.atk * mult));
+          if (e.combatClass === 'warrior') {
+            engageDef.hp = Math.max(0, engageDef.hp - dmg);
+            if (engageDef.hp <= 0) {
+              engageDef.alive = false;
+              engageDef.animState = 'ko';
+            }
+          } else {
+            state.projectiles.push({
+              uid: state.nextProjUid++,
+              fromSide: 'enemy',
+              targetKind: 'defender',
+              targetUid: engageDef.uid,
+              color: TRIANGLE[e.combatClass]?.color || '#facc15',
+              x: e.x,
+              y: 0.85,
+              z: e.z,
+              targetX: engageDef.x,
+              targetZ: engageDef.z,
+              speed: 14.5,
+              dmg,
+            });
+          }
+        }
+      } else {
+        // March toward blocking frontline defender or straight toward Ryder
+        let targetX = 0;
+        let targetZ = RYDER_Z;
+        if (engageDef && engageDist <= 4.6 && canHoldAndShoot) {
+          targetX = engageDef.x;
+          targetZ = engageDef.z;
+        }
+        const dx = targetX - e.x;
+        const dz = targetZ - e.z;
+        const len = Math.max(0.001, Math.hypot(dx, dz));
+        const step = Math.min(len, e.speed * clampedDt);
+        e.x += (dx / len) * step;
+        e.z += (dz / len) * step;
+        e.faceYaw = Math.atan2(dx, dz);
+      }
+
+      // Anti-stuck watchdog: if an enemy isn't actively attacking and made near-zero progress, steer laterally + south!
+      const moved = Math.hypot(e.x - prevX, e.z - prevZ);
+      if (activelyAttacking) {
+        e._stallTimer = 0;
+      } else if (moved < e.speed * clampedDt * 0.25) {
+        e._stallTimer = (e._stallTimer || 0) + clampedDt;
+        if (e._stallTimer > 0.75) {
+          const dir = (e.uid % 2 === 0 ? 1 : -1);
+          e.x += dir * e.speed * 0.85 * clampedDt;
+          e.z += e.speed * 0.75 * clampedDt;
+        }
+      } else {
+        e._stallTimer = 0;
+      }
+
+      e.x = Math.max(-5.1, Math.min(5.1, e.x));
+      e.z = Math.max(SPAWN_PORTAL_Z - 1.5, Math.min(RYDER_Z - 0.5, e.z));
+    }
+
+    // 4b. Enemy–Enemy Anti-Collision Separation (keeps packs spread smoothly without clumping/jamming)
+    for (let i = 0; i < aliveEnemies.length; i++) {
+      const a = aliveEnemies[i];
+      if (!a.alive) continue;
+      for (let j = i + 1; j < aliveEnemies.length; j++) {
+        const b = aliveEnemies[j];
+        if (!b.alive) continue;
+        const minEnemySep = 0.82 * Math.sqrt((a.scale || 1) * (b.scale || 1));
+        let dx = b.x - a.x;
+        let dz = b.z - a.z;
+        let d = Math.hypot(dx, dz);
+        if (d < minEnemySep) {
+          if (d < 0.001) {
+            dx = ((a.uid % 2 === 0) ? 1 : -1) * 0.1;
+            dz = 0.05;
+            d = Math.hypot(dx, dz);
+          }
+          const push = (minEnemySep - d) * 0.42;
+          const nx = dx / d;
+          const nz = dz / d;
+          a.x = Math.max(-5.1, Math.min(5.1, a.x - nx * push));
+          a.z = Math.max(SPAWN_PORTAL_Z - 1.5, Math.min(RYDER_Z - 0.5, a.z - nz * push));
+          b.x = Math.max(-5.1, Math.min(5.1, b.x + nx * push));
+          b.z = Math.max(SPAWN_PORTAL_Z - 1.5, Math.min(RYDER_Z - 0.5, b.z + nz * push));
+        }
+      }
+    }
+
+    // 5. Ryder King Defense Attack (strikes stragglers approaching Ryder's base!)
+    state.ryderAtkCooldown = Math.max(0, state.ryderAtkCooldown - clampedDt);
+    const ryderTargetSearch = findClosestTarget(0, RYDER_Z, state.enemies.filter((e) => e.alive));
+    if (ryderTargetSearch.target && ryderTargetSearch.dist <= RYDER_KING_CONFIG.range) {
+      if (state.ryderAtkCooldown <= 0) {
+        state.ryderAtkCooldown = RYDER_KING_CONFIG.attackInterval;
+        state.projectiles.push({
+          uid: state.nextProjUid++,
+          fromUnitId: 'ryder',
+          kind: 'magic',
+          color: '#38bdf8',
+          x: 0,
+          y: 1.5,
+          z: RYDER_Z - 0.5,
+          targetUid: ryderTargetSearch.target.uid,
+          targetX: ryderTargetSearch.target.x,
+          targetZ: ryderTargetSearch.target.z,
+          speed: 17,
+          dmg: state.ryderAtk,
+          splashRadius: RYDER_KING_CONFIG.splashRadius,
+          combatClass: 'neutral',
+          baseAtk: state.ryderAtk,
+        });
+      }
+    }
+
+    // Prune dead enemies cleanly
+    state.enemies = state.enemies.filter((e) => e.alive);
+
+    // 6. Check Wave Clear (non-endless)
+    if (!waveDef.isEndless && state.spawnQueue.length === 0 && state.enemies.length === 0 && state.ryderHp > 0) {
+      advanceToNextWaveBuildPure(state);
+    }
+  }
+
+  function applyDamageToEnemy(state, target, dmg, aliveEnemies, splashRadius, sourceUnitId) {
+    if (!target || !target.alive) return;
+    const hitSingle = (e, amount) => {
+      if (!e.alive) return;
+      e.hp = Math.max(0, e.hp - amount);
+      if (e.hp <= 0) {
+        e.alive = false;
+        state.gold += e.gold;
+        state.totalKills += 1;
+        if (state.wave >= ENDLESS_WAVE_NUM) {
+          state.endlessKills += 1;
+          updateHighScoresOnState(state);
+        }
+        state.events.push({
+          type: 'kill',
+          speciesId: e.speciesId,
+          gold: e.gold,
+          x: e.x,
+          z: e.z,
+          by: sourceUnitId,
+        });
+      }
+    };
+
+    hitSingle(target, dmg);
+    if (splashRadius > 0 && Array.isArray(aliveEnemies)) {
+      for (let i = 0; i < aliveEnemies.length; i++) {
+        const other = aliveEnemies[i];
+        if (!other.alive || other.uid === target.uid) continue;
+        if (dist2D(other.x, other.z, target.x, target.z) <= splashRadius) {
+          hitSingle(other, dmg * 0.58);
+        }
+      }
+    }
+  }
+
+  function isTileRecommendedForClass(combatClass, row) {
+    if (combatClass === 'warrior') return row <= 2;
+    return row >= 3;
+  }
+
+  const exported = {
+    SAVE_KEY,
+    MODEL_CACHE_NAME,
+    GRID_COLS,
+    GRID_ROWS,
+    BUILD_DURATION_SEC,
+    MAX_STORY_WAVES,
+    ENDLESS_WAVE_NUM,
+    STARTING_GOLD,
+    INTEREST_RATE,
+    POKEMON_SIZE_MULT,
+    ENEMY_HP_DIFFICULTY_MULT,
+    SPAWN_GOLD_MULT,
+    SPAWN_PORTAL_Z,
+    RYDER_Z,
+    RYDER_ENGAGE_Z,
+    TRIANGLE,
+    TRIANGLE_STRONG_MULT,
+    TRIANGLE_WEAK_MULT,
+    DEFENDER_UNITS,
+    DEFENDER_MAP,
+    RYDER_KING_CONFIG,
+    POKEMON_CATALOG,
+    POKEMON_MAP,
+    WAVES,
+    getTriangleMultiplierPure,
+    getRyderMaxHpPure,
+    getRyderAtkPure,
+    computeDefenderPowerScore,
+    getWaveDefinitionPure,
+    tileToWorldPosPure,
+    loadHighScoresPure,
+    serializeHighScoresPure,
+    createInitialGameStatePure,
+    getPlacementAtTilePure,
+    placeUnitOnGridPure,
+    movePlacementPure,
+    sellPlacementPure,
+    startWaveCombatPure,
+    respawnAllDefendersPure,
+    pickEndlessSpeciesPure,
+    stepBattlePure,
+    isTileRecommendedForClass,
+  };
+
+  root.PawPokeRules = exported;
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = exported;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : window);
