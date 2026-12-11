@@ -21,11 +21,12 @@
     }
   }
 
-  function createRunwaySurfaceTexture(maxAniso) {
+  function createRunwaySurfaceTexture(maxAniso, texScale = 1) {
     const cv = document.createElement('canvas');
-    cv.width = 512;
-    cv.height = 1024;
+    cv.width = Math.round(512 * texScale);
+    cv.height = Math.round(1024 * texScale);
     const ctx = cv.getContext('2d');
+    if (texScale !== 1) ctx.scale(texScale, texScale);
 
     // Charcoal tarmac base + subtle aggregate speckle
     ctx.fillStyle = '#3f4651';
@@ -83,11 +84,12 @@
     return tex;
   }
 
-  function createApronTexture(maxAniso) {
+  function createApronTexture(maxAniso, texScale = 1) {
     const cv = document.createElement('canvas');
-    cv.width = 512;
-    cv.height = 256;
+    cv.width = Math.round(512 * texScale);
+    cv.height = Math.round(256 * texScale);
     const ctx = cv.getContext('2d');
+    if (texScale !== 1) ctx.scale(texScale, texScale);
     ctx.fillStyle = '#3f4651';
     ctx.fillRect(0, 0, 512, 256);
     ctx.fillStyle = 'rgba(255,255,255,0.03)';
@@ -122,11 +124,12 @@
     return tex;
   }
 
-  function createHelipadTexture(maxAniso) {
+  function createHelipadTexture(maxAniso, texScale = 1) {
     const cv = document.createElement('canvas');
-    cv.width = 256;
-    cv.height = 256;
+    cv.width = Math.round(256 * texScale);
+    cv.height = Math.round(256 * texScale);
     const ctx = cv.getContext('2d');
+    if (texScale !== 1) ctx.scale(texScale, texScale);
     ctx.fillStyle = '#0284c7';
     ctx.fillRect(0, 0, 256, 256);
 
@@ -154,11 +157,12 @@
     return tex;
   }
 
-  function createShoulderHazardTexture(maxAniso) {
+  function createShoulderHazardTexture(maxAniso, texScale = 1) {
     const cv = document.createElement('canvas');
-    cv.width = 256;
-    cv.height = 256;
+    cv.width = Math.round(256 * texScale);
+    cv.height = Math.round(256 * texScale);
     const ctx = cv.getContext('2d');
+    if (texScale !== 1) ctx.scale(texScale, texScale);
     ctx.fillStyle = '#22c55e';
     ctx.fillRect(0, 0, 256, 256);
     ctx.fillStyle = '#facc15';
@@ -177,7 +181,8 @@
     return tex;
   }
 
-  function buildAdventureBayAirportHorizon(scene, maxAniso) {
+  function buildAdventureBayAirportHorizon(scene, maxAniso, isLowEnd = false) {
+    const texScale = isLowEnd ? 0.5 : 1;
     // Coastal Tropical Ocean Water surrounding the runway peninsula
     const oceanGeo = new THREE.PlaneGeometry(140, 140);
     const oceanMat = new THREE.MeshStandardMaterial({
@@ -210,6 +215,17 @@
     const farGrass = new THREE.Mesh(new THREE.BoxGeometry(116, 1.2, 24), hillMat);
     farGrass.position.set(0, 0.25, -44);
     scene.add(farGrass);
+
+    // Coastal tan rocky cliffs behind the sand beach + winding road up to bay hills
+    const cliffMat = new THREE.MeshStandardMaterial({ color: '#c4b59d', roughness: 0.9 });
+    for (let cx = -34; cx <= 34; cx += 11) {
+      const cliff = new THREE.Mesh(
+        new THREE.BoxGeometry(10.5, 2.2 + ((cx * cx) % 3) * 0.4, 3.6),
+        cliffMat
+      );
+      cliff.position.set(cx, 0.9, -35.8);
+      scene.add(cliff);
+    }
 
     // Gentle rounded green coastal hills & pine trees framing the backdrop
     [
@@ -249,7 +265,7 @@
     bankR.position.set(12.2, -0.09, -6.9);
     scene.add(bankL, bankR);
 
-    const hazardTex = createShoulderHazardTexture(maxAniso);
+    const hazardTex = createShoulderHazardTexture(maxAniso, texScale);
     const hazardMat = new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.75 });
     const shoulderL = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 5.4), hazardMat);
     shoulderL.rotation.x = -Math.PI / 2;
@@ -275,7 +291,7 @@
     });
 
     // Main Dark Charcoal Asphalt Runway (Combat Grid Lane)
-    const runwayTex = createRunwaySurfaceTexture(maxAniso);
+    const runwayTex = createRunwaySurfaceTexture(maxAniso, texScale);
     const runwayDeck = new THREE.Mesh(
       new THREE.BoxGeometry(12.6, 0.26, 26.8),
       new THREE.MeshStandardMaterial({ color: '#3b424c', roughness: 0.84 })
@@ -298,7 +314,7 @@
     scene.add(runwayOverlay);
 
     // Wide Horizontal North Airport Tarmac Apron behind the battle lane
-    const apronTex = createApronTexture(maxAniso);
+    const apronTex = createApronTexture(maxAniso, texScale);
     const apronDeck = new THREE.Mesh(
       new THREE.BoxGeometry(35.0, 0.26, 10.6),
       new THREE.MeshStandardMaterial({ color: '#3b424c', roughness: 0.84 })
@@ -335,100 +351,301 @@
       }
     }
 
-    // --- Adventure Bay Airport Landmark Skyline (Centered North Backdrop z = -16.8) ---
+    // --- Detailed Adventure Bay Airport Landmark Skyline (Centered North Backdrop z = -16.8) ---
     const airportGroup = new THREE.Group();
     airportGroup.position.set(0, 0, -16.8);
 
-    const towerSilverMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.45, metalness: 0.15 });
-    const pawBlueMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.42 });
-    const pawRedMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.38 });
-    const pawGoldMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.35 });
+    const towerSilverMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.45, metalness: 0.14 });
+    const towerConcreteMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.65, metalness: 0.08 });
+    const darkSteelMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.25 });
+    const pawBlueMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.4 });
+    const pawNavyMat = new THREE.MeshStandardMaterial({ color: '#0369a1', roughness: 0.45 });
+    const pawRedMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.36 });
+    const pawDarkRedMat = new THREE.MeshStandardMaterial({ color: '#991b1b', roughness: 0.45 });
+    const pawGoldMat = new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.32 });
     const glassMat = new THREE.MeshStandardMaterial({
       color: '#7dd3fc',
       emissive: '#38bdf8',
-      emissiveIntensity: 0.35,
-      roughness: 0.15,
+      emissiveIntensity: 0.38,
+      roughness: 0.14,
       metalness: 0.2,
     });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 });
 
-    // 1. Central PAW Patrol Airport Lookout Control Tower
-    const mainShaft = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.35, 5.2, 16), towerSilverMat);
-    mainShaft.position.y = 2.6;
-    const blueStripe = new THREE.Mesh(new THREE.BoxGeometry(0.72, 4.4, 2.38), pawBlueMat);
-    blueStripe.position.y = 2.4;
-    const obsDeckLower = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 1.35, 1.1, 18), pawBlueMat);
-    obsDeckLower.position.y = 5.45;
-    const obsGlass = new THREE.Mesh(new THREE.CylinderGeometry(2.32, 2.25, 0.95, 18), glassMat);
-    obsGlass.position.y = 6.25;
-    const obsRoof = new THREE.Mesh(new THREE.ConeGeometry(2.85, 1.35, 18), pawRedMat);
-    obsRoof.position.y = 7.32;
-    const radarMount = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.35, 0.5, 10), pawBlueMat);
-    radarMount.position.y = 8.05;
-    const radarScope = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.85, 12), pawGoldMat);
+    // Helper: 3D Winged PAW Patrol Crest Badge
+    function buildPawCrest(scale = 1) {
+      const g = new THREE.Group();
+      const shieldOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.18, 18), pawRedMat);
+      shieldOuter.rotation.x = Math.PI / 2;
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.32, 0.11), pawGoldMat);
+      wingL.position.set(-0.78, 0.04, -0.04);
+      wingL.rotation.z = 0.14;
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.32, 0.11), pawGoldMat);
+      wingR.position.set(0.78, 0.04, -0.04);
+      wingR.rotation.z = -0.14;
+      const shieldInner = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.21, 16), pawBlueMat);
+      shieldInner.rotation.x = Math.PI / 2;
+      const pawPad = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.08, 12), whiteMat);
+      pawPad.rotation.x = Math.PI / 2;
+      pawPad.position.set(0, -0.09, 0.1);
+      g.add(shieldOuter, wingL, wingR, shieldInner, pawPad);
+      const toeGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.08, 8);
+      [[-0.2, 0.04], [-0.075, 0.16], [0.075, 0.16], [0.2, 0.04]].forEach(([tx, ty]) => {
+        const toe = new THREE.Mesh(toeGeo, whiteMat);
+        toe.rotation.x = Math.PI / 2;
+        toe.position.set(tx, ty, 0.1);
+        g.add(toe);
+      });
+      g.scale.setScalar(scale);
+      return g;
+    }
+
+    // 1. Central PAW Patrol Airport Lookout Control Tower (multi-part architecture)
+    const towerBasePedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.78, 0.9, 18), towerSilverMat);
+    towerBasePedestal.position.y = 0.45;
+    const baseCollarBlue = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.52, 0.24, 18), pawBlueMat);
+    baseCollarBlue.position.y = 0.95;
+    // Recessed Double Hangar Entrance Door at Tower Base
+    const baseDoorFrame = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.86, 0.35), pawNavyMat);
+    baseDoorFrame.position.set(0, 0.45, 1.48);
+    const baseDoorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.7, 0.39), darkSteelMat);
+    baseDoorGlass.position.set(0, 0.38, 1.51);
+    const baseDoorBar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.41), whiteMat);
+    baseDoorBar.position.set(0, 0.38, 1.52);
+
+    const mainShaft = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.38, 4.7, 18), towerSilverMat);
+    mainShaft.position.y = 3.25;
+    // Vertical structural shaft ribs
+    for (const rx of [-1.08, 1.08]) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 4.4, 0.56), towerConcreteMat);
+      fin.position.set(rx, 3.15, 0.2);
+      airportGroup.add(fin);
+    }
+    // Front Elevator Window Strip + Floor Rung Dividers + Elevator Cab
+    const elevTrack = new THREE.Mesh(new THREE.BoxGeometry(0.76, 4.2, 2.42), pawBlueMat);
+    elevTrack.position.y = 3.1;
+    const elevGlass = new THREE.Mesh(new THREE.BoxGeometry(0.5, 3.9, 2.46), glassMat);
+    elevGlass.position.y = 3.1;
+    airportGroup.add(elevTrack, elevGlass);
+    for (let fy = 1.65; fy <= 4.65; fy += 0.75) {
+      const rung = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.1, 2.5), whiteMat);
+      rung.position.y = fy;
+      airportGroup.add(rung);
+    }
+
+    // Tiered Blue Observation Deck + Underside Support Ribs
+    const obsDeckLower = new THREE.Mesh(new THREE.CylinderGeometry(2.42, 1.36, 1.12, 20), pawBlueMat);
+    obsDeckLower.position.y = 5.65;
+    const obsDeckRim = new THREE.Mesh(new THREE.CylinderGeometry(2.58, 2.48, 0.22, 20), whiteMat);
+    obsDeckRim.position.y = 6.18;
+    for (let a = 0; a < 8; a++) {
+      const ang = (a / 8) * Math.PI * 2;
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.9, 0.45), pawNavyMat);
+      rib.position.set(Math.sin(ang) * 1.78, 5.45, Math.cos(ang) * 1.78);
+      rib.rotation.y = ang;
+      rib.rotation.x = 0.52;
+      airportGroup.add(rib);
+    }
+
+    // Wraparound Panoramic Control-Room Windows + Vertical Dark Window Mullions + Safety Railing Posts
+    const obsGlass = new THREE.Mesh(new THREE.CylinderGeometry(2.38, 2.28, 1.0, 20), glassMat);
+    obsGlass.position.y = 6.72;
+    for (let a = 0; a < 10; a++) {
+      const ang = (a / 10) * Math.PI * 2;
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.04, 0.14), darkSteelMat);
+      mullion.position.set(Math.sin(ang) * 2.34, 6.72, Math.cos(ang) * 2.34);
+      mullion.rotation.y = ang;
+      airportGroup.add(mullion);
+    }
+    const railRing = new THREE.Mesh(new THREE.TorusGeometry(2.58, 0.055, 6, 24), whiteMat);
+    railRing.rotation.x = Math.PI / 2;
+    railRing.position.y = 6.5;
+    airportGroup.add(railRing);
+
+    // Conical Crimson Lookout Roof + Structural Roof Seam Ribs + Rotating Yellow Periscope
+    const roofEave = new THREE.Mesh(new THREE.CylinderGeometry(2.96, 2.96, 0.18, 20), pawDarkRedMat);
+    roofEave.position.y = 7.26;
+    const obsRoof = new THREE.Mesh(new THREE.ConeGeometry(2.92, 1.48, 20), pawRedMat);
+    obsRoof.position.y = 8.05;
+    for (let a = 0; a < 8; a++) {
+      const ang = (a / 8) * Math.PI * 2;
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.65, 0.12), pawDarkRedMat);
+      seam.position.set(Math.sin(ang) * 1.45, 8.0, Math.cos(ang) * 1.45);
+      seam.rotation.y = ang;
+      seam.rotation.x = -0.96;
+      airportGroup.add(seam);
+    }
+    const radarMount = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.48, 12), pawBlueMat);
+    radarMount.position.y = 8.82;
+    const radarScope = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 0.92, 12), pawGoldMat);
     radarScope.rotation.z = Math.PI * 0.42;
-    radarScope.position.set(0.15, 8.42, 0);
+    radarScope.position.set(0.18, 9.18, 0);
+    const radarLens = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.08, 12), glassMat);
+    radarLens.rotation.z = Math.PI * 0.42;
+    radarLens.position.set(0.62, 9.3, 0);
 
-    // Winged PAW Emblem on Tower Front
-    const badgeRing = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.2, 16), pawRedMat);
-    badgeRing.rotation.x = Math.PI / 2;
-    badgeRing.position.set(0, 4.3, 1.25);
-    const badgeWing = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.42, 0.14), pawGoldMat);
-    badgeWing.position.set(0, 4.3, 1.2);
-    const badgeCenter = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.24, 14), towerSilverMat);
-    badgeCenter.rotation.x = Math.PI / 2;
-    badgeCenter.position.set(0, 4.3, 1.28);
+    // Front Winged PAW Emblem below Control Deck
+    const mainPawCrest = buildPawCrest(1.12);
+    mainPawCrest.position.set(0, 4.78, 1.32);
 
-    airportGroup.add(mainShaft, blueStripe, obsDeckLower, obsGlass, obsRoof, radarMount, radarScope, badgeRing, badgeWing, badgeCenter);
+    airportGroup.add(
+      towerBasePedestal, baseCollarBlue, baseDoorFrame, baseDoorGlass, baseDoorBar,
+      mainShaft, obsDeckLower, obsDeckRim, obsGlass, roofEave, obsRoof,
+      radarMount, radarScope, radarLens, mainPawCrest
+    );
 
-    // 2. West Side Helipad Tower + Archway + Skybridge
-    const westPylon = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.0, 3.2, 14), towerSilverMat);
-    westPylon.position.set(-6.2, 1.6, 0.8);
-    const helipadTex = createHelipadTexture(maxAniso);
+    // 2. West Side Helipad Tower + Windowed Gallery + Entrance Archway + Skybridge
+    const westPylonBase = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.22, 0.7, 16), towerConcreteMat);
+    westPylonBase.position.set(-6.2, 0.35, 0.8);
+    const westDoor = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.72, 0.35), darkSteelMat);
+    westDoor.position.set(-6.2, 0.38, 1.85);
+    const westPylon = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 1.02, 2.7, 16), towerSilverMat);
+    westPylon.position.set(-6.2, 1.85, 0.8);
+    const westWinCollar = new THREE.Mesh(new THREE.CylinderGeometry(1.16, 1.02, 0.62, 18), towerConcreteMat);
+    westWinCollar.position.set(-6.2, 3.05, 0.8);
+    const westWinBand = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 0.34, 18), darkSteelMat);
+    westWinBand.position.set(-6.2, 3.08, 0.8);
+
+    const helipadTex = createHelipadTexture(maxAniso, texScale);
     const westHeliDeck = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.55, 1.4, 0.38, 20),
+      new THREE.CylinderGeometry(1.62, 1.44, 0.36, 22),
       [
         pawBlueMat,
-        new THREE.MeshStandardMaterial({ map: helipadTex, roughness: 0.5 }),
+        new THREE.MeshStandardMaterial({ map: helipadTex, roughness: 0.45 }),
         pawBlueMat,
       ]
     );
-    westHeliDeck.position.set(-6.2, 3.35, 0.8);
-    const westBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 5.2, 10), towerSilverMat);
+    westHeliDeck.position.set(-6.2, 3.54, 0.8);
+    // 4 perimeter helipad edge lights
+    const heliBeaconGeo = new THREE.SphereGeometry(0.11, 8, 6);
+    [[-1.4, 0], [1.4, 0], [0, -1.4], [0, 1.4]].forEach(([ox, oz]) => {
+      const hb = new THREE.Mesh(heliBeaconGeo, beaconMat);
+      hb.position.set(-6.2 + ox, 3.74, 0.8 + oz);
+      airportGroup.add(hb);
+    });
+
+    // Skybridge Tube with Window Portholes & Structural Rings
+    const westBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 5.2, 12), towerSilverMat);
     westBridge.rotation.z = Math.PI / 2;
     westBridge.rotation.y = -0.14;
-    westBridge.position.set(-3.1, 2.85, 0.4);
-    const archGate = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.22, 10, 20, Math.PI), pawRedMat);
-    archGate.position.set(-3.1, 0.1, 0.55);
-    airportGroup.add(westPylon, westHeliDeck, westBridge, archGate);
+    westBridge.position.set(-3.1, 3.0, 0.4);
+    for (const bx of [-4.6, -3.5, -2.4, -1.4]) {
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.39, 0.16, 12), pawBlueMat);
+      collar.rotation.z = Math.PI / 2;
+      collar.position.set(bx, 3.0, 0.4 + (bx + 3.1) * -0.14);
+      const port = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.1, 10), glassMat);
+      port.rotation.x = Math.PI / 2;
+      port.position.set(bx + 0.5, 3.02, 0.72 + (bx + 3.1) * -0.14);
+      airportGroup.add(collar, port);
+    }
 
-    // 3. East Red-Roofed Airport Hangar Garage + Control Silo + Skybridge
-    const eastSilo = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.92, 3.4, 14), pawBlueMat);
-    eastSilo.position.set(3.4, 1.7, 0.2);
-    const eastSiloCap = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 0.85, 0.45, 14), towerSilverMat);
-    eastSiloCap.position.set(3.4, 3.5, 0.2);
-    const eastBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 2.8, 10), towerSilverMat);
+    // Airport Entrance Archway between West Tower and Central Tower + Gate Bollards
+    const archGateOuter = new THREE.Mesh(new THREE.TorusGeometry(1.36, 0.24, 10, 22, Math.PI), towerConcreteMat);
+    archGateOuter.position.set(-3.1, 0.1, 0.55);
+    const archGateInner = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.14, 8, 20, Math.PI), pawRedMat);
+    archGateInner.position.set(-3.1, 0.1, 0.58);
+    const bollardGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.78, 10);
+    [-3.7, -2.5].forEach((gx) => {
+      const boll = new THREE.Mesh(bollardGeo, pawGoldMat);
+      boll.position.set(gx, 0.38, 0.65);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.22, 10), pawRedMat);
+      tip.position.set(gx, 0.72, 0.65);
+      airportGroup.add(boll, tip);
+    });
+    airportGroup.add(westPylonBase, westDoor, westPylon, westWinCollar, westWinBand, westHeliDeck, westBridge, archGateOuter, archGateInner);
+
+    // 3. East Control Silo + Windowed Skybridge + Detailed Curved Quonset Red Hangar Garage
+    const eastSilo = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.96, 3.5, 16), pawBlueMat);
+    eastSilo.position.set(3.4, 1.75, 0.2);
+    for (const sy of [1.2, 2.3]) {
+      const siloBand = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.16, 16), towerSilverMat);
+      siloBand.position.set(3.4, sy, 0.2);
+      airportGroup.add(siloBand);
+    }
+    const eastSiloCap = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 0.88, 0.48, 16), towerSilverMat);
+    eastSiloCap.position.set(3.4, 3.6, 0.2);
+    const eastSiloDome = new THREE.Mesh(new THREE.SphereGeometry(0.68, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), pawNavyMat);
+    eastSiloDome.position.set(3.4, 3.82, 0.2);
+    const eastBridge = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 2.8, 12), towerSilverMat);
     eastBridge.rotation.z = Math.PI / 2;
-    eastBridge.position.set(1.75, 2.8, 0.1);
+    eastBridge.position.set(1.75, 2.95, 0.1);
+    const eastBridgeCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.22, 12), pawBlueMat);
+    eastBridgeCollar.rotation.z = Math.PI / 2;
+    eastBridgeCollar.position.set(1.75, 2.95, 0.1);
 
-    const hangarBody = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.65, 3.4), towerSilverMat);
-    hangarBody.position.set(6.4, 0.82, 0.95);
+    // Quonset Red Hangar Body + Flanking Grey Side Berms + Ribbed Red Barrel Roof + Multi-Pane Door
+    const hangarBody = new THREE.Mesh(new THREE.BoxGeometry(3.45, 1.68, 3.55), towerSilverMat);
+    hangarBody.position.set(6.4, 0.84, 0.95);
+    // Flanking angled side buttress berms
+    const bermL = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.35, 3.35), towerConcreteMat);
+    bermL.position.set(4.52, 0.65, 0.95);
+    bermL.rotation.z = 0.22;
+    const bermR = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.35, 3.35), towerConcreteMat);
+    bermR.position.set(8.28, 0.65, 0.95);
+    bermR.rotation.z = -0.22;
+
     const hangarRoof = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.72, 1.72, 3.45, 16, 1, false, 0, Math.PI),
+      new THREE.CylinderGeometry(1.76, 1.76, 3.6, 18, 1, false, 0, Math.PI),
       pawRedMat
     );
     hangarRoof.rotation.z = Math.PI / 2;
     hangarRoof.rotation.y = Math.PI / 2;
-    hangarRoof.position.set(6.4, 1.65, 0.95);
-    const hangarDoor = new THREE.Mesh(
-      new THREE.BoxGeometry(2.15, 1.35, 0.12),
-      new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.45, metalness: 0.35 })
-    );
-    hangarDoor.position.set(6.4, 0.72, 2.68);
-    const hangarSign = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.14, 12), pawGoldMat);
-    hangarSign.rotation.x = Math.PI / 2;
-    hangarSign.position.set(6.4, 2.15, 2.66);
+    hangarRoof.position.set(6.4, 1.66, 0.95);
+    // Raised silver structural roof ribs along Quonset roof
+    for (let rz = -0.55; rz <= 2.45; rz += 0.75) {
+      const roofRib = new THREE.Mesh(
+        new THREE.TorusGeometry(1.78, 0.065, 6, 16, Math.PI),
+        towerSilverMat
+      );
+      roofRib.position.set(6.4, 1.66, rz);
+      airportGroup.add(roofRib);
+    }
+    // Hangar Multi-Pane Glass & Steel Roll-Up Door
+    const hangarFrame = new THREE.Mesh(new THREE.BoxGeometry(2.42, 1.48, 0.16), pawDarkRedMat);
+    hangarFrame.position.set(6.4, 0.76, 2.7);
+    const hangarDoor = new THREE.Mesh(new THREE.BoxGeometry(2.14, 1.3, 0.19), darkSteelMat);
+    hangarDoor.position.set(6.4, 0.68, 2.71);
+    for (let dx = -0.68; dx <= 0.68; dx += 0.68) {
+      const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.28, 0.22), towerSilverMat);
+      vBar.position.set(6.4 + dx, 0.68, 2.72);
+      airportGroup.add(vBar);
+    }
+    for (const dy of [0.46, 0.84, 1.18]) {
+      const hBar = new THREE.Mesh(new THREE.BoxGeometry(2.12, 0.06, 0.22), towerSilverMat);
+      hBar.position.set(6.4, dy, 2.72);
+      airportGroup.add(hBar);
+    }
+    // PAW Badge Crest mounted on front gable above hangar door + yellow doorway bollards
+    const hangarCrest = buildPawCrest(0.62);
+    hangarCrest.position.set(6.4, 2.38, 2.76);
+    [-1.32, 1.32].forEach((bx) => {
+      const b = new THREE.Mesh(bollardGeo, pawGoldMat);
+      b.position.set(6.4 + bx, 0.36, 2.95);
+      airportGroup.add(b);
+    });
 
-    airportGroup.add(eastSilo, eastSiloCap, eastBridge, hangarBody, hangarRoof, hangarDoor, hangarSign);
+    // 4. Parked Rescue Mini-Jet Prop on West Apron & Airfield Windsock Mast (matching reference details)
+    const jetFuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 2.2, 12), pawRedMat);
+    jetFuselage.rotation.z = Math.PI / 2;
+    jetFuselage.rotation.y = 0.25;
+    jetFuselage.position.set(-13.8, 0.45, 2.6);
+    const jetWing = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 2.75), whiteMat);
+    jetWing.rotation.y = 0.25;
+    jetWing.position.set(-13.7, 0.42, 2.6);
+    const jetTail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.65, 0.1), pawRedMat);
+    jetTail.position.set(-14.7, 0.78, 2.35);
+
+    const mastPole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.5, 8), towerSilverMat);
+    mastPole.position.set(-9.4, 1.25, 3.2);
+    const windSock = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.95, 10), pawGoldMat);
+    windSock.rotation.z = -Math.PI * 0.46;
+    windSock.position.set(-8.9, 2.35, 3.2);
+
+    airportGroup.add(
+      eastSilo, eastSiloCap, eastSiloDome, eastBridge, eastBridgeCollar,
+      hangarBody, bermL, bermR, hangarRoof, hangarFrame, hangarDoor, hangarCrest,
+      jetFuselage, jetWing, jetTail, mastPole, windSock
+    );
     scene.add(airportGroup);
 
     return { radarScope, helipadTex };
@@ -440,17 +657,31 @@
     const onTapTile = opts.onTapTile;
     const onFrame = opts.onFrame;
 
+    const isLowPowerHardware = typeof navigator !== 'undefined' && (
+      (Number(navigator.deviceMemory || 0) > 0 && Number(navigator.deviceMemory) <= 4) ||
+      (Number(navigator.hardwareConcurrency || 0) > 0 && Number(navigator.hardwareConcurrency) <= 4)
+    );
+
     let renderer = null;
     let isSoftwareGl = false;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: !isLowPowerHardware,
+        powerPreference: isLowPowerHardware ? 'default' : 'high-performance',
+      });
     } catch {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: false, failIfMajorPerformanceCaveat: false });
     }
     isSoftwareGl = isSoftwareWebGLRenderer(renderer);
     root.isSoftwareWebGL = isSoftwareGl;
+    const isLowEndDevice = isSoftwareGl || isLowPowerHardware;
 
-    const maxDeviceDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const maxDeviceDpr = isSoftwareGl
+      ? 1
+      : isLowEndDevice
+        ? Math.min(window.devicePixelRatio || 1, 1.15)
+        : Math.min(window.devicePixelRatio || 1, 2);
     let currentPixelRatio = maxDeviceDpr;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -464,7 +695,7 @@
     scene.background = new THREE.Color('#7dd3fc');
     scene.fog = new THREE.Fog('#bae6fd', 34, 88);
 
-    if (root.RoomEnvironment) {
+    if (root.RoomEnvironment && !isLowEndDevice) {
       try {
         const pmrem = new THREE.PMREMGenerator(renderer);
         const roomEnv = new root.RoomEnvironment();
@@ -479,7 +710,7 @@
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 140);
 
     // Sunny Adventure Bay Coastal Sky Lighting
-    scene.add(new THREE.HemisphereLight('#ffffff', '#0284c7', 0.96));
+    scene.add(new THREE.HemisphereLight('#ffffff', '#0284c7', isLowEndDevice ? 1.14 : 0.96));
     const sun = new THREE.DirectionalLight('#fffbeb', 1.38);
     sun.position.set(11, 20, 14);
     scene.add(sun);
@@ -498,27 +729,34 @@
     };
     sharedGeo.hpFill.translate(0.56, 0, 0);
 
-    const shadowMat = new THREE.MeshBasicMaterial({
+    const markSharedMat = (mat) => {
+      mat.userData._sharedAsset = true;
+      return mat;
+    };
+
+    const shadowMat = markSharedMat(new THREE.MeshBasicMaterial({
       color: '#0f172a',
       transparent: true,
       opacity: 0.28,
       depthWrite: false,
-    });
-    const hpBgMat = new THREE.MeshBasicMaterial({ color: '#0f172a', side: THREE.DoubleSide });
-    const hpGreenMat = new THREE.MeshBasicMaterial({ color: '#22c55e', side: THREE.DoubleSide });
-    const hpRedMat = new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide });
-    const hpGoldMat = new THREE.MeshBasicMaterial({ color: '#facc15', side: THREE.DoubleSide });
+    }));
+    const hpBgMat = markSharedMat(new THREE.MeshBasicMaterial({ color: '#0f172a', side: THREE.DoubleSide }));
+    const hpGreenMat = markSharedMat(new THREE.MeshBasicMaterial({ color: '#22c55e', side: THREE.DoubleSide }));
+    const hpRedMat = markSharedMat(new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide }));
+    const hpGoldMat = markSharedMat(new THREE.MeshBasicMaterial({ color: '#facc15', side: THREE.DoubleSide }));
 
     const classRingMats = {
-      warrior: new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide, transparent: true, opacity: 0.82 }),
-      ranger: new THREE.MeshBasicMaterial({ color: '#16a34a', side: THREE.DoubleSide, transparent: true, opacity: 0.82 }),
-      mage: new THREE.MeshBasicMaterial({ color: '#8b5cf6', side: THREE.DoubleSide, transparent: true, opacity: 0.82 }),
+      warrior: markSharedMat(new THREE.MeshBasicMaterial({ color: '#ef4444', side: THREE.DoubleSide, transparent: true, opacity: 0.82 })),
+      ranger: markSharedMat(new THREE.MeshBasicMaterial({ color: '#16a34a', side: THREE.DoubleSide, transparent: true, opacity: 0.82 })),
+      mage: markSharedMat(new THREE.MeshBasicMaterial({ color: '#8b5cf6', side: THREE.DoubleSide, transparent: true, opacity: 0.82 })),
     };
 
-    const maxAniso = renderer.capabilities && renderer.capabilities.getMaxAnisotropy
-      ? Math.min(8, renderer.capabilities.getMaxAnisotropy())
-      : 1;
-    const airportRig = buildAdventureBayAirportHorizon(scene, maxAniso);
+    const maxAniso = isLowEndDevice
+      ? 1
+      : (renderer.capabilities && renderer.capabilities.getMaxAnisotropy
+          ? Math.min(8, renderer.capabilities.getMaxAnisotropy())
+          : 1);
+    const airportRig = buildAdventureBayAirportHorizon(scene, maxAniso, isLowEndDevice);
 
     // Zone Divider Banner (Front Tank Zone vs Back Ranged Zone across the asphalt runway)
     const zoneLine = new THREE.Mesh(
@@ -665,18 +903,36 @@
         ryderVisual.group.rotation.y = Math.PI;
         kingKeepGroup.add(ryderVisual.group);
       }
+      if (dragPreview && dragPreview.visual && !dragPreview.visual.isGlb && Models.hasLoadedDefender(dragPreview.unitId)) {
+        dragPreview.wrapper.remove(dragPreview.visual.group);
+        if (Models.disposeObject3DSafely) Models.disposeObject3DSafely(dragPreview.visual.group);
+        const freshDrag = Models.createDefenderVisual(dragPreview.unitId);
+        freshDrag.group.rotation.y = Math.PI;
+        dragPreview.wrapper.add(freshDrag.group);
+        dragPreview.visual = freshDrag;
+      }
     }
 
-    Models.ensureDefenderModelsLoaded(() => {
-      rebuildAllDefenderVisuals();
-    });
+    Models.ensureDefenderModelsLoaded(
+      () => {
+        rebuildAllDefenderVisuals();
+      },
+      () => {
+        const s = getState();
+        return Boolean(s && s.status === 'playing' && s.phase === 'combat' && s.enemies && s.enemies.length >= 8);
+      }
+    );
 
     function syncDefenderEntities(state, time) {
       const activeUids = new Set();
       for (const pl of state.placements) {
+        if (!pl.alive) continue;
         activeUids.add(pl.uid);
         let rec = defenderMeshes.get(pl.uid);
         if (!rec) {
+          if (!Models.hasLoadedDefender(pl.unitId) && typeof Models.loadDefenderGlbNow === 'function') {
+            Models.loadDefenderGlbNow(pl.unitId);
+          }
           const spec = Rules.DEFENDER_MAP[pl.unitId] || Rules.DEFENDER_UNITS[0];
           const wrapper = new THREE.Group();
           const shadow = new THREE.Mesh(sharedGeo.shadowDisc, shadowMat);
@@ -708,13 +964,13 @@
         rec.hpBar.setRatio(pl.hp / Math.max(1, pl.maxHp));
         rec.hpBar.group.visible = state.phase === 'combat' || pl.hp < pl.maxHp;
         rec.hpBar.group.quaternion.copy(camera.quaternion);
-        rec.ring.visible = pl.alive;
+        rec.ring.visible = true;
       }
 
       for (const [uid, rec] of defenderMeshes.entries()) {
         if (!activeUids.has(uid)) {
           scene.remove(rec.wrapper);
-          if (Models.disposeObject3DSafely) Models.disposeObject3DSafely(rec.visual.group);
+          if (Models.disposeObject3DSafely) Models.disposeObject3DSafely(rec.wrapper);
           defenderMeshes.delete(uid);
         }
       }
@@ -725,10 +981,12 @@
 
     function syncEnemyEntities(state, time, dt) {
       const enemyCount = state.enemies.length;
-      crowdLodActive = enemyCount >= 20;
-      const moderateCrowd = enemyCount >= 12 && !crowdLodActive;
+      const lodThreshold = isLowEndDevice ? 12 : 20;
+      const modThreshold = isLowEndDevice ? 7 : 12;
+      crowdLodActive = enemyCount >= lodThreshold;
+      const moderateCrowd = enemyCount >= modThreshold && !crowdLodActive;
 
-      // Dynamically drop DPR to 1.0 during 20+ enemy Endless swarms to save fragment fill-rate
+      // Dynamically drop DPR to 1.0 during dense swarms to save fragment fill-rate
       const targetDpr = crowdLodActive || isSoftwareGl ? 1 : maxDeviceDpr;
       if (Math.abs(targetDpr - currentPixelRatio) > 0.05) {
         currentPixelRatio = targetDpr;
@@ -741,6 +999,7 @@
 
       const activeUids = new Set();
       for (const e of state.enemies) {
+        if (!e.alive) continue;
         activeUids.add(e.uid);
         let rec = enemyMeshes.get(e.uid);
         if (!rec) {
@@ -755,7 +1014,10 @@
           ring.rotation.x = -Math.PI / 2;
           ring.position.y = 0.075;
           const ringScaleMult = e.isBoss ? 1.85 : e.isMiniBoss ? 1.42 : 1.0;
-          ring.scale.setScalar(ringScaleMult * Math.sqrt(e.scale || 1));
+          const ringScale = (e.hitRadius && e.hitRadius > 0)
+            ? Math.max(ringScaleMult * Math.sqrt(e.scale || 1), e.hitRadius / 0.58)
+            : ringScaleMult * Math.sqrt(e.scale || 1);
+          ring.scale.setScalar(ringScale);
           wrapper.add(ring);
 
           const visual = Models.createEnemyVisual(e);
@@ -803,7 +1065,7 @@
         if (!activeUids.has(uid)) {
           scene.remove(rec.wrapper);
           if (Models.disposeObject3DSafely) {
-            Models.disposeObject3DSafely(rec.visual.group);
+            Models.disposeObject3DSafely(rec.wrapper);
           }
           enemyMeshes.delete(uid);
         }
@@ -883,20 +1145,143 @@
         camera.lookAt(0, 0.3, -1.35);
       } else if (aspect < 1.15) {
         camera.fov = 45;
-        camera.position.set(0, 16.5, 21.0);
-        camera.lookAt(0, 0.4, -0.6);
+        camera.position.set(0, 17.6, 23.6);
+        camera.lookAt(0, 1.4, -1.8);
       } else {
         camera.fov = 42;
-        camera.position.set(0, 15.8, 20.6);
-        camera.lookAt(0, 0.45, -0.65);
+        camera.position.set(0, 17.4, 23.6);
+        camera.lookAt(0, 1.5, -2.0);
       }
       camera.updateProjectionMatrix();
     }
 
-    // Raycast Grid Tile Picking (active ONLY during Build Phase)
+    // Raycast Grid Tile Picking & Live 3D Model Drag Preview (active ONLY during Build Phase)
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
+    const dragGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.05);
+    const dragGroundHit = new THREE.Vector3();
     let pointerDownPos = null;
+    let dragHoverState = null;
+    let dragPreview = null;
+
+    function ensureDragPreviewRig(unitId) {
+      if (dragPreview && dragPreview.unitId === unitId) {
+        return dragPreview;
+      }
+      if (dragPreview) {
+        scene.remove(dragPreview.wrapper);
+        dragPreview.ringMat.dispose();
+        if (Models.disposeObject3DSafely) Models.disposeObject3DSafely(dragPreview.wrapper);
+        dragPreview = null;
+      }
+      if (!Models.hasLoadedDefender(unitId) && typeof Models.loadDefenderGlbNow === 'function') {
+        Models.loadDefenderGlbNow(unitId);
+      }
+      const wrapper = new THREE.Group();
+      wrapper.visible = false;
+
+      const shadow = new THREE.Mesh(sharedGeo.shadowDisc, shadowMat);
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.y = 0.06;
+      wrapper.add(shadow);
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#22c55e',
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const ring = new THREE.Mesh(sharedGeo.ringDisc, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.08;
+      ring.scale.setScalar(1.22);
+      wrapper.add(ring);
+
+      const visual = Models.createDefenderVisual(unitId);
+      visual.group.rotation.y = Math.PI;
+      wrapper.add(visual.group);
+
+      scene.add(wrapper);
+      dragPreview = {
+        unitId,
+        wrapper,
+        visual,
+        shadow,
+        ring,
+        ringMat,
+        active: false,
+        x: 0,
+        y: 0.25,
+        z: 0,
+        col: null,
+        row: null,
+        canPlace: false,
+      };
+      return dragPreview;
+    }
+
+    function setDragHoverTile(tileOrNull, canPlace = true) {
+      if (!tileOrNull) {
+        dragHoverState = null;
+        return;
+      }
+      dragHoverState = {
+        col: tileOrNull.col,
+        row: tileOrNull.row,
+        canPlace: Boolean(canPlace),
+      };
+    }
+
+    function updateDragPreview(unitId, clientX, clientY, pickedTile = null, canPlace = false, validTint = true) {
+      const state = getState();
+      if (!state || state.status !== 'playing' || state.phase !== 'build') {
+        clearDragPreview();
+        return;
+      }
+      const rig = ensureDragPreviewRig(unitId);
+      setDragHoverTile(pickedTile, canPlace);
+
+      let worldX = 0;
+      let worldZ = 0;
+      if (pickedTile) {
+        const w = Rules.tileToWorldPosPure(pickedTile.col, pickedTile.row);
+        worldX = w.x;
+        worldZ = w.z;
+      } else {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+          pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(pointerNdc, camera);
+          if (raycaster.ray.intersectPlane(dragGroundPlane, dragGroundHit)) {
+            worldX = Math.max(-5.6, Math.min(5.6, dragGroundHit.x));
+            worldZ = Math.max(-6.4, Math.min(6.4, dragGroundHit.z));
+          }
+        }
+      }
+
+      rig.active = true;
+      rig.x = worldX;
+      rig.z = worldZ;
+      rig.y = pickedTile ? 0.22 : 0.34;
+      rig.col = pickedTile ? pickedTile.col : null;
+      rig.row = pickedTile ? pickedTile.row : null;
+      rig.canPlace = Boolean(canPlace);
+      rig.ringMat.color.set(validTint ? '#22c55e' : '#ef4444');
+      rig.wrapper.position.set(worldX, 0.04, worldZ);
+      rig.wrapper.visible = true;
+    }
+
+    function clearDragPreview() {
+      dragHoverState = null;
+      if (dragPreview) {
+        dragPreview.active = false;
+        dragPreview.col = null;
+        dragPreview.row = null;
+        dragPreview.canPlace = false;
+        dragPreview.wrapper.visible = false;
+      }
+    }
 
     function pickTileFromClient(clientX, clientY) {
       const state = getState();
@@ -982,20 +1367,33 @@
       if (state) {
         // Show placement grid tiles ONLY during build phase (hidden during combat!)
         const tilesVisible = state.status === 'playing' && state.phase === 'build';
+        if (!tilesVisible) dragHoverState = null;
         const selectedUnit = Rules.DEFENDER_MAP[state.selectedUnitId];
         const showPlaceHints = tilesVisible && selectedUnit && state.gold >= selectedUnit.cost;
         for (const t of gridTiles) {
           t.mesh.visible = tilesVisible;
           if (!tilesVisible) continue;
           const occupied = Boolean(Rules.getPlacementAtTilePure(state, t.col, t.row));
-          if (showPlaceHints && !occupied) {
-            const recMatch = Rules.isTileRecommendedForClass(selectedUnit.combatClass, t.row);
-            const pulse = 0.25 + 0.18 * Math.sin(elapsedTime * 5 + t.row * 0.4);
-            t.mat.emissiveIntensity = recMatch ? pulse + 0.14 : 0.08;
-            t.border.material.opacity = recMatch ? 0.92 : 0.48;
+          const isHovered = dragHoverState && dragHoverState.col === t.col && dragHoverState.row === t.row;
+          if (isHovered) {
+            t.mat.color.set(dragHoverState.canPlace ? '#bbf7d0' : '#fecaca');
+            t.mat.emissive.set(dragHoverState.canPlace ? '#22c55e' : '#ef4444');
+            t.mat.emissiveIntensity = dragHoverState.canPlace ? 0.55 : 0.48;
+            t.border.material.color.set(dragHoverState.canPlace ? '#16a34a' : '#dc2626');
+            t.border.material.opacity = 1.0;
           } else {
-            t.mat.emissiveIntensity = 0.06;
-            t.border.material.opacity = occupied ? 0.18 : 0.35;
+            t.mat.color.set(t.mesh.userData.baseColor);
+            t.mat.emissive.set(t.isFront ? '#f59e0b' : '#3b82f6');
+            t.border.material.color.set(t.isFront ? '#f59e0b' : '#38bdf8');
+            if (showPlaceHints && !occupied) {
+              const recMatch = Rules.isTileRecommendedForClass(selectedUnit.combatClass, t.row);
+              const pulse = 0.25 + 0.18 * Math.sin(elapsedTime * 5 + t.row * 0.4);
+              t.mat.emissiveIntensity = recMatch ? pulse + 0.14 : 0.08;
+              t.border.material.opacity = recMatch ? 0.92 : 0.48;
+            } else {
+              t.mat.emissiveIntensity = 0.06;
+              t.border.material.opacity = occupied ? 0.18 : 0.35;
+            }
           }
         }
 
@@ -1014,6 +1412,18 @@
         syncDefenderEntities(state, elapsedTime);
         syncEnemyEntities(state, elapsedTime, rawDt * (state.speedMult || 1));
         syncProjectiles(state);
+
+        if (dragPreview && dragPreview.active) {
+          if (!tilesVisible) {
+            clearDragPreview();
+          } else {
+            const bobY = dragPreview.y + 0.06 * Math.sin(elapsedTime * 7.5);
+            dragPreview.visual.group.position.y = bobY;
+            dragPreview.shadow.scale.setScalar(Math.max(0.7, 1.05 - bobY * 0.28));
+            dragPreview.ring.scale.setScalar(1.18 + 0.08 * Math.sin(elapsedTime * 8));
+            dragPreview.visual.animate(elapsedTime, 'walk', 0, 99);
+          }
+        }
       }
 
       // Step slash / KO ring bursts
@@ -1042,6 +1452,26 @@
     return {
       spawnBurstEffect,
       worldToScreen,
+      pickTileAtClient: pickTileFromClient,
+      setDragHoverTile,
+      updateDragPreview,
+      clearDragPreview,
+      getDragPreviewState() {
+        if (!dragPreview || !dragPreview.active) {
+          return { active: false };
+        }
+        return {
+          active: true,
+          unitId: dragPreview.unitId,
+          x: dragPreview.x,
+          y: dragPreview.y,
+          z: dragPreview.z,
+          col: dragPreview.col,
+          row: dragPreview.row,
+          canPlace: dragPreview.canPlace,
+          isGlb: Boolean(dragPreview.visual && dragPreview.visual.isGlb),
+        };
+      },
       getTileScreenCenter(col, row) {
         const w = Rules.tileToWorldPosPure(col, row);
         return worldToScreen(w.x, 0.2, w.z);
@@ -1057,12 +1487,16 @@
         const s = getState();
         return {
           enemyCount: s && s.enemies ? s.enemies.length : 0,
+          activeEnemyMeshes: enemyMeshes.size,
+          activeDefenderMeshes: defenderMeshes.size,
           crowdLodActive,
           pixelRatio: currentPixelRatio,
+          isLowEndDevice,
         };
       },
       destroy() {
         disposed = true;
+        clearDragPreview();
         renderer.dispose();
       },
     };

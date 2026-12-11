@@ -13,11 +13,54 @@
   const portraitCache = new Map();
   const loadListeners = new Set();
   let preloadPromise = null;
+  let sharedGltfLoader = null;
   let portraitRenderer = null;
   let sharedMainRenderer = null;
   let portraitScene = null;
   let portraitCamera = null;
   let portraitDisposeTimer = null;
+
+  function isLowPowerDevice() {
+    if (typeof root.navigator === 'undefined') return false;
+    const mem = Number(root.navigator.deviceMemory || 0);
+    const cores = Number(root.navigator.hardwareConcurrency || 0);
+    return Boolean(root.isSoftwareWebGL || (mem > 0 && mem <= 4) || (cores > 0 && cores <= 4));
+  }
+
+  function yieldToBrowserIdle(ms = 28) {
+    return new Promise((resolve) => {
+      if (typeof root.requestIdleCallback === 'function') {
+        let done = false;
+        const timer = root.setTimeout(() => {
+          if (!done) {
+            done = true;
+            resolve();
+          }
+        }, ms + 60);
+        root.requestIdleCallback(() => {
+          if (!done) {
+            done = true;
+            root.clearTimeout(timer);
+            resolve();
+          }
+        });
+      } else {
+        root.setTimeout(resolve, ms);
+      }
+    });
+  }
+
+  function getSharedGltfLoader() {
+    if (sharedGltfLoader || !GLTFLoader) return sharedGltfLoader;
+    const loader = new GLTFLoader();
+    if (root.DRACOLoader) {
+      const draco = new root.DRACOLoader();
+      draco.setDecoderPath(new URL('./vendor/draco/', root.location.href).href);
+      loader.setDRACOLoader(draco);
+    }
+    sharedGltfLoader = loader;
+    return sharedGltfLoader;
+  }
 
   async function openModelCache() {
     if (typeof root.caches === 'undefined' || !root.caches || typeof root.caches.open !== 'function') {
@@ -41,13 +84,8 @@
     if (inFlight.has(cacheKey)) return inFlight.get(cacheKey);
 
     const job = (async () => {
-      if (!GLTFLoader) return null;
-      const loader = new GLTFLoader();
-      if (root.DRACOLoader) {
-        const draco = new root.DRACOLoader();
-        draco.setDecoderPath(new URL('./vendor/draco/', root.location.href).href);
-        loader.setDRACOLoader(draco);
-      }
+      const loader = getSharedGltfLoader();
+      if (!loader) return null;
       const absUrl = new URL(modelUrl, root.location.href).href;
       const baseDirUrl = absUrl.slice(0, absUrl.lastIndexOf('/') + 1);
       const cache = sharedCache !== undefined ? sharedCache : await openModelCache();
@@ -59,6 +97,9 @@
           if (cached && cached.ok) buffer = await cached.arrayBuffer();
         }
         if (!buffer) {
+          if (typeof root.navigator !== 'undefined' && root.navigator.onLine === false) {
+            return null;
+          }
           const resp = await fetch(absUrl, { cache: 'default' });
           if (!resp || !resp.ok) return null;
           buffer = await resp.arrayBuffer();
@@ -246,43 +287,124 @@
     }
   }
 
-  function ensureDefenderModelsLoaded(onAnyLoaded) {
+  let waveLookaheadQueue = [];
+  let waveLookaheadRunning = false;
+  const warmedPokemonSpecies = new Set();
+
+  function collectWaveSpeciesIds(startWave, span = 3) {
+    const ids = [];
+    const seen = new Set();
+    const w0 = Math.max(1, Math.floor(startWave || 1));
+    for (let offset = 0; offset < span; offset++) {
+      const w = w0 + offset;
+      if (w <= Rules.MAX_STORY_WAVES) {
+        const def = Rules.getWaveDefinitionPure(w);
+        if (def && Array.isArray(def.spawns)) {
+          for (const g of def.spawns) {
+            if (g && g.id && !seen.has(g.id)) {
+              seen.add(g.id);
+              ids.push(g.id);
+            }
+          }
+        }
+      } else {
+        for (let k = 0; k < 6; k++) {
+          const eid = Rules.pickEndlessSpeciesPure((w - Rules.MAX_STORY_WAVES) * 14, k * 3);
+          if (eid && !seen.has(eid)) {
+            seen.add(eid);
+            ids.push(eid);
+          }
+        }
+      }
+    }
+    return ids;
+  }
+
+  function preloadUpcomingWaveModels(currentWave = 1, isBusyFn = null) {
+    if (!root.PokemonModelLoader || typeof root.PokemonModelLoader.preloadSpecies !== 'function') return;
+    const needed = collectWaveSpeciesIds(currentWave, isLowPowerDevice() ? 2 : 3);
+    for (const spId of needed) {
+      if (!warmedPokemonSpecies.has(spId) && !waveLookaheadQueue.includes(spId)) {
+        waveLookaheadQueue.push(spId);
+      }
+    }
+    if (waveLookaheadRunning || waveLookaheadQueue.length === 0) return;
+
+    waveLookaheadRunning = true;
+    (async () => {
+      try {
+        while (waveLookaheadQueue.length > 0) {
+          if (typeof root.navigator !== 'undefined' && root.navigator.onLine === false) break;
+          if (typeof isBusyFn === 'function' && isBusyFn()) {
+            await yieldToBrowserIdle(160);
+            continue;
+          }
+          const spId = waveLookaheadQueue.shift();
+          if (!spId || warmedPokemonSpecies.has(spId)) continue;
+          warmedPokemonSpecies.add(spId);
+          await root.PokemonModelLoader.preloadSpecies(spId, false).catch(() => null);
+          await yieldToBrowserIdle(isLowPowerDevice() ? 70 : 32);
+        }
+      } finally {
+        waveLookaheadRunning = false;
+      }
+    })();
+  }
+
+  function loadDefenderGlbNow(unitId) {
+    const cacheKey = unitId === 'ryder' ? 'king:ryder' : `def:${unitId}`;
+    const url = unitId === 'ryder' ? Rules.RYDER_KING_CONFIG.modelUrl : (Rules.DEFENDER_MAP[unitId]?.modelUrl);
+    if (!url) return Promise.resolve(null);
+    return loadSingleGlb(cacheKey, url).then((entry) => {
+      if (entry) notifyLoaded(unitId);
+      return entry;
+    });
+  }
+
+  function ensureDefenderModelsLoaded(onAnyLoaded, isBusyFn = null) {
     if (typeof onAnyLoaded === 'function') {
       loadListeners.add(onAnyLoaded);
     }
     if (preloadPromise) return preloadPromise;
+
     preloadPromise = (async () => {
       const cache = await openModelCache();
-      const jobs = [
-        ...Rules.DEFENDER_UNITS.map((u) =>
-          loadSingleGlb(`def:${u.id}`, u.modelUrl, cache).then((entry) => {
-            if (entry) {
-              renderDefenderPortrait(u.id);
-              notifyLoaded(u.id);
-            }
-            return entry;
-          })
-        ),
-        loadSingleGlb('king:ryder', Rules.RYDER_KING_CONFIG.modelUrl, cache).then((entry) => {
-          if (entry) notifyLoaded('ryder');
-          return entry;
-        }),
+      // Load Ryder first, then stagger Paw Patrol defenders cleanly from cheapest to costliest
+      // so the main thread never hitches on startup or low-RAM devices!
+      const queue = [
+        { key: 'king:ryder', id: 'ryder', url: Rules.RYDER_KING_CONFIG.modelUrl },
+        ...Rules.DEFENDER_UNITS.map((u) => ({ key: `def:${u.id}`, id: u.id, url: u.modelUrl })),
       ];
-      const settled = await Promise.allSettled(jobs);
-      // Warm early-wave & Mega boss Pokémon GLBs gently in background if online
-      if (root.PokemonModelLoader && typeof root.PokemonModelLoader.preloadSpecies === 'function') {
-        const warmIds = [
-          'pikachu', 'squirtle', 'bulbasaur', 'rowlet', 'charmander',
-          'snorlax', 'mega-raichu-y', 'mega-blastoise', 'mega-rayquaza',
-        ];
-        warmIds.forEach((spId, idx) => {
-          setTimeout(() => {
-            if (root.navigator && root.navigator.onLine === false) return;
-            root.PokemonModelLoader.preloadSpecies(spId, false);
-          }, 300 + idx * 140);
-        });
+
+      let loadedCount = 0;
+      const concurrency = isLowPowerDevice() ? 1 : 2;
+      let cursor = 0;
+
+      const runWorker = async () => {
+        while (cursor < queue.length) {
+          const item = queue[cursor++];
+          if (!item) break;
+          const entry = await loadSingleGlb(item.key, item.url, cache);
+          if (entry) {
+            loadedCount += 1;
+            notifyLoaded(item.id);
+          }
+          await yieldToBrowserIdle(isLowPowerDevice() ? 45 : 18);
+        }
+      };
+
+      const workers = [];
+      for (let i = 0; i < concurrency; i++) {
+        workers.push(runWorker());
       }
-      return settled.filter((r) => r.status === 'fulfilled' && r.value).length;
+      await Promise.all(workers);
+
+      // Start gentle lookahead parsing for Wave 1..3 + throttled offline CacheStorage fill
+      preloadUpcomingWaveModels(1, isBusyFn);
+      if (root.PokemonModelLoader && typeof root.PokemonModelLoader.startLazyPreload === 'function') {
+        root.PokemonModelLoader.startLazyPreload(root.POKEMON_SPECIES || [], isBusyFn);
+      }
+      return loadedCount;
     })();
     return preloadPromise;
   }
@@ -674,6 +796,11 @@
         }
         node.userData.disposed = true;
       }
+      if (node.isSkinnedMesh && node.skeleton && typeof node.skeleton.dispose === 'function') {
+        try {
+          node.skeleton.dispose();
+        } catch {}
+      }
       if (node.isMesh) {
         if (node.geometry && node.geometry.userData && node.geometry.userData._staticCloned && !disposedGeos.has(node.geometry)) {
           disposedGeos.add(node.geometry);
@@ -692,6 +819,9 @@
         }
       }
     });
+    if (typeof rootObj.clear === 'function') {
+      rootObj.clear();
+    }
   }
 
   function simplifyEnemyForCrowdLod(visualRoot) {
@@ -718,12 +848,13 @@
 
   function createEnemyVisual(enemySpec) {
     const sp = findSpeciesDef(enemySpec.speciesId);
+    const isShiny = Boolean(enemySpec && enemySpec.isShiny);
     const group = new THREE.Group();
     let visualRoot = null;
 
     if (root.PokemonBuilder && typeof root.PokemonBuilder.buildPokemon3D === 'function') {
       visualRoot = root.PokemonBuilder.buildPokemon3D(sp, {
-        isShiny: false,
+        isShiny,
         isDark: false,
         isLight: false,
         forShowcase: false,
@@ -731,7 +862,7 @@
     } else {
       visualRoot = new THREE.Group();
       const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.55, 12, 10),
+        new THREE.SphereGeometry(0.55, 10, 8),
         new THREE.MeshStandardMaterial({ color: sp.body || '#ef4444', roughness: 0.5 })
       );
       mesh.position.y = 0.6;
@@ -746,7 +877,7 @@
     group.add(visualRoot);
 
     if (root.PokemonModelLoader && typeof root.PokemonModelLoader.upgradePokemonGroup === 'function') {
-      root.PokemonModelLoader.upgradePokemonGroup(visualRoot, sp, false, false, {
+      root.PokemonModelLoader.upgradePokemonGroup(visualRoot, sp, isShiny, false, {
         scaleContext: 'overworld',
       });
     }
@@ -762,7 +893,7 @@
             phaseOffset: enemyData.uid * 0.53,
           });
         } else {
-          // Ultra-lightweight hop & waddle for 20+ endless crowds (skips skeletal matrix walks)
+          // Ultra-lightweight hop & waddle for dense crowds / low-power devices (skips skeletal matrix walks)
           const ph = time * 5.2 + enemyData.uid * 0.67;
           visualRoot.position.y = Math.abs(Math.sin(ph)) * 0.085;
           visualRoot.rotation.z = Math.sin(ph * 0.5) * 0.06;
@@ -779,21 +910,17 @@
 
   root.PawPokeModels = {
     ensureDefenderModelsLoaded,
+    loadDefenderGlbNow,
+    preloadUpcomingWaveModels,
     createDefenderVisual,
     createEnemyVisual,
     disposeObject3DSafely,
     simplifyEnemyForCrowdLod,
     hasLoadedDefender: (unitId) => glbCache.has(unitId === 'ryder' ? 'king:ryder' : `def:${unitId}`),
     getDefenderPortrait: (unitId) => portraitCache.get(unitId) || null,
+    renderDefenderPortrait,
     setSharedRenderer: (r) => {
       sharedMainRenderer = r || null;
-      if (sharedMainRenderer) {
-        for (const u of Rules.DEFENDER_UNITS) {
-          if (glbCache.has(`def:${u.id}`) && !portraitCache.has(u.id)) {
-            if (renderDefenderPortrait(u.id)) notifyLoaded(u.id);
-          }
-        }
-      }
     },
     onDefenderModelLoaded: (cb) => {
       if (typeof cb === 'function') loadListeners.add(cb);

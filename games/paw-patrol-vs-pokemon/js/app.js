@@ -22,7 +22,9 @@
     endlessKillsVal: document.getElementById('endless-kills-val'),
     endlessBestVal: document.getElementById('endless-best-val'),
     ryderHpText: document.getElementById('ryder-hp-text'),
-    ryderHpFill: document.getElementById('ryder-hp-fill'),
+    ryderHpClipRect: document.getElementById('ryder-hp-clip-rect'),
+    ryderHpCrayonFill: document.getElementById('ryder-hp-crayon-fill'),
+    ryderHpKnob: document.getElementById('ryder-hp-knob'),
     btnStartWave: document.getElementById('btn-start-wave'),
     startWaveArt: document.getElementById('start-wave-art'),
     buildTimerVal: document.getElementById('build-timer-val'),
@@ -159,7 +161,7 @@
   function applyCardPortrait(previewEl, unit) {
     if (!previewEl || !unit) return;
     const runtimeUrl = Models && Models.getDefenderPortrait ? Models.getDefenderPortrait(unit.id) : null;
-    const portraitUrl = runtimeUrl || `./assets/portraits/${unit.id}.png?v=9`;
+    const portraitUrl = runtimeUrl || `./assets/portraits/${unit.id}.png?v=14`;
     let img = previewEl.querySelector('.unit-card-portrait');
     if (!img) {
       previewEl.innerHTML = '';
@@ -185,6 +187,108 @@
       img.dataset.portraitSet = '1';
     }
   }
+
+  let dragState = null;
+  let suppressCardClickUntil = 0;
+
+  function getDragPickY(clientY, pointerType) {
+    return pointerType === 'touch' ? clientY - 26 : clientY;
+  }
+
+  function cancelActiveDrag() {
+    if (dragState && dragState.active && battleScene.clearDragPreview) {
+      battleScene.clearDragPreview();
+    } else if (battleScene.setDragHoverTile) {
+      battleScene.setDragHoverTile(null);
+    }
+    dragState = null;
+  }
+
+  window.addEventListener('pointermove', (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    if (state.status !== 'playing' || state.phase !== 'build') {
+      cancelActiveDrag();
+      return;
+    }
+
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    const dist = Math.hypot(dx, dy);
+
+    if (!dragState.active) {
+      if (dragState.pointerType === 'touch') {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+          cancelActiveDrag();
+          return;
+        }
+        if (!(dy < -9 && Math.abs(dy) >= Math.abs(dx) * 0.75)) {
+          return;
+        }
+      } else if (dist < 7) {
+        return;
+      }
+
+      dragState.active = true;
+      if (Audio) Audio.unlockFromGesture();
+      movingPlacementUid = null;
+      closeTilePopover();
+      if (state.selectedUnitId !== dragState.unit.id) {
+        state.selectedUnitId = dragState.unit.id;
+        updateUi();
+      }
+      if (Models && !Models.hasLoadedDefender(dragState.unit.id) && typeof Models.loadDefenderGlbNow === 'function') {
+        Models.loadDefenderGlbNow(dragState.unit.id);
+      }
+    }
+
+    if (e.cancelable) e.preventDefault();
+    const pickY = getDragPickY(e.clientY, dragState.pointerType);
+    const picked = battleScene.pickTileAtClient ? battleScene.pickTileAtClient(e.clientX, pickY) : null;
+    const affordable = state.gold >= dragState.unit.cost;
+    const unoccupied = Boolean(picked && !Rules.getPlacementAtTilePure(state, picked.col, picked.row));
+    const canPlace = Boolean(picked && affordable && unoccupied);
+    const validTint = affordable && (!picked || unoccupied);
+    if (battleScene.updateDragPreview) {
+      battleScene.updateDragPreview(dragState.unit.id, e.clientX, pickY, picked, canPlace, validTint);
+    } else if (battleScene.setDragHoverTile) {
+      battleScene.setDragHoverTile(picked, canPlace);
+    }
+  }, { passive: false });
+
+  function finishDragPointer(e, canceled = false) {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    const wasActive = dragState.active;
+    const unit = dragState.unit;
+    const pointerType = dragState.pointerType;
+    dragState = null;
+    if (battleScene.clearDragPreview) {
+      battleScene.clearDragPreview();
+    } else if (battleScene.setDragHoverTile) {
+      battleScene.setDragHoverTile(null);
+    }
+    if (!wasActive || canceled) return;
+
+    suppressCardClickUntil = performance.now() + 260;
+    if (state.status !== 'playing' || state.phase !== 'build') return;
+
+    const pickY = getDragPickY(e.clientY, pointerType);
+    const picked = battleScene.pickTileAtClient ? battleScene.pickTileAtClient(e.clientX, pickY) : null;
+    if (!picked) return;
+
+    const res = Rules.placeUnitOnGridPure(state, unit.id, picked.col, picked.row);
+    if (res.ok) {
+      if (Audio) Audio.playPlace();
+      battleScene.spawnBurstEffect(res.placement.x, res.placement.z, '#facc15');
+      updateUi();
+    } else if (res.reason === 'insufficient-gold') {
+      showWaveBanner('Not enough Gold yet!', 1.4, 'coin');
+    } else if (res.reason === 'tile-occupied') {
+      showWaveBanner('That pad already has a hero!', 1.4);
+    }
+  }
+
+  window.addEventListener('pointerup', (e) => finishDragPointer(e, false));
+  window.addEventListener('pointercancel', (e) => finishDragPointer(e, true));
 
   function renderDock() {
     if (!el.unitDock) return;
@@ -218,11 +322,27 @@
       costEl.innerHTML = `${iconHtml('coin', 'art-icon-xs')}<span>${unit.cost}</span>`;
 
       card.append(previewEl, nameEl, clsEl, costEl);
+      card.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        if (state.status !== 'playing' || state.phase !== 'build') return;
+        dragState = {
+          unit,
+          pointerId: e.pointerId,
+          pointerType: e.pointerType || 'mouse',
+          startX: e.clientX,
+          startY: e.clientY,
+          active: false,
+        };
+      });
       card.addEventListener('click', () => {
+        if (performance.now() < suppressCardClickUntil) return;
         if (Audio) Audio.unlockFromGesture();
         movingPlacementUid = null;
         closeTilePopover();
         state.selectedUnitId = unit.id;
+        if (Models && !Models.hasLoadedDefender(unit.id) && typeof Models.loadDefenderGlbNow === 'function') {
+          Models.loadDefenderGlbNow(unit.id);
+        }
         updateUi();
       });
       el.unitDock.appendChild(card);
@@ -251,44 +371,70 @@
     });
   }
 
+  let lastUiStatus = '';
   let lastUiWave = -1;
   let lastUiPhase = '';
   let lastUiGold = -1;
+  let lastUiTimer = -1;
+  let lastDockGold = -1;
+  let lastDockPhase = '';
+  let lastDockSelected = '';
+  let lastRyderHpKey = '';
+  let lastDockHint = '';
+  let lastEndlessKills = -1;
+  let lastBestEndless = -1;
+  let lastEndlessCycle = -1;
+  let lastPreloadedWave = -1;
+  let lastSavedKey = '';
+
+  function triggerWaveModelPreload(waveNum) {
+    if (lastPreloadedWave === waveNum) return;
+    lastPreloadedWave = waveNum;
+    if (Models && typeof Models.preloadUpcomingWaveModels === 'function') {
+      Models.preloadUpcomingWaveModels(waveNum, () => (
+        state.status === 'playing' && state.phase === 'combat' && state.enemies && state.enemies.length >= 8
+      ));
+    }
+  }
 
   function updateUi() {
-    el.body.dataset.state = state.status;
-    const isPlaying = state.status === 'playing';
-    const isGameOver = state.status === 'gameover';
+    if (lastUiStatus !== state.status) {
+      el.body.dataset.state = state.status;
+      const isPlaying = state.status === 'playing';
+      const isGameOver = state.status === 'gameover';
 
-    if (el.titleOverlay) el.titleOverlay.classList.toggle('hidden', state.status !== 'title');
-    if (el.hudTop) el.hudTop.classList.toggle('hidden', !isPlaying);
-    if (el.hudTriangleWidget) el.hudTriangleWidget.classList.toggle('hidden', !isPlaying);
-    if (el.unitDockWrap) el.unitDockWrap.classList.toggle('hidden', !isPlaying);
-    if (el.gameoverModal) el.gameoverModal.classList.toggle('hidden', !isGameOver);
+      if (el.titleOverlay) el.titleOverlay.classList.toggle('hidden', state.status !== 'title');
+      if (el.hudTop) el.hudTop.classList.toggle('hidden', !isPlaying);
+      if (el.hudTriangleWidget) el.hudTriangleWidget.classList.toggle('hidden', !isPlaying);
+      if (el.unitDockWrap) el.unitDockWrap.classList.toggle('hidden', !isPlaying);
+      if (el.gameoverModal) el.gameoverModal.classList.toggle('hidden', !isGameOver);
+      lastUiStatus = state.status;
+    }
 
     if (state.status === 'title' && el.titleBestRow) {
       if (state.bestEndlessKills > 0 || state.bestWave > 1) {
-        el.titleBestRow.textContent = `Best Wave: ${Math.min(Rules.MAX_STORY_WAVES, state.bestWave)}/30 · Best Endless: ${state.bestEndlessKills}`;
+        el.titleBestRow.textContent = `Best Wave: ${Math.min(Rules.MAX_STORY_WAVES, state.bestWave)}/30 · Best Finale: ${state.bestEndlessKills}`;
         el.titleBestRow.classList.remove('hidden');
       } else {
         el.titleBestRow.classList.add('hidden');
       }
     }
 
-    if (isPlaying) {
+    if (state.status === 'playing') {
       const waveDef = Rules.getWaveDefinitionPure(state.wave);
-      if (waveDef.isEndless) {
-        if (lastUiWave !== state.wave) {
-          el.hudWaveNum.innerHTML = `${iconHtml('flame', 'art-icon-xs')}<span>FINAL ENDLESS</span>`;
-          el.hudWaveClass.textContent = 'Endless Stream';
-          el.hudWaveClass.className = 'wave-class-tag mage';
-          el.hudWaveTitle.textContent = 'Survive as long as possible!';
-        }
-        el.hudEndlessCounter.classList.remove('hidden');
-        el.endlessKillsVal.textContent = String(state.endlessKills);
-        el.endlessBestVal.textContent = String(state.bestEndlessKills);
-      } else {
-        if (lastUiWave !== state.wave) {
+      if (lastUiWave !== state.wave) {
+        lastUiWave = state.wave;
+        triggerWaveModelPreload(state.wave);
+        if (waveDef.isEndless) {
+          el.hudWaveNum.innerHTML = `${iconHtml('flame', 'art-icon-xs')}<span>GHOLDENGO FINALE</span>`;
+          const tri = Rules.TRIANGLE[waveDef.combatClass];
+          el.hudWaveClass.innerHTML = tri
+            ? `${iconHtml(waveDef.combatClass, 'art-icon-xs')}<span>${tri.label}</span>`
+            : 'Ranger';
+          el.hudWaveClass.className = `wave-class-tag ${waveDef.combatClass || 'ranger'}`;
+          lastEndlessCycle = -1;
+          el.hudEndlessCounter.classList.remove('hidden');
+        } else {
           el.hudWaveNum.textContent = `Wave ${state.wave}/${Rules.MAX_STORY_WAVES}`;
           const tri = Rules.TRIANGLE[waveDef.combatClass];
           el.hudWaveClass.innerHTML = tri
@@ -296,75 +442,139 @@
             : 'Mixed';
           el.hudWaveClass.className = `wave-class-tag ${waveDef.combatClass || ''}`;
           el.hudWaveTitle.textContent = waveDef.title;
+          el.hudEndlessCounter.classList.add('hidden');
         }
-        el.hudEndlessCounter.classList.add('hidden');
       }
-      lastUiWave = state.wave;
+
+      if (waveDef.isEndless) {
+        const curCycle = Math.max(1, state.endlessCycle || 1);
+        if (lastEndlessCycle !== curCycle) {
+          lastEndlessCycle = curCycle;
+          const pct = Math.round(Math.pow(1.3, curCycle - 1) * 100);
+          el.hudWaveTitle.textContent = `Cycle ${curCycle} · ${curCycle}x Gholdengo (${pct}%)`;
+        }
+        if (lastEndlessKills !== state.endlessKills) {
+          lastEndlessKills = state.endlessKills;
+          el.endlessKillsVal.textContent = String(state.endlessKills);
+        }
+        if (lastBestEndless !== state.bestEndlessKills) {
+          lastBestEndless = state.bestEndlessKills;
+          el.endlessBestVal.textContent = String(state.bestEndlessKills);
+        }
+      }
 
       if (lastUiGold !== state.gold) {
         el.goldVal.textContent = String(state.gold);
         lastUiGold = state.gold;
       }
 
-      el.ryderHpText.textContent = `${Math.ceil(state.ryderHp)} / ${state.ryderMaxHp}`;
-      const hpPct = Math.max(0, Math.min(100, (state.ryderHp / Math.max(1, state.ryderMaxHp)) * 100));
-      el.ryderHpFill.style.width = `${hpPct}%`;
+      const ryderCeil = Math.ceil(state.ryderHp);
+      const hpKey = `${ryderCeil}/${state.ryderMaxHp}`;
+      if (lastRyderHpKey !== hpKey) {
+        lastRyderHpKey = hpKey;
+        el.ryderHpText.textContent = `${ryderCeil} / ${state.ryderMaxHp}`;
+        const hpRatio = Math.max(0, Math.min(1, state.ryderHp / Math.max(1, state.ryderMaxHp)));
+        const fillWidth = Math.max(0, 204 * hpRatio);
+        if (el.ryderHpClipRect) el.ryderHpClipRect.setAttribute('width', fillWidth.toFixed(1));
+        if (el.ryderHpCrayonFill) {
+          const fillCol = hpRatio > 0.55 ? '#5cb88a' : hpRatio > 0.25 ? '#f4cb54' : '#e86552';
+          el.ryderHpCrayonFill.setAttribute('fill', fillCol);
+        }
+        if (el.ryderHpKnob) {
+          const knobX = Math.max(14, Math.min(208, 8 + fillWidth));
+          el.ryderHpKnob.setAttribute('transform', `translate(${knobX.toFixed(1)}, 13)`);
+        }
+      }
 
       if (el.btnStartWave) {
-        el.btnStartWave.classList.toggle('hidden', state.phase !== 'build');
-        el.buildTimerVal.textContent = String(Math.ceil(state.buildTimerSec));
+        if (lastUiPhase !== state.phase) {
+          el.btnStartWave.classList.toggle('hidden', state.phase !== 'build');
+          if (state.phase !== 'build') cancelActiveDrag();
+        }
+        const secCeil = Math.ceil(state.buildTimerSec);
+        if (lastUiTimer !== secCeil) {
+          lastUiTimer = secCeil;
+          el.buildTimerVal.textContent = String(secCeil);
+        }
       }
 
       if (el.dockHint) {
+        let nextHint = '';
         if (state.phase === 'combat') {
-          el.dockHint.textContent = 'Battle in progress! Defend Ryder!';
+          nextHint = 'Battle in progress! Defend Ryder!';
         } else if (movingPlacementUid) {
-          el.dockHint.textContent = 'Tap an open glowing pad to move unit!';
+          nextHint = 'Tap an open glowing pad to move unit!';
         } else {
           const sel = Rules.DEFENDER_MAP[state.selectedUnitId];
           if (sel) {
             const zoneMsg = sel.combatClass === 'warrior' ? 'front row' : 'back row';
-            el.dockHint.textContent = `Tap a ${zoneMsg} pad to place ${sel.shortName}!`;
+            nextHint = `Drag ${sel.shortName} to a ${zoneMsg} pad (or tap)!`;
           }
+        }
+        if (nextHint && nextHint !== lastDockHint) {
+          lastDockHint = nextHint;
+          el.dockHint.textContent = nextHint;
         }
       }
 
-      if (lastUiPhase !== state.phase || lastUiGold === state.gold) {
+      if (lastDockPhase !== state.phase || lastDockGold !== state.gold || lastDockSelected !== state.selectedUnitId) {
         updateDockHighlights();
+        lastDockPhase = state.phase;
+        lastDockGold = state.gold;
+        lastDockSelected = state.selectedUnitId;
       }
       lastUiPhase = state.phase;
     }
 
-    if (isGameOver) {
-      saveStoredHighScores(state);
+    if (state.status === 'gameover') {
+      cancelActiveDrag();
       const clearedWaves = state.beatStoryMode ? 30 : Math.max(0, state.wave - 1);
       if (el.gameoverBadge) {
         el.gameoverBadge.innerHTML = iconHtml(state.beatStoryMode ? 'flame' : 'crest', 'art-icon-crest');
       }
-      el.gameoverTitle.textContent = state.beatStoryMode ? 'Endless Champion!' : 'Ryder Needs Rest!';
+      el.gameoverTitle.textContent = state.beatStoryMode ? 'Gholdengo Champion!' : 'Ryder Needs Rest!';
       el.gameoverSub.textContent = state.beatStoryMode
-        ? `You beat all 30 waves and defeated ${state.endlessKills} Endless Pokémon!`
+        ? `You beat all 30 waves and defeated ${state.endlessKills} Gholdengo (Cycle ${Math.max(1, state.endlessCycle || 1)})!`
         : `You defended Adventure Bay to Wave ${state.wave}! Try Warriors in front and match counters!`;
       el.sumWave.textContent = `${clearedWaves} / 30`;
       el.sumKills.textContent = String(state.totalKills);
       el.sumEndless.textContent = String(state.endlessKills);
       el.sumBestEndless.textContent = String(state.bestEndlessKills);
     }
+
+    const saveKey = `${state.bestWave}:${state.bestEndlessKills}`;
+    if (saveKey !== lastSavedKey) {
+      lastSavedKey = saveKey;
+      saveStoredHighScores(state);
+    }
   }
 
   function startNewRun() {
     if (Audio) Audio.unlockFromGesture();
+    cancelActiveDrag();
     const hs = loadStoredHighScores();
     state = Rules.createInitialGameStatePure(hs);
     state.status = 'playing';
+    lastUiStatus = '';
     lastUiWave = -1;
     lastUiGold = -1;
     lastUiPhase = '';
+    lastUiTimer = -1;
+    lastDockGold = -1;
+    lastDockPhase = '';
+    lastDockSelected = '';
+    lastRyderHpKey = '';
+    lastDockHint = '';
+    lastEndlessKills = -1;
+    lastBestEndless = -1;
+    lastEndlessCycle = -1;
+    lastPreloadedWave = -1;
+    lastSavedKey = '';
     movingPlacementUid = null;
     closeTilePopover();
     renderDock();
     updateUi();
-    showWaveBanner('Place your Pup Squad · 30s to Wave 1!', 2.6, 'paw');
+    showWaveBanner('Drag or tap Pups onto pads · 30s to Wave 1!', 2.6, 'paw');
   }
 
   function handleTileTap(col, row) {
@@ -422,6 +632,8 @@
         if (Audio) Audio.playCoin();
         battleScene.spawnBurstEffect(ev.x, ev.z, '#fde047');
         spawnPopup(ev.x, 1.3, ev.z, `+${ev.gold}`, '', 'coin');
+      } else if (ev.type === 'defenderKo') {
+        battleScene.spawnBurstEffect(ev.x, ev.z, '#cbd5e1');
       } else if (ev.type === 'ryderHit') {
         spawnPopup(0, 2.2, Rules.RYDER_Z, `-${ev.dmg} HP`, 'ryder-hit');
       } else if (ev.type === 'boss') {
@@ -435,7 +647,10 @@
         showWaveBanner(`Wave ${ev.wave} Clear! ${parts.join(' · ')}`, 3.1, 'coin');
       } else if (ev.type === 'endlessUnlock') {
         if (Audio) Audio.playWaveClear();
-        showWaveBanner('30 Waves Beat! Final Endless Rush Unlocked!', 4.0, 'crest');
+        showWaveBanner('30 Waves Beat! Gholdengo Finale Unlocked!', 4.0, 'crest');
+      } else if (ev.type === 'finaleCycle') {
+        if (Audio) Audio.playWaveStart();
+        showWaveBanner(`Cycle ${ev.cycle}: ${ev.count}x Gholdengo (${Math.round(ev.strengthMult * 100)}%)!`, 2.4, 'flame');
       } else if (ev.type === 'gameover') {
         if (Audio) Audio.playGameOver();
       }
@@ -465,7 +680,6 @@
           movingPlacementUid = null;
         }
         processSimulationEvents();
-        saveStoredHighScores(state);
         updateUi();
         lastRenderedStatus = state.status;
       } else if (state.status !== lastRenderedStatus) {
@@ -577,7 +791,7 @@
   if ('serviceWorker' in navigator) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker
-      .register('./sw.js?v=9', { scope: './', updateViaCache: 'none' })
+      .register('./sw.js?v=14', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         if (reg && typeof reg.update === 'function') {
           reg.update().catch(() => {});
@@ -588,8 +802,8 @@
       const freshOnWave1 = state.status === 'playing' && state.wave === 1 && state.placements.length === 0 && state.phase === 'build';
       if (hadController && (state.status === 'title' || freshOnWave1)) {
         try {
-          if (!sessionStorage.getItem('paw_sw_reloaded_v9')) {
-            sessionStorage.setItem('paw_sw_reloaded_v9', '1');
+          if (!sessionStorage.getItem('paw_sw_reloaded_v14')) {
+            sessionStorage.setItem('paw_sw_reloaded_v14', '1');
             window.location.reload();
           }
         } catch {}

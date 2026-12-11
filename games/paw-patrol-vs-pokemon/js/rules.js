@@ -9,11 +9,12 @@
   const BUILD_DURATION_SEC = 30;
   const MAX_STORY_WAVES = 30;
   const ENDLESS_WAVE_NUM = 31;
-  const STARTING_GOLD = 145;
+  const STARTING_GOLD = 72;
   const INTEREST_RATE = 0.10;
+  const SHINY_CHANCE = 0.05; // 1/20 shiny spawn rarity
   const POKEMON_SIZE_MULT = 1.95; // +30% base boost then +50% additional boost (1.30 * 1.50)
   const ENEMY_HP_DIFFICULTY_MULT = 1.30;
-  const SPAWN_GOLD_MULT = 0.50;
+  const SPAWN_GOLD_MULT = 0.25;
   const SPAWN_PORTAL_Z = -12.6;
   const RYDER_Z = 9.4;
   const RYDER_ENGAGE_Z = 6.9;
@@ -51,7 +52,7 @@
       icon: 'mage',
       roleLabel: 'Spark Kitty',
       cost: 15,
-      hp: 82,
+      hp: 33,
       atk: 13,
       attackInterval: 1.02,
       range: 4.1,
@@ -74,7 +75,7 @@
       icon: 'ranger',
       roleLabel: 'Coconut Tosser',
       cost: 22,
-      hp: 96,
+      hp: 38,
       atk: 16,
       attackInterval: 0.92,
       range: 4.7,
@@ -97,7 +98,7 @@
       icon: 'warrior',
       roleLabel: 'Mech Guard',
       cost: 28,
-      hp: 255,
+      hp: 102,
       atk: 17,
       attackInterval: 1.0,
       range: 1.95,
@@ -120,7 +121,7 @@
       icon: 'ranger',
       roleLabel: 'Vine Slinger',
       cost: 38,
-      hp: 140,
+      hp: 56,
       atk: 25,
       attackInterval: 0.90,
       range: 4.9,
@@ -143,7 +144,7 @@
       icon: 'mage',
       roleLabel: 'Star Healer-Mage',
       cost: 48,
-      hp: 135,
+      hp: 54,
       atk: 31,
       attackInterval: 1.02,
       range: 4.3,
@@ -166,7 +167,7 @@
       icon: 'warrior',
       roleLabel: 'Anchor Tank',
       cost: 60,
-      hp: 460,
+      hp: 184,
       atk: 28,
       attackInterval: 1.10,
       range: 2.05,
@@ -190,7 +191,7 @@
       icon: 'ranger',
       roleLabel: 'Royal Marksman',
       cost: 74,
-      hp: 195,
+      hp: 78,
       atk: 42,
       attackInterval: 0.86,
       range: 5.2,
@@ -214,7 +215,7 @@
       icon: 'mage',
       roleLabel: 'Storm Top-Hat',
       cost: 88,
-      hp: 205,
+      hp: 82,
       atk: 54,
       attackInterval: 1.05,
       range: 4.5,
@@ -239,7 +240,7 @@
       icon: 'warrior',
       roleLabel: 'Wave Tank',
       cost: 115,
-      hp: 860,
+      hp: 344,
       atk: 54,
       attackInterval: 0.92,
       range: 2.15,
@@ -262,7 +263,7 @@
       icon: 'ranger',
       roleLabel: 'Tool Launcher',
       cost: 138,
-      hp: 400,
+      hp: 160,
       atk: 70,
       attackInterval: 0.80,
       range: 5.5,
@@ -285,7 +286,7 @@
       icon: 'mage',
       roleLabel: 'Sky Storm Mage',
       cost: 168,
-      hp: 360,
+      hp: 144,
       atk: 90,
       attackInterval: 0.90,
       range: 4.7,
@@ -308,7 +309,7 @@
       icon: 'warrior',
       roleLabel: 'Bulldozer Tank',
       cost: 198,
-      hp: 1520,
+      hp: 608,
       atk: 80,
       attackInterval: 0.98,
       range: 2.25,
@@ -331,7 +332,7 @@
       icon: 'ranger',
       roleLabel: 'Net & Drone Sniper',
       cost: 235,
-      hp: 560,
+      hp: 224,
       atk: 114,
       attackInterval: 0.72,
       range: 5.8,
@@ -354,7 +355,7 @@
       icon: 'mage',
       roleLabel: 'Supreme Fire-Cannon',
       cost: 320,
-      hp: 1080,
+      hp: 432,
       atk: 165,
       attackInterval: 0.78,
       range: 5.0,
@@ -379,10 +380,10 @@
     icon: 'crest',
     modelUrl: '../pup-treat-factory/models/ryder_from_paw_patrol.glb',
     scale: 1.38,
-    baseHp: 420,
-    hpPerWave: 170,
-    baseAtk: 34,
-    atkPerWave: 18,
+    baseHp: 380,
+    hpPerWave: 115,
+    baseAtk: 26,
+    atkPerWave: 8,
     attackInterval: 0.88,
     range: 4.3,
     splashRadius: 1.5,
@@ -421,31 +422,31 @@
 
     // --- WARRIORS (Stage 2 Full Evolutions) ---
     { speciesId: 'snorlax', name: 'Snorlax', stage: 2, combatClass: 'warrior', baseHp: 560, baseAtk: 34, interval: 1.25, range: 1.95, speed: 1.55, gold: 13, scale: 1.45 },
-    { speciesId: 'machamp', name: 'Machamp', stage: 2, combatClass: 'warrior', baseHp: 420, baseAtk: 38, interval: 1.0, range: 1.95, speed: 1.85, gold: 12, scale: 1.28 },
-    { speciesId: 'tyranitar', name: 'Tyranitar', stage: 2, combatClass: 'warrior', baseHp: 520, baseAtk: 42, interval: 1.15, range: 2.0, speed: 1.7, gold: 14, scale: 1.38 },
-    { speciesId: 'garganacl', name: 'Garganacl', stage: 2, combatClass: 'warrior', baseHp: 510, baseAtk: 32, interval: 1.25, range: 1.95, speed: 1.6, gold: 13, scale: 1.35 },
+    { speciesId: 'machamp', name: 'Machamp', stage: 2, combatClass: 'warrior', baseHp: 840, baseAtk: 38, interval: 1.0, range: 1.95, speed: 1.85, gold: 12, scale: 1.28, isThirdEvo: true },
+    { speciesId: 'tyranitar', name: 'Tyranitar', stage: 2, combatClass: 'warrior', baseHp: 1040, baseAtk: 42, interval: 1.15, range: 2.0, speed: 1.7, gold: 14, scale: 1.38, isThirdEvo: true },
+    { speciesId: 'garganacl', name: 'Garganacl', stage: 2, combatClass: 'warrior', baseHp: 1020, baseAtk: 32, interval: 1.25, range: 1.95, speed: 1.6, gold: 13, scale: 1.35, isThirdEvo: true },
     { speciesId: 'steelix', name: 'Steelix', stage: 2, combatClass: 'warrior', baseHp: 540, baseAtk: 36, interval: 1.2, range: 2.05, speed: 1.65, gold: 14, scale: 1.42 },
-    { speciesId: 'poliwrath', name: 'Poliwrath', stage: 2, combatClass: 'warrior', baseHp: 390, baseAtk: 32, interval: 1.05, range: 1.9, speed: 1.9, gold: 11, scale: 1.22 },
-    { speciesId: 'venusaur', name: 'Venusaur', stage: 2, combatClass: 'warrior', baseHp: 470, baseAtk: 34, interval: 1.15, range: 2.0, speed: 1.75, gold: 12, scale: 1.32 },
-    { speciesId: 'coalossal', name: 'Coalossal', stage: 2, combatClass: 'warrior', baseHp: 495, baseAtk: 36, interval: 1.2, range: 1.95, speed: 1.65, gold: 13, scale: 1.35 },
+    { speciesId: 'poliwrath', name: 'Poliwrath', stage: 2, combatClass: 'warrior', baseHp: 780, baseAtk: 32, interval: 1.05, range: 1.9, speed: 1.9, gold: 11, scale: 1.22, isThirdEvo: true },
+    { speciesId: 'venusaur', name: 'Venusaur', stage: 2, combatClass: 'warrior', baseHp: 940, baseAtk: 34, interval: 1.15, range: 2.0, speed: 1.75, gold: 12, scale: 1.32, isThirdEvo: true },
+    { speciesId: 'coalossal', name: 'Coalossal', stage: 2, combatClass: 'warrior', baseHp: 990, baseAtk: 36, interval: 1.2, range: 1.95, speed: 1.65, gold: 13, scale: 1.35, isThirdEvo: true },
     { speciesId: 'donphan', name: 'Donphan', stage: 2, combatClass: 'warrior', baseHp: 410, baseAtk: 31, interval: 1.1, range: 1.9, speed: 1.85, gold: 11, scale: 1.22 },
-    { speciesId: 'kingambit', name: 'Kingambit', stage: 2, combatClass: 'warrior', baseHp: 460, baseAtk: 40, interval: 1.08, range: 2.0, speed: 1.8, gold: 13, scale: 1.28 },
+    { speciesId: 'kingambit', name: 'Kingambit', stage: 2, combatClass: 'warrior', baseHp: 920, baseAtk: 40, interval: 1.08, range: 2.0, speed: 1.8, gold: 13, scale: 1.28, isThirdEvo: true },
     { speciesId: 'great-tusk', name: 'Great Tusk', stage: 2, combatClass: 'warrior', baseHp: 530, baseAtk: 41, interval: 1.15, range: 2.0, speed: 1.75, gold: 14, scale: 1.36 },
     { speciesId: 'tangrowth', name: 'Tangrowth', stage: 2, combatClass: 'warrior', baseHp: 455, baseAtk: 33, interval: 1.18, range: 2.0, speed: 1.7, gold: 12, scale: 1.3 },
     { speciesId: 'naclstack', name: 'Naclstack', stage: 2, combatClass: 'warrior', baseHp: 260, baseAtk: 19, interval: 1.2, range: 1.8, speed: 1.7, gold: 8, scale: 1.05 },
     { speciesId: 'onix', name: 'Onix', stage: 2, combatClass: 'warrior', baseHp: 300, baseAtk: 21, interval: 1.2, range: 1.9, speed: 1.75, gold: 9, scale: 1.25 },
     { speciesId: 'wartortle', name: 'Wartortle', stage: 2, combatClass: 'warrior', baseHp: 240, baseAtk: 20, interval: 1.05, range: 1.85, speed: 1.9, gold: 8, scale: 1.05 },
-    { speciesId: 'vileplume', name: 'Vileplume', stage: 2, combatClass: 'warrior', baseHp: 330, baseAtk: 28, interval: 1.15, range: 1.9, speed: 1.75, gold: 10, scale: 1.15 },
+    { speciesId: 'vileplume', name: 'Vileplume', stage: 2, combatClass: 'warrior', baseHp: 660, baseAtk: 28, interval: 1.15, range: 1.9, speed: 1.75, gold: 10, scale: 1.15, isThirdEvo: true },
     { speciesId: 'arcanine', name: 'Arcanine', stage: 2, combatClass: 'warrior', baseHp: 440, baseAtk: 39, interval: 1.05, range: 1.95, speed: 1.95, gold: 12, scale: 1.3 },
-    { speciesId: 'swampert', name: 'Swampert', stage: 2, combatClass: 'warrior', baseHp: 465, baseAtk: 37, interval: 1.12, range: 1.95, speed: 1.8, gold: 13, scale: 1.32 },
-    { speciesId: 'annihilape', name: 'Annihilape', stage: 2, combatClass: 'warrior', baseHp: 450, baseAtk: 44, interval: 1.0, range: 1.95, speed: 1.9, gold: 13, scale: 1.25 },
+    { speciesId: 'swampert', name: 'Swampert', stage: 2, combatClass: 'warrior', baseHp: 930, baseAtk: 37, interval: 1.12, range: 1.95, speed: 1.8, gold: 13, scale: 1.32, isThirdEvo: true },
+    { speciesId: 'annihilape', name: 'Annihilape', stage: 2, combatClass: 'warrior', baseHp: 900, baseAtk: 44, interval: 1.0, range: 1.95, speed: 1.9, gold: 13, scale: 1.25, isThirdEvo: true },
     { speciesId: 'falinks', name: 'Falinks', stage: 2, combatClass: 'warrior', baseHp: 385, baseAtk: 34, interval: 1.08, range: 1.9, speed: 1.85, gold: 11, scale: 1.16 },
 
-    // --- WARRIORS (Stage 3 Legendaries) ---
-    { speciesId: 'melmetal', name: 'Melmetal', stage: 3, combatClass: 'warrior', baseHp: 1450, baseAtk: 74, interval: 1.15, range: 2.3, speed: 1.45, gold: 45, scale: 1.95, isLegendary: true },
-    { speciesId: 'zygarde', name: 'Zygarde', stage: 3, combatClass: 'warrior', baseHp: 1250, baseAtk: 66, interval: 1.1, range: 2.2, speed: 1.65, gold: 35, scale: 1.6, isLegendary: true },
-    { speciesId: 'koraidon', name: 'Koraidon', stage: 3, combatClass: 'warrior', baseHp: 1320, baseAtk: 72, interval: 1.05, range: 2.2, speed: 1.75, gold: 38, scale: 1.65, isLegendary: true },
-    { speciesId: 'ting-lu', name: 'Ting-Lu', stage: 3, combatClass: 'warrior', baseHp: 1480, baseAtk: 70, interval: 1.18, range: 2.2, speed: 1.5, gold: 40, scale: 1.72, isLegendary: true },
+    // --- WARRIORS (Stage 3 Legendaries: +200% HP) ---
+    { speciesId: 'melmetal', name: 'Melmetal', stage: 3, combatClass: 'warrior', baseHp: 4350, baseAtk: 74, interval: 1.15, range: 2.3, speed: 1.45, gold: 45, scale: 1.95, isLegendary: true },
+    { speciesId: 'zygarde', name: 'Zygarde', stage: 3, combatClass: 'warrior', baseHp: 3750, baseAtk: 66, interval: 1.1, range: 2.2, speed: 1.65, gold: 35, scale: 1.6, isLegendary: true },
+    { speciesId: 'koraidon', name: 'Koraidon', stage: 3, combatClass: 'warrior', baseHp: 3960, baseAtk: 72, interval: 1.05, range: 2.2, speed: 1.75, gold: 38, scale: 1.65, isLegendary: true },
+    { speciesId: 'ting-lu', name: 'Ting-Lu', stage: 3, combatClass: 'warrior', baseHp: 4440, baseAtk: 70, interval: 1.18, range: 2.2, speed: 1.5, gold: 40, scale: 1.72, isLegendary: true },
 
     // --- RANGERS (Stage 1) ---
     { speciesId: 'rowlet', name: 'Rowlet', stage: 1, combatClass: 'ranger', baseHp: 50, baseAtk: 7, interval: 0.98, range: 4.5, speed: 2.05, gold: 4, scale: 0.8 },
@@ -458,31 +459,32 @@
     { speciesId: 'arrokuda', name: 'Arrokuda', stage: 1, combatClass: 'ranger', baseHp: 52, baseAtk: 9, interval: 0.90, range: 4.4, speed: 2.25, gold: 5, scale: 0.85 },
 
     // --- RANGERS (Stage 2 Full Evolutions) ---
-    { speciesId: 'greninja', name: 'Greninja', stage: 2, combatClass: 'ranger', baseHp: 295, baseAtk: 42, interval: 0.82, range: 5.8, speed: 2.2, gold: 12, scale: 1.18 },
+    { speciesId: 'greninja', name: 'Greninja', stage: 2, combatClass: 'ranger', baseHp: 590, baseAtk: 42, interval: 0.82, range: 5.8, speed: 2.2, gold: 12, scale: 1.18, isThirdEvo: true },
     { speciesId: 'scizor', name: 'Scizor', stage: 2, combatClass: 'ranger', baseHp: 340, baseAtk: 40, interval: 0.88, range: 5.2, speed: 2.1, gold: 12, scale: 1.22 },
-    { speciesId: 'tinkaton', name: 'Tinkaton', stage: 2, combatClass: 'ranger', baseHp: 325, baseAtk: 41, interval: 0.92, range: 5.5, speed: 2.05, gold: 12, scale: 1.12 },
+    { speciesId: 'tinkaton', name: 'Tinkaton', stage: 2, combatClass: 'ranger', baseHp: 650, baseAtk: 41, interval: 0.92, range: 5.5, speed: 2.05, gold: 12, scale: 1.12, isThirdEvo: true },
     { speciesId: 'aerodactyl', name: 'Aerodactyl', stage: 2, combatClass: 'ranger', baseHp: 310, baseAtk: 39, interval: 0.88, range: 5.4, speed: 2.15, gold: 12, scale: 1.28 },
-    { speciesId: 'toucannon', name: 'Toucannon', stage: 2, combatClass: 'ranger', baseHp: 285, baseAtk: 37, interval: 0.90, range: 5.6, speed: 2.0, gold: 11, scale: 1.16 },
+    { speciesId: 'toucannon', name: 'Toucannon', stage: 2, combatClass: 'ranger', baseHp: 570, baseAtk: 37, interval: 0.90, range: 5.6, speed: 2.0, gold: 11, scale: 1.16, isThirdEvo: true },
     { speciesId: 'fearow', name: 'Fearow', stage: 2, combatClass: 'ranger', baseHp: 230, baseAtk: 28, interval: 0.90, range: 5.2, speed: 2.15, gold: 9, scale: 1.15 },
     { speciesId: 'skarmory', name: 'Skarmory', stage: 2, combatClass: 'ranger', baseHp: 290, baseAtk: 29, interval: 0.92, range: 5.3, speed: 2.05, gold: 10, scale: 1.2 },
     { speciesId: 'lucario', name: 'Lucario', stage: 2, combatClass: 'ranger', baseHp: 315, baseAtk: 38, interval: 0.85, range: 5.5, speed: 2.15, gold: 12, scale: 1.16 },
-    { speciesId: 'garchomp', name: 'Garchomp', stage: 2, combatClass: 'ranger', baseHp: 380, baseAtk: 46, interval: 0.86, range: 5.2, speed: 2.1, gold: 14, scale: 1.32 },
-    { speciesId: 'salamence', name: 'Salamence', stage: 2, combatClass: 'ranger', baseHp: 370, baseAtk: 45, interval: 0.88, range: 5.4, speed: 2.1, gold: 14, scale: 1.3 },
+    { speciesId: 'garchomp', name: 'Garchomp', stage: 2, combatClass: 'ranger', baseHp: 760, baseAtk: 46, interval: 0.86, range: 5.2, speed: 2.1, gold: 14, scale: 1.32, isThirdEvo: true },
+    { speciesId: 'salamence', name: 'Salamence', stage: 2, combatClass: 'ranger', baseHp: 740, baseAtk: 45, interval: 0.88, range: 5.4, speed: 2.1, gold: 14, scale: 1.3, isThirdEvo: true },
     { speciesId: 'noivern', name: 'Noivern', stage: 2, combatClass: 'ranger', baseHp: 300, baseAtk: 38, interval: 0.85, range: 5.6, speed: 2.2, gold: 12, scale: 1.22 },
-    { speciesId: 'feraligatr', name: 'Feraligatr', stage: 2, combatClass: 'ranger', baseHp: 345, baseAtk: 36, interval: 0.95, range: 4.8, speed: 1.95, gold: 12, scale: 1.24 },
-    { speciesId: 'metagross', name: 'Metagross', stage: 2, combatClass: 'ranger', baseHp: 420, baseAtk: 44, interval: 0.92, range: 5.2, speed: 1.9, gold: 14, scale: 1.32 },
+    { speciesId: 'feraligatr', name: 'Feraligatr', stage: 2, combatClass: 'ranger', baseHp: 690, baseAtk: 36, interval: 0.95, range: 4.8, speed: 1.95, gold: 12, scale: 1.24, isThirdEvo: true },
+    { speciesId: 'metagross', name: 'Metagross', stage: 2, combatClass: 'ranger', baseHp: 840, baseAtk: 44, interval: 0.92, range: 5.2, speed: 1.9, gold: 14, scale: 1.32, isThirdEvo: true },
     { speciesId: 'ceruledge', name: 'Ceruledge', stage: 2, combatClass: 'ranger', baseHp: 350, baseAtk: 48, interval: 0.82, range: 5.2, speed: 2.15, gold: 14, scale: 1.22 },
-    { speciesId: 'beedrill', name: 'Beedrill', stage: 2, combatClass: 'ranger', baseHp: 225, baseAtk: 36, interval: 0.80, range: 5.4, speed: 2.25, gold: 10, scale: 1.12 },
+    { speciesId: 'beedrill', name: 'Beedrill', stage: 2, combatClass: 'ranger', baseHp: 450, baseAtk: 36, interval: 0.80, range: 5.4, speed: 2.25, gold: 10, scale: 1.12, isThirdEvo: true },
     { speciesId: 'dugtrio', name: 'Dugtrio', stage: 2, combatClass: 'ranger', baseHp: 235, baseAtk: 34, interval: 0.86, range: 5.0, speed: 2.1, gold: 10, scale: 1.1 },
     { speciesId: 'lycanroc', name: 'Lycanroc', stage: 2, combatClass: 'ranger', baseHp: 270, baseAtk: 38, interval: 0.84, range: 5.3, speed: 2.2, gold: 11, scale: 1.14 },
-    { speciesId: 'blaziken', name: 'Blaziken', stage: 2, combatClass: 'ranger', baseHp: 330, baseAtk: 45, interval: 0.84, range: 5.3, speed: 2.15, gold: 13, scale: 1.22 },
+    { speciesId: 'blaziken', name: 'Blaziken', stage: 2, combatClass: 'ranger', baseHp: 660, baseAtk: 45, interval: 0.84, range: 5.3, speed: 2.15, gold: 13, scale: 1.22, isThirdEvo: true },
     { speciesId: 'absol', name: 'Absol', stage: 2, combatClass: 'ranger', baseHp: 265, baseAtk: 41, interval: 0.82, range: 5.5, speed: 2.2, gold: 11, scale: 1.16 },
+    { speciesId: 'gholdengo', name: 'Gholdengo', stage: 2, combatClass: 'ranger', baseHp: 780, baseAtk: 44, interval: 0.90, range: 5.5, speed: 1.95, gold: 18, scale: 1.32 },
 
-    // --- RANGERS (Stage 3 Legendaries) ---
-    { speciesId: 'rayquaza', name: 'Rayquaza', stage: 3, combatClass: 'ranger', baseHp: 1750, baseAtk: 96, interval: 0.92, range: 6.0, speed: 1.45, gold: 65, scale: 2.15, isLegendary: true },
-    { speciesId: 'landorus', name: 'Landorus', stage: 3, combatClass: 'ranger', baseHp: 1050, baseAtk: 68, interval: 0.90, range: 5.8, speed: 1.8, gold: 34, scale: 1.55, isLegendary: true },
-    { speciesId: 'chien-pao', name: 'Chien-Pao', stage: 3, combatClass: 'ranger', baseHp: 980, baseAtk: 74, interval: 0.84, range: 5.4, speed: 1.95, gold: 34, scale: 1.5, isLegendary: true },
-    { speciesId: 'zeraora', name: 'Zeraora', stage: 3, combatClass: 'ranger', baseHp: 1120, baseAtk: 76, interval: 0.82, range: 5.6, speed: 2.0, gold: 38, scale: 1.55, isLegendary: true },
+    // --- RANGERS (Stage 3 Legendaries: +200% HP) ---
+    { speciesId: 'rayquaza', name: 'Rayquaza', stage: 3, combatClass: 'ranger', baseHp: 5250, baseAtk: 96, interval: 0.92, range: 6.0, speed: 1.45, gold: 65, scale: 2.15, isLegendary: true },
+    { speciesId: 'landorus', name: 'Landorus', stage: 3, combatClass: 'ranger', baseHp: 3150, baseAtk: 68, interval: 0.90, range: 5.8, speed: 1.8, gold: 34, scale: 1.55, isLegendary: true },
+    { speciesId: 'chien-pao', name: 'Chien-Pao', stage: 3, combatClass: 'ranger', baseHp: 2940, baseAtk: 74, interval: 0.84, range: 5.4, speed: 1.95, gold: 34, scale: 1.5, isLegendary: true },
+    { speciesId: 'zeraora', name: 'Zeraora', stage: 3, combatClass: 'ranger', baseHp: 3360, baseAtk: 76, interval: 0.82, range: 5.6, speed: 2.0, gold: 38, scale: 1.55, isLegendary: true },
 
     // --- MAGES (Stage 1) ---
     { speciesId: 'pikachu', name: 'Pikachu', stage: 1, combatClass: 'mage', baseHp: 48, baseAtk: 8, interval: 1.0, range: 4.8, speed: 2.1, gold: 4, scale: 0.84 },
@@ -495,14 +497,14 @@
     { speciesId: 'eevee', name: 'Eevee', stage: 1, combatClass: 'mage', baseHp: 56, baseAtk: 8, interval: 0.98, range: 4.5, speed: 2.1, gold: 4, scale: 0.84 },
 
     // --- MAGES (Stage 2 Full Evolutions) ---
-    { speciesId: 'charizard', name: 'Charizard', stage: 2, combatClass: 'mage', baseHp: 325, baseAtk: 48, interval: 0.95, range: 5.8, speed: 2.0, gold: 14, scale: 1.32 },
-    { speciesId: 'blastoise', name: 'Blastoise', stage: 2, combatClass: 'mage', baseHp: 395, baseAtk: 42, interval: 1.02, range: 5.6, speed: 1.85, gold: 13, scale: 1.3 },
-    { speciesId: 'gengar', name: 'Gengar', stage: 2, combatClass: 'mage', baseHp: 270, baseAtk: 46, interval: 0.90, range: 5.7, speed: 2.1, gold: 12, scale: 1.2 },
-    { speciesId: 'alakazam', name: 'Alakazam', stage: 2, combatClass: 'mage', baseHp: 255, baseAtk: 50, interval: 0.92, range: 6.0, speed: 2.05, gold: 12, scale: 1.2 },
-    { speciesId: 'gardevoir', name: 'Gardevoir', stage: 2, combatClass: 'mage', baseHp: 295, baseAtk: 46, interval: 0.94, range: 6.0, speed: 2.0, gold: 13, scale: 1.22 },
-    { speciesId: 'raichu', name: 'Raichu', stage: 2, combatClass: 'mage', baseHp: 280, baseAtk: 44, interval: 0.88, range: 5.7, speed: 2.1, gold: 12, scale: 1.18 },
+    { speciesId: 'charizard', name: 'Charizard', stage: 2, combatClass: 'mage', baseHp: 650, baseAtk: 48, interval: 0.95, range: 5.8, speed: 2.0, gold: 14, scale: 1.32, isThirdEvo: true },
+    { speciesId: 'blastoise', name: 'Blastoise', stage: 2, combatClass: 'mage', baseHp: 790, baseAtk: 42, interval: 1.02, range: 5.6, speed: 1.85, gold: 13, scale: 1.3, isThirdEvo: true },
+    { speciesId: 'gengar', name: 'Gengar', stage: 2, combatClass: 'mage', baseHp: 540, baseAtk: 46, interval: 0.90, range: 5.7, speed: 2.1, gold: 12, scale: 1.2, isThirdEvo: true },
+    { speciesId: 'alakazam', name: 'Alakazam', stage: 2, combatClass: 'mage', baseHp: 510, baseAtk: 50, interval: 0.92, range: 6.0, speed: 2.05, gold: 12, scale: 1.2, isThirdEvo: true },
+    { speciesId: 'gardevoir', name: 'Gardevoir', stage: 2, combatClass: 'mage', baseHp: 590, baseAtk: 46, interval: 0.94, range: 6.0, speed: 2.0, gold: 13, scale: 1.22, isThirdEvo: true },
+    { speciesId: 'raichu', name: 'Raichu', stage: 2, combatClass: 'mage', baseHp: 560, baseAtk: 44, interval: 0.88, range: 5.7, speed: 2.1, gold: 12, scale: 1.18, isThirdEvo: true },
     { speciesId: 'lapras', name: 'Lapras', stage: 2, combatClass: 'mage', baseHp: 410, baseAtk: 39, interval: 1.05, range: 5.5, speed: 1.8, gold: 13, scale: 1.32 },
-    { speciesId: 'dragonite', name: 'Dragonite', stage: 2, combatClass: 'mage', baseHp: 385, baseAtk: 46, interval: 0.96, range: 5.6, speed: 2.0, gold: 14, scale: 1.34 },
+    { speciesId: 'dragonite', name: 'Dragonite', stage: 2, combatClass: 'mage', baseHp: 770, baseAtk: 46, interval: 0.96, range: 5.6, speed: 2.0, gold: 14, scale: 1.34, isThirdEvo: true },
     { speciesId: 'gyarados', name: 'Gyarados', stage: 2, combatClass: 'mage', baseHp: 390, baseAtk: 45, interval: 1.0, range: 5.6, speed: 1.95, gold: 14, scale: 1.4 },
     { speciesId: 'electabuzz', name: 'Electabuzz', stage: 2, combatClass: 'mage', baseHp: 220, baseAtk: 28, interval: 0.94, range: 5.4, speed: 2.0, gold: 9, scale: 1.14 },
     { speciesId: 'jolteon', name: 'Jolteon', stage: 2, combatClass: 'mage', baseHp: 215, baseAtk: 30, interval: 0.86, range: 5.5, speed: 2.15, gold: 9, scale: 1.1 },
@@ -510,23 +512,23 @@
     { speciesId: 'ninetales', name: 'Ninetales', stage: 2, combatClass: 'mage', baseHp: 245, baseAtk: 33, interval: 0.95, range: 5.6, speed: 2.05, gold: 10, scale: 1.14 },
     { speciesId: 'braixen', name: 'Braixen', stage: 2, combatClass: 'mage', baseHp: 220, baseAtk: 31, interval: 0.95, range: 5.5, speed: 2.0, gold: 9, scale: 1.1 },
     { speciesId: 'espeon', name: 'Espeon', stage: 2, combatClass: 'mage', baseHp: 240, baseAtk: 35, interval: 0.92, range: 5.7, speed: 2.05, gold: 10, scale: 1.12 },
-    { speciesId: 'reuniclus', name: 'Reuniclus', stage: 2, combatClass: 'mage', baseHp: 285, baseAtk: 37, interval: 1.02, range: 5.6, speed: 1.85, gold: 11, scale: 1.18 },
+    { speciesId: 'reuniclus', name: 'Reuniclus', stage: 2, combatClass: 'mage', baseHp: 570, baseAtk: 37, interval: 1.02, range: 5.6, speed: 1.85, gold: 11, scale: 1.18, isThirdEvo: true },
     { speciesId: 'chimecho', name: 'Chimecho', stage: 2, combatClass: 'mage', baseHp: 245, baseAtk: 36, interval: 0.96, range: 5.8, speed: 2.0, gold: 10, scale: 1.1 },
-    { speciesId: 'delphox', name: 'Delphox', stage: 2, combatClass: 'mage', baseHp: 295, baseAtk: 44, interval: 0.95, range: 5.9, speed: 1.98, gold: 12, scale: 1.2 },
+    { speciesId: 'delphox', name: 'Delphox', stage: 2, combatClass: 'mage', baseHp: 590, baseAtk: 44, interval: 0.95, range: 5.9, speed: 1.98, gold: 12, scale: 1.2, isThirdEvo: true },
     { speciesId: 'vaporeon', name: 'Vaporeon', stage: 2, combatClass: 'mage', baseHp: 335, baseAtk: 38, interval: 0.98, range: 5.5, speed: 1.95, gold: 12, scale: 1.16 },
 
-    // --- MAGES (Stage 3 Legendaries) ---
-    { speciesId: 'zapdos', name: 'Zapdos', stage: 3, combatClass: 'mage', baseHp: 1120, baseAtk: 68, interval: 0.95, range: 5.9, speed: 1.65, gold: 34, scale: 1.7, isLegendary: true },
-    { speciesId: 'mewtwo', name: 'Mewtwo', stage: 3, combatClass: 'mage', baseHp: 1380, baseAtk: 78, interval: 0.90, range: 6.2, speed: 1.75, gold: 42, scale: 1.7, isLegendary: true },
-    { speciesId: 'articuno', name: 'Articuno', stage: 3, combatClass: 'mage', baseHp: 1180, baseAtk: 68, interval: 0.95, range: 6.0, speed: 1.7, gold: 36, scale: 1.7, isLegendary: true },
-    { speciesId: 'moltres', name: 'Moltres', stage: 3, combatClass: 'mage', baseHp: 1220, baseAtk: 74, interval: 0.94, range: 6.0, speed: 1.7, gold: 36, scale: 1.72, isLegendary: true },
-    { speciesId: 'lugia', name: 'Lugia', stage: 3, combatClass: 'mage', baseHp: 1600, baseAtk: 80, interval: 0.98, range: 6.0, speed: 1.55, gold: 45, scale: 1.9, isLegendary: true },
-    { speciesId: 'ho-oh', name: 'Ho-Oh', stage: 3, combatClass: 'mage', baseHp: 1580, baseAtk: 82, interval: 0.96, range: 6.0, speed: 1.55, gold: 45, scale: 1.9, isLegendary: true },
+    // --- MAGES (Stage 3 Legendaries: +200% HP) ---
+    { speciesId: 'zapdos', name: 'Zapdos', stage: 3, combatClass: 'mage', baseHp: 3360, baseAtk: 68, interval: 0.95, range: 5.9, speed: 1.65, gold: 34, scale: 1.7, isLegendary: true },
+    { speciesId: 'mewtwo', name: 'Mewtwo', stage: 3, combatClass: 'mage', baseHp: 4140, baseAtk: 78, interval: 0.90, range: 6.2, speed: 1.75, gold: 42, scale: 1.7, isLegendary: true },
+    { speciesId: 'articuno', name: 'Articuno', stage: 3, combatClass: 'mage', baseHp: 3540, baseAtk: 68, interval: 0.95, range: 6.0, speed: 1.7, gold: 36, scale: 1.7, isLegendary: true },
+    { speciesId: 'moltres', name: 'Moltres', stage: 3, combatClass: 'mage', baseHp: 3660, baseAtk: 74, interval: 0.94, range: 6.0, speed: 1.7, gold: 36, scale: 1.72, isLegendary: true },
+    { speciesId: 'lugia', name: 'Lugia', stage: 3, combatClass: 'mage', baseHp: 4800, baseAtk: 80, interval: 0.98, range: 6.0, speed: 1.55, gold: 45, scale: 1.9, isLegendary: true },
+    { speciesId: 'ho-oh', name: 'Ho-Oh', stage: 3, combatClass: 'mage', baseHp: 4740, baseAtk: 82, interval: 0.96, range: 6.0, speed: 1.55, gold: 45, scale: 1.9, isLegendary: true },
 
-    // --- MEGAS (Stage 4: BOSS ROUNDS ONLY) ---
+    // --- MEGAS (Stage 4: BOSS ROUNDS ONLY; Mega Blastoise +500% HP, Mega Rayquaza +1000% HP) ---
     { speciesId: 'mega-raichu-y', name: 'Mega Raichu Y', stage: 4, combatClass: 'mage', baseHp: 940, baseAtk: 56, interval: 0.94, range: 5.9, speed: 1.5, gold: 40, scale: 1.95, isMega: true },
-    { speciesId: 'mega-blastoise', name: 'Mega Blastoise', stage: 4, combatClass: 'warrior', baseHp: 1560, baseAtk: 72, interval: 1.15, range: 2.3, speed: 1.45, gold: 52, scale: 2.0, isMega: true },
-    { speciesId: 'mega-rayquaza', name: 'Mega Rayquaza', stage: 4, combatClass: 'ranger', baseHp: 1850, baseAtk: 96, interval: 0.92, range: 6.0, speed: 1.45, gold: 75, scale: 2.2, isMega: true },
+    { speciesId: 'mega-blastoise', name: 'Mega Blastoise', stage: 4, combatClass: 'warrior', baseHp: 9360, baseAtk: 72, interval: 1.15, range: 2.3, speed: 1.45, gold: 52, scale: 2.0, isMega: true },
+    { speciesId: 'mega-rayquaza', name: 'Mega Rayquaza', stage: 4, combatClass: 'ranger', baseHp: 20350, baseAtk: 96, interval: 0.92, range: 6.0, speed: 1.45, gold: 75, scale: 2.2, isMega: true },
   ];
 
   const POKEMON_MAP = Object.fromEntries(POKEMON_CATALOG.map((p) => [p.speciesId, p]));
@@ -536,53 +538,53 @@
   // - Waves 1-9: First-stage Pokémon only (except explicit Wave 5 Mini-Boss Charizard)
   // - Waves 11-19: Max/Evolved Pokémon appear after Wave 10 (plus explicit Wave 15 Mini-Boss Lugia)
   // - Waves 21-29: Legendaries arrive after Wave 20 alongside Max Evolutions (Mewtwo ONLY at Wave 25 Mini-Boss)
-  // - Mini-Boss Rounds (5, 15, 25): Larger & tougher solo Mini-Bosses (Charizard, Lugia, Mewtwo)
+  // - Mini-Boss Rounds (5, 15, 25): Larger & tougher Mini-Bosses; non-boss summons are Warrior if Mini-Boss is Mage/Ranger, or Ranger/Mage if Mini-Boss is Warrior
   // - Full Boss Rounds (10, 20, 30): Extra-large Megas ONLY
   const WAVES = [
-    // Rounds 1-9: Easy onboarding tier
-    { wave: 1, title: 'Electric Sparks', themeColor: '#facc15', combatClass: 'mage', spawns: [{ id: 'pikachu', count: 4 }], clearBonus: 26, fastSec: 16, hpMult: 0.72, atkMult: 0.65 },
-    { wave: 2, title: 'Squirtle Splashers', themeColor: '#38bdf8', combatClass: 'mage', spawns: [{ id: 'squirtle', count: 3 }, { id: 'piplup', count: 2 }], clearBonus: 28, fastSec: 17, hpMult: 0.78, atkMult: 0.70 },
-    { wave: 3, title: 'Sprout March', themeColor: '#22c55e', combatClass: 'warrior', spawns: [{ id: 'bulbasaur', count: 3 }, { id: 'caterpie', count: 3 }], clearBonus: 30, fastSec: 17, hpMult: 0.84, atkMult: 0.75 },
-    { wave: 4, title: 'Wing Scouts', themeColor: '#84cc16', combatClass: 'ranger', spawns: [{ id: 'rowlet', count: 3 }, { id: 'pikipek', count: 3 }], clearBonus: 32, fastSec: 18, hpMult: 0.90, atkMult: 0.80 },
-    // Round 5: Mini-Boss #1 — Charizard (Mage) + Stage 1 Flame Escorts
-    { wave: 5, title: 'MINI-BOSS: Charizard', themeColor: '#ef4444', combatClass: 'mage', isMiniBoss: true, miniBossId: 'charizard', spawns: [{ id: 'charizard', count: 1 }, { id: 'charmander', count: 3 }, { id: 'fuecoco', count: 2 }], clearBonus: 48, fastSec: 22, hpMult: 0.78, atkMult: 0.65, miniBossHpMult: 1.25, miniBossAtkMult: 0.45, miniBossScale: 1.35 },
-    { wave: 6, title: 'Salt & Mud Pack', themeColor: '#a8a29e', combatClass: 'warrior', spawns: [{ id: 'nacli', count: 4 }, { id: 'wooper', count: 3 }], clearBonus: 40, fastSec: 19, hpMult: 1.06, atkMult: 0.90 },
-    { wave: 7, title: 'Tunnel Dart Flock', themeColor: '#d97706', combatClass: 'ranger', spawns: [{ id: 'diglett', count: 4 }, { id: 'spearow', count: 3 }], clearBonus: 44, fastSec: 19, hpMult: 1.15, atkMult: 0.95 },
-    { wave: 8, title: 'Pond Friends', themeColor: '#0ea5e9', combatClass: 'mage', spawns: [{ id: 'psyduck', count: 4 }, { id: 'mudkip', count: 4 }], clearBonus: 48, fastSec: 20, hpMult: 1.24, atkMult: 1.00 },
-    { wave: 9, title: 'Fluffy Tail Dash', themeColor: '#f59e0b', combatClass: 'ranger', spawns: [{ id: 'rattata', count: 4 }, { id: 'sentret', count: 4 }], clearBonus: 54, fastSec: 20, hpMult: 1.32, atkMult: 1.06 },
+    // Rounds 1-10: Approachable Tier (clearable spending ~70% gold per wave with any unit type)
+    { wave: 1, title: 'Electric Sparks', themeColor: '#facc15', combatClass: 'mage', spawns: [{ id: 'pikachu', count: 4 }], clearBonus: 13, fastSec: 16, hpMult: 0.70, atkMult: 0.62 },
+    { wave: 2, title: 'Squirtle Splashers', themeColor: '#38bdf8', combatClass: 'mage', spawns: [{ id: 'squirtle', count: 3 }, { id: 'piplup', count: 2 }], clearBonus: 14, fastSec: 17, hpMult: 0.74, atkMult: 0.66 },
+    { wave: 3, title: 'Sprout March', themeColor: '#22c55e', combatClass: 'warrior', spawns: [{ id: 'bulbasaur', count: 3 }, { id: 'caterpie', count: 3 }], clearBonus: 15, fastSec: 17, hpMult: 0.78, atkMult: 0.70 },
+    { wave: 4, title: 'Wing Scouts', themeColor: '#84cc16', combatClass: 'ranger', spawns: [{ id: 'rowlet', count: 3 }, { id: 'pikipek', count: 3 }], clearBonus: 16, fastSec: 18, hpMult: 0.82, atkMult: 0.74 },
+    // Round 5: Mini-Boss #1 — Charizard (Mage) + Stage 1 Warrior Escorts
+    { wave: 5, title: 'MINI-BOSS: Charizard', themeColor: '#ef4444', combatClass: 'mage', isMiniBoss: true, miniBossId: 'charizard', spawns: [{ id: 'charizard', count: 1 }, { id: 'growlithe', count: 3 }, { id: 'nacli', count: 2 }], clearBonus: 24, fastSec: 22, hpMult: 0.65, atkMult: 0.55, miniBossHpMult: 0.95, miniBossAtkMult: 0.42, miniBossScale: 1.35 },
+    { wave: 6, title: 'Salt & Mud Pack', themeColor: '#a8a29e', combatClass: 'warrior', spawns: [{ id: 'nacli', count: 4 }, { id: 'wooper', count: 3 }], clearBonus: 20, fastSec: 19, hpMult: 0.90, atkMult: 0.80 },
+    { wave: 7, title: 'Tunnel Dart Flock', themeColor: '#d97706', combatClass: 'ranger', spawns: [{ id: 'diglett', count: 4 }, { id: 'spearow', count: 3 }], clearBonus: 22, fastSec: 19, hpMult: 0.94, atkMult: 0.82 },
+    { wave: 8, title: 'Pond Friends', themeColor: '#0ea5e9', combatClass: 'mage', spawns: [{ id: 'psyduck', count: 4 }, { id: 'mudkip', count: 4 }], clearBonus: 24, fastSec: 20, hpMult: 0.92, atkMult: 0.80 },
+    { wave: 9, title: 'Fluffy Tail Dash', themeColor: '#f59e0b', combatClass: 'ranger', spawns: [{ id: 'rattata', count: 4 }, { id: 'sentret', count: 4 }], clearBonus: 27, fastSec: 20, hpMult: 0.98, atkMult: 0.85 },
 
     // Round 10: Giant Mega Boss #1 — Mega Raichu Y (Mage)
-    { wave: 10, title: 'BOSS: Mega Raichu Y', themeColor: '#facc15', combatClass: 'mage', isBoss: true, spawns: [{ id: 'mega-raichu-y', count: 1 }], clearBonus: 95, fastSec: 22, hpMult: 1.05, atkMult: 0.88, bossScale: 1.22 },
+    { wave: 10, title: 'BOSS: Mega Raichu Y', themeColor: '#facc15', combatClass: 'mage', isBoss: true, spawns: [{ id: 'mega-raichu-y', count: 1 }], clearBonus: 48, fastSec: 22, hpMult: 0.82, atkMult: 0.72, bossScale: 1.22 },
 
-    // Rounds 11-19: Positioning Tier (Max Evolutions arrive AFTER Wave 10; Warriors in front of Rangers & Mages!)
-    { wave: 11, title: 'Rock Fortress', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'naclstack', count: 4 }, { id: 'onix', count: 2 }], clearBonus: 62, fastSec: 22, hpMult: 1.05, atkMult: 1.08 },
-    { wave: 12, title: 'Thunder Battery', themeColor: '#eab308', combatClass: 'mage', spawns: [{ id: 'electabuzz', count: 3 }, { id: 'jolteon', count: 3 }, { id: 'pikachu', count: 3 }], clearBonus: 68, fastSec: 22, hpMult: 1.12, atkMult: 1.12 },
-    { wave: 13, title: 'Steel Feather Airforce', themeColor: '#94a3b8', combatClass: 'ranger', spawns: [{ id: 'skarmory', count: 3 }, { id: 'fearow', count: 4 }], clearBonus: 72, fastSec: 23, hpMult: 1.16, atkMult: 1.15 },
-    { wave: 14, title: 'Tidal Breakers', themeColor: '#2563eb', combatClass: 'warrior', spawns: [{ id: 'wartortle', count: 4 }, { id: 'poliwrath', count: 3 }], clearBonus: 78, fastSec: 23, hpMult: 1.18, atkMult: 1.18 },
-    // Round 15: Mini-Boss #2 — Lugia ONLY on Wave 15 (Mage) + Stage 2 Escort Pack
-    { wave: 15, title: 'MINI-BOSS: Lugia', themeColor: '#38bdf8', combatClass: 'mage', isMiniBoss: true, miniBossId: 'lugia', spawns: [{ id: 'lugia', count: 1 }, { id: 'vaporeon', count: 2 }, { id: 'espeon', count: 2 }, { id: 'chimecho', count: 2 }], clearBonus: 108, fastSec: 25, hpMult: 1.06, atkMult: 1.02, miniBossHpMult: 1.55, miniBossAtkMult: 0.86, miniBossScale: 1.02 },
-    { wave: 16, title: 'Dojo Heavyweights', themeColor: '#c2410c', combatClass: 'warrior', spawns: [{ id: 'machamp', count: 4 }, { id: 'donphan', count: 3 }], clearBonus: 88, fastSec: 24, hpMult: 1.15, atkMult: 1.22 },
-    { wave: 17, title: 'Blade & Hammer Rangers', themeColor: '#ec4899', combatClass: 'ranger', spawns: [{ id: 'scizor', count: 3 }, { id: 'tinkaton', count: 3 }, { id: 'lucario', count: 2 }], clearBonus: 94, fastSec: 24, hpMult: 1.20, atkMult: 1.26 },
-    { wave: 18, title: 'Psychic Council', themeColor: '#a855f7', combatClass: 'mage', spawns: [{ id: 'espeon', count: 4 }, { id: 'reuniclus', count: 3 }, { id: 'alakazam', count: 2 }], clearBonus: 100, fastSec: 24, hpMult: 1.26, atkMult: 1.28 },
-    { wave: 19, title: 'Boulder Colossi', themeColor: '#57534e', combatClass: 'warrior', spawns: [{ id: 'coalossal', count: 3 }, { id: 'garganacl', count: 3 }, { id: 'tyranitar', count: 2 }], clearBonus: 110, fastSec: 25, hpMult: 1.25, atkMult: 1.32 },
+    // Rounds 11-20: Positioning Tier (Requires Tanks/Warriors in front of Rangers & Mages!)
+    { wave: 11, title: 'Rock Fortress', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'naclstack', count: 4 }, { id: 'onix', count: 3 }], clearBonus: 31, fastSec: 22, hpMult: 1.25, atkMult: 0.78 },
+    { wave: 12, title: 'Thunder Battery', themeColor: '#eab308', combatClass: 'mage', spawns: [{ id: 'electabuzz', count: 3 }, { id: 'jolteon', count: 3 }, { id: 'pikachu', count: 2 }], clearBonus: 34, fastSec: 22, hpMult: 1.12, atkMult: 0.75 },
+    { wave: 13, title: 'Steel Feather Airforce', themeColor: '#94a3b8', combatClass: 'ranger', spawns: [{ id: 'skarmory', count: 3 }, { id: 'fearow', count: 4 }], clearBonus: 36, fastSec: 23, hpMult: 1.15, atkMult: 0.68 },
+    { wave: 14, title: 'Tidal Breakers', themeColor: '#2563eb', combatClass: 'warrior', spawns: [{ id: 'wartortle', count: 4 }, { id: 'poliwrath', count: 3 }], clearBonus: 39, fastSec: 23, hpMult: 1.18, atkMult: 0.58 },
+    // Round 15: Mini-Boss #2 — Lugia ONLY on Wave 15 (Mage) + Stage 2 Warrior Escort Pack
+    { wave: 15, title: 'MINI-BOSS: Lugia', themeColor: '#38bdf8', combatClass: 'mage', isMiniBoss: true, miniBossId: 'lugia', spawns: [{ id: 'lugia', count: 1 }, { id: 'wartortle', count: 2 }, { id: 'donphan', count: 2 }, { id: 'steelix', count: 1 }], clearBonus: 54, fastSec: 25, hpMult: 0.88, atkMult: 0.54, miniBossHpMult: 1.0, miniBossAtkMult: 0.28, miniBossScale: 1.02 },
+    { wave: 16, title: 'Dojo Heavyweights', themeColor: '#c2410c', combatClass: 'warrior', spawns: [{ id: 'machamp', count: 3 }, { id: 'donphan', count: 3 }], clearBonus: 44, fastSec: 24, hpMult: 1.02, atkMult: 0.56 },
+    { wave: 17, title: 'Blade & Hammer Rangers', themeColor: '#ec4899', combatClass: 'ranger', spawns: [{ id: 'scizor', count: 3 }, { id: 'tinkaton', count: 2 }, { id: 'lucario', count: 2 }], clearBonus: 47, fastSec: 24, hpMult: 1.06, atkMult: 0.56 },
+    { wave: 18, title: 'Psychic Council', themeColor: '#a855f7', combatClass: 'mage', spawns: [{ id: 'espeon', count: 3 }, { id: 'reuniclus', count: 3 }, { id: 'alakazam', count: 2 }], clearBonus: 50, fastSec: 24, hpMult: 1.04, atkMult: 1.24 },
+    { wave: 19, title: 'Boulder Colossi', themeColor: '#57534e', combatClass: 'warrior', spawns: [{ id: 'coalossal', count: 3 }, { id: 'garganacl', count: 2 }, { id: 'tyranitar', count: 2 }], clearBonus: 55, fastSec: 25, hpMult: 0.96, atkMult: 0.54 },
 
-    // Round 20: Giant Mega Boss #2 — Mega Blastoise (Tank / Warrior)
-    { wave: 20, title: 'BOSS: Mega Blastoise', themeColor: '#2563eb', combatClass: 'warrior', isBoss: true, spawns: [{ id: 'mega-blastoise', count: 1 }], clearBonus: 165, fastSec: 26, hpMult: 1.85, atkMult: 1.28, bossScale: 1.24 },
+    // Round 20: Giant Mega Boss #2 — Mega Blastoise (Tank / Warrior, +500% HP)
+    { wave: 20, title: 'BOSS: Mega Blastoise', themeColor: '#2563eb', combatClass: 'warrior', isBoss: true, spawns: [{ id: 'mega-blastoise', count: 1 }], clearBonus: 83, fastSec: 26, hpMult: 1.0, atkMult: 0.90, bossScale: 1.24 },
 
     // Rounds 21-29: Mastery, Triangle Counter Ratios & Legendaries (Legendaries ONLY after Wave 20, except Wave 15 Mini-Boss Lugia!)
-    { wave: 21, title: 'Aqua Shinobi', themeColor: '#1d4ed8', combatClass: 'ranger', spawns: [{ id: 'greninja', count: 5 }, { id: 'feraligatr', count: 3 }], clearBonus: 120, fastSec: 25, hpMult: 1.32, atkMult: 1.36 },
-    { wave: 22, title: 'Jungle Guardians', themeColor: '#15803d', combatClass: 'warrior', spawns: [{ id: 'venusaur', count: 4 }, { id: 'tangrowth', count: 3 }, { id: 'vileplume', count: 3 }], clearBonus: 128, fastSec: 25, hpMult: 1.36, atkMult: 1.38 },
-    { wave: 23, title: 'Phantom Coven', themeColor: '#6366f1', combatClass: 'mage', spawns: [{ id: 'gengar', count: 4 }, { id: 'delphox', count: 3 }, { id: 'chimecho', count: 3 }], clearBonus: 138, fastSec: 26, hpMult: 1.42, atkMult: 1.42 },
-    { wave: 24, title: 'Earth & Order Titans', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'steelix', count: 3 }, { id: 'tyranitar', count: 3 }, { id: 'zygarde', count: 1 }], clearBonus: 150, fastSec: 26, hpMult: 1.40, atkMult: 1.44 },
-    // Round 25: Mini-Boss #3 — Mewtwo ONLY on Wave 25 (Mage) + Stage 2 Escort Pack
-    { wave: 25, title: 'MINI-BOSS: Mewtwo', themeColor: '#9333ea', combatClass: 'mage', isMiniBoss: true, miniBossId: 'mewtwo', spawns: [{ id: 'mewtwo', count: 1 }, { id: 'alakazam', count: 2 }, { id: 'gardevoir', count: 2 }, { id: 'gengar', count: 2 }], clearBonus: 185, fastSec: 28, hpMult: 1.30, atkMult: 1.34, miniBossHpMult: 2.95, miniBossAtkMult: 1.35, miniBossScale: 1.15 },
-    { wave: 26, title: 'Sky Storm Legend', themeColor: '#3b82f6', combatClass: 'ranger', spawns: [{ id: 'salamence', count: 3 }, { id: 'garchomp', count: 3 }, { id: 'landorus', count: 1 }], clearBonus: 170, fastSec: 27, hpMult: 1.44, atkMult: 1.48 },
-    { wave: 27, title: 'Crimson Brawler Legion', themeColor: '#0e7490', combatClass: 'warrior', spawns: [{ id: 'snorlax', count: 4 }, { id: 'great-tusk', count: 3 }, { id: 'koraidon', count: 1 }], clearBonus: 185, fastSec: 27, hpMult: 1.52, atkMult: 1.55 },
-    { wave: 28, title: 'Solar & Winged Legends', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'blastoise', count: 3 }, { id: 'moltres', count: 1 }, { id: 'zapdos', count: 1 }, { id: 'articuno', count: 1 }, { id: 'ho-oh', count: 1 }], clearBonus: 205, fastSec: 28, hpMult: 1.54, atkMult: 1.60 },
-    { wave: 29, title: 'Mythic Vanguard', themeColor: '#4f46e5', combatClass: 'ranger', spawns: [{ id: 'metagross', count: 3 }, { id: 'ceruledge', count: 4 }, { id: 'zeraora', count: 1 }, { id: 'chien-pao', count: 1 }], clearBonus: 230, fastSec: 28, hpMult: 1.64, atkMult: 1.68 },
+    { wave: 21, title: 'Aqua Shinobi', themeColor: '#1d4ed8', combatClass: 'ranger', spawns: [{ id: 'greninja', count: 5 }, { id: 'feraligatr', count: 3 }], clearBonus: 60, fastSec: 25, hpMult: 0.95, atkMult: 0.56 },
+    { wave: 22, title: 'Jungle Guardians', themeColor: '#15803d', combatClass: 'warrior', spawns: [{ id: 'venusaur', count: 4 }, { id: 'tangrowth', count: 3 }, { id: 'vileplume', count: 3 }], clearBonus: 64, fastSec: 25, hpMult: 0.95, atkMult: 0.52 },
+    { wave: 23, title: 'Phantom Coven', themeColor: '#6366f1', combatClass: 'mage', spawns: [{ id: 'gengar', count: 4 }, { id: 'delphox', count: 3 }, { id: 'chimecho', count: 3 }], clearBonus: 69, fastSec: 26, hpMult: 0.95, atkMult: 0.52 },
+    { wave: 24, title: 'Earth & Order Titans', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'steelix', count: 3 }, { id: 'tyranitar', count: 3 }, { id: 'zygarde', count: 1 }], clearBonus: 75, fastSec: 26, hpMult: 0.95, atkMult: 0.50 },
+    // Round 25: Mini-Boss #3 — Mewtwo ONLY on Wave 25 (Mage) + Stage 2 Warrior Escort Pack
+    { wave: 25, title: 'MINI-BOSS: Mewtwo', themeColor: '#9333ea', combatClass: 'mage', isMiniBoss: true, miniBossId: 'mewtwo', spawns: [{ id: 'mewtwo', count: 1 }, { id: 'steelix', count: 2 }, { id: 'tyranitar', count: 2 }, { id: 'machamp', count: 2 }], clearBonus: 93, fastSec: 28, hpMult: 0.90, atkMult: 0.48, miniBossHpMult: 1.25, miniBossAtkMult: 0.30, miniBossScale: 1.15 },
+    { wave: 26, title: 'Sky Storm Legend', themeColor: '#3b82f6', combatClass: 'ranger', spawns: [{ id: 'salamence', count: 3 }, { id: 'garchomp', count: 3 }, { id: 'landorus', count: 1 }], clearBonus: 85, fastSec: 27, hpMult: 0.95, atkMult: 0.52 },
+    { wave: 27, title: 'Crimson Brawler Legion', themeColor: '#0e7490', combatClass: 'warrior', spawns: [{ id: 'snorlax', count: 4 }, { id: 'great-tusk', count: 3 }, { id: 'koraidon', count: 1 }], clearBonus: 93, fastSec: 27, hpMult: 0.95, atkMult: 0.52 },
+    { wave: 28, title: 'Solar & Winged Legends', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'blastoise', count: 3 }, { id: 'moltres', count: 1 }, { id: 'zapdos', count: 1 }, { id: 'articuno', count: 1 }, { id: 'ho-oh', count: 1 }], clearBonus: 103, fastSec: 28, hpMult: 0.95, atkMult: 0.40 },
+    { wave: 29, title: 'Mythic Vanguard', themeColor: '#4f46e5', combatClass: 'ranger', spawns: [{ id: 'metagross', count: 3 }, { id: 'ceruledge', count: 4 }, { id: 'zeraora', count: 1 }, { id: 'chien-pao', count: 1 }], clearBonus: 115, fastSec: 28, hpMult: 0.95, atkMult: 0.48 },
 
-    // Round 30: Grand Finale Mega Boss #3 — Mega Rayquaza (Ranger)
-    { wave: 30, title: 'BOSS: Mega Rayquaza', themeColor: '#16a34a', combatClass: 'ranger', isBoss: true, spawns: [{ id: 'mega-rayquaza', count: 1 }], clearBonus: 300, fastSec: 32, hpMult: 2.55, atkMult: 1.76, bossScale: 1.28 },
+    // Round 30: Grand Finale Mega Boss #3 — Mega Rayquaza (Ranger, +1000% HP)
+    { wave: 30, title: 'BOSS: Mega Rayquaza', themeColor: '#16a34a', combatClass: 'ranger', isBoss: true, spawns: [{ id: 'mega-rayquaza', count: 1 }], clearBonus: 150, fastSec: 32, hpMult: 1.0, atkMult: 0.55, bossScale: 1.28 },
   ];
 
   function getWaveDefinitionPure(waveNum) {
@@ -592,15 +594,15 @@
     }
     return {
       wave: ENDLESS_WAVE_NUM,
-      title: 'Endless Pokémon Rush',
-      themeColor: '#dc2626',
-      combatClass: 'mixed',
+      title: 'Gholdengo Finale',
+      themeColor: '#facc15',
+      combatClass: 'ranger',
       isEndless: true,
       spawns: [],
       clearBonus: 0,
       fastSec: 30,
-      hpMult: 1.9,
-      atkMult: 1.8,
+      hpMult: 1.0,
+      atkMult: 1.0,
     };
   }
 
@@ -659,6 +661,7 @@
       speedMult: 1,
       totalKills: 0,
       endlessKills: 0,
+      endlessCycle: 1,
       endlessWaveTimer: 0,
       endlessSpawnRateSec: 1.5,
       endlessTier: 0,
@@ -737,23 +740,42 @@
     return { ok: true, refund };
   }
 
-  function createEnemyFromSpec(state, specId, waveDef, laneIndex, totalCount, powerScale = 1.0) {
+  function getEnemyHitRadiusPure(specOrEnemy, scaleOverride = null, isBossFlag = false, isMiniBossFlag = false) {
+    if (!specOrEnemy) return 0;
+    const isBossUnit = Boolean(isBossFlag || specOrEnemy.isBoss);
+    const isMiniBossUnit = Boolean(isMiniBossFlag || specOrEnemy.isMiniBoss);
+    const s = scaleOverride !== null ? scaleOverride : (specOrEnemy.scale || 1.0);
+    if (isBossUnit) {
+      return Math.max(1.9, Number((s * 0.45).toFixed(2)));
+    }
+    if (isMiniBossUnit) {
+      return Math.max(1.38, Number((s * 0.41).toFixed(2)));
+    }
+    return 0;
+  }
+
+  function createEnemyFromSpec(state, specId, waveDef, laneIndex, totalCount, powerScale = 1.0, rng = Math.random) {
     const proto = POKEMON_MAP[specId] || POKEMON_CATALOG[0];
     const isBossUnit = Boolean(waveDef.isBoss);
     const isFeaturedMiniBoss = Boolean(
       waveDef.isMiniBoss && (!waveDef.miniBossId || specId === waveDef.miniBossId)
     );
     const isFeaturedBoss = isBossUnit || isFeaturedMiniBoss;
+    const rollFn = typeof rng === 'function' ? rng : Math.random;
+    const isShiny = rollFn() < SHINY_CHANCE;
 
     const baseWaveHpMult = isFeaturedMiniBoss && waveDef.miniBossHpMult ? waveDef.miniBossHpMult : (waveDef.hpMult || 1.0);
     const baseWaveAtkMult = isFeaturedMiniBoss && waveDef.miniBossAtkMult ? waveDef.miniBossAtkMult : (waveDef.atkMult || 1.0);
     const hpMult = baseWaveHpMult * ENEMY_HP_DIFFICULTY_MULT * powerScale;
-    const atkMult = baseWaveAtkMult * Math.pow(powerScale, 0.8);
+    const atkMult = waveDef.isEndless
+      ? baseWaveAtkMult * powerScale
+      : baseWaveAtkMult * Math.pow(powerScale, 0.8);
     const maxHp = Math.max(20, Math.round(proto.baseHp * hpMult));
     const atk = Math.max(3, Math.round(proto.baseAtk * atkMult));
 
-    // Featured Boss/Mini-Boss spawns down the center; escort pack spreads cleanly across the 5 lanes
-    const colFloat = isFeaturedBoss
+    // Featured Boss/Mini-Boss & Cycle 1 Finale solo Gholdengo spawn down center; packs spread across 5 lanes
+    const isCenterSolo = isFeaturedBoss || (waveDef.isEndless && totalCount === 1 && laneIndex === 2);
+    const colFloat = isCenterSolo
       ? 2
       : ((laneIndex * 1.7 + (laneIndex % 2) * 0.6) % GRID_COLS);
     const xOffset = (colFloat - (GRID_COLS - 1) * 0.5) * 1.95;
@@ -765,6 +787,13 @@
         ? waveDef.miniBossScale
         : 1.0;
     const scale = (proto.scale || 1.0) * POKEMON_SIZE_MULT * tierScale;
+    const hitRadius = getEnemyHitRadiusPure(proto, scale, isBossUnit, isFeaturedMiniBoss);
+    const rangeBoost = isBossUnit
+      ? Math.max(2.15, hitRadius * 1.1)
+      : isFeaturedMiniBoss
+        ? Math.max(1.45, hitRadius * 1.05)
+        : 0;
+    const enemyRange = Number((proto.range + rangeBoost).toFixed(2));
     return {
       uid: state.nextEnemyUid++,
       speciesId: proto.speciesId,
@@ -774,15 +803,17 @@
       isBoss: isBossUnit,
       isMiniBoss: isFeaturedMiniBoss,
       isLegendary: Boolean(proto.isLegendary),
+      isShiny,
       x: clampedX,
       z: SPAWN_PORTAL_Z - (isFeaturedBoss ? 0 : (laneIndex % 3) * 0.45),
       hp: maxHp,
       maxHp,
       atk,
       attackInterval: proto.interval,
-      range: proto.range,
+      range: enemyRange,
+      hitRadius,
       speed: proto.speed * (isBossUnit ? 0.92 : isFeaturedMiniBoss ? 0.95 : 1.0),
-      gold: Math.max(1, Math.floor(proto.gold * SPAWN_GOLD_MULT * (waveDef.isEndless ? 1 + Math.min(1.5, (powerScale - 1) * 0.3) : 1))),
+      gold: Math.max(1, Math.round(proto.gold * SPAWN_GOLD_MULT * (waveDef.isEndless ? 1 + Math.min(1.5, (powerScale - 1) * 0.3) : 1))),
       scale,
       atkCooldown: 0.25,
       faceYaw: 0, // Facing south (+Z) toward Ryder!
@@ -819,18 +850,15 @@
     const waveDef = getWaveDefinitionPure(state.wave);
     if (waveDef.isEndless) {
       state.endlessWaveTimer = 0;
-      state.endlessSpawnRateSec = 1.45;
+      state.endlessCycle = 1;
       state.endlessTier = 0;
-      // Kick off endless immediately with 3 scouts
-      const starterIds = ['charizard', 'snorlax', 'greninja'];
-      for (let i = 0; i < starterIds.length; i++) {
-        state.spawnQueue.push({
-          delay: i * 0.55,
-          speciesId: starterIds[i],
-          powerScale: 1.55,
-          laneIdx: i,
-        });
-      }
+      // Cycle 1: spawn 1x Gholdengo at normal strength (1.0x)
+      state.spawnQueue.push({
+        delay: 0,
+        speciesId: 'gholdengo',
+        powerScale: 1.0,
+        laneIdx: 2,
+      });
       state.events.push({ type: 'boss', wave: state.wave, title: waveDef.title });
       return true;
     }
@@ -874,26 +902,8 @@
     }
   }
 
-  function pickEndlessSpeciesPure(endlessTimeSec, spawnCounter) {
-    const tier = Math.floor(endlessTimeSec / 14);
-    const poolBase = POKEMON_CATALOG.filter(
-      (p) => !p.isMega && p.speciesId !== 'lugia' && p.speciesId !== 'mewtwo'
-    );
-    const stage1Pool = poolBase.filter((p) => p.stage === 1);
-    const stage2Pool = poolBase.filter((p) => p.stage === 2);
-    const legPool = poolBase.filter((p) => p.stage === 3);
-
-    if (tier === 0) {
-      const pool = spawnCounter % 3 === 0 ? stage1Pool : stage2Pool;
-      return pool[spawnCounter % pool.length].speciesId;
-    }
-    if (tier === 1) {
-      return stage2Pool[spawnCounter % stage2Pool.length].speciesId;
-    }
-    if (tier >= 2 && spawnCounter % Math.max(2, 6 - Math.min(4, tier - 1)) === 0) {
-      return legPool[spawnCounter % legPool.length].speciesId;
-    }
-    return stage2Pool[spawnCounter % stage2Pool.length].speciesId;
+  function pickEndlessSpeciesPure() {
+    return 'gholdengo';
   }
 
   function updateHighScoresOnState(state) {
@@ -910,7 +920,7 @@
     const waveDef = getWaveDefinitionPure(prevWave);
     const clearBonus = waveDef.clearBonus || 30;
     const isFast = state.combatElapsedSec <= (waveDef.fastSec || 20);
-    const speedBonus = isFast ? Math.max(3, Math.round(clearBonus * 0.1)) : 0; // small/trivial speed bonus
+    const speedBonus = isFast ? Math.max(1, Math.round(clearBonus * 0.1)) : 0; // small/trivial speed bonus
     const interestBonus = Math.floor(Math.max(0, state.gold) * INTEREST_RATE); // 10% income on unspent gold
     state.gold += clearBonus + speedBonus + interestBonus;
     state.lastClearBonus = clearBonus;
@@ -930,16 +940,13 @@
       state.events.push({ type: 'clear', wave: prevWave, nextWave: state.wave, clearBonus, speedBonus, interestBonus });
     }
 
-    // Scale Ryder King HP max & Attack for new level WITHOUT regenerating lost HP!
+    // Scale Ryder King HP max & Attack for new level: current HP increases by exact pool increase!
     const prevMaxHp = state.ryderMaxHp;
     const nextMaxHp = getRyderMaxHpPure(state.wave);
+    const poolIncrease = Math.max(0, nextMaxHp - prevMaxHp);
     state.ryderMaxHp = nextMaxHp;
     state.ryderAtk = getRyderAtkPure(state.wave);
-    if (state.ryderHp >= prevMaxHp) {
-      // Untouched Ryder gains full new max pool
-      state.ryderHp = nextMaxHp;
-    }
-    // Note: if Ryder has taken ANY damage (< prevMaxHp), ryderHp NEVER increases!
+    state.ryderHp = Math.min(nextMaxHp, state.ryderHp + poolIncrease);
 
     respawnAllDefendersPure(state);
     updateHighScoresOnState(state);
@@ -992,35 +999,17 @@
           waveDef,
           item.laneIdx,
           Math.max(1, state.spawnQueue.length),
-          item.powerScale || 1.0
+          item.powerScale || 1.0,
+          rng
         );
         state.enemies.push(enemy);
         state.spawnQueue.splice(i, 1);
       }
     }
 
-    // 1b. Endless wave continuous stream (increases strength and quantity over time, with smooth swarm soft-cap)
+    // 1b. Gholdengo Finale timer tracking (cycle advancement handled after defeated enemies are pruned)
     if (waveDef.isEndless) {
       state.endlessWaveTimer += clampedDt;
-      const elapsedE = state.endlessWaveTimer;
-      state.endlessSpawnRateSec = Math.max(0.32, 1.45 * Math.pow(0.96, elapsedE / 5));
-      state.endlessTier = Math.floor(elapsedE / 12);
-      const nextSpawnDue = state._nextEndlessAt || 0;
-      if (elapsedE >= nextSpawnDue) {
-        const rawBatch = 1 + Math.floor(elapsedE / 28);
-        const softCap = 28;
-        const roomLeft = Math.max(0, softCap - state.enemies.length);
-        const batchSize = state.enemies.length >= softCap ? 0 : Math.min(rawBatch, Math.max(1, roomLeft));
-        const compressedMult = rawBatch > batchSize && batchSize > 0 ? rawBatch / batchSize : 1;
-        const powerScale = (1.55 + elapsedE * 0.032 + Math.pow(elapsedE / 35, 1.55)) * compressedMult;
-        for (let b = 0; b < batchSize; b++) {
-          const counter = state.nextEnemyUid;
-          const speciesId = pickEndlessSpeciesPure(elapsedE, counter + b);
-          const e = createEnemyFromSpec(state, speciesId, waveDef, counter + b, batchSize, powerScale);
-          state.enemies.push(e);
-        }
-        state._nextEndlessAt = elapsedE + state.endlessSpawnRateSec;
-      }
     }
 
     const aliveEnemies = state.enemies.filter((e) => e.alive);
@@ -1059,11 +1048,13 @@
 
       if (target) {
         pl.faceYaw = Math.atan2(target.x - pl.x, target.z - pl.z);
-        const canAttackNow = dist <= unit.range;
+        const edgeDist = Math.max(0, dist - (target.hitRadius || 0));
+        const canAttackNow = edgeDist <= unit.range;
         if (canAttackNow) {
           // Only stop & attack when firing or comfortably inside attack range;
-          // if right on the outer edge between reloads, keep closing in smoothly so ranged units stay active!
-          const comfortablyInRange = dist <= unit.range * 0.90 || pl.atkCooldown <= 0.14 || pl.attackAnimTimer > 0;
+          // if right on the outer edge between reloads, keep closing in smoothly so ranged units stay active,
+          // while respecting Boss / Mini-Boss hitbox radius so units never step underneath them!
+          const comfortablyInRange = edgeDist <= unit.range * 0.90 || pl.atkCooldown <= 0.14 || pl.attackAnimTimer > 0;
           if (!comfortablyInRange) {
             const dx = target.x - pl.x;
             const dz = target.z - pl.z;
@@ -1196,6 +1187,7 @@
               state.ryderHp = Math.max(0, state.ryderHp - dmg);
               state.events.push({ type: 'ryderHit', dmg, ryderHp: state.ryderHp, x: 0, z: RYDER_Z });
               if (state.ryderHp <= 0) {
+                state.enemies = state.enemies.filter((e) => e.alive);
                 state.status = 'gameover';
                 updateHighScoresOnState(state);
                 state.events.push({ type: 'gameover', wave: state.wave, endlessKills: state.endlessKills });
@@ -1210,6 +1202,7 @@
               if (liveDef.hp <= 0) {
                 liveDef.alive = false;
                 liveDef.animState = 'ko';
+                state.events.push({ type: 'defenderKo', uid: liveDef.uid, unitId: liveDef.unitId, x: liveDef.x, z: liveDef.z });
               }
             }
           }
@@ -1230,7 +1223,8 @@
       const dz = pr.targetZ - pr.z;
       const d = Math.hypot(dx, dz);
       const step = pr.speed * clampedDt;
-      if (d <= step + 0.25) {
+      const hitPad = liveTarget ? (liveTarget.hitRadius || 0) * 0.72 : 0;
+      if (d <= step + 0.25 + hitPad) {
         if (liveTarget) {
           const mult = getTriangleMultiplierPure(pr.combatClass, liveTarget.combatClass);
           const dmg = pr.combatClass === 'neutral' ? pr.baseAtk : pr.baseAtk * mult;
@@ -1259,13 +1253,14 @@
       const prevX = e.x;
       const prevZ = e.z;
 
-      // Find nearest defender blocking path (ahead or beside enemy)
+      // Find nearest defender blocking path (ahead or beside enemy, padded by Boss hitbox radius)
       let engageDef = null;
       let engageDist = Infinity;
+      const flankBackPad = 2.2 + (e.hitRadius || 0);
       const currentAliveDefs = state.placements.filter((p) => p.alive);
       for (let j = 0; j < currentAliveDefs.length; j++) {
         const def = currentAliveDefs[j];
-        if (def.z >= e.z - 2.2) {
+        if (def.z >= e.z - flankBackPad) {
           const d = dist2D(e.x, e.z, def.x, def.z);
           if (d < engageDist) {
             engageDist = d;
@@ -1277,8 +1272,8 @@
       const distToRyder = dist2D(e.x, e.z, 0, RYDER_Z);
       const ryderHitDist = Math.max(2.1, e.range * 0.72);
       // Ensure ranged Pokémon always step clearly out of the portal onto the lane before locking into ranged combat,
-      // unless a defender is already right next to them (dist <= 2.5).
-      const canHoldAndShoot = e.z >= -8.0 || engageDist <= 2.5;
+      // unless a defender is already right next to them (dist <= 2.5 + hitRadius).
+      const canHoldAndShoot = e.z >= -8.0 || engageDist <= 2.5 + (e.hitRadius || 0);
       let activelyAttacking = false;
 
       // Did enemy break through to Ryder?
@@ -1293,6 +1288,7 @@
             state.ryderHp = Math.max(0, state.ryderHp - dmg);
             state.events.push({ type: 'ryderHit', dmg, ryderHp: state.ryderHp, x: 0, z: RYDER_Z });
             if (state.ryderHp <= 0) {
+              state.enemies = state.enemies.filter((e) => e.alive);
               state.status = 'gameover';
               updateHighScoresOnState(state);
               state.events.push({ type: 'gameover', wave: state.wave, endlessKills: state.endlessKills });
@@ -1329,6 +1325,7 @@
             if (engageDef.hp <= 0) {
               engageDef.alive = false;
               engageDef.animState = 'ko';
+              state.events.push({ type: 'defenderKo', uid: engageDef.uid, unitId: engageDef.unitId, x: engageDef.x, z: engageDef.z });
             }
           } else {
             state.projectiles.push({
@@ -1390,7 +1387,9 @@
       for (let j = i + 1; j < aliveEnemies.length; j++) {
         const b = aliveEnemies[j];
         if (!b.alive) continue;
-        const minEnemySep = 0.82 * Math.sqrt((a.scale || 1) * (b.scale || 1));
+        const baseSep = 0.82 * Math.sqrt((a.scale || 1) * (b.scale || 1));
+        const bossPad = Math.max(a.hitRadius || 0, b.hitRadius || 0) * 0.55;
+        const minEnemySep = Math.max(baseSep, bossPad + 0.85);
         let dx = b.x - a.x;
         let dz = b.z - a.z;
         let d = Math.hypot(dx, dz);
@@ -1407,6 +1406,34 @@
           a.z = Math.max(SPAWN_PORTAL_Z - 1.5, Math.min(RYDER_Z - 0.5, a.z - nz * push));
           b.x = Math.max(-5.1, Math.min(5.1, b.x + nx * push));
           b.z = Math.max(SPAWN_PORTAL_Z - 1.5, Math.min(RYDER_Z - 0.5, b.z + nz * push));
+        }
+      }
+    }
+
+    // 4c. Defender–Boss/Mini-Boss Hitbox Separation (keeps Paw Patrol units outside giant Boss silhouettes!)
+    for (let i = 0; i < aliveEnemies.length; i++) {
+      const boss = aliveEnemies[i];
+      const hitRad = boss.hitRadius || 0;
+      if (hitRad <= 0) continue;
+      const minSep = hitRad + 0.75;
+      for (let j = 0; j < aliveDefenders.length; j++) {
+        const def = aliveDefenders[j];
+        let dx = def.x - boss.x;
+        let dz = def.z - boss.z;
+        let d = Math.hypot(dx, dz);
+        if (d < minSep) {
+          if (d < 0.01) {
+            dx = (def.uid % 2 === 0 ? 1 : -1) * 0.35;
+            dz = 0.94;
+            d = Math.hypot(dx, dz);
+          }
+          const overlap = minSep - d;
+          const nx = dx / d;
+          const nz = dz / d;
+          def.x = Math.max(-5.1, Math.min(5.1, def.x + nx * overlap * 0.85));
+          def.z = Math.max(SPAWN_PORTAL_Z + 1.1, Math.min(RYDER_Z - 1.2, def.z + nz * overlap * 0.85));
+          boss.x = Math.max(-5.1, Math.min(5.1, boss.x - nx * overlap * 0.15));
+          boss.z = Math.max(SPAWN_PORTAL_Z - 1.5, Math.min(RYDER_Z - 0.5, boss.z - nz * overlap * 0.15));
         }
       }
     }
@@ -1440,8 +1467,29 @@
     // Prune dead enemies cleanly
     state.enemies = state.enemies.filter((e) => e.alive);
 
-    // 6. Check Wave Clear (non-endless)
-    if (!waveDef.isEndless && state.spawnQueue.length === 0 && state.enemies.length === 0 && state.ryderHp > 0) {
+    // 6. Check Gholdengo Finale cycle progression or standard Wave Clear
+    if (waveDef.isEndless) {
+      if (state.spawnQueue.length === 0 && state.enemies.length === 0 && state.ryderHp > 0) {
+        state.endlessCycle = (state.endlessCycle || 1) + 1;
+        state.endlessTier = state.endlessCycle - 1;
+        const nextCount = state.endlessCycle;
+        const nextStrength = Math.pow(1.3, state.endlessCycle - 1);
+        for (let i = 0; i < nextCount; i++) {
+          state.spawnQueue.push({
+            delay: state.combatElapsedSec + i * 0.32,
+            speciesId: 'gholdengo',
+            powerScale: nextStrength,
+            laneIdx: i,
+          });
+        }
+        state.events.push({
+          type: 'finaleCycle',
+          cycle: state.endlessCycle,
+          count: nextCount,
+          strengthMult: nextStrength,
+        });
+      }
+    } else if (state.spawnQueue.length === 0 && state.enemies.length === 0 && state.ryderHp > 0) {
       advanceToNextWaveBuildPure(state);
     }
   }
@@ -1497,6 +1545,7 @@
     ENDLESS_WAVE_NUM,
     STARTING_GOLD,
     INTEREST_RATE,
+    SHINY_CHANCE,
     POKEMON_SIZE_MULT,
     ENEMY_HP_DIFFICULTY_MULT,
     SPAWN_GOLD_MULT,
@@ -1517,6 +1566,8 @@
     getRyderAtkPure,
     computeDefenderPowerScore,
     getWaveDefinitionPure,
+    getEnemyHitRadiusPure,
+    createEnemyFromSpec,
     tileToWorldPosPure,
     loadHighScoresPure,
     serializeHighScoresPure,

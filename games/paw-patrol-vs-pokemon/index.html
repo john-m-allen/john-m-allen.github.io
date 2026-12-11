@@ -9,7 +9,7 @@
     <title>Paw Patrol vs Pokémon</title>
     <meta
       name="description"
-      content="Place Paw Patrol heroes on the lane grid, master the Warrior-Ranger-Mage triangle, and guard Ryder against 30 Pokémon waves and Endless Finale!"
+      content="Place Paw Patrol heroes on the lane grid, master the Warrior-Ranger-Mage triangle, and guard Ryder against 30 Pokémon waves and Gholdengo Finale!"
     />
     <meta property="og:title" content="Paw Patrol vs Pokémon" />
     <meta
@@ -26,7 +26,7 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=9" />
+    <link rel="stylesheet" href="./styles.css?v=14" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
     <!-- Reused Pokémon 3D Engine & Species from pokemon-park-3d -->
@@ -37,14 +37,26 @@
     <script defer src="../pokemon-park-3d/js/pokemonBuilder.js"></script>
     <script defer src="../pokemon-park-3d/js/pokemonModelLoader.js"></script>
     <!-- Paw Patrol vs Pokémon Core Modules -->
-    <script defer src="./js/rules.js?v=9"></script>
-    <script defer src="./js/uiArt.js?v=9"></script>
-    <script defer src="./js/audio.js?v=9"></script>
-    <script defer src="./js/unitModels.js?v=9"></script>
-    <script defer src="./js/battleScene.js?v=9"></script>
-    <script defer src="./js/app.js?v=9"></script>
+    <script defer src="./js/rules.js?v=14"></script>
+    <script defer src="./js/uiArt.js?v=14"></script>
+    <script defer src="./js/audio.js?v=14"></script>
+    <script defer src="./js/unitModels.js?v=14"></script>
+    <script defer src="./js/battleScene.js?v=14"></script>
+    <script defer src="./js/app.js?v=14"></script>
   </head>
   <body data-state="title">
+    <!-- Shared SVG Crayon Stroke Filter & Clipping Definitions (applied strictly to borders/icons, never 3D canvas or text) -->
+    <svg xmlns="http://www.w3.org/2000/svg" class="crayon-svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="crayon-wobble" x="-6%" y="-12%" width="112%" height="124%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.042" numOctaves="2" seed="7" result="noise" />
+          <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.3" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+        <clipPath id="ryder-bar-clip">
+          <rect id="ryder-hp-clip-rect" x="8" y="6" width="204" height="14" rx="7" />
+        </clipPath>
+      </defs>
+    </svg>
     <main class="arena-shell">
       <!-- Fullscreen 3D Battle Viewport -->
       <div class="stage-wrap">
@@ -80,10 +92,58 @@
           <div class="ryder-card sketch-card" data-testid="ryder-hp-card">
             <div class="ryder-top-row">
               <span class="ryder-label">Ryder</span>
-              <span id="ryder-hp-text" class="ryder-hp-text tabular-nums" data-testid="ryder-hp-text">420 / 420</span>
+              <span id="ryder-hp-text" class="ryder-hp-text tabular-nums" data-testid="ryder-hp-text">380 / 380</span>
             </div>
-            <div class="ryder-hp-track">
-              <div id="ryder-hp-fill" class="ryder-hp-fill" style="width: 100%"></div>
+            <div class="ryder-crayon-wrap">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 220 26"
+                class="ryder-crayon-svg"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <g filter="url(#crayon-wobble)">
+                  <!-- Kraft-tan crayon bar background track -->
+                  <path
+                    d="M11 8 Q110 6.5 209 8.2 Q214 13 209 18.2 Q110 19.6 11 18 Q6 13 11 8 Z"
+                    fill="#d3c2aa"
+                    stroke="#2b2623"
+                    stroke-width="2.6"
+                    stroke-linejoin="round"
+                  />
+                  <!-- Active HP crayon stroke (width animated by app.js) -->
+                  <g clip-path="url(#ryder-bar-clip)">
+                    <path
+                      id="ryder-hp-crayon-fill"
+                      d="M10 8.5 Q110 7.2 210 8.8 Q213 13 210 17.8 Q110 19 10 17.6 Z"
+                      fill="#5cb88a"
+                    />
+                    <!-- White wax-crayon hatch highlights -->
+                    <path
+                      d="M16 11.2 L42 10.6 M56 11.8 L92 11.2 M108 11 L148 11.6 M162 11.2 L198 10.8"
+                      fill="none"
+                      stroke="rgba(255,253,244,0.52)"
+                      stroke-width="1.6"
+                      stroke-linecap="round"
+                      stroke-dasharray="7 4"
+                    />
+                  </g>
+                  <!-- Sketchy charcoal outline on top of fill -->
+                  <path
+                    d="M11 8 Q110 6.5 209 8.2 Q214 13 209 18.2 Q110 19.6 11 18 Q6 13 11 8 Z"
+                    fill="none"
+                    stroke="#2b2623"
+                    stroke-width="2.5"
+                    stroke-linejoin="round"
+                  />
+                  <!-- Hand-drawn stitched crayon slider knob matching reference UI -->
+                  <g id="ryder-hp-knob" transform="translate(208, 13)">
+                    <circle cx="0" cy="0" r="8.2" fill="#fffdf4" stroke="#2b2623" stroke-width="2.3" />
+                    <circle cx="0" cy="0" r="5" fill="#e86552" stroke="#fffdf4" stroke-width="1.2" stroke-dasharray="2 1.8" />
+                    <circle cx="0" cy="0" r="2" fill="#fffdf4" />
+                  </g>
+                </g>
+              </svg>
             </div>
           </div>
 
@@ -101,7 +161,7 @@
         <div class="hud-right-col">
           <div class="gold-pill sketch-card" data-testid="hud-gold">
             <span id="gold-coin-slot" class="inline-art-slot" aria-hidden="true"></span>
-            <strong id="gold-val" class="tabular-nums" data-testid="gold-val">145</strong>
+            <strong id="gold-val" class="tabular-nums" data-testid="gold-val">72</strong>
           </div>
           <div class="hud-btn-row">
             <button type="button" id="btn-speed" class="hud-btn sketch-btn tabular-nums" data-testid="btn-speed" aria-label="Toggle battle speed">1x</button>
@@ -130,14 +190,19 @@
       <!-- Bottom Kid-Friendly Sketchbook Defender Dock -->
       <section id="unit-dock-wrap" class="unit-dock-wrap hidden" aria-label="Choose Paw Patrol Defenders">
         <div class="dock-hint-row">
-          <span id="dock-hint" class="dock-hint" data-testid="dock-hint">Tap a Pup, then tap a glowing pad!</span>
+          <span id="dock-hint" class="dock-hint" data-testid="dock-hint">Drag a Pup onto a pad (or tap)!</span>
         </div>
         <div id="unit-dock" class="unit-dock" data-testid="unit-dock"></div>
       </section>
 
-      <!-- Hand-Drawn Children's Drawing Title Screen Menu -->
+      <!-- Hand-Drawn Children's Notebook Title Screen Menu -->
       <div id="title-overlay" class="overlay-backdrop" data-testid="title-overlay">
-        <div class="title-card sketch-card">
+        <div class="title-card notebook-sheet">
+          <span class="tape-strip tape-left" aria-hidden="true"></span>
+          <span class="tape-strip tape-right" aria-hidden="true"></span>
+          <div class="ribbon-banner">
+            <h1 class="title-heading ribbon-text">Paw Patrol vs Pokémon</h1>
+          </div>
           <div class="title-art-frame">
             <img
               src="../../public/assets/aistudio/image_0087c087.png"
@@ -145,7 +210,6 @@
               class="title-hero-art"
             />
           </div>
-          <h1 class="title-heading">Paw Patrol vs Pokémon</h1>
           <p class="title-sub">
             Place rescue heroes on the airport lane and guard Ryder for 30 waves!
           </p>
@@ -167,25 +231,29 @@
         aria-labelledby="gameover-title"
         data-testid="gameover-modal"
       >
-        <div class="summary-card sketch-card">
+        <div class="summary-card notebook-sheet">
+          <span class="tape-strip tape-left" aria-hidden="true"></span>
+          <span class="tape-strip tape-right" aria-hidden="true"></span>
+          <div class="ribbon-banner">
+            <h2 id="gameover-title" class="summary-title ribbon-text">Battle Complete!</h2>
+          </div>
           <div id="gameover-badge" class="summary-badge" aria-hidden="true"></div>
-          <h2 id="gameover-title" class="summary-title">Battle Complete!</h2>
           <p id="gameover-sub" class="summary-sub">Great job defending Adventure Bay!</p>
           <div class="summary-stats">
-            <div class="stat-box">
+            <div class="stat-box sketch-card">
               <span class="stat-label">Wave Reached</span>
               <strong id="sum-wave" class="stat-val tabular-nums" data-testid="sum-wave">1 / 30</strong>
             </div>
-            <div class="stat-box">
+            <div class="stat-box sketch-card">
               <span class="stat-label">Pokémon Defeated</span>
               <strong id="sum-kills" class="stat-val tabular-nums" data-testid="sum-kills">0</strong>
             </div>
-            <div class="stat-box" id="sum-endless-box">
-              <span class="stat-label">Endless Defeated</span>
+            <div class="stat-box sketch-card" id="sum-endless-box">
+              <span class="stat-label">Finale Defeated</span>
               <strong id="sum-endless" class="stat-val tabular-nums" data-testid="sum-endless">0</strong>
             </div>
-            <div class="stat-box">
-              <span class="stat-label">Best Endless</span>
+            <div class="stat-box sketch-card">
+              <span class="stat-label">Best Finale</span>
               <strong id="sum-best-endless" class="stat-val tabular-nums" data-testid="sum-best-endless">0</strong>
             </div>
           </div>
@@ -204,8 +272,12 @@
         aria-modal="true"
         aria-label="Install on iPhone or iPad"
       >
-        <div class="summary-card sketch-card">
-          <h3 class="summary-title">Install Paw Patrol vs Pokémon</h3>
+        <div class="summary-card notebook-sheet">
+          <span class="tape-strip tape-left" aria-hidden="true"></span>
+          <span class="tape-strip tape-right" aria-hidden="true"></span>
+          <div class="ribbon-banner">
+            <h3 class="summary-title ribbon-text">Install Game</h3>
+          </div>
           <p class="summary-sub">
             1. Tap <strong>Share</strong> in Safari.<br />
             2. Tap <strong>Add to Home Screen</strong> to play offline!

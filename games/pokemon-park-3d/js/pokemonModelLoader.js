@@ -118,9 +118,30 @@
     return await resp.arrayBuffer();
   }
 
+  const MAX_PARSED_TEMPLATES =
+    typeof root.navigator !== 'undefined' &&
+    ((root.navigator.deviceMemory && root.navigator.deviceMemory <= 4) ||
+      (root.navigator.hardwareConcurrency && root.navigator.hardwareConcurrency <= 4))
+      ? 12
+      : 24;
+
+  function touchResolvedCache(url, gltf) {
+    if (resolvedCache.has(url)) {
+      resolvedCache.delete(url);
+    }
+    resolvedCache.set(url, gltf);
+    while (resolvedCache.size > MAX_PARSED_TEMPLATES) {
+      const oldestUrl = resolvedCache.keys().next().value;
+      if (!oldestUrl || oldestUrl === url) break;
+      resolvedCache.delete(oldestUrl);
+    }
+  }
+
   function loadGlbTemplate(url) {
     if (resolvedCache.has(url)) {
-      return Promise.resolve(resolvedCache.get(url));
+      const hit = resolvedCache.get(url);
+      touchResolvedCache(url, hit);
+      return Promise.resolve(hit);
     }
     if (pendingCache.has(url)) {
       return pendingCache.get(url);
@@ -129,7 +150,7 @@
       try {
         const buffer = await fetchAndCacheGlbBuffer(url);
         const gltf = await parseGlbArrayBuffer(buffer);
-        resolvedCache.set(url, gltf);
+        touchResolvedCache(url, gltf);
         return gltf;
       } finally {
         pendingCache.delete(url);
@@ -2335,11 +2356,15 @@
           } catch {
             // Ignore individual background fetch issues cleanly
           }
-          await sleep(18);
+          await sleep(isLowMem ? 120 : 40);
         }
       };
 
-      const workerCount = 4;
+      const isLowMem =
+        typeof root.navigator !== 'undefined' &&
+        ((root.navigator.deviceMemory && root.navigator.deviceMemory <= 4) ||
+          (root.navigator.hardwareConcurrency && root.navigator.hardwareConcurrency <= 4));
+      const workerCount = isLowMem ? 1 : 2;
       const workers = [];
       for (let w = 0; w < workerCount; w++) {
         workers.push(runWorker());

@@ -1,15 +1,18 @@
 :root {
   color-scheme: light;
-  --ink: #1e1b18;
-  --paper: #fffdf4;
-  --paper-warm: #fef3c7;
-  --sky-top: #7dd3fc;
-  --sky-deep: #0284c7;
-  --meadow: #4ade80;
-  --warrior: #ef4444;
-  --ranger: #16a34a;
-  --mage: #7c3aed;
-  --gold: #facc15;
+  --ink: #2b2623;
+  --paper: #f9f2e3;
+  --paper-deep: #dfd5c4;
+  --paper-warm: #f6e7c3;
+  --crayon-red: #e86552;
+  --crayon-blue: #59a9e8;
+  --crayon-green: #5cb88a;
+  --crayon-gold: #f4cb54;
+  --crayon-tan: #c5af91;
+  --crayon-purple: #9b74e8;
+  --warrior: #e86552;
+  --ranger: #5cb88a;
+  --mage: #9b74e8;
 }
 
 * {
@@ -27,10 +30,20 @@ body {
   width: 100%;
   height: 100dvh;
   overflow: hidden;
-  font-family: "Fredoka", "Comic Neue", "Chalkboard SE", "Marker Felt", "Trebuchet MS", system-ui, sans-serif;
-  background: #0284c7;
+  font-family: ui-rounded, "Nunito", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Roboto", "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  background: #dfd5c4;
   color: var(--ink);
   touch-action: none;
+}
+
+.crayon-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  overflow: hidden;
 }
 
 .hidden {
@@ -41,24 +54,72 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Reusable Hand-Drawn Children's Sketchbook Surfaces & Ink Buttons */
+/* Hand-Drawn Wax-Crayon Surfaces & Stitched Buttons */
 .sketch-card {
-  background: var(--paper);
-  border: 3px solid var(--ink);
-  border-radius: 20px 18px 22px 17px;
-  box-shadow: 0 4px 0 var(--ink);
+  position: relative;
+  background-color: var(--paper);
+  background-image:
+    radial-gradient(rgba(43, 38, 35, 0.045) 1px, transparent 0),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.45) 0%, rgba(226, 212, 186, 0.25) 100%);
+  background-size: 9px 9px, 100% 100%;
+  border-radius: 18px 20px 17px 21px;
+  box-shadow: 0 4px 0 rgba(43, 38, 35, 0.85);
+}
+
+.sketch-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 3.2px solid var(--ink);
+  border-radius: inherit;
+  filter: url(#crayon-wobble);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.sketch-card::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1.5px dashed rgba(232, 101, 82, 0.35);
+  border-radius: 13px;
+  pointer-events: none;
+  z-index: 1;
 }
 
 .sketch-btn {
-  border: 3px solid var(--ink);
-  border-radius: 16px 18px 15px 17px;
-  box-shadow: 0 4px 0 var(--ink);
+  position: relative;
+  border: none;
+  border-radius: 15px 17px 14px 16px;
+  box-shadow: 0 4px 0 rgba(43, 38, 35, 0.88);
   transition: transform 0.1s ease, box-shadow 0.1s ease;
+  font-family: inherit;
+}
+
+.sketch-btn::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 3.1px solid var(--ink);
+  border-radius: inherit;
+  filter: url(#crayon-wobble);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.sketch-btn::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1.6px dashed rgba(255, 253, 244, 0.65);
+  border-radius: 11px;
+  pointer-events: none;
+  z-index: 1;
 }
 
 .sketch-btn:active {
   transform: translateY(2px);
-  box-shadow: 0 2px 0 var(--ink);
+  box-shadow: 0 2px 0 rgba(43, 38, 35, 0.88);
 }
 
 .inline-art-slot {
@@ -89,8 +150,8 @@ body {
 }
 
 .art-icon-crest {
-  width: 56px;
-  height: 56px;
+  width: 54px;
+  height: 54px;
 }
 
 .arena-shell {
@@ -161,15 +222,15 @@ body {
   transform: translateX(-50%);
   z-index: 45;
   background: var(--ink);
-  color: #fde047;
+  color: var(--crayon-gold);
   padding: 4px 12px;
   border-radius: 999px;
   font-size: 0.78rem;
   font-weight: 800;
-  border: 2px solid #fde047;
+  border: 2px solid var(--crayon-gold);
 }
 
-/* Top HUD */
+/* Top Crayon Notebook HUD */
 .hud-top {
   position: absolute;
   top: max(8px, env(safe-area-inset-top));
@@ -177,7 +238,7 @@ body {
   right: max(8px, env(safe-area-inset-right));
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(112px, 1fr) minmax(136px, 1.15fr) auto;
+  grid-template-columns: minmax(112px, 1fr) minmax(144px, 1.18fr) auto;
   gap: 8px;
   align-items: start;
   pointer-events: none;
@@ -188,8 +249,8 @@ body {
 }
 
 .hud-left-card {
-  padding: 6px 10px;
-  background: linear-gradient(180deg, #fffdf4 0%, #e0f2fe 100%);
+  padding: 7px 11px;
+  background-color: var(--paper);
 }
 
 .wave-badge-row {
@@ -203,21 +264,22 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.94rem;
-  font-weight: 900;
-  color: #0369a1;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--ink);
 }
 
 .wave-class-tag {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 0.72rem;
-  font-weight: 900;
+  font-size: 0.75rem;
+  font-weight: 800;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 12px 10px 13px 11px;
   border: 2px solid var(--ink);
-  background: #ede9fe;
+  background: #e9d8fd;
   color: var(--ink);
 }
 
@@ -234,9 +296,9 @@ body {
 }
 
 .wave-title {
-  font-size: 0.78rem;
-  font-weight: 800;
-  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink);
   margin-top: 2px;
   white-space: nowrap;
   overflow: hidden;
@@ -248,9 +310,9 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 900;
-  color: #991b1b;
+  color: #7f1d1d;
   background: #fee2e2;
   border: 2px solid var(--ink);
   padding: 2px 7px;
@@ -266,8 +328,8 @@ body {
 
 .ryder-card {
   width: 100%;
-  padding: 6px 10px;
-  background: linear-gradient(180deg, #fffdf4 0%, #fef9c3 100%);
+  padding: 6px 10px 5px;
+  background-color: var(--paper);
 }
 
 .ryder-top-row {
@@ -280,7 +342,7 @@ body {
 }
 
 .ryder-label {
-  color: #0369a1;
+  color: #1d4ed8;
   letter-spacing: 0.01em;
 }
 
@@ -288,21 +350,16 @@ body {
   color: var(--ink);
 }
 
-.ryder-hp-track {
-  margin-top: 4px;
-  height: 11px;
+.ryder-crayon-wrap {
+  margin-top: 2px;
   width: 100%;
-  background: #e2e8f0;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  overflow: hidden;
 }
 
-.ryder-hp-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #ef4444, #facc15, #22c55e);
-  border-radius: 999px;
-  transition: width 0.2s ease;
+.ryder-crayon-svg {
+  display: block;
+  width: 100%;
+  height: 18px;
+  overflow: visible;
 }
 
 .btn-start-wave {
@@ -310,12 +367,12 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 7px 14px;
+  padding: 7px 15px;
   font-size: 0.86rem;
   font-weight: 900;
-  color: #ffffff;
+  color: #fffdf4;
   text-shadow: 0 1.5px 0 var(--ink);
-  background: linear-gradient(180deg, #fb7185 0%, #ef4444 100%);
+  background: var(--crayon-red);
   cursor: pointer;
   min-height: 38px;
 }
@@ -331,12 +388,16 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  background: linear-gradient(180deg, #fef9c3 0%, #fde047 100%);
-  border-radius: 999px;
-  padding: 4px 12px;
+  background: var(--crayon-gold);
+  border-radius: 16px 14px 18px 15px;
+  padding: 5px 12px;
   font-size: 1rem;
   font-weight: 900;
   color: var(--ink);
+}
+
+.gold-pill::after {
+  border-color: rgba(255, 253, 244, 0.72);
 }
 
 .hud-btn-row {
@@ -358,22 +419,26 @@ body {
   justify-content: center;
 }
 
-.hud-btn.active-fast {
-  background: #fde047;
+.hud-btn::after {
+  border-color: rgba(197, 175, 145, 0.55);
 }
 
-/* Wave Banner */
+.hud-btn.active-fast {
+  background: var(--crayon-gold);
+}
+
+/* Wave Banner Toast */
 .wave-banner {
   position: absolute;
-  top: 98px;
+  top: 106px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 22;
-  background: #fef9c3;
+  background: var(--paper-warm);
   color: var(--ink);
-  border-radius: 999px;
+  border-radius: 18px 16px 20px 17px;
   padding: 8px 18px;
-  font-size: 0.96rem;
+  font-size: 0.94rem;
   font-weight: 900;
   pointer-events: none;
   white-space: nowrap;
@@ -425,31 +490,32 @@ body {
 }
 
 .btn-tile-move {
-  background: #38bdf8;
-  color: var(--ink);
+  background: var(--crayon-blue);
+  color: #fffdf4;
+  text-shadow: 0 1px 0 var(--ink);
 }
 
 .btn-tile-sell {
-  background: #fde047;
+  background: var(--crayon-gold);
   color: var(--ink);
   white-space: nowrap;
 }
 
 .btn-tile-cancel {
-  background: #e2e8f0;
-  color: var(--ink);
+  background: var(--crayon-tan);
+  color: #fffdf4;
   min-width: 44px;
 }
 
-/* Simplified Visual Combat Triangle Sticker Card (In-Game) */
+/* Simplified Visual Combat Triangle Card (In-Game) */
 .hud-triangle-card {
   position: absolute;
   left: max(8px, env(safe-area-inset-left));
   bottom: 168px;
   z-index: 23;
   width: 112px;
-  padding: 4px 5px 2px;
-  background: rgba(255, 253, 244, 0.95);
+  padding: 5px 5px 2px;
+  background-color: rgba(249, 242, 227, 0.96);
   pointer-events: none;
 }
 
@@ -460,19 +526,25 @@ body {
 }
 
 .combat-tri-svg.is-large {
-  width: min(215px, 64vw);
+  width: min(210px, 60vw);
   margin: 0 auto;
 }
 
-/* Bottom Mobile-First Sketchbook Defender Dock */
+/* Bottom Mobile-First Notebook Shelf Defender Dock */
 .unit-dock-wrap {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 25;
-  padding: 4px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-  background: linear-gradient(180deg, rgba(14, 165, 233, 0) 0%, rgba(2, 132, 199, 0.86) 28%, rgba(3, 105, 161, 0.96) 100%);
+  padding: 6px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 21px,
+      rgba(139, 177, 208, 0.45) 21px 22.5px
+    ),
+    linear-gradient(180deg, rgba(249, 242, 227, 0) 0%, rgba(249, 242, 227, 0.96) 24%, #dfd5c4 100%);
 }
 
 .dock-hint-row {
@@ -482,10 +554,13 @@ body {
 }
 
 .dock-hint {
-  font-size: 0.78rem;
-  font-weight: 900;
-  color: #ffffff;
-  text-shadow: -1.2px -1.2px 0 var(--ink), 1.2px -1.2px 0 var(--ink), -1.2px 1.2px 0 var(--ink), 1.2px 1.2px 0 var(--ink);
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--ink);
+  background: rgba(249, 242, 227, 0.94);
+  padding: 3px 11px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
 }
 
 .unit-dock {
@@ -503,41 +578,54 @@ body {
 }
 
 .unit-card {
+  position: relative;
   flex: 0 0 auto;
-  width: 82px;
-  border-radius: 16px 15px 17px 14px;
-  border: 2.8px solid var(--ink);
+  width: 84px;
+  border-radius: 15px 17px 14px 16px;
+  border: none;
   background: var(--paper);
-  padding: 4px 4px 5px;
+  padding: 5px 4px 5px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
   cursor: pointer;
   scroll-snap-align: start;
-  box-shadow: 0 3px 0 var(--ink);
+  box-shadow: 0 3px 0 rgba(43, 38, 35, 0.88);
   transition: transform 0.12s ease, background 0.12s ease;
+  font-family: inherit;
+}
+
+.unit-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 2.8px solid var(--ink);
+  border-radius: inherit;
+  filter: url(#crayon-wobble);
+  pointer-events: none;
+  z-index: 3;
 }
 
 .unit-card.tier-pup {
-  background: #fef9c3;
+  background: #fef6d8;
 }
 
 .unit-card.selected {
-  background: #bbf7d0;
-  box-shadow: 0 0 0 2.5px #22c55e, 0 4px 0 var(--ink);
+  background: #c7f2d6;
+  box-shadow: 0 0 0 2.5px #5cb88a, 0 4px 0 var(--ink);
   transform: translateY(-4px);
 }
 
 .unit-card.unaffordable {
-  opacity: 0.52;
-  filter: grayscale(0.42);
+  opacity: 0.54;
+  filter: grayscale(0.4);
 }
 
 .unit-card-preview {
   width: 56px;
   height: 50px;
-  border-radius: 11px;
+  border-radius: 11px 10px 12px 9px;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -565,23 +653,23 @@ body {
 }
 
 .unit-card-name {
-  font-size: 0.74rem;
-  font-weight: 900;
+  font-size: 0.80rem;
+  font-weight: 800;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 72px;
+  max-width: 76px;
 }
 
 .unit-card-class {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 0.61rem;
-  font-weight: 900;
-  padding: 1.5px 6px;
-  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 10px;
   border: 1.8px solid var(--ink);
   color: var(--ink);
   white-space: nowrap;
@@ -604,81 +692,177 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 0.78rem;
-  font-weight: 900;
+  font-size: 0.84rem;
+  font-weight: 800;
   color: #78350f;
 }
 
-/* Hand-Drawn Children's Drawing Title & Game Over Menu Overlays */
+/* Ruled Kraft Notebook Paper Backdrop + Taped Coral Crayon Frame (matches Settings/Notebook reference) */
 .overlay-backdrop {
   position: absolute;
   inset: 0;
   z-index: 40;
   display: grid;
   place-items: center;
-  padding: 14px;
-  background: radial-gradient(circle at 50% 25%, rgba(125, 211, 252, 0.85) 0%, rgba(2, 132, 199, 0.82) 55%, rgba(22, 163, 74, 0.86) 100%);
+  align-content: center;
+  overflow-y: auto;
+  padding: 26px 18px 18px;
+  background-color: #dfd5c4;
+  background-image:
+    radial-gradient(circle at 18px 28px, #3b3531 0 7px, rgba(0, 0, 0, 0.25) 7.5px, transparent 8.5px),
+    linear-gradient(90deg, transparent 0 48px, rgba(201, 106, 106, 0.55) 48px 50px, transparent 50px),
+    repeating-linear-gradient(to bottom, transparent 0 27px, rgba(139, 177, 208, 0.65) 27px 28.5px);
+  background-size: 100% 96px, 100% 100%, 100% 28.5px;
+  background-repeat: repeat-y, no-repeat, repeat-y;
 }
 
-.title-card,
-.summary-card {
-  width: min(410px, 100%);
-  background: linear-gradient(180deg, #fffdf4 0%, #fef9c3 100%);
-  border: 4px solid var(--ink);
-  border-radius: 28px 24px 30px 26px;
-  padding: 16px 18px 18px;
+.notebook-sheet {
+  position: relative;
+  width: min(418px, 100%);
+  background-color: #f9f2e3;
+  background-image:
+    radial-gradient(rgba(43, 38, 35, 0.04) 1px, transparent 0);
+  background-size: 8px 8px;
+  border: 9px solid var(--crayon-red);
+  border-radius: 18px 22px 16px 20px;
+  padding: 28px 18px 18px;
   text-align: center;
-  box-shadow: 0 7px 0 var(--ink);
-  max-height: calc(100dvh - 24px);
-  overflow-y: auto;
+  box-shadow: 0 7px 0 rgba(43, 38, 35, 0.85), 0 12px 24px rgba(43, 38, 35, 0.25);
+  overflow: visible;
+  margin: auto 0;
+}
+
+.notebook-sheet::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  border: 3.5px solid var(--ink);
+  border-radius: 22px 26px 20px 24px;
+  filter: url(#crayon-wobble);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.notebook-sheet::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 2px dashed rgba(232, 101, 82, 0.48);
+  border-radius: 10px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Masking tape strips on top-left and top-right corners */
+.tape-strip {
+  position: absolute;
+  top: -12px;
+  width: 44px;
+  height: 15px;
+  background: rgba(229, 207, 134, 0.88);
+  border: 1.5px solid rgba(161, 138, 72, 0.55);
+  box-shadow: 0 1px 3px rgba(43, 38, 35, 0.2);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.tape-left {
+  left: -14px;
+  transform: rotate(-34deg);
+}
+
+.tape-right {
+  right: -14px;
+  transform: rotate(34deg);
+}
+
+/* Stitched Golden-Yellow Crayon Header Ribbon Banner */
+.ribbon-banner {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: -14px auto 12px;
+  padding: 8px 24px;
+  min-width: 78%;
+  background: var(--crayon-gold);
+  border-radius: 8px 10px 7px 9px;
+  box-shadow: 0 4px 0 rgba(43, 38, 35, 0.88);
+  z-index: 5;
+}
+
+.ribbon-banner::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 3px solid var(--ink);
+  border-radius: inherit;
+  filter: url(#crayon-wobble);
+  pointer-events: none;
+}
+
+.ribbon-banner::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border: 1.8px dashed rgba(255, 253, 244, 0.78);
+  border-radius: 5px;
+  pointer-events: none;
+}
+
+.ribbon-text,
+.title-heading,
+.summary-title {
+  margin: 0;
+  font-size: 1.38rem;
+  font-weight: 900;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+  line-height: 1.15;
 }
 
 .title-art-frame {
+  position: relative;
   width: 100%;
   max-width: 310px;
   margin: 0 auto 10px;
-  border-radius: 18px 22px 16px 20px;
-  border: 3px solid var(--ink);
-  box-shadow: 0 4px 0 var(--ink);
+  border-radius: 16px 18px 14px 17px;
+  box-shadow: 0 4px 0 rgba(43, 38, 35, 0.85);
   overflow: hidden;
   background: #7dd3fc;
+}
+
+.title-art-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 3.5px solid var(--ink);
+  border-radius: inherit;
+  filter: url(#crayon-wobble);
+  pointer-events: none;
+  z-index: 2;
 }
 
 .title-hero-art {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 210px;
+  max-height: 190px;
   object-fit: cover;
   object-position: center top;
 }
 
-.title-heading,
-.summary-title {
-  margin: 0 0 6px;
-  font-size: 1.58rem;
-  font-weight: 900;
-  color: #facc15;
-  letter-spacing: 0.01em;
-  text-shadow:
-    -2px -2px 0 var(--ink),
-    2px -2px 0 var(--ink),
-    -2px 2px 0 var(--ink),
-    2px 2px 0 var(--ink),
-    0 4px 0 var(--ink);
-}
-
 .title-sub,
 .summary-sub {
-  margin: 0 0 10px;
-  font-size: 0.92rem;
-  line-height: 1.4;
-  color: #334155;
-  font-weight: 800;
+  margin: 0 0 8px;
+  font-size: 0.96rem;
+  line-height: 1.42;
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .title-triangle {
-  margin: 4px auto 10px;
+  margin: 2px auto 8px;
 }
 
 .title-best-row {
@@ -686,21 +870,22 @@ body {
   font-size: 0.84rem;
   font-weight: 900;
   color: var(--ink);
-  background: #bae6fd;
+  background: #d6ecfb;
   border: 2.5px solid var(--ink);
   padding: 5px 12px;
-  border-radius: 999px;
+  border-radius: 14px;
   display: inline-block;
 }
 
+/* Stitched Sage-Green Crayon Action CTA (matching SAVE button aesthetic) */
 .btn-play-main {
   width: 100%;
-  min-height: 54px;
-  border-radius: 20px;
-  background: linear-gradient(180deg, #4ade80 0%, #16a34a 100%);
-  color: #ffffff;
-  text-shadow: -1.5px -1.5px 0 var(--ink), 1.5px -1.5px 0 var(--ink), -1.5px 1.5px 0 var(--ink), 1.5px 1.5px 0 var(--ink);
-  font-size: 1.24rem;
+  min-height: 52px;
+  border-radius: 16px 18px 15px 17px;
+  background: var(--crayon-green);
+  color: #fffdf4;
+  text-shadow: 0 1.5px 0 var(--ink);
+  font-size: 1.2rem;
   font-weight: 900;
   cursor: pointer;
   display: inline-flex;
@@ -712,29 +897,26 @@ body {
 .summary-badge {
   display: flex;
   justify-content: center;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .summary-stats {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 10px;
-  margin: 14px 0 18px;
+  margin: 12px 0 16px;
 }
 
 .stat-box {
-  background: var(--paper);
-  border: 2.5px solid var(--ink);
-  border-radius: 16px;
+  background: #fffdf6;
   padding: 10px 8px;
-  box-shadow: 0 3px 0 var(--ink);
 }
 
 .stat-label {
   display: block;
   font-size: 0.76rem;
   font-weight: 800;
-  color: #475569;
+  color: #574d44;
 }
 
 .stat-val {
@@ -746,6 +928,27 @@ body {
 }
 
 @media (max-width: 480px) {
+  .overlay-backdrop {
+    padding: 18px 12px 12px;
+    background-image:
+      radial-gradient(circle at 12px 26px, #3b3531 0 5.5px, rgba(0, 0, 0, 0.25) 6px, transparent 7px),
+      linear-gradient(90deg, transparent 0 32px, rgba(201, 106, 106, 0.5) 32px 33.5px, transparent 33.5px),
+      repeating-linear-gradient(to bottom, transparent 0 26px, rgba(139, 177, 208, 0.65) 26px 27.5px);
+    background-size: 100% 88px, 100% 100%, 100% 27.5px;
+  }
+  .notebook-sheet {
+    border-width: 7px;
+    padding: 22px 14px 14px;
+  }
+  .ribbon-banner {
+    padding: 6px 16px;
+    margin-bottom: 10px;
+  }
+  .ribbon-text,
+  .title-heading,
+  .summary-title {
+    font-size: 1.18rem;
+  }
   .hud-top {
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto auto;
@@ -757,17 +960,26 @@ body {
     flex-direction: row;
     justify-content: space-between;
   }
+  .wave-num {
+    font-size: 0.92rem;
+  }
+  .wave-title {
+    font-size: 0.80rem;
+  }
+  .ryder-top-row {
+    font-size: 0.88rem;
+  }
   .ryder-card {
     flex: 1 1 auto;
   }
   .btn-start-wave {
     flex: 0 0 auto;
-    padding: 7px 10px;
-    font-size: 0.78rem;
+    padding: 7px 11px;
+    font-size: 0.84rem;
   }
   .wave-banner {
-    top: max(152px, calc(env(safe-area-inset-top) + 146px));
-    font-size: 0.82rem;
+    top: max(154px, calc(env(safe-area-inset-top) + 148px));
+    font-size: 0.86rem;
     padding: 6px 14px;
     max-width: calc(100vw - 24px);
     white-space: normal;
@@ -776,16 +988,27 @@ body {
   .hud-triangle-card {
     width: 102px;
     left: 6px;
-    bottom: 162px;
-    padding: 3px 4px 1px;
+    bottom: 164px;
+    padding: 4px 4px 1px;
   }
   .dock-hint {
-    font-size: 0.72rem;
+    font-size: 0.78rem;
+    padding: 3px 9px;
+  }
+  .unit-card-name {
+    font-size: 0.78rem;
+  }
+  .unit-card-class {
+    font-size: 0.67rem;
+  }
+  .unit-card-cost {
+    font-size: 0.82rem;
+  }
+  .title-sub,
+  .summary-sub {
+    font-size: 0.94rem;
   }
   .title-hero-art {
-    max-height: 158px;
-  }
-  .title-heading {
-    font-size: 1.42rem;
+    max-height: 148px;
   }
 }
