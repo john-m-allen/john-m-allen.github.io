@@ -882,7 +882,11 @@
     const defenderMeshes = new Map();
     const enemyMeshes = new Map();
     const projectileMeshes = new Map();
+    const acidPoolMeshes = new Map();
     const slashEffects = [];
+    const customEffects = [];
+    const _projVecA = new THREE.Vector3();
+    const _projVecB = new THREE.Vector3();
 
     function rebuildAllDefenderVisuals() {
       for (const [uid, rec] of defenderMeshes.entries()) {
@@ -923,6 +927,189 @@
       }
     );
 
+    function createSpeedBoostAura(radScale = 1.0) {
+      const g = new THREE.Group();
+      const baseR = 0.78 * radScale;
+      const discMat = new THREE.MeshBasicMaterial({
+        color: '#22c55e',
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(baseR, 24), discMat);
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = 0.085;
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#4ade80',
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const outerRing = new THREE.Mesh(new THREE.RingGeometry(baseR * 0.82, baseR, 24), ringMat);
+      outerRing.rotation.x = -Math.PI / 2;
+      outerRing.position.y = 0.105;
+
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: '#22c55e',
+        transparent: true,
+        opacity: 0.18,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const halo = new THREE.Mesh(new THREE.CylinderGeometry(baseR * 0.84, baseR * 0.96, 1.35, 16, 1, true), haloMat);
+      halo.position.y = 0.72;
+
+      const sparks = [];
+      const sparkGeo = new THREE.OctahedronGeometry(0.11 * Math.min(1.4, Math.sqrt(radScale)), 0);
+      const sparkMat = new THREE.MeshBasicMaterial({ color: '#86efac', transparent: true, opacity: 0.92 });
+      for (let i = 0; i < 4; i++) {
+        const s = new THREE.Mesh(sparkGeo, sparkMat);
+        g.add(s);
+        sparks.push({ mesh: s, ang: (i / 4) * Math.PI * 2, r: baseR * 0.92 });
+      }
+      g.add(disc, outerRing, halo);
+      g.visible = false;
+      g.userData = { discMat, ringMat, haloMat, outerRing, sparks };
+      return g;
+    }
+
+    function animateSpeedBoostAura(aura, time, phase) {
+      const ud = aura.userData;
+      const pulse = 1.0 + 0.1 * Math.sin(time * 8 + phase);
+      ud.outerRing.scale.setScalar(pulse);
+      ud.ringMat.opacity = 0.72 + 0.2 * Math.sin(time * 8 + phase);
+      ud.discMat.opacity = 0.2 + 0.08 * Math.sin(time * 6 + phase);
+      ud.haloMat.opacity = 0.14 + 0.08 * Math.cos(time * 6 + phase);
+      ud.sparks.forEach((sp, idx) => {
+        const rise = (time * 1.45 + idx * 0.25 + phase * 0.1) % 1;
+        const a = sp.ang + time * 3.4;
+        sp.mesh.position.set(Math.cos(a) * sp.r, 0.22 + rise * 1.15, Math.sin(a) * sp.r);
+        sp.mesh.rotation.y = time * 4;
+      });
+    }
+
+    function createSlowRedAura(radScale = 1.0) {
+      const g = new THREE.Group();
+      const baseR = 0.82 * radScale;
+      const discMat = new THREE.MeshBasicMaterial({
+        color: '#b91c1c',
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(baseR, 18), discMat);
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = 0.09;
+
+      // Angular jagged hexagon band + counter-tilted crimson snare rings (distinct from smooth green aura)
+      const snareMat = new THREE.MeshBasicMaterial({
+        color: '#ef4444',
+        transparent: true,
+        opacity: 0.86,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const hexRing = new THREE.Mesh(new THREE.RingGeometry(baseR * 0.78, baseR * 1.02, 6), snareMat);
+      hexRing.rotation.x = -Math.PI / 2;
+      hexRing.position.y = 0.115;
+
+      const bandMat = new THREE.MeshBasicMaterial({
+        color: '#f87171',
+        transparent: true,
+        opacity: 0.56,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const tiltRing = new THREE.Mesh(new THREE.TorusGeometry(baseR * 0.88, 0.055 * Math.min(1.6, radScale), 6, 12), bandMat);
+      tiltRing.position.y = 0.52;
+      tiltRing.rotation.x = Math.PI / 2.6;
+
+      const weights = [];
+      const wGeo = new THREE.TetrahedronGeometry(0.14 * Math.min(1.5, Math.sqrt(radScale)));
+      const wMat = new THREE.MeshBasicMaterial({ color: '#dc2626', transparent: true, opacity: 0.9 });
+      for (let i = 0; i < 4; i++) {
+        const w = new THREE.Mesh(wGeo, wMat);
+        g.add(w);
+        weights.push({ mesh: w, ang: (i / 4) * Math.PI * 2, r: baseR * 0.96 });
+      }
+      g.add(disc, hexRing, tiltRing);
+      g.visible = false;
+      g.userData = { discMat, snareMat, bandMat, hexRing, tiltRing, weights };
+      return g;
+    }
+
+    function animateSlowRedAura(aura, time, phase) {
+      const ud = aura.userData;
+      ud.hexRing.rotation.z = -time * 1.4 + phase;
+      ud.tiltRing.rotation.z = time * 1.1;
+      ud.snareMat.opacity = 0.68 + 0.22 * Math.sin(time * 4.5 + phase);
+      ud.weights.forEach((wt, idx) => {
+        const a = wt.ang - time * 1.35 + phase;
+        const sink = 0.25 + 0.22 * Math.abs(Math.cos(time * 2.4 + idx));
+        wt.mesh.position.set(Math.cos(a) * wt.r, sink, Math.sin(a) * wt.r);
+        wt.mesh.rotation.x = time * 2.2;
+      });
+    }
+
+    function createFearPurpleAura(radScale = 1.0) {
+      const g = new THREE.Group();
+      const baseR = 0.84 * radScale;
+      const discMat = new THREE.MeshBasicMaterial({
+        color: '#7e22ce',
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(baseR, 24), discMat);
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = 0.095;
+
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: '#a855f7',
+        transparent: true,
+        opacity: 0.26,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(baseR * 0.78, baseR * 0.94, 1.55, 16, 1, true), haloMat);
+      pillar.position.y = 0.82;
+
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: '#c084fc',
+        transparent: true,
+        opacity: 0.88,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ringA = new THREE.Mesh(new THREE.TorusGeometry(baseR * 0.76, 0.05, 6, 18), ringMat);
+      ringA.position.y = 0.78;
+      ringA.rotation.x = Math.PI / 2.2;
+      const ringB = new THREE.Mesh(new THREE.TorusGeometry(baseR * 0.72, 0.045, 6, 18), ringMat);
+      ringB.position.y = 1.05;
+      ringB.rotation.y = Math.PI / 3;
+
+      g.add(disc, pillar, ringA, ringB);
+      g.visible = false;
+      g.userData = { discMat, haloMat, ringMat, pillar, ringA, ringB };
+      return g;
+    }
+
+    function animateFearPurpleAura(aura, time, phase) {
+      const ud = aura.userData;
+      const pulse = 0.94 + 0.08 * Math.sin(time * 7 + phase);
+      ud.pillar.scale.set(pulse, 1, pulse);
+      ud.ringA.rotation.z = time * 2.8 + phase;
+      ud.ringB.rotation.x = Math.PI / 2.4 + Math.sin(time * 3.2 + phase) * 0.45;
+      ud.ringB.rotation.z = -time * 2.4;
+      ud.haloMat.opacity = 0.20 + 0.12 * Math.sin(time * 6 + phase);
+      ud.discMat.opacity = 0.28 + 0.12 * Math.cos(time * 6 + phase);
+    }
+
     function syncDefenderEntities(state, time) {
       const activeUids = new Set();
       for (const pl of state.placements) {
@@ -946,15 +1133,79 @@
           ring.scale.setScalar(1.1);
           wrapper.add(ring);
 
+          const spdBoostAura = createSpeedBoostAura(1.02);
+          wrapper.add(spdBoostAura);
+
+          const slowRedAura = createSlowRedAura(1.0);
+          wrapper.add(slowRedAura);
+
+          const fearPurpleAura = createFearPurpleAura(1.02);
+          wrapper.add(fearPurpleAura);
+
           const visual = Models.createDefenderVisual(pl.unitId);
           wrapper.add(visual.group);
+
+          let skyeAura = null;
+          if (pl.unitId === 'skye') {
+            skyeAura = new THREE.Group();
+            const healRad = Rules.SKYE_HEAL_RADIUS || 2.94;
+            const discMat = new THREE.MeshBasicMaterial({
+              color: '#f472b6',
+              transparent: true,
+              opacity: 0.16,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            });
+            const disc = new THREE.Mesh(new THREE.CircleGeometry(healRad, 32), discMat);
+            disc.rotation.x = -Math.PI / 2;
+            disc.position.y = 0.085;
+
+            const outerMat = new THREE.MeshBasicMaterial({
+              color: '#ec4899',
+              transparent: true,
+              opacity: 0.72,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            });
+            const outerRing = new THREE.Mesh(new THREE.RingGeometry(healRad * 0.93, healRad, 32), outerMat);
+            outerRing.rotation.x = -Math.PI / 2;
+            outerRing.position.y = 0.095;
+
+            const innerMat = new THREE.MeshBasicMaterial({
+              color: '#f9a8d4',
+              transparent: true,
+              opacity: 0.62,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            });
+            const innerRing = new THREE.Mesh(new THREE.RingGeometry(healRad * 0.56, healRad * 0.63, 28), innerMat);
+            innerRing.rotation.x = -Math.PI / 2;
+            innerRing.position.y = 0.1;
+
+            const sparkles = [];
+            const sparkleGeo = new THREE.OctahedronGeometry(0.15, 0);
+            const sparkleMat = new THREE.MeshBasicMaterial({
+              color: '#fbcfe8',
+              transparent: true,
+              opacity: 0.88,
+            });
+            for (let sIdx = 0; sIdx < 6; sIdx++) {
+              const sp = new THREE.Mesh(sparkleGeo, sparkleMat);
+              skyeAura.add(sp);
+              sparkles.push({ mesh: sp, angle: (sIdx / 6) * Math.PI * 2, radius: healRad * (0.58 + (sIdx % 2) * 0.24) });
+            }
+
+            skyeAura.add(disc, outerRing, innerRing);
+            wrapper.add(skyeAura);
+            skyeAura.userData = { discMat, outerMat, innerMat, innerRing, outerRing, sparkles, sparkleMat };
+          }
 
           const hpBar = createHpBillboard(1.1, 0.13, hpGreenMat);
           hpBar.group.position.set(0, visual.height + 0.36, 0);
           wrapper.add(hpBar.group);
 
           scene.add(wrapper);
-          rec = { wrapper, visual, hpBar, ring, unitId: pl.unitId };
+          rec = { wrapper, visual, hpBar, ring, spdBoostAura, slowRedAura, fearPurpleAura, skyeAura, unitId: pl.unitId };
           defenderMeshes.set(pl.uid, rec);
         }
 
@@ -965,6 +1216,42 @@
         rec.hpBar.group.visible = state.phase === 'combat' || pl.hp < pl.maxHp;
         rec.hpBar.group.quaternion.copy(camera.quaternion);
         rec.ring.visible = true;
+        if (rec.skyeAura) {
+          const ud = rec.skyeAura.userData;
+          const pulse = 0.96 + 0.045 * Math.sin(time * 3.8 + pl.uid);
+          rec.skyeAura.visible = true;
+          ud.outerRing.scale.setScalar(pulse);
+          ud.innerRing.scale.setScalar(0.88 + 0.14 * Math.sin(time * 4.6 + pl.uid));
+          ud.discMat.opacity = 0.14 + 0.06 * Math.sin(time * 3.4);
+          ud.outerMat.opacity = 0.58 + 0.22 * Math.sin(time * 3.8);
+          ud.innerMat.opacity = 0.45 + 0.22 * Math.cos(time * 4.6);
+          ud.sparkles.forEach((sp, sIdx) => {
+            const ang = sp.angle + time * 1.15;
+            const rise = (time * 0.75 + sIdx * 0.22) % 1;
+            sp.mesh.position.set(
+              Math.cos(ang) * sp.radius,
+              0.22 + rise * 0.85,
+              Math.sin(ang) * sp.radius
+            );
+            sp.mesh.rotation.y = time * 2.5 + sIdx;
+            sp.mesh.scale.setScalar(0.75 + 0.4 * Math.sin(rise * Math.PI));
+          });
+        }
+        if (rec.spdBoostAura) {
+          const isBoosted = (pl.inspiredRemaining || 0) > 0;
+          rec.spdBoostAura.visible = isBoosted;
+          if (isBoosted) animateSpeedBoostAura(rec.spdBoostAura, time, pl.uid * 0.7);
+        }
+        if (rec.slowRedAura) {
+          const isSlowed = (pl.slowAtkRemaining || 0) > 0;
+          rec.slowRedAura.visible = isSlowed;
+          if (isSlowed) animateSlowRedAura(rec.slowRedAura, time, pl.uid * 0.9);
+        }
+        if (rec.fearPurpleAura) {
+          const isAfraid = (pl.fearRemaining || 0) > 0;
+          rec.fearPurpleAura.visible = isAfraid;
+          if (isAfraid) animateFearPurpleAura(rec.fearPurpleAura, time, pl.uid * 1.1);
+        }
       }
 
       for (const [uid, rec] of defenderMeshes.entries()) {
@@ -1020,6 +1307,9 @@
           ring.scale.setScalar(ringScale);
           wrapper.add(ring);
 
+          const slowRedAura = createSlowRedAura(Math.max(1.0, ringScale * 0.78));
+          wrapper.add(slowRedAura);
+
           const visual = Models.createEnemyVisual(e);
           wrapper.add(visual.group);
 
@@ -1035,7 +1325,7 @@
           wrapper.add(hpBar.group);
 
           scene.add(wrapper);
-          rec = { wrapper, visual, hpBar, shadow };
+          rec = { wrapper, visual, hpBar, baseBarY: barY, shadow, slowRedAura, isBoss: e.isBoss, isMiniBoss: e.isMiniBoss };
           enemyMeshes.set(e.uid, rec);
         }
 
@@ -1057,8 +1347,33 @@
         rec.wrapper.position.set(e.x, 0.04, e.z);
         rec.visual.group.rotation.y = e.faceYaw;
         rec.visual.animate(time, dt, e, { crowdLod: crowdLodActive && !e.isBoss, liteSkip });
+        if (rec.slowRedAura) {
+          const isSlowed = (e.slowAtkRemaining || 0) > 0;
+          rec.slowRedAura.visible = isSlowed;
+          if (isSlowed) animateSlowRedAura(rec.slowRedAura, time, e.uid * 0.7);
+        }
         rec.hpBar.setRatio(e.hp / Math.max(1, e.maxHp));
         rec.hpBar.group.quaternion.copy(camera.quaternion);
+
+        // Keep Boss / Mini-Boss 3D HP bars clamped cleanly inside unobstructed viewport below HUD
+        if (e.isBoss || e.isMiniBoss) {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            const safeTopPx = rect.width <= 640 ? 156 : 112;
+            const safeBottomPx = rect.height - (rect.width <= 640 ? 176 : 128);
+            const topNdc = 1 - (safeTopPx / rect.height) * 2;
+            const bottomNdc = 1 - (safeBottomPx / rect.height) * 2;
+            _projVecA.set(e.x, rec.baseBarY + 0.04, e.z).project(camera);
+            const clampedX = Math.max(-0.82, Math.min(0.82, _projVecA.x));
+            const clampedY = Math.max(bottomNdc, Math.min(topNdc, _projVecA.y));
+            if (Math.abs(clampedX - _projVecA.x) > 0.002 || Math.abs(clampedY - _projVecA.y) > 0.002) {
+              _projVecB.set(clampedX, clampedY, _projVecA.z).unproject(camera);
+              rec.hpBar.group.position.set(_projVecB.x - e.x, Math.max(0.75, _projVecB.y - 0.04), _projVecB.z - e.z);
+            } else {
+              rec.hpBar.group.position.set(0, rec.baseBarY, 0);
+            }
+          }
+        }
       }
 
       for (const [uid, rec] of enemyMeshes.entries()) {
@@ -1085,7 +1400,17 @@
             roughness: 0.2,
           });
           const mesh = new THREE.Mesh(sharedGeo.projSphere, mat);
-          mesh.scale.setScalar(pr.fromUnitId === 'marshall' || pr.fromUnitId === 'ryder' ? 1.55 : pr.fromSide === 'enemy' ? 1.05 : 1.28);
+          const projScale =
+            pr.kind === 'lugiaWater'
+              ? 1.75
+              : pr.kind === 'chainLightning'
+                ? 1.48
+                : pr.fromUnitId === 'marshall' || pr.fromUnitId === 'ryder'
+                  ? 1.55
+                  : pr.fromSide === 'enemy'
+                    ? 1.05
+                    : 1.28;
+          mesh.scale.setScalar(projScale);
           scene.add(mesh);
           rec = { mesh, mat };
           projectileMeshes.set(pr.uid, rec);
@@ -1102,7 +1427,60 @@
       }
     }
 
-    function spawnBurstEffect(x, z, color = '#facc15') {
+    function syncAcidPools(state, time) {
+      const pools = Array.isArray(state.acidPools) ? state.acidPools : [];
+      const activeIds = new Set();
+      for (const p of pools) {
+        activeIds.add(p.uid);
+        let rec = acidPoolMeshes.get(p.uid);
+        if (!rec) {
+          const group = new THREE.Group();
+          const discMat = new THREE.MeshBasicMaterial({
+            color: '#84cc16',
+            transparent: true,
+            opacity: 0.44,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const disc = new THREE.Mesh(new THREE.CircleGeometry(p.radius || 2.35, 24), discMat);
+          disc.rotation.x = -Math.PI / 2;
+          const rimMat = new THREE.MeshBasicMaterial({
+            color: '#bef264',
+            transparent: true,
+            opacity: 0.78,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          });
+          const rim = new THREE.Mesh(new THREE.RingGeometry((p.radius || 2.35) * 0.86, p.radius || 2.35, 24), rimMat);
+          rim.rotation.x = -Math.PI / 2;
+          rim.position.y = 0.01;
+          group.add(disc, rim);
+          group.position.set(p.x, 0.055, p.z);
+          scene.add(group);
+          rec = { group, discMat, rimMat };
+          acidPoolMeshes.set(p.uid, rec);
+        }
+        const fade = Math.min(1, Math.max(0.2, (p.remainingSec || 1) / 1.0));
+        rec.group.position.set(p.x, 0.055, p.z);
+        rec.group.scale.setScalar(0.95 + 0.05 * Math.sin(time * 5 + p.uid));
+        rec.discMat.opacity = 0.42 * fade;
+        rec.rimMat.opacity = 0.78 * fade;
+      }
+      for (const [uid, rec] of acidPoolMeshes.entries()) {
+        if (!activeIds.has(uid)) {
+          scene.remove(rec.group);
+          if (Models.disposeObject3DSafely) Models.disposeObject3DSafely(rec.group);
+          acidPoolMeshes.delete(uid);
+        }
+      }
+    }
+
+    function pushTempFx(rootObj, duration, updateFn) {
+      scene.add(rootObj);
+      customEffects.push({ rootObj, age: 0, duration, updateFn });
+    }
+
+    function spawnBurstEffect(x, z, color = '#facc15', radiusScale = 1.0) {
       const maxRings = crowdLodActive ? 6 : 16;
       while (slashEffects.length >= maxRings) {
         const oldest = slashEffects.shift();
@@ -1115,9 +1493,200 @@
       const ring = new THREE.Mesh(sharedGeo.slashTorus, mat);
       ring.rotation.x = Math.PI / 2;
       ring.position.set(x, 0.35, z);
-      ring.scale.setScalar(0.35);
+      ring.scale.setScalar(0.35 * radiusScale);
       scene.add(ring);
-      slashEffects.push({ ring, mat, age: 0 });
+      slashEffects.push({ ring, mat, age: 0, radiusScale });
+    }
+
+    function spawnChainLightningEffect(points, color = '#facc15') {
+      if (!Array.isArray(points) || points.length < 2) return;
+      const g = new THREE.Group();
+      const mats = [];
+      for (let i = 0; i < points.length - 1; i++) {
+        const a = new THREE.Vector3(points[i].x, points[i].y || 0.95, points[i].z);
+        const b = new THREE.Vector3(points[i + 1].x, points[i + 1].y || 0.95, points[i + 1].z);
+        const mid = a.clone().lerp(b, 0.5);
+        mid.y += 0.42;
+        mid.x += (i % 2 === 0 ? 0.25 : -0.25);
+        for (const [p0, p1] of [[a, mid], [mid, b]]) {
+          const dist = Math.max(0.05, p0.distanceTo(p1));
+          const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
+          const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, dist, 6), mat);
+          cyl.position.copy(p0).lerp(p1, 0.5);
+          cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
+          g.add(cyl);
+          mats.push(mat);
+        }
+      }
+      pushTempFx(g, 0.34, (u) => {
+        for (const m of mats) m.opacity = Math.max(0, 0.95 * (1 - u));
+      });
+    }
+
+    function spawnEarthquakeEffect(x, z, radius = 4.8) {
+      const g = new THREE.Group();
+      g.position.set(x, 0.1, z);
+      const mats = [];
+      const rings = [];
+      ['#f59e0b', '#92400e', '#fde047'].forEach((col, idx) => {
+        const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.65, 0.95, 24), mat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = idx * 0.03;
+        g.add(ring);
+        mats.push(mat);
+        rings.push({ ring, idx });
+      });
+
+      const chunks = [];
+      const chunkMat = new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.85, transparent: true, opacity: 0.95 });
+      const chunkGeo = new THREE.BoxGeometry(0.36, 0.28, 0.36);
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 + 0.2;
+        const c = new THREE.Mesh(chunkGeo, chunkMat);
+        c.position.set(Math.cos(ang) * 0.9, 0.2, Math.sin(ang) * 0.9);
+        g.add(c);
+        chunks.push({ mesh: c, ang, dist: 1.4 + (i % 3) * 0.95 });
+      }
+
+      pushTempFx(g, 0.64, (u) => {
+        rings.forEach(({ ring, idx }) => {
+          const localU = Math.max(0, Math.min(1, u * 1.25 - idx * 0.12));
+          ring.scale.setScalar(0.5 + localU * radius);
+          mats[idx].opacity = Math.max(0, 0.88 * (1 - localU));
+        });
+        chunks.forEach((ch, i) => {
+          const r = 0.9 + u * ch.dist;
+          ch.mesh.position.set(Math.cos(ch.ang) * r, 0.18 + Math.sin(u * Math.PI) * (0.95 + (i % 2) * 0.35), Math.sin(ch.ang) * r);
+          ch.mesh.rotation.x += 0.14;
+          ch.mesh.rotation.z += 0.11;
+        });
+        chunkMat.opacity = Math.max(0, 0.95 * (1 - u * 0.95));
+      });
+    }
+
+    function spawnHyperBeamEffect(fromX, fromZ, toX, toZ) {
+      const g = new THREE.Group();
+      const a = new THREE.Vector3(fromX, 2.2, fromZ);
+      const b = new THREE.Vector3(toX, 0.7, toZ);
+      const dist = Math.max(0.2, a.distanceTo(b));
+      const coreMat = new THREE.MeshBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.98 });
+      const glowMat = new THREE.MeshBasicMaterial({ color: '#22c55e', transparent: true, opacity: 0.65 });
+      const dir = b.clone().sub(a).normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, dist, 10), coreMat);
+      core.position.copy(a).lerp(b, 0.5);
+      core.quaternion.copy(q);
+      const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.68, dist, 10), glowMat);
+      glow.position.copy(a).lerp(b, 0.5);
+      glow.quaternion.copy(q);
+
+      const impactMat = new THREE.MeshBasicMaterial({ color: '#4ade80', transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+      const impact = new THREE.Mesh(new THREE.RingGeometry(0.4, 1.1, 20), impactMat);
+      impact.rotation.x = -Math.PI / 2;
+      impact.position.set(toX, 0.14, toZ);
+
+      g.add(glow, core, impact);
+      pushTempFx(g, 0.72, (u) => {
+        const fade = Math.max(0, 1 - u);
+        core.scale.set(1 + u * 0.4, 1, 1 + u * 0.4);
+        glow.scale.set(1 + u * 0.85, 1, 1 + u * 0.85);
+        impact.scale.setScalar(0.8 + u * 2.2);
+        coreMat.opacity = 0.98 * fade;
+        glowMat.opacity = 0.65 * fade;
+        impactMat.opacity = 0.9 * fade;
+      });
+    }
+
+    function spawnWaterSplashEffect(x, z, fromX = x, fromZ = z - 2) {
+      const g = new THREE.Group();
+      const ringMat = new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.92, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.88, 22), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(x, 0.14, z);
+      g.add(ring);
+
+      // Hydro stream tracer from Lugia to target so attack direction is unmistakable
+      const a = new THREE.Vector3(fromX, 1.55, fromZ);
+      const b = new THREE.Vector3(x, 0.65, z);
+      const dist = Math.max(0.2, a.distanceTo(b));
+      const jetMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.72 });
+      const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.22, dist, 8), jetMat);
+      jet.position.copy(a).lerp(b, 0.5);
+      jet.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      g.add(jet);
+
+      const drops = [];
+      const dropMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.94 });
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        const drop = new THREE.Mesh(sharedGeo.projSphere, dropMat);
+        drop.scale.setScalar(0.58);
+        drop.position.set(x, 0.45, z);
+        g.add(drop);
+        drops.push({ mesh: drop, vx: Math.cos(ang) * 2.2, vz: Math.sin(ang) * 2.2 });
+      }
+
+      pushTempFx(g, 0.52, (u, dt) => {
+        ring.scale.setScalar(0.6 + u * 2.4);
+        ringMat.opacity = Math.max(0, 0.92 * (1 - u));
+        jetMat.opacity = Math.max(0, 0.72 * (1 - u * 1.6));
+        dropMat.opacity = Math.max(0, 0.94 * (1 - u));
+        drops.forEach((d) => {
+          d.mesh.position.x += d.vx * dt;
+          d.mesh.position.z += d.vz * dt;
+          d.mesh.position.y = 0.45 + Math.sin(u * Math.PI) * 1.15;
+        });
+      });
+    }
+
+    function spawnHealAuraEffect(x, z, radius = Rules.SKYE_HEAL_RADIUS || 2.94) {
+      const mat = new THREE.MeshBasicMaterial({ color: '#f472b6', transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(radius * 0.88, radius, 28), mat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(x, 0.1, z);
+      pushTempFx(ring, 0.48, (u) => {
+        ring.scale.setScalar(0.75 + u * 0.3);
+        mat.opacity = Math.max(0, 0.55 * (1 - u));
+      });
+    }
+
+    function spawnInspireEffect(fromX, fromZ, toX, toZ) {
+      spawnChainLightningEffect(
+        [{ x: fromX, y: 1.0, z: fromZ }, { x: toX, y: 1.1, z: toZ }],
+        '#22c55e'
+      );
+      spawnBurstEffect(toX, toZ, '#22c55e', 1.18);
+    }
+
+    function spawnPsychicGlareEffect(fromX, fromZ, targets = []) {
+      const g = new THREE.Group();
+      const mats = [];
+      const fromV = new THREE.Vector3(fromX, 1.85, fromZ);
+      for (const tgt of targets) {
+        const toV = new THREE.Vector3(tgt.x, 0.95, tgt.z);
+        const dist = Math.max(0.2, fromV.distanceTo(toV));
+        const beamMat = new THREE.MeshBasicMaterial({ color: '#a855f7', transparent: true, opacity: 0.88 });
+        const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.22, dist, 8), beamMat);
+        beam.position.copy(fromV).lerp(toV, 0.5);
+        beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), toV.clone().sub(fromV).normalize());
+        const ringMat = new THREE.MeshBasicMaterial({ color: '#c084fc', transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.95, 22), ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(tgt.x, 0.14, tgt.z);
+        g.add(beam, ring);
+        mats.push({ beamMat, ringMat, ring });
+      }
+      if (mats.length === 0) return;
+      pushTempFx(g, 0.65, (u) => {
+        const fade = Math.max(0, 1 - u);
+        for (const m of mats) {
+          m.beamMat.opacity = 0.88 * fade;
+          m.ringMat.opacity = 0.9 * fade;
+          m.ring.scale.setScalar(0.8 + u * 1.4);
+        }
+      });
     }
 
     function worldToScreen(x, y, z) {
@@ -1321,6 +1890,7 @@
     let disposed = false;
     let lastMs = performance.now();
     let elapsedTime = 0;
+    let frozenAnimTime = 0;
 
     function afterDraw(callback) {
       if (!isSoftwareGl) {
@@ -1404,14 +1974,21 @@
         portalVortex.rotation.z = elapsedTime * 1.4;
         portalVortexMat.opacity = 0.48 + 0.16 * Math.sin(elapsedTime * 3.2);
 
-        // Ryder King bar + subtle lookout bounce
-        ryderVisual.animate(elapsedTime, state.ryderAtkCooldown > 0.55 ? 'attack' : 'idle', state.ryderAtkCooldown > 0.55 ? 0.2 : 0, 0);
+        const statePaused = Boolean(state.status === 'playing' && state.paused);
+        const animTime = statePaused ? frozenAnimTime : elapsedTime;
+        const simAnimDt = statePaused ? 0 : rawDt * (state.speedMult || 1);
+
+        // Ryder King bar + faceYaw + subtle lookout bounce
+        ryderVisual.group.rotation.y = state.ryderFaceYaw !== undefined ? state.ryderFaceYaw : Math.PI;
+        ryderVisual.animate(animTime, state.ryderAtkCooldown > 0.55 ? 'attack' : 'idle', state.ryderAtkCooldown > 0.55 ? 0.2 : 0, 0);
         ryderHpBar.setRatio(state.ryderHp / Math.max(1, state.ryderMaxHp));
         ryderHpBar.group.quaternion.copy(camera.quaternion);
 
-        syncDefenderEntities(state, elapsedTime);
-        syncEnemyEntities(state, elapsedTime, rawDt * (state.speedMult || 1));
+        syncDefenderEntities(state, animTime);
+        syncEnemyEntities(state, animTime, simAnimDt);
         syncProjectiles(state);
+        syncAcidPools(state, animTime);
+        if (!statePaused) frozenAnimTime = elapsedTime;
 
         if (dragPreview && dragPreview.active) {
           if (!tilesVisible) {
@@ -1436,8 +2013,21 @@
           slashEffects.splice(i, 1);
         } else {
           const u = eff.age / 0.42;
-          eff.ring.scale.setScalar(0.35 + u * 1.25);
+          eff.ring.scale.setScalar((0.35 + u * 1.25) * (eff.radiusScale || 1));
           eff.mat.opacity = 0.85 * (1 - u);
+        }
+      }
+
+      // Step custom skill / boss VFX
+      for (let i = customEffects.length - 1; i >= 0; i--) {
+        const fx = customEffects[i];
+        fx.age += rawDt;
+        const u = Math.min(1, fx.age / Math.max(0.05, fx.duration));
+        if (fx.updateFn) fx.updateFn(u, rawDt);
+        if (fx.age >= fx.duration) {
+          scene.remove(fx.rootObj);
+          if (Models.disposeObject3DSafely) Models.disposeObject3DSafely(fx.rootObj);
+          customEffects.splice(i, 1);
         }
       }
 
@@ -1451,7 +2041,26 @@
 
     return {
       spawnBurstEffect,
+      spawnChainLightningEffect,
+      spawnEarthquakeEffect,
+      spawnHyperBeamEffect,
+      spawnWaterSplashEffect,
+      spawnHealAuraEffect,
+      spawnInspireEffect,
+      spawnPsychicGlareEffect,
       worldToScreen,
+      getBossHpBarScreenRects() {
+        const rect = canvas.getBoundingClientRect();
+        const out = [];
+        for (const [uid, rec] of enemyMeshes.entries()) {
+          if (!rec.isBoss && !rec.isMiniBoss) continue;
+          const wp = new THREE.Vector3();
+          rec.hpBar.group.getWorldPosition(wp);
+          const sc = worldToScreen(wp.x, wp.y, wp.z);
+          out.push({ uid, x: sc.x, y: sc.y, width: rect.width, height: rect.height });
+        }
+        return out;
+      },
       pickTileAtClient: pickTileFromClient,
       setDragHoverTile,
       updateDragPreview,

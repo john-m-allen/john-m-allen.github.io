@@ -129,6 +129,16 @@
         `
       );
     }
+    if (name === 'pause') {
+      return wrapSvg(
+        '0 0 28 28',
+        sizeClass,
+        `
+        <rect x="6.5" y="5.2" width="5.2" height="17.6" rx="2" fill="${CRAYON_BLUE}" stroke="${INK}" stroke-width="2.3"/>
+        <rect x="16.3" y="5.2" width="5.2" height="17.6" rx="2" fill="${CRAYON_BLUE}" stroke="${INK}" stroke-width="2.3"/>
+        `
+      );
+    }
     if (name === 'replay') {
       return wrapSvg(
         '0 0 28 28',

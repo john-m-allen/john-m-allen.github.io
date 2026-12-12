@@ -11,13 +11,14 @@
   const ENDLESS_WAVE_NUM = 31;
   const STARTING_GOLD = 72;
   const INTEREST_RATE = 0.10;
-  const SHINY_CHANCE = 0.05; // 1/20 shiny spawn rarity
+  const SHINY_CHANCE = 0.01; // 1/100 random shiny spawn rarity per spawn
   const POKEMON_SIZE_MULT = 1.95; // +30% base boost then +50% additional boost (1.30 * 1.50)
   const ENEMY_HP_DIFFICULTY_MULT = 1.30;
   const SPAWN_GOLD_MULT = 0.25;
   const SPAWN_PORTAL_Z = -12.6;
   const RYDER_Z = 9.4;
   const RYDER_ENGAGE_Z = 6.9;
+  const SKYE_HEAL_RADIUS = 2.94; // 30% reduced from 4.2
 
   // Triangle advantages: Warrior > Ranger > Mage > Warrior
   const TRIANGLE = {
@@ -65,6 +66,7 @@
       projectileColor: '#c084fc',
       projectileKind: 'magic',
       colorPrimary: '#a855f7',
+      skillDesc: null,
     },
     {
       id: 'mandy',
@@ -88,6 +90,7 @@
       projectileColor: '#a16207',
       projectileKind: 'arrow',
       colorPrimary: '#b45309',
+      skillDesc: null,
     },
     {
       id: 'robo_dog',
@@ -111,6 +114,7 @@
       projectileColor: '#94a3b8',
       projectileKind: 'melee',
       colorPrimary: '#64748b',
+      skillDesc: null,
     },
     {
       id: 'carlos',
@@ -124,7 +128,7 @@
       hp: 56,
       atk: 25,
       attackInterval: 0.90,
-      range: 4.9,
+      range: 9.8, // 2x normal attack range
       splashRadius: 0,
       moveSpeed: 2.55,
       scale: 1.12,
@@ -134,6 +138,7 @@
       projectileColor: '#22c55e',
       projectileKind: 'arrow',
       colorPrimary: '#16a34a',
+      skillDesc: 'Attacks from 2x farther away.',
     },
     {
       id: 'katie',
@@ -157,6 +162,7 @@
       projectileColor: '#f472b6',
       projectileKind: 'magic',
       colorPrimary: '#ec4899',
+      skillDesc: 'Slows hit enemies attack speed by 30%.',
     },
     {
       id: 'captain_turbot',
@@ -181,6 +187,7 @@
       projectileColor: '#0284c7',
       projectileKind: 'melee',
       colorPrimary: '#0284c7',
+      skillDesc: 'Dodges every 3rd attack.',
     },
     {
       id: 'princess',
@@ -205,6 +212,7 @@
       projectileColor: '#facc15',
       projectileKind: 'arrow',
       colorPrimary: '#db2777',
+      skillDesc: 'Every 5s boosts costliest unbuffed ally +30% speed for 5s.',
     },
     {
       id: 'humdinger',
@@ -228,6 +236,7 @@
       projectileColor: '#a855f7',
       projectileKind: 'magic',
       colorPrimary: '#7e22ce',
+      skillDesc: 'Drops 5s acid pools (non-stacking damage/sec).',
     },
 
     // --- PAW PATROL PUPS (Hero Tier, stronger & costlier, 115g - 320g) ---
@@ -253,6 +262,7 @@
       projectileColor: '#38bdf8',
       projectileKind: 'melee',
       colorPrimary: '#f97316',
+      skillDesc: 'Reflects 50% of damage taken.',
     },
     {
       id: 'rocky',
@@ -276,6 +286,7 @@
       projectileColor: '#4ade80',
       projectileKind: 'arrow',
       colorPrimary: '#22c55e',
+      skillDesc: 'Attacks bounce to 2 extra enemies.',
     },
     {
       id: 'skye',
@@ -299,6 +310,7 @@
       projectileColor: '#f472b6',
       projectileKind: 'magic',
       colorPrimary: '#ec4899',
+      skillDesc: 'Heals nearby units 5% HP per second.',
     },
     {
       id: 'rubble',
@@ -322,6 +334,7 @@
       projectileColor: '#facc15',
       projectileKind: 'melee',
       colorPrimary: '#eab308',
+      skillDesc: 'Takes 50% reduced damage.',
     },
     {
       id: 'chase',
@@ -333,8 +346,8 @@
       roleLabel: 'Net & Drone Sniper',
       cost: 235,
       hp: 224,
-      atk: 114,
-      attackInterval: 0.72,
+      atk: 48,
+      attackInterval: 0.30, // 3x normal unit attack speed
       range: 5.8,
       splashRadius: 0,
       moveSpeed: 2.85,
@@ -345,6 +358,7 @@
       projectileColor: '#38bdf8',
       projectileKind: 'arrow',
       colorPrimary: '#2563eb',
+      skillDesc: 'Attacks 3x faster than normal units.',
     },
     {
       id: 'marshall',
@@ -359,7 +373,7 @@
       atk: 165,
       attackInterval: 0.78,
       range: 5.0,
-      splashRadius: 2.45,
+      splashRadius: 2.85,
       moveSpeed: 2.95,
       scale: 1.18,
       modelUrl: '../paw-patrol-adventure/models/marshall.glb',
@@ -368,6 +382,7 @@
       projectileColor: '#ef4444',
       projectileKind: 'magic',
       colorPrimary: '#ef4444',
+      skillDesc: 'Deals wide AOE splash damage.',
     },
   ];
 
@@ -478,7 +493,7 @@
     { speciesId: 'lycanroc', name: 'Lycanroc', stage: 2, combatClass: 'ranger', baseHp: 270, baseAtk: 38, interval: 0.84, range: 5.3, speed: 2.2, gold: 11, scale: 1.14 },
     { speciesId: 'blaziken', name: 'Blaziken', stage: 2, combatClass: 'ranger', baseHp: 660, baseAtk: 45, interval: 0.84, range: 5.3, speed: 2.15, gold: 13, scale: 1.22, isThirdEvo: true },
     { speciesId: 'absol', name: 'Absol', stage: 2, combatClass: 'ranger', baseHp: 265, baseAtk: 41, interval: 0.82, range: 5.5, speed: 2.2, gold: 11, scale: 1.16 },
-    { speciesId: 'gholdengo', name: 'Gholdengo', stage: 2, combatClass: 'ranger', baseHp: 780, baseAtk: 44, interval: 0.90, range: 5.5, speed: 1.95, gold: 18, scale: 1.32 },
+    { speciesId: 'gholdengo', name: 'Gholdengo', stage: 2, combatClass: 'ranger', baseHp: 720, baseAtk: 68, interval: 0.88, range: 5.5, speed: 2.15, gold: 18, scale: 1.32 },
 
     // --- RANGERS (Stage 3 Legendaries: +200% HP) ---
     { speciesId: 'rayquaza', name: 'Rayquaza', stage: 3, combatClass: 'ranger', baseHp: 5250, baseAtk: 96, interval: 0.92, range: 6.0, speed: 1.45, gold: 65, scale: 2.15, isLegendary: true },
@@ -523,12 +538,12 @@
     { speciesId: 'articuno', name: 'Articuno', stage: 3, combatClass: 'mage', baseHp: 3540, baseAtk: 68, interval: 0.95, range: 6.0, speed: 1.7, gold: 36, scale: 1.7, isLegendary: true },
     { speciesId: 'moltres', name: 'Moltres', stage: 3, combatClass: 'mage', baseHp: 3660, baseAtk: 74, interval: 0.94, range: 6.0, speed: 1.7, gold: 36, scale: 1.72, isLegendary: true },
     { speciesId: 'lugia', name: 'Lugia', stage: 3, combatClass: 'mage', baseHp: 4800, baseAtk: 80, interval: 0.98, range: 6.0, speed: 1.55, gold: 45, scale: 1.9, isLegendary: true },
-    { speciesId: 'ho-oh', name: 'Ho-Oh', stage: 3, combatClass: 'mage', baseHp: 4740, baseAtk: 82, interval: 0.96, range: 6.0, speed: 1.55, gold: 45, scale: 1.9, isLegendary: true },
+    { speciesId: 'ho-oh', name: 'Ho-Oh', stage: 3, combatClass: 'mage', baseHp: 4740, baseAtk: 82, interval: 0.96, range: 6.0, speed: 1.55, gold: 45, scale: 1.0, isLegendary: true },
 
-    // --- MEGAS (Stage 4: BOSS ROUNDS ONLY; Mega Blastoise +500% HP, Mega Rayquaza +1000% HP) ---
+    // --- MEGAS (Stage 4: BOSS ROUNDS ONLY; Mega Blastoise +150% boosted HP & +100% ATK, Mega Rayquaza +1000% HP & +100% ATK) ---
     { speciesId: 'mega-raichu-y', name: 'Mega Raichu Y', stage: 4, combatClass: 'mage', baseHp: 940, baseAtk: 56, interval: 0.94, range: 5.9, speed: 1.5, gold: 40, scale: 1.95, isMega: true },
-    { speciesId: 'mega-blastoise', name: 'Mega Blastoise', stage: 4, combatClass: 'warrior', baseHp: 9360, baseAtk: 72, interval: 1.15, range: 2.3, speed: 1.45, gold: 52, scale: 2.0, isMega: true },
-    { speciesId: 'mega-rayquaza', name: 'Mega Rayquaza', stage: 4, combatClass: 'ranger', baseHp: 20350, baseAtk: 96, interval: 0.92, range: 6.0, speed: 1.45, gold: 75, scale: 2.2, isMega: true },
+    { speciesId: 'mega-blastoise', name: 'Mega Blastoise', stage: 4, combatClass: 'warrior', baseHp: 23400, baseAtk: 144, interval: 1.15, range: 2.3, speed: 1.45, gold: 52, scale: 2.0, isMega: true },
+    { speciesId: 'mega-rayquaza', name: 'Mega Rayquaza', stage: 4, combatClass: 'ranger', baseHp: 20350, baseAtk: 192, interval: 0.92, range: 6.0, speed: 1.45, gold: 75, scale: 2.2, isMega: true },
   ];
 
   const POKEMON_MAP = Object.fromEntries(POKEMON_CATALOG.map((p) => [p.speciesId, p]));
@@ -561,15 +576,15 @@
     { wave: 12, title: 'Thunder Battery', themeColor: '#eab308', combatClass: 'mage', spawns: [{ id: 'electabuzz', count: 3 }, { id: 'jolteon', count: 3 }, { id: 'pikachu', count: 2 }], clearBonus: 34, fastSec: 22, hpMult: 1.12, atkMult: 0.75 },
     { wave: 13, title: 'Steel Feather Airforce', themeColor: '#94a3b8', combatClass: 'ranger', spawns: [{ id: 'skarmory', count: 3 }, { id: 'fearow', count: 4 }], clearBonus: 36, fastSec: 23, hpMult: 1.15, atkMult: 0.68 },
     { wave: 14, title: 'Tidal Breakers', themeColor: '#2563eb', combatClass: 'warrior', spawns: [{ id: 'wartortle', count: 4 }, { id: 'poliwrath', count: 3 }], clearBonus: 39, fastSec: 23, hpMult: 1.18, atkMult: 0.58 },
-    // Round 15: Mini-Boss #2 — Lugia ONLY on Wave 15 (Mage) + Stage 2 Warrior Escort Pack
-    { wave: 15, title: 'MINI-BOSS: Lugia', themeColor: '#38bdf8', combatClass: 'mage', isMiniBoss: true, miniBossId: 'lugia', spawns: [{ id: 'lugia', count: 1 }, { id: 'wartortle', count: 2 }, { id: 'donphan', count: 2 }, { id: 'steelix', count: 1 }], clearBonus: 54, fastSec: 25, hpMult: 0.88, atkMult: 0.54, miniBossHpMult: 1.0, miniBossAtkMult: 0.28, miniBossScale: 1.02 },
-    { wave: 16, title: 'Dojo Heavyweights', themeColor: '#c2410c', combatClass: 'warrior', spawns: [{ id: 'machamp', count: 3 }, { id: 'donphan', count: 3 }], clearBonus: 44, fastSec: 24, hpMult: 1.02, atkMult: 0.56 },
-    { wave: 17, title: 'Blade & Hammer Rangers', themeColor: '#ec4899', combatClass: 'ranger', spawns: [{ id: 'scizor', count: 3 }, { id: 'tinkaton', count: 2 }, { id: 'lucario', count: 2 }], clearBonus: 47, fastSec: 24, hpMult: 1.06, atkMult: 0.56 },
-    { wave: 18, title: 'Psychic Council', themeColor: '#a855f7', combatClass: 'mage', spawns: [{ id: 'espeon', count: 3 }, { id: 'reuniclus', count: 3 }, { id: 'alakazam', count: 2 }], clearBonus: 50, fastSec: 24, hpMult: 1.04, atkMult: 1.24 },
-    { wave: 19, title: 'Boulder Colossi', themeColor: '#57534e', combatClass: 'warrior', spawns: [{ id: 'coalossal', count: 3 }, { id: 'garganacl', count: 2 }, { id: 'tyranitar', count: 2 }], clearBonus: 55, fastSec: 25, hpMult: 0.96, atkMult: 0.54 },
+    // Round 15: Mini-Boss #2 — Lugia ONLY on Wave 15 (Mage) + Stage 2 Warrior Escort Pack (no Steelix)
+    { wave: 15, title: 'MINI-BOSS: Lugia', themeColor: '#38bdf8', combatClass: 'mage', isMiniBoss: true, miniBossId: 'lugia', spawns: [{ id: 'lugia', count: 1 }, { id: 'wartortle', count: 2 }, { id: 'donphan', count: 2 }, { id: 'poliwrath', count: 1 }], clearBonus: 54, fastSec: 25, hpMult: 0.88, atkMult: 0.54, miniBossHpMult: 1.0, miniBossAtkMult: 0.28, miniBossScale: 1.02 },
+    { wave: 16, title: 'Dojo Heavyweights', themeColor: '#c2410c', combatClass: 'warrior', spawns: [{ id: 'machamp', count: 3 }, { id: 'donphan', count: 3 }], clearBonus: 44, fastSec: 24, hpMult: 1.02, atkMult: 0.92 },
+    { wave: 17, title: 'Blade & Hammer Rangers', themeColor: '#ec4899', combatClass: 'ranger', spawns: [{ id: 'scizor', count: 3 }, { id: 'tinkaton', count: 2 }, { id: 'lucario', count: 2 }], clearBonus: 47, fastSec: 24, hpMult: 1.05, atkMult: 0.72 },
+    { wave: 18, title: 'Psychic Council', themeColor: '#a855f7', combatClass: 'mage', spawns: [{ id: 'espeon', count: 3 }, { id: 'reuniclus', count: 3 }, { id: 'alakazam', count: 2 }], clearBonus: 50, fastSec: 24, hpMult: 1.04, atkMult: 0.72 },
+    { wave: 19, title: 'Boulder Colossi', themeColor: '#57534e', combatClass: 'warrior', spawns: [{ id: 'coalossal', count: 3 }, { id: 'garganacl', count: 2 }, { id: 'tyranitar', count: 2 }], clearBonus: 55, fastSec: 25, hpMult: 1.02, atkMult: 1.56 },
 
     // Round 20: Giant Mega Boss #2 — Mega Blastoise (Tank / Warrior, +500% HP)
-    { wave: 20, title: 'BOSS: Mega Blastoise', themeColor: '#2563eb', combatClass: 'warrior', isBoss: true, spawns: [{ id: 'mega-blastoise', count: 1 }], clearBonus: 83, fastSec: 26, hpMult: 1.0, atkMult: 0.90, bossScale: 1.24 },
+    { wave: 20, title: 'BOSS: Mega Blastoise', themeColor: '#2563eb', combatClass: 'warrior', isBoss: true, spawns: [{ id: 'mega-blastoise', count: 1 }], clearBonus: 83, fastSec: 26, hpMult: 1.0, atkMult: 0.32, bossScale: 1.24 },
 
     // Rounds 21-29: Mastery, Triangle Counter Ratios & Legendaries (Legendaries ONLY after Wave 20, except Wave 15 Mini-Boss Lugia!)
     { wave: 21, title: 'Aqua Shinobi', themeColor: '#1d4ed8', combatClass: 'ranger', spawns: [{ id: 'greninja', count: 5 }, { id: 'feraligatr', count: 3 }], clearBonus: 60, fastSec: 25, hpMult: 0.95, atkMult: 0.56 },
@@ -649,16 +664,20 @@
       ryderMaxHp: getRyderMaxHpPure(1),
       ryderAtk: getRyderAtkPure(1),
       ryderAtkCooldown: 0,
+      ryderFaceYaw: Math.PI,
       selectedUnitId: 'robo_dog',
       nextPlacementUid: 1,
       nextEnemyUid: 1,
       nextProjUid: 1,
-      placements: [], // { uid, unitId, col, row, x, z, hp, maxHp, alive, atkCooldown, faceYaw, animState }
+      nextPoolUid: 1,
+      placements: [], // { uid, unitId, col, row, x, z, hp, maxHp, alive, atkCooldown, faceYaw, animState, ... }
       enemies: [], // Active wave enemies
-      spawnQueue: [], // Delayed spawn entries for wave pacing / endless
+      spawnQueue: [], // Delayed spawn entries for wave pacing / finale
       projectiles: [],
-      events: [], // { type: 'kill'|'hit'|'clear'|'boss'|'gameover'|'endlessUnlock'|'ryderHit', ... }
+      acidPools: [], // Humdinger non-stacking 5s acid pools
+      events: [], // Simulation -> UI/Scene events
       speedMult: 1,
+      paused: false,
       totalKills: 0,
       endlessKills: 0,
       endlessCycle: 1,
@@ -707,6 +726,12 @@
       faceYaw: Math.PI, // Facing north (-Z) toward incoming Pokémon!
       animState: 'idle',
       attackAnimTimer: 0,
+      hitCount: 0,
+      inspiredRemaining: 0,
+      fearRemaining: 0,
+      slowAtkRemaining: 0,
+      inspireCooldown: 5.0,
+      healPulseTimer: 0,
     };
     state.placements.push(placement);
     return { ok: true, placement };
@@ -793,7 +818,9 @@
       : isFeaturedMiniBoss
         ? Math.max(1.45, hitRadius * 1.05)
         : 0;
-    const enemyRange = Number((proto.range + rangeBoost).toFixed(2));
+    const baseEnemyRange = proto.range + rangeBoost;
+    const isBossRangedOrMage = isFeaturedBoss && (proto.combatClass === 'mage' || proto.combatClass === 'ranger');
+    const enemyRange = Number((baseEnemyRange * (isBossRangedOrMage ? 3.0 : 1.0)).toFixed(2));
     return {
       uid: state.nextEnemyUid++,
       speciesId: proto.speciesId,
@@ -818,6 +845,14 @@
       atkCooldown: 0.25,
       faceYaw: 0, // Facing south (+Z) toward Ryder!
       attackAnimTimer: 0,
+      earthquakeAnimTimer: 0,
+      slowAtkRemaining: 0,
+      earthquakeTimer: 0,
+      hyperBeamCycle: 0,
+      hyperBeamWarned: false,
+      psychicGlareCycle: 0,
+      psychicGlareWarned: false,
+      psychicGlareAfterTimer: 0,
       alive: true,
     };
   }
@@ -829,7 +864,9 @@
     state.enemies = [];
     state.spawnQueue = [];
     state.projectiles = [];
+    state.acidPools = [];
     state.ryderAtkCooldown = 0;
+    state.ryderFaceYaw = Math.PI;
 
     // Ensure every defender is full HP & at assigned grid position at wave start
     for (const pl of state.placements) {
@@ -845,6 +882,12 @@
       pl.animState = 'idle';
       pl.attackAnimTimer = 0;
       pl.targetUid = null;
+      pl.hitCount = 0;
+      pl.inspiredRemaining = 0;
+      pl.fearRemaining = 0;
+      pl.slowAtkRemaining = 0;
+      pl.inspireCooldown = 5.0;
+      pl.healPulseTimer = 0;
     }
 
     const waveDef = getWaveDefinitionPure(state.wave);
@@ -863,10 +906,29 @@
       return true;
     }
 
-    const flatList = [];
-    for (const group of waveDef.spawns) {
-      for (let c = 0; c < group.count; c++) {
-        flatList.push(group.id);
+    let flatList = [];
+    if (waveDef.isMiniBoss && waveDef.miniBossId) {
+      const mbSpec = POKEMON_MAP[waveDef.miniBossId];
+      const bossIds = [];
+      const escortIds = [];
+      for (const group of waveDef.spawns) {
+        for (let c = 0; c < group.count; c++) {
+          if (group.id === waveDef.miniBossId) {
+            bossIds.push(group.id);
+          } else {
+            escortIds.push(group.id);
+          }
+        }
+      }
+      // Warrior mini-bosses lead BEFORE escorts; Mage/Ranger mini-bosses spawn AFTER all other spawns!
+      flatList = mbSpec && mbSpec.combatClass === 'warrior'
+        ? [...bossIds, ...escortIds]
+        : [...escortIds, ...bossIds];
+    } else {
+      for (const group of waveDef.spawns) {
+        for (let c = 0; c < group.count; c++) {
+          flatList.push(group.id);
+        }
       }
     }
     const spacing = waveDef.isBoss ? 0 : Math.max(0.42, Math.min(0.85, 5.2 / Math.max(1, flatList.length)));
@@ -899,6 +961,12 @@
       pl.animState = 'idle';
       pl.attackAnimTimer = 0;
       pl.targetUid = null;
+      pl.hitCount = 0;
+      pl.inspiredRemaining = 0;
+      pl.fearRemaining = 0;
+      pl.slowAtkRemaining = 0;
+      pl.inspireCooldown = 5.0;
+      pl.healPulseTimer = 0;
     }
   }
 
@@ -929,6 +997,7 @@
     state.projectiles = [];
     state.enemies = [];
     state.spawnQueue = [];
+    state.acidPools = [];
 
     if (prevWave >= MAX_STORY_WAVES) {
       state.beatStoryMode = true;
@@ -973,6 +1042,85 @@
     return { target: best, dist: bestD };
   }
 
+  function findWeakestEnemyInRangePure(ax, az, maxRange, list) {
+    let best = null;
+    let bestHp = Infinity;
+    let bestDist = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const e = list[i];
+      if (!e.alive) continue;
+      const d = dist2D(ax, az, e.x, e.z);
+      if (d > maxRange) continue;
+      if (e.hp < bestHp - 1e-6 || (Math.abs(e.hp - bestHp) <= 1e-6 && d < bestDist)) {
+        bestHp = e.hp;
+        bestDist = d;
+        best = e;
+      }
+    }
+    return { target: best, dist: bestDist };
+  }
+
+  function damageDefenderPure(state, def, rawDmg, attackerEnemy = null, opts = null) {
+    if (!def || !def.alive) return 0;
+    const isUltimateKo = Boolean(opts && opts.isUltimateKo);
+    def.hitCount = (def.hitCount || 0) + 1;
+
+    // Cap'n Turbot: dodges every 3rd incoming attack (non-ultimate)
+    if (!isUltimateKo && def.unitId === 'captain_turbot' && def.hitCount % 3 === 0) {
+      state.events.push({ type: 'dodge', uid: def.uid, unitId: def.unitId, x: def.x, z: def.z });
+      return 0;
+    }
+
+    let dmg = Math.max(1, Math.round(rawDmg));
+    // Rubble: takes 50% damage
+    if (!isUltimateKo && def.unitId === 'rubble') {
+      dmg = Math.max(1, Math.round(dmg * 0.5));
+    }
+
+    def.hp = Math.max(0, def.hp - dmg);
+    if (def.hp <= 0) {
+      def.alive = false;
+      def.animState = 'ko';
+      state.events.push({ type: 'defenderKo', uid: def.uid, unitId: def.unitId, x: def.x, z: def.z });
+    }
+
+    // Zuma: reflects 50% of damage taken back to attacker
+    if (!isUltimateKo && def.unitId === 'zuma' && dmg > 0 && attackerEnemy && attackerEnemy.alive) {
+      const reflectDmg = Math.max(1, Math.round(dmg * 0.5));
+      applyDamageToEnemy(state, attackerEnemy, reflectDmg, null, 0, 'zuma_reflect');
+      state.events.push({
+        type: 'reflect',
+        fromX: def.x,
+        fromZ: def.z,
+        toX: attackerEnemy.x,
+        toZ: attackerEnemy.z,
+        dmg: reflectDmg,
+      });
+    }
+    return dmg;
+  }
+
+  function spawnOrRefreshAcidPool(state, x, z) {
+    if (!Array.isArray(state.acidPools)) state.acidPools = [];
+    // Non-stacking rule: if any existing pool overlaps near this spot, refresh it instead of stacking a second pool
+    const overlap = state.acidPools.find((p) => dist2D(p.x, p.z, x, z) < 2.2);
+    if (overlap) {
+      overlap.x = x;
+      overlap.z = z;
+      overlap.remainingSec = 5.0;
+      return;
+    }
+    state.acidPools.push({
+      uid: state.nextPoolUid++,
+      x,
+      z,
+      radius: 2.35,
+      remainingSec: 5.0,
+      tickAccum: 0.99, // ticks at 1s intervals starting cleanly after spawn
+      dps: 22,
+    });
+  }
+
   function stepBattlePure(state, dt, rng = Math.random) {
     if (!state || state.status !== 'playing') return;
     const clampedDt = Math.max(0, Math.min(0.1, dt));
@@ -1015,13 +1163,78 @@
     const aliveEnemies = state.enemies.filter((e) => e.alive);
     const aliveDefenders = state.placements.filter((p) => p.alive);
 
-    // 2. Step Defenders
+    // Pre-pass defender buff/debuff timers so array order never skews Princess targeting
+    for (let i = 0; i < aliveDefenders.length; i++) {
+      const pl = aliveDefenders[i];
+      pl.inspiredRemaining = Math.max(0, (pl.inspiredRemaining || 0) - clampedDt);
+      pl.fearRemaining = Math.max(0, (pl.fearRemaining || 0) - clampedDt);
+      pl.slowAtkRemaining = Math.max(0, (pl.slowAtkRemaining || 0) - clampedDt);
+    }
+
+    // 2. Step Defenders (+ Skye healing aura, Princess inspire, Chase 3x speed, Mewtwo fear paralysis)
     for (let i = 0; i < aliveDefenders.length; i++) {
       const pl = aliveDefenders[i];
       const unit = DEFENDER_MAP[pl.unitId];
       if (!unit) continue;
       pl.atkCooldown = Math.max(0, pl.atkCooldown - clampedDt);
       pl.attackAnimTimer = Math.max(0, (pl.attackAnimTimer || 0) - clampedDt);
+
+      // Frozen by Mewtwo Psychic Glare: cannot move or attack
+      if ((pl.fearRemaining || 0) > 0) {
+        pl.animState = 'idle';
+        pl.attackAnimTimer = 0;
+        continue;
+      }
+
+      // Skye skill: heals 5% max HP/sec of alive units within SKYE_HEAL_RADIUS
+      if (pl.unitId === 'skye') {
+        const healRadius = SKYE_HEAL_RADIUS;
+        pl.healPulseTimer = (pl.healPulseTimer || 0) + clampedDt;
+        for (let h = 0; h < aliveDefenders.length; h++) {
+          const ally = aliveDefenders[h];
+          if (!ally.alive) continue;
+          if (dist2D(pl.x, pl.z, ally.x, ally.z) <= healRadius) {
+            if (ally.hp < ally.maxHp) {
+              ally.hp = Math.min(ally.maxHp, ally.hp + ally.maxHp * 0.05 * clampedDt);
+            }
+          }
+        }
+        if (pl.healPulseTimer >= 1.2) {
+          pl.healPulseTimer -= 1.2;
+          state.events.push({ type: 'healAura', x: pl.x, z: pl.z, radius: healRadius });
+        }
+      }
+
+      // Princess skill: every 5s inspires the most expensive unbuffed alive ally (+30% atk speed for 5s)
+      if (pl.unitId === 'princess') {
+        pl.inspireCooldown = Math.max(0, (pl.inspireCooldown ?? 5.0) - clampedDt);
+        if (pl.inspireCooldown <= 0) {
+          const unbuffed = aliveDefenders.filter(
+            (d) => d.uid !== pl.uid && d.alive && (d.inspiredRemaining || 0) <= 0
+          );
+          if (unbuffed.length > 0) {
+            pl.inspireCooldown = 5.0;
+            unbuffed.sort((a, b) => {
+              const costDiff = (DEFENDER_MAP[b.unitId]?.cost || 0) - (DEFENDER_MAP[a.unitId]?.cost || 0);
+              if (costDiff !== 0) return costDiff;
+              return (DEFENDER_MAP[b.unitId]?.atk || 0) - (DEFENDER_MAP[a.unitId]?.atk || 0);
+            });
+            const blessed = unbuffed[0];
+            blessed.inspiredRemaining = 5.0;
+            state.events.push({
+              type: 'inspire',
+              fromX: pl.x,
+              fromZ: pl.z,
+              toX: blessed.x,
+              toZ: blessed.z,
+              targetUid: blessed.uid,
+            });
+          } else {
+            // All allies currently have Princess's buff; wait briefly until one needs refreshing
+            pl.inspireCooldown = 0.25;
+          }
+        }
+      }
 
       // Maintain target lock while target is alive, or acquire/switch cleanly to closest enemy
       const closest = findClosestTarget(pl.x, pl.z, aliveEnemies);
@@ -1066,7 +1279,9 @@
           } else {
             pl.animState = 'attack';
             if (pl.atkCooldown <= 0) {
-              pl.atkCooldown = unit.attackInterval;
+              const boostMult = (pl.inspiredRemaining || 0) > 0 ? 1.3 : 1.0;
+              const slowMult = (pl.slowAtkRemaining || 0) > 0 ? 0.7 : 1.0;
+              pl.atkCooldown = unit.attackInterval / (boostMult * slowMult);
               pl.attackAnimTimer = 0.28;
               const mult = getTriangleMultiplierPure(unit.combatClass, target.combatClass);
               const rawDmg = unit.atk * mult;
@@ -1197,12 +1412,39 @@
           } else {
             const liveDef = state.placements.find((p) => p.uid === pr.targetUid && p.alive);
             if (liveDef) {
-              const dmg = Math.max(1, Math.round(pr.dmg));
-              liveDef.hp = Math.max(0, liveDef.hp - dmg);
-              if (liveDef.hp <= 0) {
-                liveDef.alive = false;
-                liveDef.animState = 'ko';
-                state.events.push({ type: 'defenderKo', uid: liveDef.uid, unitId: liveDef.unitId, x: liveDef.x, z: liveDef.z });
+              const shooter = pr.fromEnemyUid ? state.enemies.find((en) => en.uid === pr.fromEnemyUid && en.alive) : null;
+              if (pr.kind === 'chainLightning') {
+                // Mega Raichu Y chain lightning bounce to up to 2 extra defenders
+                const points = [{ x: pr.originX ?? liveDef.x, y: 1.1, z: pr.originZ ?? liveDef.z }];
+                const hitUids = new Set([liveDef.uid]);
+                damageDefenderPure(state, liveDef, pr.dmg, shooter);
+                points.push({ x: liveDef.x, y: 0.9, z: liveDef.z });
+                let prev = liveDef;
+                for (let b = 0; b < 2; b++) {
+                  const hop = state.placements
+                    .filter((p) => p.alive && !hitUids.has(p.uid))
+                    .map((p) => ({ p, d: dist2D(prev.x, prev.z, p.x, p.z) }))
+                    .filter((row) => row.d <= 5.2)
+                    .sort((a, b2) => a.d - b2.d)[0];
+                  if (!hop) break;
+                  hitUids.add(hop.p.uid);
+                  const multBounce = b === 0 ? 0.975 : 0.675; // 25% reduced from 1.30 / 0.90
+                  damageDefenderPure(state, hop.p, pr.dmg * multBounce, shooter);
+                  points.push({ x: hop.p.x, y: 0.9, z: hop.p.z });
+                  prev = hop.p;
+                }
+                state.events.push({ type: 'chainLightning', points, color: '#facc15' });
+              } else {
+                damageDefenderPure(state, liveDef, pr.dmg, shooter);
+                if (pr.kind === 'lugiaWater') {
+                  state.events.push({
+                    type: 'waterSplash',
+                    x: liveDef.x,
+                    z: liveDef.z,
+                    fromX: pr.originX ?? liveDef.x,
+                    fromZ: pr.originZ ?? liveDef.z,
+                  });
+                }
               }
             }
           }
@@ -1225,16 +1467,67 @@
       const step = pr.speed * clampedDt;
       const hitPad = liveTarget ? (liveTarget.hitRadius || 0) * 0.72 : 0;
       if (d <= step + 0.25 + hitPad) {
+        const currentAlive = state.enemies.filter((e) => e.alive);
         if (liveTarget) {
           const mult = getTriangleMultiplierPure(pr.combatClass, liveTarget.combatClass);
           const dmg = pr.combatClass === 'neutral' ? pr.baseAtk : pr.baseAtk * mult;
-          applyDamageToEnemy(state, liveTarget, dmg, state.enemies.filter((e) => e.alive), pr.splashRadius, pr.fromUnitId);
+          applyDamageToEnemy(state, liveTarget, dmg, currentAlive, pr.splashRadius, pr.fromUnitId);
+          // Katie: slows hit enemy attack speed by 30%
+          if (pr.fromUnitId === 'katie') {
+            if (liveTarget.alive) liveTarget.slowAtkRemaining = 4.0;
+            if (pr.splashRadius > 0) {
+              for (const e of currentAlive) {
+                if (e.alive && e.uid !== liveTarget.uid && dist2D(e.x, e.z, liveTarget.x, liveTarget.z) <= pr.splashRadius) {
+                  e.slowAtkRemaining = 4.0;
+                }
+              }
+            }
+          }
+          // Rocky: attack bounces to 2 other enemy units
+          if (pr.fromUnitId === 'rocky') {
+            const bounced = [liveTarget];
+            const hitIds = new Set([liveTarget.uid]);
+            let prevE = liveTarget;
+            for (let b = 0; b < 2; b++) {
+              const nextHop = currentAlive
+                .filter((e) => e.alive && !hitIds.has(e.uid))
+                .map((e) => ({ e, d: dist2D(prevE.x, prevE.z, e.x, e.z) }))
+                .filter((row) => row.d <= 5.5)
+                .sort((a, b2) => a.d - b2.d)[0];
+              if (!nextHop) break;
+              hitIds.add(nextHop.e.uid);
+              const bounceMult = b === 0 ? 0.72 : 0.52;
+              const hopTri = getTriangleMultiplierPure(pr.combatClass, nextHop.e.combatClass);
+              applyDamageToEnemy(state, nextHop.e, pr.baseAtk * hopTri * bounceMult, null, 0, 'rocky_bounce');
+              bounced.push(nextHop.e);
+              prevE = nextHop.e;
+            }
+            if (bounced.length > 1) {
+              state.events.push({
+                type: 'chainLightning',
+                points: bounced.map((be) => ({ x: be.x, y: 0.9, z: be.z })),
+                color: '#4ade80',
+              });
+            }
+          }
+          // Humdinger: drops non-stacking 5s acid pool at target impact
+          if (pr.fromUnitId === 'humdinger') {
+            spawnOrRefreshAcidPool(state, liveTarget.x, liveTarget.z);
+          }
+          // Marshall: extra visible fire AOE ring
+          if (pr.fromUnitId === 'marshall') {
+            state.events.push({ type: 'marshallBlast', x: liveTarget.x, z: liveTarget.z, radius: pr.splashRadius || 2.85 });
+          }
         } else if (pr.splashRadius > 0) {
-          for (const e of state.enemies) {
+          for (const e of currentAlive) {
             if (e.alive && dist2D(e.x, e.z, pr.targetX, pr.targetZ) <= pr.splashRadius) {
               const mult = pr.combatClass === 'neutral' ? 1 : getTriangleMultiplierPure(pr.combatClass, e.combatClass);
               applyDamageToEnemy(state, e, pr.baseAtk * mult, [], 0, pr.fromUnitId);
+              if (pr.fromUnitId === 'katie' && e.alive) e.slowAtkRemaining = 4.0;
             }
+          }
+          if (pr.fromUnitId === 'humdinger') {
+            spawnOrRefreshAcidPool(state, pr.targetX, pr.targetZ);
           }
         }
         state.projectiles.splice(i, 1);
@@ -1244,14 +1537,161 @@
       }
     }
 
+    // 3b. Step Humdinger Acid Pools (non-stacking: each enemy inside any pool takes damage once per second)
+    if (Array.isArray(state.acidPools) && state.acidPools.length > 0) {
+      const damagedThisStep = new Set();
+      for (let pIdx = state.acidPools.length - 1; pIdx >= 0; pIdx--) {
+        const pool = state.acidPools[pIdx];
+        pool.remainingSec -= clampedDt;
+        pool.tickAccum = (pool.tickAccum || 0) + clampedDt;
+        if (pool.tickAccum >= 1.0) {
+          pool.tickAccum -= 1.0;
+          for (const e of aliveEnemies) {
+            if (!e.alive || damagedThisStep.has(e.uid)) continue;
+            if (dist2D(e.x, e.z, pool.x, pool.z) <= pool.radius + (e.hitRadius || 0) * 0.5) {
+              damagedThisStep.add(e.uid);
+              applyDamageToEnemy(state, e, pool.dps, null, 0, 'humdinger_acid');
+            }
+          }
+        }
+        if (pool.remainingSec <= 0) {
+          state.acidPools.splice(pIdx, 1);
+        }
+      }
+    }
+
     // 4. Step Enemies (March smoothly onto battle lane -> engage defenders -> break through to Ryder!)
     for (let i = 0; i < aliveEnemies.length; i++) {
       const e = aliveEnemies[i];
       if (!e.alive) continue;
+      e.slowAtkRemaining = Math.max(0, (e.slowAtkRemaining || 0) - clampedDt);
       e.atkCooldown = Math.max(0, e.atkCooldown - clampedDt);
       e.attackAnimTimer = Math.max(0, (e.attackAnimTimer || 0) - clampedDt);
+      e.earthquakeAnimTimer = Math.max(0, (e.earthquakeAnimTimer || 0) - clampedDt);
       const prevX = e.x;
       const prevZ = e.z;
+      const atkIntervalMult = (e.slowAtkRemaining || 0) > 0 ? 1 / 0.70 : 1.0; // Katie 30% attack-speed slow
+      const effAtkInterval = e.attackInterval * atkIntervalMult;
+
+      // Mega Blastoise AOE Earthquake every 5s in addition to normal attack
+      if (e.speciesId === 'mega-blastoise' && e.z >= -12.0) {
+        e.earthquakeTimer = (e.earthquakeTimer || 0) + clampedDt;
+        if (e.earthquakeTimer >= 5.0) {
+          e.earthquakeTimer -= 5.0;
+          e.earthquakeAnimTimer = 0.72;
+          const eqRadius = 3.6;
+          const eqDmg = Math.max(27, Math.round(e.atk * 0.825)); // +50% Earthquake damage
+          for (const def of state.placements) {
+            if (!def.alive) continue;
+            if (dist2D(e.x, e.z, def.x, def.z) <= eqRadius) {
+              damageDefenderPure(state, def, eqDmg, e);
+            }
+          }
+          if (dist2D(e.x, e.z, 0, RYDER_Z) <= eqRadius + 1.2 && state.ryderHp > 0) {
+            state.ryderHp = Math.max(0, state.ryderHp - eqDmg);
+            state.events.push({ type: 'ryderHit', dmg: eqDmg, ryderHp: state.ryderHp, x: 0, z: RYDER_Z });
+            if (state.ryderHp <= 0) {
+              state.enemies = state.enemies.filter((en) => en.alive);
+              state.status = 'gameover';
+              updateHighScoresOnState(state);
+              state.events.push({ type: 'gameover', wave: state.wave, endlessKills: state.endlessKills });
+              return;
+            }
+          }
+          state.events.push({ type: 'earthquake', x: e.x, z: e.z, radius: eqRadius });
+        }
+      }
+
+      // Mewtwo Mini-Boss Skill: Psychic Glare every 5s paralyzes 3 random Paw Patrol units for 5s
+      if (e.speciesId === 'mewtwo') {
+        const glarePeriod = 5.0;
+        const warnAt = 4.0; // 1s before attack
+        if ((e.psychicGlareAfterTimer || 0) > 0) {
+          e.psychicGlareAfterTimer -= clampedDt;
+          if (e.psychicGlareAfterTimer <= 0) {
+            e.psychicGlareAfterTimer = 0;
+            if (state.placements.some((p) => p.alive && (p.fearRemaining || 0) > 0)) {
+              state.events.push({
+                type: 'bossAlert',
+                text: 'Some of the team are afraid!',
+                duration: 2.2,
+                icon: 'mage',
+              });
+            }
+          }
+        }
+        e.psychicGlareCycle = (e.psychicGlareCycle || 0) + clampedDt;
+        if (!e.psychicGlareWarned && e.psychicGlareCycle >= warnAt) {
+          e.psychicGlareWarned = true;
+          state.events.push({
+            type: 'bossAlert',
+            text: 'Mewtwo uses psychic glare!',
+            duration: 1.6,
+            icon: 'mage',
+          });
+        }
+        if (e.psychicGlareCycle >= glarePeriod) {
+          e.psychicGlareCycle -= glarePeriod;
+          e.psychicGlareWarned = false;
+          const liveDefs = state.placements.filter((p) => p.alive);
+          if (liveDefs.length > 0) {
+            const pool = liveDefs.slice();
+            const rollFn = typeof rng === 'function' ? rng : Math.random;
+            for (let k = pool.length - 1; k > 0; k--) {
+              const swapIdx = Math.floor(rollFn() * (k + 1));
+              const tmp = pool[k];
+              pool[k] = pool[swapIdx];
+              pool[swapIdx] = tmp;
+            }
+            const chosen = pool.slice(0, Math.min(3, pool.length));
+            for (const targetDef of chosen) {
+              targetDef.fearRemaining = 5.0;
+              targetDef.animState = 'idle';
+              targetDef.attackAnimTimer = 0;
+            }
+            e.attackAnimTimer = 0.35;
+            e.psychicGlareAfterTimer = 1.0; // 1s after attack -> "Some of the team are afraid!"
+            state.events.push({
+              type: 'psychicGlare',
+              fromX: e.x,
+              fromZ: e.z,
+              targets: chosen.map((d) => ({ uid: d.uid, x: d.x, z: d.z })),
+            });
+          }
+        }
+      }
+
+      // Mega Rayquaza Hyper Beam (+30% timing speed: ~5.385s cycle, warn 3s at 2.385s -> instant-KO furthest defender)
+      if (e.speciesId === 'mega-rayquaza') {
+        const hyperBeamPeriod = 7.0 / 1.3;
+        const warnAt = Math.max(0.5, hyperBeamPeriod - 3.0);
+        e.hyperBeamCycle = (e.hyperBeamCycle || 0) + clampedDt;
+        if (!e.hyperBeamWarned && e.hyperBeamCycle >= warnAt) {
+          e.hyperBeamWarned = true;
+          state.events.push({ type: 'bossAlert', text: 'preparing ultimate attack...', duration: 3.0, icon: 'battle' });
+        }
+        if (e.hyperBeamCycle >= hyperBeamPeriod) {
+          e.hyperBeamCycle -= hyperBeamPeriod;
+          e.hyperBeamWarned = false;
+          const liveDefs = state.placements.filter((p) => p.alive);
+          if (liveDefs.length > 0) {
+            let furthestDef = liveDefs[0];
+            let maxD = -1;
+            for (const d of liveDefs) {
+              const dd = dist2D(e.x, e.z, d.x, d.z);
+              if (dd > maxD) {
+                maxD = dd;
+                furthestDef = d;
+              }
+            }
+            const koX = furthestDef.x;
+            const koZ = furthestDef.z;
+            damageDefenderPure(state, furthestDef, furthestDef.hp + 99999, e, { isUltimateKo: true });
+            state.events.push({ type: 'hyperBeam', fromX: e.x, fromZ: e.z, toX: koX, toZ: koZ });
+          }
+          state.events.push({ type: 'bossAlert', text: 'unleashing hyper beam!', duration: 2.0, icon: 'flame' });
+        }
+      }
 
       // Find nearest defender blocking path (ahead or beside enemy, padded by Boss hitbox radius)
       let engageDef = null;
@@ -1271,9 +1711,11 @@
 
       const distToRyder = dist2D(e.x, e.z, 0, RYDER_Z);
       const ryderHitDist = Math.max(2.1, e.range * 0.72);
-      // Ensure ranged Pokémon always step clearly out of the portal onto the lane before locking into ranged combat,
-      // unless a defender is already right next to them (dist <= 2.5 + hitRadius).
-      const canHoldAndShoot = e.z >= -8.0 || engageDist <= 2.5 + (e.hitRadius || 0);
+      // Lugia stops only ~10% down the battlefield from spawn portal (z = -10.2) and attacks on the ground;
+      // other ranged Pokémon step past z = -8.0 unless already tightly engaged.
+      const canHoldAndShoot = e.speciesId === 'lugia'
+        ? e.z >= -10.2
+        : (e.z >= -8.0 || engageDist <= 2.5 + (e.hitRadius || 0));
       let activelyAttacking = false;
 
       // Did enemy break through to Ryder?
@@ -1281,14 +1723,14 @@
         activelyAttacking = true;
         e.faceYaw = Math.atan2(-e.x, RYDER_Z - e.z);
         if (e.atkCooldown <= 0) {
-          e.atkCooldown = e.attackInterval;
-          e.attackAnimTimer = 0.25;
+          e.atkCooldown = effAtkInterval;
+          e.attackAnimTimer = e.speciesId === 'lugia' ? 0.42 : 0.25;
           const dmg = Math.max(1, Math.round(e.atk));
           if (e.combatClass === 'warrior') {
             state.ryderHp = Math.max(0, state.ryderHp - dmg);
             state.events.push({ type: 'ryderHit', dmg, ryderHp: state.ryderHp, x: 0, z: RYDER_Z });
             if (state.ryderHp <= 0) {
-              state.enemies = state.enemies.filter((e) => e.alive);
+              state.enemies = state.enemies.filter((en) => en.alive);
               state.status = 'gameover';
               updateHighScoresOnState(state);
               state.events.push({ type: 'gameover', wave: state.wave, endlessKills: state.endlessKills });
@@ -1298,14 +1740,18 @@
             state.projectiles.push({
               uid: state.nextProjUid++,
               fromSide: 'enemy',
-              targetKind: 'ryder',
-              color: TRIANGLE[e.combatClass]?.color || '#facc15',
+              fromEnemyUid: e.uid,
+              kind: e.speciesId === 'lugia' ? 'lugiaWater' : 'enemyShot',
+              color: e.speciesId === 'lugia' ? '#38bdf8' : (TRIANGLE[e.combatClass]?.color || '#facc15'),
+              originX: e.x,
+              originZ: e.z,
               x: e.x,
-              y: 0.85,
+              y: e.speciesId === 'lugia' ? 1.55 : 0.85,
               z: e.z,
+              targetKind: 'ryder',
               targetX: 0,
               targetZ: RYDER_Z,
-              speed: 14.5,
+              speed: e.speciesId === 'lugia' ? 12.5 : 14.5,
               dmg,
             });
           }
@@ -1315,31 +1761,42 @@
         activelyAttacking = true;
         e.faceYaw = Math.atan2(engageDef.x - e.x, engageDef.z - e.z);
         if (e.atkCooldown <= 0) {
-          e.atkCooldown = e.attackInterval;
-          e.attackAnimTimer = 0.25;
+          e.atkCooldown = effAtkInterval;
+          e.attackAnimTimer = e.speciesId === 'lugia' ? 0.42 : 0.25;
           const defSpec = DEFENDER_MAP[engageDef.unitId];
           const mult = defSpec ? getTriangleMultiplierPure(e.combatClass, defSpec.combatClass) : 1;
           const dmg = Math.max(1, Math.round(e.atk * mult));
           if (e.combatClass === 'warrior') {
-            engageDef.hp = Math.max(0, engageDef.hp - dmg);
-            if (engageDef.hp <= 0) {
-              engageDef.alive = false;
-              engageDef.animState = 'ko';
-              state.events.push({ type: 'defenderKo', uid: engageDef.uid, unitId: engageDef.unitId, x: engageDef.x, z: engageDef.z });
-            }
+            damageDefenderPure(state, engageDef, dmg, e);
           } else {
+            const projKind =
+              e.speciesId === 'mega-raichu-y'
+                ? 'chainLightning'
+                : e.speciesId === 'lugia'
+                  ? 'lugiaWater'
+                  : 'enemyShot';
+            const projColor =
+              e.speciesId === 'lugia'
+                ? '#38bdf8'
+                : e.speciesId === 'mega-raichu-y'
+                  ? '#facc15'
+                  : (TRIANGLE[e.combatClass]?.color || '#facc15');
             state.projectiles.push({
               uid: state.nextProjUid++,
               fromSide: 'enemy',
+              fromEnemyUid: e.uid,
+              kind: projKind,
+              color: projColor,
+              originX: e.x,
+              originZ: e.z,
+              x: e.x,
+              y: e.speciesId === 'lugia' ? 1.55 : 0.85,
+              z: e.z,
               targetKind: 'defender',
               targetUid: engageDef.uid,
-              color: TRIANGLE[e.combatClass]?.color || '#facc15',
-              x: e.x,
-              y: 0.85,
-              z: e.z,
               targetX: engageDef.x,
               targetZ: engageDef.z,
-              speed: 14.5,
+              speed: e.speciesId === 'lugia' ? 12.5 : 14.5,
               dmg,
             });
           }
@@ -1438,10 +1895,16 @@
       }
     }
 
-    // 5. Ryder King Defense Attack (strikes stragglers approaching Ryder's base!)
+    // 5. Ryder King Defense Attack (targets weakest enemy by HP first within range!)
     state.ryderAtkCooldown = Math.max(0, state.ryderAtkCooldown - clampedDt);
-    const ryderTargetSearch = findClosestTarget(0, RYDER_Z, state.enemies.filter((e) => e.alive));
-    if (ryderTargetSearch.target && ryderTargetSearch.dist <= RYDER_KING_CONFIG.range) {
+    const ryderTargetSearch = findWeakestEnemyInRangePure(
+      0,
+      RYDER_Z,
+      RYDER_KING_CONFIG.range,
+      state.enemies.filter((e) => e.alive)
+    );
+    if (ryderTargetSearch.target) {
+      state.ryderFaceYaw = Math.atan2(ryderTargetSearch.target.x, ryderTargetSearch.target.z - RYDER_Z);
       if (state.ryderAtkCooldown <= 0) {
         state.ryderAtkCooldown = RYDER_KING_CONFIG.attackInterval;
         state.projectiles.push({
@@ -1462,6 +1925,8 @@
           baseAtk: state.ryderAtk,
         });
       }
+    } else {
+      state.ryderFaceYaw = Math.PI;
     }
 
     // Prune dead enemies cleanly
@@ -1520,11 +1985,12 @@
 
     hitSingle(target, dmg);
     if (splashRadius > 0 && Array.isArray(aliveEnemies)) {
+      const splashMult = sourceUnitId === 'marshall' ? 0.78 : 0.58;
       for (let i = 0; i < aliveEnemies.length; i++) {
         const other = aliveEnemies[i];
         if (!other.alive || other.uid === target.uid) continue;
         if (dist2D(other.x, other.z, target.x, target.z) <= splashRadius) {
-          hitSingle(other, dmg * 0.58);
+          hitSingle(other, dmg * splashMult);
         }
       }
     }
@@ -1552,6 +2018,7 @@
     SPAWN_PORTAL_Z,
     RYDER_Z,
     RYDER_ENGAGE_Z,
+    SKYE_HEAL_RADIUS,
     TRIANGLE,
     TRIANGLE_STRONG_MULT,
     TRIANGLE_WEAK_MULT,
@@ -1576,6 +2043,8 @@
     placeUnitOnGridPure,
     movePlacementPure,
     sellPlacementPure,
+    findWeakestEnemyInRangePure,
+    damageDefenderPure,
     startWaveCombatPure,
     respawnAllDefendersPure,
     pickEndlessSpeciesPure,

@@ -873,7 +873,8 @@
     const oldShadow = visualRoot.getObjectByName && visualRoot.getObjectByName('blobShadow');
     if (oldShadow && oldShadow.parent) oldShadow.parent.remove(oldShadow);
 
-    visualRoot.scale.setScalar((enemySpec.scale || 1.0) * 0.68);
+    const baseEnemyRootScale = (enemySpec.scale || 1.0) * 0.68;
+    visualRoot.scale.setScalar(baseEnemyRootScale);
     group.add(visualRoot);
 
     if (root.PokemonModelLoader && typeof root.PokemonModelLoader.upgradePokemonGroup === 'function') {
@@ -887,22 +888,74 @@
       visualRoot,
       animate(time, dt, enemyData, lodOpts = null) {
         const useLite = Boolean(lodOpts && (lodOpts.crowdLod || lodOpts.liteSkip));
+        const animSpeed = (enemyData.slowAtkRemaining || 0) > 0 ? 0.65 : 1.0;
+        const keepGrounded = enemyData.speciesId === 'lugia' || enemyData.speciesId === 'mega-blastoise';
+        const ph = time * animSpeed * 5.2 + enemyData.uid * 0.67;
+
+        // Always reset visualRoot baseline Y so animations never accumulate upward drift frame-over-frame!
+        visualRoot.position.y = useLite && !keepGrounded ? Math.abs(Math.sin(ph)) * 0.085 : 0;
+
         if (!useLite && root.PokemonModelLoader && typeof root.PokemonModelLoader.animatePokemonGroup === 'function') {
-          root.PokemonModelLoader.animatePokemonGroup(visualRoot, time, dt, {
+          root.PokemonModelLoader.animatePokemonGroup(visualRoot, time * animSpeed, dt * animSpeed, {
             isMoving: true,
             phaseOffset: enemyData.uid * 0.53,
+            disableHover: keepGrounded,
           });
         } else {
           // Ultra-lightweight hop & waddle for dense crowds / low-power devices (skips skeletal matrix walks)
-          const ph = time * 5.2 + enemyData.uid * 0.67;
-          visualRoot.position.y = Math.abs(Math.sin(ph)) * 0.085;
           visualRoot.rotation.z = Math.sin(ph * 0.5) * 0.06;
         }
+
+        // If GLB clip exists on a grounded giant boss, pin root Y cleanly to the arena lane
+        if (keepGrounded) {
+          visualRoot.position.y = 0;
+        }
+
+        const eqTimer = enemyData.earthquakeAnimTimer || 0;
+        if (enemyData.speciesId === 'mega-blastoise' && eqTimer > 0) {
+          const u = 1 - Math.max(0, Math.min(1, eqTimer / 0.72));
+          if (u < 0.48) {
+            const chargeT = u / 0.48;
+            const charge = Math.sin(chargeT * Math.PI * 0.5);
+            visualRoot.position.y = 0;
+            visualRoot.position.z = -charge * 0.16;
+            visualRoot.rotation.x = -charge * 0.18;
+            visualRoot.scale.set(
+              baseEnemyRootScale * (1 + 0.07 * charge),
+              baseEnemyRootScale * (1 - 0.12 * charge),
+              baseEnemyRootScale * (1 + 0.07 * charge)
+            );
+          } else {
+            const slamT = (u - 0.48) / 0.52;
+            const recoil = Math.sin(slamT * Math.PI);
+            visualRoot.position.y = 0;
+            visualRoot.position.z = recoil * 0.24;
+            visualRoot.rotation.x = recoil * 0.34;
+            visualRoot.scale.set(
+              baseEnemyRootScale * (1 + 0.16 * recoil),
+              baseEnemyRootScale * (1 - 0.14 * recoil),
+              baseEnemyRootScale * (1 + 0.16 * recoil)
+            );
+          }
+          return;
+        }
+
+        visualRoot.scale.setScalar(baseEnemyRootScale);
         if (enemyData.attackAnimTimer > 0) {
-          const lunge = Math.sin((enemyData.attackAnimTimer / 0.25) * Math.PI) * 0.22;
-          visualRoot.position.z = lunge;
+          if (enemyData.speciesId === 'lugia') {
+            const u = Math.min(1, enemyData.attackAnimTimer / 0.42);
+            const arc = Math.sin(u * Math.PI);
+            visualRoot.position.y = 0;
+            visualRoot.position.z = arc * 0.42;
+            visualRoot.rotation.x = arc * 0.30;
+          } else {
+            const lunge = Math.sin((enemyData.attackAnimTimer / 0.25) * Math.PI) * 0.22;
+            visualRoot.position.z = lunge;
+            visualRoot.rotation.x = 0;
+          }
         } else {
           visualRoot.position.z = 0;
+          visualRoot.rotation.x = 0;
         }
       },
     };

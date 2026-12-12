@@ -31,16 +31,31 @@
     goldCoinSlot: document.getElementById('gold-coin-slot'),
     goldVal: document.getElementById('gold-val'),
     btnSpeed: document.getElementById('btn-speed'),
+    btnPause: document.getElementById('btn-pause'),
     btnMute: document.getElementById('btn-mute'),
     btnInstall: document.getElementById('btn-install'),
+    pauseOverlay: document.getElementById('pause-overlay'),
+    btnResume: document.getElementById('btn-resume'),
+    resumeArtSlot: document.getElementById('resume-art-slot'),
+    btnPauseRestart: document.getElementById('btn-pause-restart'),
+    bossHudBar: document.getElementById('boss-hud-bar'),
+    bossHudName: document.getElementById('boss-hud-name'),
+    bossHudHpText: document.getElementById('boss-hud-hp-text'),
+    bossHudFill: document.getElementById('boss-hud-fill'),
+    bossAlertBanner: document.getElementById('boss-alert-banner'),
     waveBanner: document.getElementById('wave-banner'),
     tilePopover: document.getElementById('tile-popover'),
     tilePopName: document.getElementById('tile-pop-name'),
+    tilePopSkill: document.getElementById('tile-pop-skill'),
     btnTileMove: document.getElementById('btn-tile-move'),
     btnTileSell: document.getElementById('btn-tile-sell'),
     btnTileCancel: document.getElementById('btn-tile-cancel'),
     hudTriangleWidget: document.getElementById('hud-triangle-widget'),
     unitDockWrap: document.getElementById('unit-dock-wrap'),
+    unitTooltip: document.getElementById('unit-tooltip'),
+    unitTooltipTitle: document.getElementById('unit-tooltip-title'),
+    unitTooltipBody: document.getElementById('unit-tooltip-body'),
+    btnCloseTooltip: document.getElementById('btn-close-tooltip'),
     unitDock: document.getElementById('unit-dock'),
     dockHint: document.getElementById('dock-hint'),
     titleOverlay: document.getElementById('title-overlay'),
@@ -70,17 +85,20 @@
     if (el.endlessFlameSlot) el.endlessFlameSlot.innerHTML = iconHtml('flame', 'art-icon-xs');
     if (el.startWaveArt) el.startWaveArt.innerHTML = iconHtml('battle', 'art-icon-sm');
     if (el.goldCoinSlot) el.goldCoinSlot.innerHTML = iconHtml('coin', 'art-icon-sm');
+    if (el.btnPause) el.btnPause.innerHTML = iconHtml(state && state.paused ? 'play' : 'pause', 'art-icon-sm');
     if (el.btnMute) el.btnMute.innerHTML = iconHtml(Audio && Audio.isMuted() ? 'soundOff' : 'soundOn', 'art-icon-sm');
     if (el.btnInstall) el.btnInstall.innerHTML = iconHtml('install', 'art-icon-sm');
     if (el.btnTileCancel) el.btnTileCancel.innerHTML = iconHtml('close', 'art-icon-xs');
+    if (el.btnCloseTooltip) el.btnCloseTooltip.innerHTML = iconHtml('close', 'art-icon-xs');
     if (el.playArtSlot) el.playArtSlot.innerHTML = iconHtml('play', 'art-icon-md');
+    if (el.resumeArtSlot) el.resumeArtSlot.innerHTML = iconHtml('play', 'art-icon-md');
     if (el.replayArtSlot) el.replayArtSlot.innerHTML = iconHtml('replay', 'art-icon-md');
     if (el.gameoverBadge) el.gameoverBadge.innerHTML = iconHtml('crest', 'art-icon-crest');
     if (Art && typeof Art.renderCombatTriangleSvg === 'function') {
       if (el.hudTriangleWidget) {
         el.hudTriangleWidget.innerHTML = Art.renderCombatTriangleSvg({ compact: true });
       }
-      if (el.titleTriangleSlot) {
+      if (el.titleTriangleSlot && !el.titleTriangleSlot.querySelector('svg')) {
         el.titleTriangleSlot.innerHTML = Art.renderCombatTriangleSvg({ compact: false });
       }
     }
@@ -105,7 +123,35 @@
 
   let movingPlacementUid = null;
   let inspectedPlacementUid = null;
+  let tooltipSource = null; // 'dock' | 'map' | null
   let waveBannerTimer = 0;
+  let bossAlertTimer = 0;
+
+  function formatUnitSkillText(unit) {
+    if (!unit) return 'No special ability (basic attacks only).';
+    if (unit.skillDesc) return `Special Ability: ${unit.skillDesc}`;
+    return 'No special ability (basic attacks only).';
+  }
+
+  function showUnitTooltip(unitId, source = 'dock') {
+    if (!el.unitTooltip || !el.unitTooltipTitle || !el.unitTooltipBody) return;
+    if (source === 'map' && state.phase !== 'build') return;
+    const unit = Rules.DEFENDER_MAP[unitId];
+    if (!unit) return;
+    tooltipSource = source;
+    const tri = Rules.TRIANGLE[unit.combatClass];
+    el.unitTooltipTitle.innerHTML = `${iconHtml(unit.combatClass, 'art-icon-xs')}<span>${unit.name} (${tri ? tri.label : unit.combatClass})</span>`;
+    el.unitTooltipBody.textContent = formatUnitSkillText(unit);
+    el.unitTooltipBody.classList.toggle('has-special', Boolean(unit.skillDesc));
+    el.unitTooltip.classList.remove('hidden');
+    document.body.classList.add('has-unit-tooltip');
+  }
+
+  function hideUnitTooltip() {
+    tooltipSource = null;
+    if (el.unitTooltip) el.unitTooltip.classList.add('hidden');
+    document.body.classList.remove('has-unit-tooltip');
+  }
 
   function showWaveBanner(msg, dur = 3.0, iconName = '') {
     if (!el.waveBanner) return;
@@ -121,6 +167,27 @@
     el.waveBanner.appendChild(txt);
     el.waveBanner.classList.remove('hidden');
     waveBannerTimer = dur;
+  }
+
+  function showBossAlertBanner(msg, dur = 3.0, iconName = 'flame') {
+    if (!el.bossAlertBanner) return;
+    el.bossAlertBanner.innerHTML = '';
+    if (iconName) {
+      const sp = document.createElement('span');
+      sp.className = 'inline-art-slot';
+      sp.innerHTML = iconHtml(iconName, 'art-icon-sm');
+      el.bossAlertBanner.appendChild(sp);
+    }
+    const txt = document.createElement('span');
+    txt.textContent = msg;
+    el.bossAlertBanner.appendChild(txt);
+    el.bossAlertBanner.classList.remove('hidden');
+    bossAlertTimer = dur;
+  }
+
+  function hideBossAlertBanner() {
+    bossAlertTimer = 0;
+    if (el.bossAlertBanner) el.bossAlertBanner.classList.add('hidden');
   }
 
   function spawnPopup(worldX, worldY, worldZ, text, extraClass = '', iconName = '') {
@@ -156,12 +223,15 @@
   function closeTilePopover() {
     inspectedPlacementUid = null;
     if (el.tilePopover) el.tilePopover.classList.add('hidden');
+    if (tooltipSource === 'map') {
+      hideUnitTooltip();
+    }
   }
 
   function applyCardPortrait(previewEl, unit) {
     if (!previewEl || !unit) return;
     const runtimeUrl = Models && Models.getDefenderPortrait ? Models.getDefenderPortrait(unit.id) : null;
-    const portraitUrl = runtimeUrl || `./assets/portraits/${unit.id}.png?v=14`;
+    const portraitUrl = runtimeUrl || `./assets/portraits/${unit.id}.png?v=17`;
     let img = previewEl.querySelector('.unit-card-portrait');
     if (!img) {
       previewEl.innerHTML = '';
@@ -206,7 +276,7 @@
 
   window.addEventListener('pointermove', (e) => {
     if (!dragState || e.pointerId !== dragState.pointerId) return;
-    if (state.status !== 'playing' || state.phase !== 'build') {
+    if (state.status !== 'playing' || state.phase !== 'build' || state.paused) {
       cancelActiveDrag();
       return;
     }
@@ -340,6 +410,7 @@
         movingPlacementUid = null;
         closeTilePopover();
         state.selectedUnitId = unit.id;
+        showUnitTooltip(unit.id, 'dock');
         if (Models && !Models.hasLoadedDefender(unit.id) && typeof Models.loadDefenderGlbNow === 'function') {
           Models.loadDefenderGlbNow(unit.id);
         }
@@ -397,6 +468,24 @@
     }
   }
 
+  let lastUiPause = null;
+
+  function syncPauseUi() {
+    const isPlayingAndPaused = Boolean(state.status === 'playing' && state.paused);
+    if (lastUiPause === isPlayingAndPaused) return;
+    lastUiPause = isPlayingAndPaused;
+    if (el.pauseOverlay) el.pauseOverlay.classList.toggle('hidden', !isPlayingAndPaused);
+    if (el.btnPause) {
+      el.btnPause.innerHTML = iconHtml(isPlayingAndPaused ? 'play' : 'pause', 'art-icon-sm');
+      el.btnPause.classList.toggle('active-pause', isPlayingAndPaused);
+      el.btnPause.setAttribute('aria-label', isPlayingAndPaused ? 'Resume game' : 'Pause game');
+    }
+    if (isPlayingAndPaused) {
+      cancelActiveDrag();
+      closeTilePopover();
+    }
+  }
+
   function updateUi() {
     if (lastUiStatus !== state.status) {
       el.body.dataset.state = state.status;
@@ -408,8 +497,14 @@
       if (el.hudTriangleWidget) el.hudTriangleWidget.classList.toggle('hidden', !isPlaying);
       if (el.unitDockWrap) el.unitDockWrap.classList.toggle('hidden', !isPlaying);
       if (el.gameoverModal) el.gameoverModal.classList.toggle('hidden', !isGameOver);
+      if (!isPlaying) {
+        state.paused = false;
+        if (el.bossHudBar) el.bossHudBar.classList.add('hidden');
+        hideBossAlertBanner();
+      }
       lastUiStatus = state.status;
     }
+    syncPauseUi();
 
     if (state.status === 'title' && el.titleBestRow) {
       if (state.bestEndlessKills > 0 || state.bestWave > 1) {
@@ -489,7 +584,11 @@
       if (el.btnStartWave) {
         if (lastUiPhase !== state.phase) {
           el.btnStartWave.classList.toggle('hidden', state.phase !== 'build');
-          if (state.phase !== 'build') cancelActiveDrag();
+          if (state.phase !== 'build') {
+            cancelActiveDrag();
+            closeTilePopover();
+            if (tooltipSource === 'map') hideUnitTooltip();
+          }
         }
         const secCeil = Math.ceil(state.buildTimerSec);
         if (lastUiTimer !== secCeil) {
@@ -522,6 +621,33 @@
         lastDockPhase = state.phase;
         lastDockGold = state.gold;
         lastDockSelected = state.selectedUnitId;
+      }
+
+      if (el.bossHudBar) {
+        let activeBoss = null;
+        if (state.phase === 'combat' && Array.isArray(state.enemies)) {
+          for (const e of state.enemies) {
+            if (!e.alive || (!e.isBoss && !e.isMiniBoss)) continue;
+            if (!activeBoss || (e.isBoss && !activeBoss.isBoss) || e.maxHp > activeBoss.maxHp) {
+              activeBoss = e;
+            }
+          }
+        }
+        if (activeBoss) {
+          const bossCeil = Math.max(0, Math.ceil(activeBoss.hp));
+          const bossMax = Math.max(1, Math.ceil(activeBoss.maxHp));
+          const bossPct = Math.max(0, Math.min(100, (bossCeil / bossMax) * 100));
+          const badgePrefix = activeBoss.isBoss ? 'BOSS' : 'MINI-BOSS';
+          const spName = String(activeBoss.speciesId || 'boss').replace(/-/g, ' ').toUpperCase();
+          if (el.bossHudName) el.bossHudName.textContent = `${badgePrefix}: ${spName}`;
+          if (el.bossHudHpText) el.bossHudHpText.textContent = `${bossCeil.toLocaleString()} / ${bossMax.toLocaleString()}`;
+          if (el.bossHudFill) el.bossHudFill.style.width = `${bossPct.toFixed(1)}%`;
+          el.bossHudBar.classList.toggle('is-mini-boss', !activeBoss.isBoss);
+          el.bossHudBar.classList.remove('hidden');
+        } else {
+          el.bossHudBar.classList.add('hidden');
+          if (state.phase !== 'combat') hideBossAlertBanner();
+        }
       }
       lastUiPhase = state.phase;
     }
@@ -570,8 +696,11 @@
     lastEndlessCycle = -1;
     lastPreloadedWave = -1;
     lastSavedKey = '';
+    lastUiPause = null;
     movingPlacementUid = null;
+    hideBossAlertBanner();
     closeTilePopover();
+    hideUnitTooltip();
     renderDock();
     updateUi();
     showWaveBanner('Drag or tap Pups onto pads · 30s to Wave 1!', 2.6, 'paw');
@@ -579,7 +708,7 @@
 
   function handleTileTap(col, row) {
     if (Audio) Audio.unlockFromGesture();
-    if (state.status !== 'playing') return;
+    if (state.status !== 'playing' || state.paused) return;
 
     if (state.phase !== 'build') {
       return;
@@ -607,9 +736,14 @@
       } else {
         el.tilePopName.textContent = 'Unit';
       }
+      if (el.tilePopSkill) {
+        el.tilePopSkill.textContent = formatUnitSkillText(spec);
+        el.tilePopSkill.classList.toggle('has-special', Boolean(spec && spec.skillDesc));
+      }
       const refund = spec ? Math.round(spec.cost * 0.8) : 0;
       el.btnTileSell.innerHTML = `<span>Sell (+${refund}</span>${iconHtml('coin', 'art-icon-xs')}<span>)</span>`;
       el.tilePopover.classList.remove('hidden');
+      if (spec) showUnitTooltip(spec.id, 'map');
       return;
     }
 
@@ -639,6 +773,52 @@
       } else if (ev.type === 'boss') {
         if (Audio) Audio.playBossWarning();
         showWaveBanner(`${ev.title}!`, 3.4, ev.isMiniBoss ? 'flame' : 'battle');
+      } else if (ev.type === 'bossAlert') {
+        if (Audio) Audio.playBossWarning();
+        showBossAlertBanner(ev.text, ev.duration || 2.5, ev.icon || 'flame');
+      } else if (ev.type === 'chainLightning') {
+        if (battleScene.spawnChainLightningEffect) {
+          battleScene.spawnChainLightningEffect(ev.points, ev.color || '#facc15');
+        }
+      } else if (ev.type === 'reflect') {
+        if (battleScene.spawnChainLightningEffect) {
+          battleScene.spawnChainLightningEffect(
+            [{ x: ev.fromX, y: 0.9, z: ev.fromZ }, { x: ev.toX, y: 0.9, z: ev.toZ }],
+            '#38bdf8'
+          );
+        }
+        spawnPopup(ev.fromX, 1.5, ev.fromZ, 'Reflect');
+      } else if (ev.type === 'dodge') {
+        battleScene.spawnBurstEffect(ev.x, ev.z, '#93c5fd', 0.85);
+        spawnPopup(ev.x, 1.4, ev.z, 'Dodge!');
+      } else if (ev.type === 'healAura') {
+        if (battleScene.spawnHealAuraEffect) {
+          battleScene.spawnHealAuraEffect(ev.x, ev.z, ev.radius || Rules.SKYE_HEAL_RADIUS || 2.94);
+        }
+      } else if (ev.type === 'inspire') {
+        if (battleScene.spawnInspireEffect) {
+          battleScene.spawnInspireEffect(ev.fromX, ev.fromZ, ev.toX, ev.toZ);
+        }
+      } else if (ev.type === 'psychicGlare') {
+        if (battleScene.spawnPsychicGlareEffect) {
+          battleScene.spawnPsychicGlareEffect(ev.fromX, ev.fromZ, ev.targets || []);
+        }
+      } else if (ev.type === 'earthquake') {
+        if (battleScene.spawnEarthquakeEffect) {
+          battleScene.spawnEarthquakeEffect(ev.x, ev.z, ev.radius || 4.8);
+        }
+        showWaveBanner('Mega Blastoise Earthquake!', 1.6, 'battle');
+      } else if (ev.type === 'hyperBeam') {
+        if (Audio) Audio.playBossWarning();
+        if (battleScene.spawnHyperBeamEffect) {
+          battleScene.spawnHyperBeamEffect(ev.fromX, ev.fromZ, ev.toX, ev.toZ);
+        }
+      } else if (ev.type === 'waterSplash') {
+        if (battleScene.spawnWaterSplashEffect) {
+          battleScene.spawnWaterSplashEffect(ev.x, ev.z, ev.fromX, ev.fromZ);
+        }
+      } else if (ev.type === 'marshallBlast') {
+        battleScene.spawnBurstEffect(ev.x, ev.z, '#ef4444', 1.9);
       } else if (ev.type === 'clear') {
         if (Audio) Audio.playWaveClear();
         const parts = [`+${ev.clearBonus} gold`];
@@ -664,10 +844,21 @@
     getState: () => state,
     onTapTile: handleTileTap,
     onFrame(rawDt) {
+      if (state.status === 'playing' && state.paused) {
+        updateUi();
+        lastRenderedStatus = state.status;
+        return;
+      }
       if (waveBannerTimer > 0) {
         waveBannerTimer -= rawDt;
         if (waveBannerTimer <= 0 && el.waveBanner) {
           el.waveBanner.classList.add('hidden');
+        }
+      }
+      if (bossAlertTimer > 0) {
+        bossAlertTimer -= rawDt;
+        if (bossAlertTimer <= 0 && el.bossAlertBanner) {
+          el.bossAlertBanner.classList.add('hidden');
         }
       }
       if (state.status === 'playing') {
@@ -689,6 +880,12 @@
     },
   });
 
+  function setPaused(nextPaused) {
+    if (state.status !== 'playing') return;
+    state.paused = Boolean(nextPaused);
+    syncPauseUi();
+  }
+
   // UI Button Bindings
   document.addEventListener('pointerdown', () => {
     if (Audio) Audio.unlockFromGesture();
@@ -699,7 +896,7 @@
 
   el.btnStartWave.addEventListener('click', () => {
     if (Audio) Audio.unlockFromGesture();
-    if (state.status === 'playing' && state.phase === 'build') {
+    if (state.status === 'playing' && state.phase === 'build' && !state.paused) {
       closeTilePopover();
       movingPlacementUid = null;
       Rules.startWaveCombatPure(state);
@@ -713,6 +910,25 @@
     state.speedMult = state.speedMult === 1 ? 2 : 1;
     el.btnSpeed.textContent = `${state.speedMult}x`;
     el.btnSpeed.classList.toggle('active-fast', state.speedMult > 1);
+  });
+
+  if (el.btnPause) {
+    el.btnPause.addEventListener('click', () => {
+      setPaused(!state.paused);
+    });
+  }
+  if (el.btnResume) {
+    el.btnResume.addEventListener('click', () => {
+      setPaused(false);
+    });
+  }
+  if (el.btnPauseRestart) {
+    el.btnPauseRestart.addEventListener('click', startNewRun);
+  }
+  window.addEventListener('keydown', (e) => {
+    if ((e.key === 'p' || e.key === 'P' || e.key === 'Escape') && state.status === 'playing') {
+      setPaused(!state.paused);
+    }
   });
 
   el.btnMute.addEventListener('click', () => {
@@ -741,6 +957,9 @@
   });
 
   el.btnTileCancel.addEventListener('click', closeTilePopover);
+  if (el.btnCloseTooltip) {
+    el.btnCloseTooltip.addEventListener('click', hideUnitTooltip);
+  }
 
   // PWA Install & Offline Service Worker
   let deferredInstallPrompt = null;
@@ -791,7 +1010,7 @@
   if ('serviceWorker' in navigator) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker
-      .register('./sw.js?v=14', { scope: './', updateViaCache: 'none' })
+      .register('./sw.js?v=17', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         if (reg && typeof reg.update === 'function') {
           reg.update().catch(() => {});
@@ -802,8 +1021,8 @@
       const freshOnWave1 = state.status === 'playing' && state.wave === 1 && state.placements.length === 0 && state.phase === 'build';
       if (hadController && (state.status === 'title' || freshOnWave1)) {
         try {
-          if (!sessionStorage.getItem('paw_sw_reloaded_v14')) {
-            sessionStorage.setItem('paw_sw_reloaded_v14', '1');
+          if (!sessionStorage.getItem('paw_sw_reloaded_v17')) {
+            sessionStorage.setItem('paw_sw_reloaded_v17', '1');
             window.location.reload();
           }
         } catch {}
@@ -818,6 +1037,7 @@
     scene: battleScene,
     getPerfStats: () => (battleScene.getPerfStats ? battleScene.getPerfStats() : null),
     getVisibleTileCount: () => (battleScene.getVisibleTileCount ? battleScene.getVisibleTileCount() : 0),
+    getBossHpBarScreenRects: () => (battleScene.getBossHpBarScreenRects ? battleScene.getBossHpBarScreenRects() : []),
   };
 
   hydrateStaticArt();

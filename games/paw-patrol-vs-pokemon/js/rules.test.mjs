@@ -210,7 +210,7 @@ test('All local assets in index.html, manifest.webmanifest, sw.js, and DEFENDER_
 test('Grid placement (multiple copies), move/sell, 30s build countdown, defender heal & Ryder HP pool delta', () => {
   assert.equal(Rules.STARTING_GOLD, 72);
   assert.equal(Rules.SPAWN_GOLD_MULT, 0.25);
-  assert.equal(Rules.SHINY_CHANCE, 0.05);
+  assert.equal(Rules.SHINY_CHANCE, 0.01);
 
   const state = Rules.createInitialGameStatePure();
   assert.equal(state.gold, 72);
@@ -266,7 +266,7 @@ test('Grid placement (multiple copies), move/sell, 30s build countdown, defender
   assert.ok(state.lastSpeedBonus <= Math.ceil(state.lastClearBonus * 0.15));
 });
 
-test('Shiny spawns ~1/20 (5%) rate and defeated Pokémon are pruned from state.enemies immediately', () => {
+test('Shiny spawns ~1/100 (1%) rate per spawn with default Math.random and defeated Pokémon are pruned', () => {
   const s = Rules.createInitialGameStatePure();
   const wave1 = Rules.getWaveDefinitionPure(1);
   let seed = 424242;
@@ -275,12 +275,12 @@ test('Shiny spawns ~1/20 (5%) rate and defeated Pokémon are pruned from state.e
     return seed / 4294967296;
   };
   let shinyCount = 0;
-  const samples = 2000;
+  const samples = 6000;
   for (let i = 0; i < samples; i++) {
     const enemy = Rules.createEnemyFromSpec(s, 'pikachu', wave1, i % 5, 6, 1.0, rng);
     if (enemy.isShiny) shinyCount += 1;
   }
-  assert.ok(shinyCount >= 65 && shinyCount <= 145, `Expected ~100/2000 (5%) shinies, got ${shinyCount}`);
+  assert.ok(shinyCount >= 35 && shinyCount <= 90, `Expected ~60/6000 (1%) shinies, got ${shinyCount}`);
 
   // Also ensure dead enemies are pruned even on the same step as gameover
   const gs = Rules.createInitialGameStatePure();
@@ -632,21 +632,29 @@ test('Mini-boss scale & HP rules, +95% total Pokémon scale (+30% then +50%), +3
   assert.equal(Rules.ENEMY_HP_DIFFICULTY_MULT, 1.3);
   assert.equal(Rules.SPAWN_GOLD_MULT, 0.25);
 
-  function spawnFirstForWave(w) {
+  function spawnFirstForWave(w, wantFeatured = false) {
     const s = Rules.createInitialGameStatePure();
     s.wave = w;
     Rules.startWaveCombatPure(s);
-    Rules.stepBattlePure(s, 0.05);
+    for (let i = 0; i < 160; i++) {
+      Rules.stepBattlePure(s, 0.05);
+      if (wantFeatured) {
+        const featured = s.enemies.find((e) => e.isBoss || e.isMiniBoss);
+        if (featured) return featured;
+      } else if (s.enemies.length > 0) {
+        return s.enemies[0];
+      }
+    }
     return s.enemies[0];
   }
 
-  const pika = spawnFirstForWave(1);
-  const zard = spawnFirstForWave(5);
-  const raichuBoss = spawnFirstForWave(10);
-  const lugia = spawnFirstForWave(15);
-  const blastoiseBoss = spawnFirstForWave(20);
-  const mewtwo = spawnFirstForWave(25);
-  const rayBoss = spawnFirstForWave(30);
+  const pika = spawnFirstForWave(1, false);
+  const zard = spawnFirstForWave(5, true);
+  const raichuBoss = spawnFirstForWave(10, true);
+  const lugia = spawnFirstForWave(15, true);
+  const blastoiseBoss = spawnFirstForWave(20, true);
+  const mewtwo = spawnFirstForWave(25, true);
+  const rayBoss = spawnFirstForWave(30, true);
 
   // 1.95x total scale and halved kill gold verified on Wave 1 Pikachu
   assert.ok(Math.abs(pika.scale - Rules.POKEMON_MAP.pikachu.scale * 1.95) < 0.01);
@@ -722,9 +730,11 @@ test('Boss & Mini-Boss enlarged hitboxes and ranges keep Paw Patrol units from g
     assert.equal(chase.ok, true);
 
     Rules.startWaveCombatPure(s);
-    Rules.stepBattlePure(s, 0.05);
-
-    const featured = s.enemies.find((e) => e.isBoss || e.isMiniBoss);
+    let featured = null;
+    for (let wait = 0; wait < 160 && !featured; wait++) {
+      Rules.stepBattlePure(s, 0.05);
+      featured = s.enemies.find((e) => e.isBoss || e.isMiniBoss) || null;
+    }
     assert.ok(featured, `Wave ${w} must spawn a featured Boss or Mini-Boss`);
     const baseProto = Rules.POKEMON_MAP[featured.speciesId];
     const minExpectedHitRadius = featured.isBoss ? 1.9 : 1.38;
@@ -819,7 +829,7 @@ test('3rd evolution (+100%), Legendary (+200%), Mega Blastoise (+500%), Mega Ray
   assert.equal(Rules.POKEMON_MAP.charizard.baseHp, 650);
   assert.equal(Rules.POKEMON_MAP.lugia.baseHp, 4800);
   assert.equal(Rules.POKEMON_MAP.mewtwo.baseHp, 4140);
-  assert.equal(Rules.POKEMON_MAP['mega-blastoise'].baseHp, 9360);
+  assert.equal(Rules.POKEMON_MAP['mega-blastoise'].baseHp, 23400);
   assert.equal(Rules.POKEMON_MAP['mega-rayquaza'].baseHp, 20350);
 
   for (const wNum of [5, 15, 25]) {
@@ -933,4 +943,341 @@ test('Gholdengo Finale spawns 1x -> 2x -> 3x Gholdengo cycles, each +1 count and
     assert.ok(Math.abs(e.atk / c2Atk - 1.3) < 0.03, `Cycle 3 ATK ratio ${e.atk / c2Atk} should be ~1.3x Cycle 2`);
   }
 });
+
+test('Ryder attacks weakest Pokémon by HP first within range', () => {
+  const s = Rules.createInitialGameStatePure();
+  Rules.startWaveCombatPure(s);
+  s.spawnQueue = [];
+  s.enemies = [
+    {
+      uid: 901, speciesId: 'snorlax', name: 'Strong Closer', stage: 2, combatClass: 'warrior',
+      isBoss: false, isMiniBoss: false, x: 0, z: Rules.RYDER_Z - 1.5,
+      hp: 500, maxHp: 500, atk: 1, attackInterval: 2, range: 1.5, hitRadius: 0, speed: 0.1,
+      gold: 5, scale: 1, atkCooldown: 2, faceYaw: 0, attackAnimTimer: 0, alive: true,
+    },
+    {
+      uid: 902, speciesId: 'pikachu', name: 'Weakest Farther', stage: 1, combatClass: 'mage',
+      isBoss: false, isMiniBoss: false, x: 1.0, z: Rules.RYDER_Z - 3.2,
+      hp: 45, maxHp: 100, atk: 1, attackInterval: 2, range: 1.5, hitRadius: 0, speed: 0.1,
+      gold: 5, scale: 1, atkCooldown: 2, faceYaw: 0, attackAnimTimer: 0, alive: true,
+    },
+  ];
+  Rules.stepBattlePure(s, 0.05);
+  const ryderProj = s.projectiles.find((pr) => pr.fromUnitId === 'ryder');
+  assert.ok(ryderProj, 'Ryder should fire projectile at enemy in range');
+  assert.equal(ryderProj.targetUid, 902, 'Ryder must target weakest HP enemy first even if another is closer');
+});
+
+test('All 11 Paw Patrol unit special skills work as specified', () => {
+  // Chase 3x speed & Carlos 2x range
+  assert.ok(Rules.DEFENDER_MAP.chase.attackInterval <= 0.32, 'Chase must attack at ~3x normal speed (<=0.32s)');
+  assert.ok(Rules.DEFENDER_MAP.carlos.range >= 9.5, 'Carlos must have 2x attack range (~9.8)');
+
+  // Skye 5%/sec heal, Princess 5s +30% atk speed inspire, Turbot 3rd dodge, Rubble -50% dmg, Zuma 50% reflect
+  const s = Rules.createInitialGameStatePure();
+  s.gold = 9999;
+  const skye = Rules.placeUnitOnGridPure(s, 'skye', 2, 2).placement;
+  const princess = Rules.placeUnitOnGridPure(s, 'princess', 1, 2).placement;
+  const rubble = Rules.placeUnitOnGridPure(s, 'rubble', 2, 0).placement;
+  const zuma = Rules.placeUnitOnGridPure(s, 'zuma', 3, 0).placement;
+  const turbot = Rules.placeUnitOnGridPure(s, 'captain_turbot', 1, 0).placement;
+  const chase = Rules.placeUnitOnGridPure(s, 'chase', 2, 3).placement;
+
+  Rules.startWaveCombatPure(s);
+  s.spawnQueue = [];
+  const dummyEnemy = {
+    uid: 8001, speciesId: 'machamp', name: 'Machamp', stage: 2, combatClass: 'warrior',
+    isBoss: false, isMiniBoss: false, x: 2, z: -8, hp: 5000, maxHp: 5000,
+    atk: 100, attackInterval: 2, range: 1.8, hitRadius: 0, speed: 0.01,
+    gold: 5, scale: 1, atkCooldown: 2, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  s.enemies = [dummyEnemy];
+
+  // Rubble takes 50% damage
+  const rubbleTaken = Rules.damageDefenderPure(s, rubble, 100, dummyEnemy);
+  assert.equal(rubbleTaken, 50, 'Rubble must take 50% damage');
+
+  // Zuma reflects 50% damage
+  const hpBeforeReflect = dummyEnemy.hp;
+  const zumaTaken = Rules.damageDefenderPure(s, zuma, 100, dummyEnemy);
+  assert.equal(zumaTaken, 100);
+  assert.equal(hpBeforeReflect - dummyEnemy.hp, 50, 'Zuma must reflect 50% damage back to attacker');
+  assert.ok(s.events.some((ev) => ev.type === 'reflect' && ev.dmg === 50));
+
+  // Turbot dodges every 3rd attack
+  assert.equal(Rules.damageDefenderPure(s, turbot, 30, dummyEnemy), 30);
+  assert.equal(Rules.damageDefenderPure(s, turbot, 30, dummyEnemy), 30);
+  assert.equal(Rules.damageDefenderPure(s, turbot, 30, dummyEnemy), 0, 'Turbot must dodge every 3rd attack');
+  assert.ok(s.events.some((ev) => ev.type === 'dodge' && ev.uid === turbot.uid));
+
+  // Skye heals 5% maxHP/sec & Princess inspires after 5s
+  rubble.hp = rubble.maxHp - 100;
+  for (let i = 0; i < 20; i++) Rules.stepBattlePure(s, 0.05); // 1 second
+  assert.ok(rubble.hp > rubble.maxHp - 100, 'Skye must heal injured nearby unit');
+  for (let i = 0; i < 85; i++) Rules.stepBattlePure(s, 0.05); // past 5s
+  const inspiredAny = s.placements.some((p) => (p.inspiredRemaining || 0) > 0);
+  assert.equal(inspiredAny, true, 'Princess must inspire another unit every 5s');
+  assert.ok(s.events.some((ev) => ev.type === 'inspire'));
+  assert.ok(chase.maxHp > 0 && skye.maxHp > 0 && princess.maxHp > 0);
+
+  // Rocky 2-bounce, Katie 30% slow, Humdinger non-stacking 5s acid pool, Marshall AOE
+  const s2 = Rules.createInitialGameStatePure();
+  s2.gold = 9999;
+  const rocky = Rules.placeUnitOnGridPure(s2, 'rocky', 2, 3).placement;
+  const katie = Rules.placeUnitOnGridPure(s2, 'katie', 1, 3).placement;
+  const hum = Rules.placeUnitOnGridPure(s2, 'humdinger', 3, 3).placement;
+  const marshall = Rules.placeUnitOnGridPure(s2, 'marshall', 2, 4).placement;
+  Rules.startWaveCombatPure(s2);
+  s2.spawnQueue = [];
+  s2.enemies = [
+    {
+      uid: 8101, speciesId: 'pikachu', name: 'P1', stage: 1, combatClass: 'mage',
+      isBoss: false, isMiniBoss: false, x: 0, z: -2.0, hp: 900, maxHp: 900, atk: 1,
+      attackInterval: 1.0, range: 1.2, hitRadius: 0, speed: 0.01, gold: 2, scale: 1, atkCooldown: 2, faceYaw: 0, attackAnimTimer: 0, alive: true,
+    },
+    {
+      uid: 8102, speciesId: 'pikachu', name: 'P2', stage: 1, combatClass: 'mage',
+      isBoss: false, isMiniBoss: false, x: 1.5, z: -2.5, hp: 900, maxHp: 900, atk: 1,
+      attackInterval: 1.0, range: 1.2, hitRadius: 0, speed: 0.01, gold: 2, scale: 1, atkCooldown: 2, faceYaw: 0, attackAnimTimer: 0, alive: true,
+    },
+    {
+      uid: 8103, speciesId: 'pikachu', name: 'P3', stage: 1, combatClass: 'mage',
+      isBoss: false, isMiniBoss: false, x: -1.5, z: -2.5, hp: 900, maxHp: 900, atk: 1,
+      attackInterval: 1.0, range: 1.2, hitRadius: 0, speed: 0.01, gold: 2, scale: 1, atkCooldown: 2, faceYaw: 0, attackAnimTimer: 0, alive: true,
+    },
+  ];
+  for (let i = 0; i < 45; i++) Rules.stepBattlePure(s2, 0.05);
+  assert.ok(s2.enemies.every((e) => e.hp < 900), 'Rocky bounce + Marshall AOE should hit multiple clustered enemies');
+  assert.ok(s2.enemies.some((e) => (e.slowAtkRemaining || 0) > 0), 'Katie must slow enemy attack speed');
+  assert.equal(s2.acidPools.length, 1, 'Humdinger overlapping acid pools must not stack');
+  assert.ok(s2.events.some((ev) => ev.type === 'marshallBlast'), 'Marshall must emit AOE blast event');
+  assert.ok(rocky.alive && katie.alive && hum.alive && marshall.alive);
+});
+
+test('Boss/Mini-Boss +200% mage/ranger range, Mini-Boss spawn order, and Mega/Lugia boss skills', () => {
+  // Mage/Ranger mini-bosses spawn AFTER escorts; Warrior mini-bosses spawn BEFORE escorts
+  const sW5 = Rules.createInitialGameStatePure();
+  sW5.wave = 5;
+  Rules.startWaveCombatPure(sW5);
+  const lastW5 = sW5.spawnQueue[sW5.spawnQueue.length - 1];
+  assert.equal(lastW5.speciesId, 'charizard', 'Mage Mini-Boss Charizard must spawn after all other spawns');
+
+  const sW15 = Rules.createInitialGameStatePure();
+  sW15.wave = 15;
+  Rules.startWaveCombatPure(sW15);
+  const lastW15 = sW15.spawnQueue[sW15.spawnQueue.length - 1];
+  assert.equal(lastW15.speciesId, 'lugia', 'Mage Mini-Boss Lugia must spawn after all other spawns');
+
+  const sW25 = Rules.createInitialGameStatePure();
+  sW25.wave = 25;
+  Rules.startWaveCombatPure(sW25);
+  const lastW25 = sW25.spawnQueue[sW25.spawnQueue.length - 1];
+  assert.equal(lastW25.speciesId, 'mewtwo', 'Mage Mini-Boss Mewtwo must spawn after all other spawns');
+
+  // +200% range check (3.0x base+pad)
+  const w10Def = Rules.getWaveDefinitionPure(10);
+  const raichuBoss = Rules.createEnemyFromSpec(sW5, 'mega-raichu-y', w10Def, 2, 1, 1.0);
+  assert.ok(raichuBoss.range >= 20, `Mega Raichu Y mage boss range should get +200% (got ${raichuBoss.range})`);
+  const w20Def = Rules.getWaveDefinitionPure(20);
+  const blastoiseBoss = Rules.createEnemyFromSpec(sW5, 'mega-blastoise', w20Def, 2, 1, 1.0);
+  assert.ok(blastoiseBoss.range < 10, `Mega Blastoise warrior boss keeps melee range (got ${blastoiseBoss.range})`);
+
+  // +100% Mega damage check
+  assert.equal(Rules.POKEMON_MAP['mega-blastoise'].baseAtk, 144);
+  assert.equal(Rules.POKEMON_MAP['mega-rayquaza'].baseAtk, 192);
+
+  // Mega Blastoise 5s Earthquake + earthquakeAnimTimer
+  const sEq = Rules.createInitialGameStatePure();
+  sEq.gold = 9999;
+  sEq.wave = 20;
+  const r1 = Rules.placeUnitOnGridPure(sEq, 'rubble', 2, 1).placement;
+  Rules.startWaveCombatPure(sEq);
+  for (let i = 0; i < 160; i++) Rules.stepBattlePure(sEq, 0.05);
+  assert.ok(sEq.events.some((ev) => ev.type === 'earthquake'), 'Mega Blastoise must fire AOE Earthquake every 5s');
+  assert.ok(r1.hp < r1.maxHp || !r1.alive);
+  assert.ok(sEq.enemies[0].earthquakeAnimTimer > 0 || sEq.events.some((ev) => ev.type === 'earthquake'));
+
+  // Mega Raichu Y Chain Lightning (-25% bouncing damage: 0.975x hop 1, 0.675x hop 2)
+  const sCl = Rules.createInitialGameStatePure();
+  sCl.gold = 9999;
+  sCl.wave = 10;
+  const clA = Rules.placeUnitOnGridPure(sCl, 'rubble', 2, 0).placement;
+  const clB = Rules.placeUnitOnGridPure(sCl, 'skye', 1, 0).placement; // Mage vs Mage = 1.0x
+  const clC = Rules.placeUnitOnGridPure(sCl, 'katie', 0, 0).placement; // Mage vs Mage = 1.0x
+  Rules.startWaveCombatPure(sCl);
+  sCl.spawnQueue = [];
+  const raichuUnit = Rules.createEnemyFromSpec(sCl, 'mega-raichu-y', w10Def, 2, 1, 1.0);
+  raichuUnit.z = -7.0;
+  sCl.enemies = [raichuUnit];
+  for (let i = 0; i < 40 && !sCl.events.some((ev) => ev.type === 'chainLightning'); i++) {
+    Rules.stepBattlePure(sCl, 0.05);
+  }
+  assert.ok(sCl.events.some((ev) => ev.type === 'chainLightning'), 'Mega Raichu Y must fire Chain Lightning');
+  const bounceDmgTaken = clB.maxHp - clB.hp;
+  // Rubble is Warrior (1.38x weak to Mage Mega Raichu Y), so primary shot dmg = atk * 1.38; bounce 1 = 0.975x of shot dmg (-25% from 1.30x)
+  const expectedPrimary = Math.round(raichuUnit.atk * Rules.TRIANGLE_STRONG_MULT);
+  const expectedHop1 = Math.round(expectedPrimary * 0.975);
+  assert.ok(
+    Math.abs(bounceDmgTaken - expectedHop1) <= 2,
+    `Mega Raichu Y 1st bounce should deal -25% reduced bounce (~${expectedHop1}, took ${bounceDmgTaken})`
+  );
+  assert.ok(clC.hp < clC.maxHp && clA.maxHp > 0, '2nd bounce should also hit extra defender');
+
+  // Mega Rayquaza Hyper Beam (+30% timing speed: fires by ~5.45s instead of 7.0s) + exact prompts + furthest KO
+  const sRay = Rules.createInitialGameStatePure();
+  sRay.gold = 9999;
+  sRay.wave = 30;
+  const nearDef = Rules.placeUnitOnGridPure(sRay, 'rubble', 2, 0).placement;
+  const farDef = Rules.placeUnitOnGridPure(sRay, 'carlos', 2, 5).placement;
+  Rules.startWaveCombatPure(sRay);
+  for (let i = 0; i < 110; i++) Rules.stepBattlePure(sRay, 0.05); // 5.50s (< 5.6s; old timing was 7.0s)
+  const warnEv = sRay.events.find((ev) => ev.type === 'bossAlert' && ev.text === 'preparing ultimate attack...');
+  const fireEv = sRay.events.find((ev) => ev.type === 'bossAlert' && ev.text === 'unleashing hyper beam!');
+  assert.ok(warnEv && warnEv.duration === 3.0, 'Must emit 3s "preparing ultimate attack..." prompt');
+  assert.ok(fireEv && fireEv.duration === 2.0, 'Must emit 2s "unleashing hyper beam!" prompt');
+  assert.equal(farDef.alive, false, 'Hyper Beam (+30% speed) must instant-KO furthest defender by 5.5s');
+  assert.equal(nearDef.alive, true, 'Closer defender should not be the Hyper Beam target');
+
+  // Wave 15 has NO Steelix, keeps Lugia ~10% down lane (z ~ -10.2), and emits waterSplash on hit
+  const w15Spawns = Rules.WAVES[14].spawns.map((s) => s.id);
+  assert.equal(w15Spawns.includes('steelix'), false, 'Wave 15 must NOT contain Steelix');
+  const sLug = Rules.createInitialGameStatePure();
+  sLug.gold = 9999;
+  const d1 = Rules.placeUnitOnGridPure(sLug, 'rubble', 2, 0).placement;
+  Rules.startWaveCombatPure(sLug);
+  sLug.spawnQueue = [];
+  sLug.enemies = [Rules.createEnemyFromSpec(sLug, 'lugia', Rules.getWaveDefinitionPure(15), 2, 1, 1.0)];
+  for (let i = 0; i < 120; i++) Rules.stepBattlePure(sLug, 0.05);
+  assert.ok(
+    sLug.enemies[0].z >= -10.5 && sLug.enemies[0].z <= -8.5,
+    `Lugia must move only ~10% down screen and hold (z=${sLug.enemies[0].z.toFixed(2)})`
+  );
+  assert.ok(sLug.events.some((ev) => ev.type === 'waterSplash'), 'Lugia attack must emit waterSplash effect on hit');
+  assert.ok(d1.maxHp > 0);
+});
+
+test('Unit tooltip skillDesc definitions and Ho-Oh -20% smaller bird scale', () => {
+  for (const id of ['cali', 'mandy', 'robo_dog']) {
+    assert.equal(Rules.DEFENDER_MAP[id].skillDesc, null, `${id} has no special ability`);
+  }
+  for (const id of ['carlos', 'katie', 'captain_turbot', 'princess', 'humdinger', 'zuma', 'rocky', 'skye', 'rubble', 'chase', 'marshall']) {
+    assert.ok(
+      typeof Rules.DEFENDER_MAP[id].skillDesc === 'string' && Rules.DEFENDER_MAP[id].skillDesc.length > 5,
+      `${id} must define non-empty skillDesc tooltip`
+    );
+  }
+  const hoohScale = Rules.POKEMON_MAP['ho-oh'].scale;
+  assert.ok(hoohScale <= 1.05, `Ho-Oh scale (${hoohScale}) must be shrunk another 20% to <= 1.0`);
+});
+
+test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blastoise +50% Earthquake, and Mewtwo Psychic Glare', () => {
+  // 1. Skye radius = 2.94 (-30% from 4.2)
+  assert.ok(Math.abs(Rules.SKYE_HEAL_RADIUS - 2.94) < 0.02);
+  const sHeal = Rules.createInitialGameStatePure();
+  sHeal.gold = 9999;
+  Rules.placeUnitOnGridPure(sHeal, 'skye', 2, 2); // world x=0, z=-1.0
+  const nearAlly = Rules.placeUnitOnGridPure(sHeal, 'rubble', 2, 1).placement; // dist 1.9 <= 2.94
+  const farAlly = Rules.placeUnitOnGridPure(sHeal, 'zuma', 2, 4).placement; // dist 3.8 > 2.94
+  Rules.startWaveCombatPure(sHeal);
+  sHeal.spawnQueue = [];
+  sHeal.enemies = [Rules.createEnemyFromSpec(sHeal, 'snorunt', Rules.getWaveDefinitionPure(1), 2, 1, 1.0)];
+  sHeal.enemies[0].hp = 9999;
+  sHeal.enemies[0].atk = 0;
+  sHeal.enemies[0].speed = 0;
+  nearAlly.hp = 100;
+  farAlly.hp = 100;
+  for (let i = 0; i < 20; i++) Rules.stepBattlePure(sHeal, 0.05);
+  assert.ok(nearAlly.hp > 100, 'Ally within reduced 2.94 radius must receive healing');
+  assert.equal(farAlly.hp, 100, 'Ally outside reduced 2.94 radius (3.8 units) must NOT heal');
+
+  // 2. Princess targets costliest unbuffed ally (two Princesses buff two different costliest units)
+  const sPri = Rules.createInitialGameStatePure();
+  sPri.gold = 9999;
+  Rules.placeUnitOnGridPure(sPri, 'princess', 0, 4);
+  Rules.placeUnitOnGridPure(sPri, 'princess', 4, 4);
+  const cali = Rules.placeUnitOnGridPure(sPri, 'cali', 1, 4).placement;     // 15g
+  const rubble = Rules.placeUnitOnGridPure(sPri, 'rubble', 2, 1).placement; // 198g
+  const chase = Rules.placeUnitOnGridPure(sPri, 'chase', 3, 4).placement;   // 235g
+  Rules.startWaveCombatPure(sPri);
+  sPri.spawnQueue = [];
+  sPri.enemies = [Rules.createEnemyFromSpec(sPri, 'snorunt', Rules.getWaveDefinitionPure(1), 2, 1, 1.0)];
+  sPri.enemies[0].hp = 99999;
+  sPri.enemies[0].atk = 0;
+  sPri.enemies[0].speed = 0;
+  for (let i = 0; i < 105; i++) Rules.stepBattlePure(sPri, 0.05); // 5.25s -> both Princesses cast
+  assert.ok((chase.inspiredRemaining || 0) > 0, 'Princess #1 must buff costliest unit (Chase, 235g)');
+  assert.ok((rubble.inspiredRemaining || 0) > 0, 'Princess #2 must skip already-buffed Chase and buff 2nd costliest (Rubble, 198g)');
+  assert.equal(cali.inspiredRemaining || 0, 0, 'Cheapest unit (Cali, 15g) must not be buffed before costlier allies');
+
+  // 3. Mega Blastoise +50% Earthquake damage
+  const sEq = Rules.createInitialGameStatePure();
+  sEq.gold = 9999;
+  sEq.wave = 20;
+  const eqTarget = Rules.placeUnitOnGridPure(sEq, 'chase', 2, 2).placement;
+  Rules.startWaveCombatPure(sEq);
+  sEq.spawnQueue = [];
+  const mb = Rules.createEnemyFromSpec(sEq, 'mega-blastoise', Rules.getWaveDefinitionPure(20), 2, 1, 1.0);
+  mb.z = -1.2;
+  mb.atkCooldown = 99; // isolate earthquake damage from normal melee hit
+  sEq.enemies = [mb];
+  for (let i = 0; i < 105; i++) Rules.stepBattlePure(sEq, 0.05); // 5.25s -> 1 earthquake
+  const expectedEqDmg = Math.max(27, Math.round(mb.atk * 0.825));
+  assert.equal(eqTarget.maxHp - eqTarget.hp, expectedEqDmg, `Earthquake damage must reflect +50% (${expectedEqDmg})`);
+
+  // 4. Mewtwo Psychic Glare: warns 1s before (4.0s), freezes 3 random units 5s (5.0s), warns 1s after (6.0s)
+  const sMew = Rules.createInitialGameStatePure();
+  sMew.gold = 9999;
+  sMew.wave = 25;
+  const defs = [
+    Rules.placeUnitOnGridPure(sMew, 'rubble', 1, 0).placement,
+    Rules.placeUnitOnGridPure(sMew, 'zuma', 3, 0).placement,
+    Rules.placeUnitOnGridPure(sMew, 'skye', 2, 3).placement,
+    Rules.placeUnitOnGridPure(sMew, 'chase', 1, 4).placement,
+    Rules.placeUnitOnGridPure(sMew, 'katie', 3, 4).placement,
+  ];
+  Rules.startWaveCombatPure(sMew);
+  sMew.spawnQueue = [];
+  const mewtwo = Rules.createEnemyFromSpec(sMew, 'mewtwo', Rules.getWaveDefinitionPure(25), 2, 1, 1.0);
+  mewtwo.atk = 0; // avoid killing units during test
+  mewtwo.z = -9.0;
+  sMew.enemies = [mewtwo];
+
+  // Step 4.1s -> "Mewtwo uses psychic glare!" emitted 1s before attack, nobody frozen yet
+  for (let i = 0; i < 82; i++) Rules.stepBattlePure(sMew, 0.05);
+  assert.ok(
+    sMew.events.some((ev) => ev.type === 'bossAlert' && ev.text === 'Mewtwo uses psychic glare!'),
+    'Must emit "Mewtwo uses psychic glare!" 1s before attack'
+  );
+  assert.equal(defs.filter((d) => (d.fearRemaining || 0) > 0).length, 0);
+
+  // Step to 5.1s -> 3 random defenders frozen in fear; confirm frozen defenders neither move nor attack
+  for (let i = 0; i < 20; i++) Rules.stepBattlePure(sMew, 0.05);
+  const frozenDefs = defs.filter((d) => (d.fearRemaining || 0) > 0);
+  assert.equal(frozenDefs.length, 3, 'Mewtwo Psychic Glare must paralyze exactly 3 random Paw Patrol units');
+  assert.ok(sMew.events.some((ev) => ev.type === 'psychicGlare'), 'Must emit psychicGlare visual event');
+  const posSnapshot = frozenDefs.map((d) => ({ uid: d.uid, x: d.x, z: d.z, cd: d.atkCooldown }));
+
+  // Step 1.0s (to 6.1s) -> "Some of the team are afraid!" emitted 1s after attack while still frozen
+  sMew.projectiles = [];
+  for (let i = 0; i < 22; i++) Rules.stepBattlePure(sMew, 0.05);
+  assert.ok(
+    sMew.events.some((ev) => ev.type === 'bossAlert' && ev.text === 'Some of the team are afraid!'),
+    'Must emit "Some of the team are afraid!" 1s after Psychic Glare while units remain frozen'
+  );
+  for (const snap of posSnapshot) {
+    const cur = defs.find((d) => d.uid === snap.uid);
+    assert.ok((cur.fearRemaining || 0) > 0, 'Units should still be frozen at t=6.1s (~4s remaining)');
+    assert.ok(
+      Math.hypot(cur.x - snap.x, cur.z - snap.z) < 0.2,
+      'Frozen Paw Patrol units must not advance while paralyzed'
+    );
+    assert.equal(
+      sMew.projectiles.some((pr) => pr.fromUnitId === cur.unitId && Math.hypot(pr.x - cur.x, pr.z - cur.z) < 0.2),
+      false,
+      'Frozen units must not fire projectiles'
+    );
+  }
+});
+
+
 

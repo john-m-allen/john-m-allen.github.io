@@ -26,7 +26,7 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=14" />
+    <link rel="stylesheet" href="./styles.css?v=17" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
     <!-- Reused Pokémon 3D Engine & Species from pokemon-park-3d -->
@@ -37,12 +37,12 @@
     <script defer src="../pokemon-park-3d/js/pokemonBuilder.js"></script>
     <script defer src="../pokemon-park-3d/js/pokemonModelLoader.js"></script>
     <!-- Paw Patrol vs Pokémon Core Modules -->
-    <script defer src="./js/rules.js?v=14"></script>
-    <script defer src="./js/uiArt.js?v=14"></script>
-    <script defer src="./js/audio.js?v=14"></script>
-    <script defer src="./js/unitModels.js?v=14"></script>
-    <script defer src="./js/battleScene.js?v=14"></script>
-    <script defer src="./js/app.js?v=14"></script>
+    <script defer src="./js/rules.js?v=17"></script>
+    <script defer src="./js/uiArt.js?v=17"></script>
+    <script defer src="./js/audio.js?v=17"></script>
+    <script defer src="./js/unitModels.js?v=17"></script>
+    <script defer src="./js/battleScene.js?v=17"></script>
+    <script defer src="./js/app.js?v=17"></script>
   </head>
   <body data-state="title">
     <!-- Shared SVG Crayon Stroke Filter & Clipping Definitions (applied strictly to borders/icons, never 3D canvas or text) -->
@@ -74,109 +74,127 @@
         Offline Mode Ready
       </div>
 
-      <!-- Top Compact Hand-Drawn HUD -->
-      <header id="hud-top" class="hud-top hidden">
-        <div class="hud-left-card sketch-card" data-testid="hud-wave-card">
-          <div class="wave-badge-row">
-            <span id="hud-wave-num" class="wave-num tabular-nums" data-testid="hud-wave-num">Wave 1/30</span>
-            <span id="hud-wave-class" class="wave-class-tag" data-testid="hud-wave-class">Mage</span>
-          </div>
-          <div id="hud-wave-title" class="wave-title" data-testid="hud-wave-title">Electric Sparks</div>
-          <div id="hud-endless-counter" class="endless-counter hidden tabular-nums" data-testid="hud-endless-counter">
-            <span id="endless-flame-slot" class="inline-art-slot" aria-hidden="true"></span>
-            Defeated: <strong id="endless-kills-val">0</strong> · Best: <strong id="endless-best-val">0</strong>
-          </div>
-        </div>
-
-        <div class="hud-center-col">
-          <div class="ryder-card sketch-card" data-testid="ryder-hp-card">
-            <div class="ryder-top-row">
-              <span class="ryder-label">Ryder</span>
-              <span id="ryder-hp-text" class="ryder-hp-text tabular-nums" data-testid="ryder-hp-text">380 / 380</span>
+      <!-- Top Compact Hand-Drawn HUD + Non-Overlapping Boss Bar / Alert Stack -->
+      <div class="top-hud-stack">
+        <header id="hud-top" class="hud-top hidden">
+          <div class="hud-left-card sketch-card" data-testid="hud-wave-card">
+            <div class="wave-badge-row">
+              <span id="hud-wave-num" class="wave-num tabular-nums" data-testid="hud-wave-num">Wave 1/30</span>
+              <span id="hud-wave-class" class="wave-class-tag" data-testid="hud-wave-class">Mage</span>
             </div>
-            <div class="ryder-crayon-wrap">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 220 26"
-                class="ryder-crayon-svg"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <g filter="url(#crayon-wobble)">
-                  <!-- Kraft-tan crayon bar background track -->
-                  <path
-                    d="M11 8 Q110 6.5 209 8.2 Q214 13 209 18.2 Q110 19.6 11 18 Q6 13 11 8 Z"
-                    fill="#d3c2aa"
-                    stroke="#2b2623"
-                    stroke-width="2.6"
-                    stroke-linejoin="round"
-                  />
-                  <!-- Active HP crayon stroke (width animated by app.js) -->
-                  <g clip-path="url(#ryder-bar-clip)">
+            <div id="hud-wave-title" class="wave-title" data-testid="hud-wave-title">Electric Sparks</div>
+            <div id="hud-endless-counter" class="endless-counter hidden tabular-nums" data-testid="hud-endless-counter">
+              <span id="endless-flame-slot" class="inline-art-slot" aria-hidden="true"></span>
+              Defeated: <strong id="endless-kills-val">0</strong> · Best: <strong id="endless-best-val">0</strong>
+            </div>
+          </div>
+
+          <div class="hud-center-col">
+            <div class="ryder-card sketch-card" data-testid="ryder-hp-card">
+              <div class="ryder-top-row">
+                <span class="ryder-label">Ryder</span>
+                <span id="ryder-hp-text" class="ryder-hp-text tabular-nums" data-testid="ryder-hp-text">380 / 380</span>
+              </div>
+              <div class="ryder-crayon-wrap">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 220 26"
+                  class="ryder-crayon-svg"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <g filter="url(#crayon-wobble)">
+                    <!-- Kraft-tan crayon bar background track -->
                     <path
-                      id="ryder-hp-crayon-fill"
-                      d="M10 8.5 Q110 7.2 210 8.8 Q213 13 210 17.8 Q110 19 10 17.6 Z"
-                      fill="#5cb88a"
+                      d="M11 8 Q110 6.5 209 8.2 Q214 13 209 18.2 Q110 19.6 11 18 Q6 13 11 8 Z"
+                      fill="#d3c2aa"
+                      stroke="#2b2623"
+                      stroke-width="2.6"
+                      stroke-linejoin="round"
                     />
-                    <!-- White wax-crayon hatch highlights -->
+                    <!-- Active HP crayon stroke (width animated by app.js) -->
+                    <g clip-path="url(#ryder-bar-clip)">
+                      <path
+                        id="ryder-hp-crayon-fill"
+                        d="M10 8.5 Q110 7.2 210 8.8 Q213 13 210 17.8 Q110 19 10 17.6 Z"
+                        fill="#5cb88a"
+                      />
+                      <!-- White wax-crayon hatch highlights -->
+                      <path
+                        d="M16 11.2 L42 10.6 M56 11.8 L92 11.2 M108 11 L148 11.6 M162 11.2 L198 10.8"
+                        fill="none"
+                        stroke="rgba(255,253,244,0.52)"
+                        stroke-width="1.6"
+                        stroke-linecap="round"
+                        stroke-dasharray="7 4"
+                      />
+                    </g>
+                    <!-- Sketchy charcoal outline on top of fill -->
                     <path
-                      d="M16 11.2 L42 10.6 M56 11.8 L92 11.2 M108 11 L148 11.6 M162 11.2 L198 10.8"
+                      d="M11 8 Q110 6.5 209 8.2 Q214 13 209 18.2 Q110 19.6 11 18 Q6 13 11 8 Z"
                       fill="none"
-                      stroke="rgba(255,253,244,0.52)"
-                      stroke-width="1.6"
-                      stroke-linecap="round"
-                      stroke-dasharray="7 4"
+                      stroke="#2b2623"
+                      stroke-width="2.5"
+                      stroke-linejoin="round"
                     />
+                    <!-- Hand-drawn stitched crayon slider knob matching reference UI -->
+                    <g id="ryder-hp-knob" transform="translate(208, 13)">
+                      <circle cx="0" cy="0" r="8.2" fill="#fffdf4" stroke="#2b2623" stroke-width="2.3" />
+                      <circle cx="0" cy="0" r="5" fill="#e86552" stroke="#fffdf4" stroke-width="1.2" stroke-dasharray="2 1.8" />
+                      <circle cx="0" cy="0" r="2" fill="#fffdf4" />
+                    </g>
                   </g>
-                  <!-- Sketchy charcoal outline on top of fill -->
-                  <path
-                    d="M11 8 Q110 6.5 209 8.2 Q214 13 209 18.2 Q110 19.6 11 18 Q6 13 11 8 Z"
-                    fill="none"
-                    stroke="#2b2623"
-                    stroke-width="2.5"
-                    stroke-linejoin="round"
-                  />
-                  <!-- Hand-drawn stitched crayon slider knob matching reference UI -->
-                  <g id="ryder-hp-knob" transform="translate(208, 13)">
-                    <circle cx="0" cy="0" r="8.2" fill="#fffdf4" stroke="#2b2623" stroke-width="2.3" />
-                    <circle cx="0" cy="0" r="5" fill="#e86552" stroke="#fffdf4" stroke-width="1.2" stroke-dasharray="2 1.8" />
-                    <circle cx="0" cy="0" r="2" fill="#fffdf4" />
-                  </g>
-                </g>
-              </svg>
+                </svg>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              id="btn-start-wave"
+              class="btn-start-wave sketch-btn"
+              data-testid="btn-start-wave"
+            >
+              <span id="start-wave-art" class="inline-art-slot" aria-hidden="true"></span>
+              <span>Battle Now! (<span id="build-timer-val" class="tabular-nums">30</span>s)</span>
+            </button>
+          </div>
+
+          <div class="hud-right-col">
+            <div class="gold-pill sketch-card" data-testid="hud-gold">
+              <span id="gold-coin-slot" class="inline-art-slot" aria-hidden="true"></span>
+              <strong id="gold-val" class="tabular-nums" data-testid="gold-val">72</strong>
+            </div>
+            <div class="hud-btn-row">
+              <button type="button" id="btn-speed" class="hud-btn sketch-btn tabular-nums" data-testid="btn-speed" aria-label="Toggle battle speed">1x</button>
+              <button type="button" id="btn-pause" class="hud-btn sketch-btn" data-testid="btn-pause" aria-label="Pause battle"></button>
+              <button type="button" id="btn-mute" class="hud-btn sketch-btn" data-testid="btn-mute" aria-label="Mute sound"></button>
+              <button type="button" id="btn-install" class="hud-btn sketch-btn hud-btn-install hidden" aria-label="Install app"></button>
             </div>
           </div>
+        </header>
 
-          <button
-            type="button"
-            id="btn-start-wave"
-            class="btn-start-wave sketch-btn"
-            data-testid="btn-start-wave"
-          >
-            <span id="start-wave-art" class="inline-art-slot" aria-hidden="true"></span>
-            <span>Battle Now! (<span id="build-timer-val" class="tabular-nums">30</span>s)</span>
-          </button>
-        </div>
-
-        <div class="hud-right-col">
-          <div class="gold-pill sketch-card" data-testid="hud-gold">
-            <span id="gold-coin-slot" class="inline-art-slot" aria-hidden="true"></span>
-            <strong id="gold-val" class="tabular-nums" data-testid="gold-val">72</strong>
+        <!-- Persistent On-Screen Boss / Mini-Boss Health Bar -->
+        <div id="boss-hud-bar" class="boss-hud-bar sketch-card hidden" data-testid="boss-hud-bar" role="status" aria-live="polite">
+          <div class="boss-hud-top">
+            <span id="boss-hud-name" class="boss-hud-name">BOSS</span>
+            <span id="boss-hud-hp-text" class="boss-hud-hp-text tabular-nums">0 / 0</span>
           </div>
-          <div class="hud-btn-row">
-            <button type="button" id="btn-speed" class="hud-btn sketch-btn tabular-nums" data-testid="btn-speed" aria-label="Toggle battle speed">1x</button>
-            <button type="button" id="btn-mute" class="hud-btn sketch-btn" data-testid="btn-mute" aria-label="Mute sound"></button>
-            <button type="button" id="btn-install" class="hud-btn sketch-btn hud-btn-install hidden" aria-label="Install app"></button>
+          <div class="boss-hud-track">
+            <div id="boss-hud-fill" class="boss-hud-fill"></div>
           </div>
         </div>
-      </header>
 
-      <!-- Floating Wave/Boss Toast Banner -->
-      <div id="wave-banner" class="wave-banner sketch-card hidden" role="status" aria-live="polite"></div>
+        <!-- Dedicated Boss Ultimate Alert Banner (e.g. Mega Rayquaza Hyper Beam prompts) -->
+        <div id="boss-alert-banner" class="boss-alert-banner sketch-card hidden" data-testid="boss-alert-banner" role="alert" aria-live="assertive"></div>
 
-      <!-- Occupied Tile Context Popover (Move / Sell) -->
+        <!-- Floating Wave/Clear Toast Banner -->
+        <div id="wave-banner" class="wave-banner sketch-card hidden" role="status" aria-live="polite"></div>
+      </div>
+
+      <!-- Occupied Tile Context Popover (Move / Sell + Special Ability Info) -->
       <div id="tile-popover" class="tile-popover sketch-card hidden" data-testid="tile-popover">
         <div id="tile-pop-name" class="tile-pop-name">Unit</div>
+        <div id="tile-pop-skill" class="tile-pop-skill" data-testid="tile-pop-skill"></div>
         <div class="tile-pop-actions">
           <button type="button" id="btn-tile-move" class="btn-tile-move sketch-btn" data-testid="btn-tile-move">Move</button>
           <button type="button" id="btn-tile-sell" class="btn-tile-sell sketch-btn" data-testid="btn-tile-sell">Sell</button>
@@ -184,16 +202,51 @@
         </div>
       </div>
 
-      <!-- Simplified Visual Combat Triangle Infographic Widget (In-Game) -->
-      <div id="hud-triangle-widget" class="hud-triangle-card sketch-card hidden" data-testid="hud-triangle-widget"></div>
-
-      <!-- Bottom Kid-Friendly Sketchbook Defender Dock -->
+      <!-- Bottom Kid-Friendly Sketchbook Defender Dock + Same-Row Combat Triangle & Ability Tooltip -->
       <section id="unit-dock-wrap" class="unit-dock-wrap hidden" aria-label="Choose Paw Patrol Defenders">
+        <div id="hud-bottom-row" class="hud-bottom-row">
+          <div id="hud-triangle-widget" class="hud-triangle-card sketch-card hidden" data-testid="hud-triangle-widget"></div>
+          <div id="unit-tooltip" class="unit-tooltip sketch-card hidden" data-testid="unit-tooltip" role="status" aria-live="polite">
+            <div class="unit-tooltip-head">
+              <span id="unit-tooltip-title" class="unit-tooltip-title">Unit</span>
+              <button type="button" id="btn-close-tooltip" class="btn-close-tooltip sketch-btn" aria-label="Close ability tip"></button>
+            </div>
+            <div id="unit-tooltip-body" class="unit-tooltip-body"></div>
+          </div>
+        </div>
         <div class="dock-hint-row">
           <span id="dock-hint" class="dock-hint" data-testid="dock-hint">Drag a Pup onto a pad (or tap)!</span>
         </div>
         <div id="unit-dock" class="unit-dock" data-testid="unit-dock"></div>
       </section>
+
+      <!-- Pause Overlay -->
+      <div
+        id="pause-overlay"
+        class="pause-overlay hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pause-title"
+        data-testid="pause-overlay"
+      >
+        <div class="pause-card notebook-sheet">
+          <span class="tape-strip tape-left" aria-hidden="true"></span>
+          <span class="tape-strip tape-right" aria-hidden="true"></span>
+          <div class="ribbon-banner">
+            <h2 id="pause-title" class="summary-title ribbon-text">Game Paused</h2>
+          </div>
+          <p class="summary-sub">Catch your breath! Tap Resume when your squad is ready.</p>
+          <div class="pause-actions">
+            <button type="button" id="btn-resume" class="btn-play-main sketch-btn" data-testid="btn-resume">
+              <span id="resume-art-slot" class="inline-art-slot" aria-hidden="true"></span>
+              <span>Resume</span>
+            </button>
+            <button type="button" id="btn-pause-restart" class="btn-pause-secondary sketch-btn" data-testid="btn-pause-restart">
+              Restart Wave 1
+            </button>
+          </div>
+        </div>
+      </div>
 
       <!-- Hand-Drawn Children's Notebook Title Screen Menu -->
       <div id="title-overlay" class="overlay-backdrop" data-testid="title-overlay">
@@ -213,7 +266,57 @@
           <p class="title-sub">
             Place rescue heroes on the airport lane and guard Ryder for 30 waves!
           </p>
-          <div id="title-triangle-slot" class="title-triangle" data-testid="title-triangle"></div>
+          <div id="title-triangle-slot" class="title-triangle" data-testid="title-triangle">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 144" class="combat-tri-svg is-large" role="img" aria-label="Combat Triangle: Warrior beats Ranger, Ranger beats Mage, Mage beats Warrior">
+              <defs>
+                <marker id="title-tri-arrow-w" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6.4" markerHeight="6.4" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#e86552" stroke="#2b2623" stroke-width="1.2" stroke-linejoin="round"/>
+                </marker>
+                <marker id="title-tri-arrow-r" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6.4" markerHeight="6.4" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5cb88a" stroke="#2b2623" stroke-width="1.2" stroke-linejoin="round"/>
+                </marker>
+                <marker id="title-tri-arrow-m" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6.4" markerHeight="6.4" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#9b74e8" stroke="#2b2623" stroke-width="1.2" stroke-linejoin="round"/>
+                </marker>
+              </defs>
+              <g filter="url(#crayon-wobble)">
+                <path d="M 111 38 Q 139 58 143 84" fill="none" stroke="#2b2623" stroke-width="5.6" stroke-linecap="round"/>
+                <path d="M 111 38 Q 139 58 143 84" fill="none" stroke="#e86552" stroke-width="3.2" stroke-linecap="round" marker-end="url(#title-tri-arrow-w)"/>
+                <path d="M 122 114 Q 90 124 62 114" fill="none" stroke="#2b2623" stroke-width="5.6" stroke-linecap="round"/>
+                <path d="M 122 114 Q 90 124 62 114" fill="none" stroke="#5cb88a" stroke-width="3.2" stroke-linecap="round" marker-end="url(#title-tri-arrow-r)"/>
+                <path d="M 37 84 Q 41 58 68 38" fill="none" stroke="#2b2623" stroke-width="5.6" stroke-linecap="round"/>
+                <path d="M 37 84 Q 41 58 68 38" fill="none" stroke="#9b74e8" stroke-width="3.2" stroke-linecap="round" marker-end="url(#title-tri-arrow-m)"/>
+              </g>
+              <g transform="translate(90, 27)">
+                <circle cx="0" cy="0" r="22" fill="#fee2e2" stroke="#2b2623" stroke-width="3.1" filter="url(#crayon-wobble)"/>
+                <g transform="translate(-13, -15) scale(0.92)">
+                  <path d="M14 2.5 L24 6.2 V13.6 C24 19.8 19.6 23.9 14 25.8 C8.4 23.9 4 19.8 4 13.6 V6.2 Z" fill="#e86552" stroke="#2b2623" stroke-width="2.4" stroke-linejoin="round"/>
+                  <path d="M9.5 18.5 L18.8 9.2 M16.4 8.6 L19.6 8.6 L19.6 11.8" fill="none" stroke="#fef08a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+                </g>
+                <text x="0" y="34" text-anchor="middle" font-size="11.5" font-weight="900" fill="#2b2623" stroke="#fffdf4" stroke-width="3.4" paint-order="stroke">Warrior</text>
+              </g>
+              <g transform="translate(144, 108)">
+                <circle cx="0" cy="0" r="22" fill="#dcfce7" stroke="#2b2623" stroke-width="3.1" filter="url(#crayon-wobble)"/>
+                <g transform="translate(-13, -14) scale(0.92)">
+                  <path d="M7.5 21.5 C3.5 16.5 4.2 9.2 10.5 5.2 C13.5 3.4 16.5 3.4 19.5 4.8" fill="none" stroke="#2b2623" stroke-width="4" stroke-linecap="round"/>
+                  <path d="M7.5 21.5 C3.5 16.5 4.2 9.2 10.5 5.2 C13.5 3.4 16.5 3.4 19.5 4.8" fill="none" stroke="#5cb88a" stroke-width="2.2" stroke-linecap="round"/>
+                  <line x1="7.5" y1="21.5" x2="19.5" y2="4.8" stroke="#c5af91" stroke-width="1.6"/>
+                  <line x1="8.5" y1="19.5" x2="22.8" y2="6.5" stroke="#2b2623" stroke-width="2.5" stroke-linecap="round"/>
+                  <path d="M18.2 5.4 L24.2 5.2 L23.5 11.2 Z" fill="#f4cb54" stroke="#2b2623" stroke-width="1.8" stroke-linejoin="round"/>
+                </g>
+                <text x="0" y="32" text-anchor="middle" font-size="11.5" font-weight="900" fill="#2b2623" stroke="#fffdf4" stroke-width="3.4" paint-order="stroke">Ranger</text>
+              </g>
+              <g transform="translate(36, 108)">
+                <circle cx="0" cy="0" r="22" fill="#ede9fe" stroke="#2b2623" stroke-width="3.1" filter="url(#crayon-wobble)"/>
+                <g transform="translate(-13, -14) scale(0.92)">
+                  <line x1="5.2" y1="22.8" x2="15.8" y2="12.2" stroke="#2b2623" stroke-width="4.4" stroke-linecap="round"/>
+                  <line x1="5.2" y1="22.8" x2="15.8" y2="12.2" stroke="#9b74e8" stroke-width="2.2" stroke-linecap="round"/>
+                  <path d="M17.5 3.2 L19.6 7.8 L24.6 8.3 L20.8 11.7 L21.9 16.7 L17.5 14 L13.1 16.7 L14.2 11.7 L10.4 8.3 L15.4 7.8 Z" fill="#f4cb54" stroke="#2b2623" stroke-width="2.1" stroke-linejoin="round"/>
+                </g>
+                <text x="0" y="32" text-anchor="middle" font-size="11.5" font-weight="900" fill="#2b2623" stroke="#fffdf4" stroke-width="3.4" paint-order="stroke">Mage</text>
+              </g>
+            </svg>
+          </div>
           <div id="title-best-row" class="title-best-row hidden tabular-nums"></div>
           <button type="button" id="btn-play" class="btn-play-main sketch-btn" data-start="true" data-testid="btn-play">
             <span id="play-art-slot" class="inline-art-slot" aria-hidden="true"></span>
