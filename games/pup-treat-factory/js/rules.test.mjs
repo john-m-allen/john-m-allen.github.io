@@ -42,10 +42,15 @@ test('all 6 pups exist, reference shared valid GLBs on disk, and have unique the
     assert.ok(pup.upgrades.multiBite);
     assert.ok(pup.upgrades.treatPower);
 
-    const resolvedModelPath = path.resolve(gameRoot, pup.modelUrl);
+    const resolvedModelPath = path.resolve(__dirname, "../../..", pup.modelUrl.replace(/^\//, ""));
     assert.ok(fs.existsSync(resolvedModelPath), `${pup.id} model exists at ${resolvedModelPath}`);
     const bytes = fs.statSync(resolvedModelPath).size;
     assert.ok(bytes > 1024 && bytes < 25 * 1024 * 1024, `${pup.id}.glb under 25MB GitHub limit`);
+
+    const resolvedMightyPath = path.resolve(__dirname, "../../..", pup.mightyModelUrl.replace(/^\//, ""));
+    assert.ok(fs.existsSync(resolvedMightyPath), `${pup.id} mighty model exists at ${resolvedMightyPath}`);
+    const mightyBytes = fs.statSync(resolvedMightyPath).size;
+    assert.ok(mightyBytes > 1024 && mightyBytes < 25 * 1024 * 1024, `${pup.id} mighty GLB under 25MB`);
   });
 });
 
@@ -214,7 +219,7 @@ test('all 9 Help Wanted characters exist with valid GLBs, escalating costs, 80% 
   assert.equal(HELPERS.length, 9);
   for (let i = 0; i < HELPERS.length; i += 1) {
     const h = HELPERS[i];
-    const glbPath = path.resolve(gameRoot, h.modelUrl);
+    const glbPath = path.resolve(__dirname, "../../..", h.modelUrl.replace(/^\//, ""));
     assert.ok(fs.existsSync(glbPath), `${h.id} GLB exists at ${glbPath}`);
     const bytes = fs.statSync(glbPath).size;
     assert.ok(bytes > 1024 && bytes < 25 * 1024 * 1024, `${h.id} GLB under 25MB limit`);

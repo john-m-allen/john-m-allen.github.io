@@ -69,6 +69,17 @@
           }
         }
         const gltf = await parseGlbBuffer(loader, buffer, baseDirUrl);
+        let hasMesh = false;
+        if (gltf && gltf.scene) {
+          gltf.scene.traverse((node) => {
+            if (node && node.isMesh && node.geometry && node.geometry.attributes && node.geometry.attributes.position && node.geometry.attributes.position.count > 0) {
+              hasMesh = true;
+            }
+          });
+        }
+        if (!hasMesh) {
+          return null;
+        }
         const entry = {
           scene: gltf.scene,
           animations: Array.isArray(gltf.animations) ? gltf.animations : [],
@@ -92,14 +103,26 @@
       const cache = await openModelCache();
       const results = await Promise.allSettled(
         Rules.PUPS.map(async (pup) => {
-          const entry = await loadSingleGlb(`pup:${pup.id}`, pup.modelUrl, cache);
-          if (entry && onEachLoaded) onEachLoaded(pup.id);
-          return entry;
+          const entry1 = await loadSingleGlb(`pup:${pup.id}`, pup.modelUrl, cache);
+          if (pup.mightyModelUrl) {
+            await loadSingleGlb(`pup:mighty:${pup.id}`, pup.mightyModelUrl, cache);
+          }
+          if (entry1 && onEachLoaded) onEachLoaded(pup.id);
+          return entry1;
         })
       );
       return results.filter((r) => r.status === 'fulfilled' && r.value).length;
     })();
     return allPupsPromise;
+  }
+
+  async function ensureSingleMightyPupLoaded(pupId, onLoaded) {
+    const pup = Rules.getPupById(pupId);
+    if (!pup || !pup.mightyModelUrl) return null;
+    const cache = await openModelCache();
+    const entry = await loadSingleGlb(`pup:mighty:${pup.id}`, pup.mightyModelUrl, cache);
+    if (entry && onLoaded) onLoaded(pup.id);
+    return entry;
   }
 
   function ensureHelperModelsLoaded(onEachLoaded) {
@@ -997,9 +1020,10 @@
     };
   }
 
-  function createPupVisual(pupId) {
+  function createPupVisual(pupId, isMighty = false) {
     const pup = Rules.getPupById(pupId);
-    const entry = glbModelsByKey.get(`pup:${pup.id}`);
+    const key = isMighty ? `pup:mighty:${pup.id}` : `pup:${pup.id}`;
+    const entry = glbModelsByKey.get(key) || glbModelsByKey.get(`pup:${pup.id}`);
 
     if (entry && entry.scene) {
       const container = new THREE.Group();
@@ -1135,9 +1159,11 @@
     ensurePupModelsLoaded,
     ensureHelperModelsLoaded,
     ensureSingleHelperLoaded,
+    ensureSingleMightyPupLoaded,
     createPupVisual,
     createHelperVisual,
     hasLoadedGlb: (pupId) => glbModelsByKey.has(`pup:${pupId}`),
+    hasLoadedMightyGlb: (pupId) => glbModelsByKey.has(`pup:mighty:${pupId}`),
     hasLoadedHelperGlb: (helperId) => glbModelsByKey.has(`helper:${helperId}`),
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

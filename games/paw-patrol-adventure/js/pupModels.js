@@ -82,6 +82,17 @@
         }
 
         const gltf = await parseGlbBuffer(loader, buffer);
+        let hasMesh = false;
+        if (gltf && gltf.scene) {
+          gltf.scene.traverse((node) => {
+            if (node && node.isMesh && node.geometry && node.geometry.attributes && node.geometry.attributes.position && node.geometry.attributes.position.count > 0) {
+              hasMesh = true;
+            }
+          });
+        }
+        if (!hasMesh) {
+          return null;
+        }
         const entry = {
           scene: gltf.scene,
           animations: Array.isArray(gltf.animations) ? gltf.animations : [],

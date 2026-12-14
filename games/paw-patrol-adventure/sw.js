@@ -24,12 +24,12 @@ const PRECACHE_ASSETS = [
   'js/enemyModels.js?v=5',
   'js/engine.js?v=5',
   'js/app.js?v=5',
-  'models/chase.glb',
-  'models/marshall.glb',
-  'models/skye.glb',
-  'models/rubble.glb',
-  'models/rocky.glb',
-  'models/zuma.glb',
+  "/models/paw-patrol/chase.glb",
+  "/models/paw-patrol/marshall.glb",
+  "/models/paw-patrol/skye.glb",
+  "/models/paw-patrol/rubble.glb",
+  "/models/paw-patrol/rocky.glb",
+  "/models/paw-patrol/zuma.glb",
 ].map((asset) => new URL(asset, APP_SCOPE).href);
 
 const appUrl = (path) => new URL(path, APP_SCOPE).href;

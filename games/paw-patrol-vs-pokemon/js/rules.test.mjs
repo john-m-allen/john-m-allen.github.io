@@ -180,12 +180,12 @@ test('All Pokémon species exist in species.js; Megas only for bosses 10/20/30; 
 
 test('All local assets in index.html, manifest.webmanifest, sw.js, and DEFENDER_UNITS exist on disk', () => {
   for (const u of Rules.DEFENDER_UNITS) {
-    const abs = path.resolve(gameDir, u.modelUrl);
+    const abs = path.resolve(repoRoot, u.modelUrl.replace(/^\//, ''));
     assert.ok(fs.existsSync(abs), `Missing defender GLB for ${u.id}: ${u.modelUrl}`);
     const portraitAbs = path.resolve(gameDir, `assets/portraits/${u.id}.png`);
     assert.ok(fs.existsSync(portraitAbs), `Missing 3D portrait PNG for ${u.id}: assets/portraits/${u.id}.png`);
   }
-  const ryderAbs = path.resolve(gameDir, Rules.RYDER_KING_CONFIG.modelUrl);
+  const ryderAbs = path.resolve(repoRoot, Rules.RYDER_KING_CONFIG.modelUrl.replace(/^\//, ''));
   assert.ok(fs.existsSync(ryderAbs), `Missing Ryder GLB: ${Rules.RYDER_KING_CONFIG.modelUrl}`);
 
   const manifest = JSON.parse(fs.readFileSync(path.join(gameDir, 'manifest.webmanifest'), 'utf8'));

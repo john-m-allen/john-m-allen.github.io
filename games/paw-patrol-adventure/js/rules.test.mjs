@@ -284,8 +284,9 @@ test('reaching finishX triggers Save the Day completion', () => {
 test('all 6 pups reference direct split GLB files present in repo models directory', () => {
   for (const pup of PUPS) {
     const modelUrl = getPupModelUrl(pup.id);
-    assert.equal(modelUrl, `./models/${pup.id}.glb`);
-    const absPath = path.join(gameRoot, modelUrl.replace(/^\.\//, ''));
+    assert.equal(modelUrl, `/models/paw-patrol/${pup.id}.glb`);
+    const workspaceRoot = path.resolve(__dirname, '../../..');
+    const absPath = path.resolve(workspaceRoot, modelUrl.replace(/^\//, ''));
     assert.ok(fs.existsSync(absPath), `${modelUrl} exists on disk`);
     const sizeBytes = fs.statSync(absPath).size;
     assert.ok(sizeBytes > 1024 && sizeBytes < 25 * 1024 * 1024, `${pup.id}.glb is valid & under 25MB`);
@@ -321,7 +322,7 @@ test('legacy GLB pack/splitter references are removed and PWA offline precaching
   assert.doesNotMatch(swText, /glbSplitter/);
   assert.ok(swText.includes(MODEL_CACHE_NAME), 'sw.js uses same MODEL_CACHE_NAME as rules.js');
   for (const pup of PUPS) {
-    assert.ok(swText.includes(`'models/${pup.id}.glb'`), `sw.js precaches models/${pup.id}.glb`);
+    assert.ok(swText.includes(`/models/paw-patrol/${pup.id}.glb`), `sw.js precaches /models/paw-patrol/${pup.id}.glb`);
   }
 
   assert.equal(resolvePwaInstallUiState({ isStandalone: true, hasDeferredPrompt: false, isIOS: false }).visible, false);

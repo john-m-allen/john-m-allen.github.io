@@ -73,6 +73,24 @@
     }
   }
 
+  function hasAnyMesh(scene) {
+    if (!scene) return false;
+    let found = false;
+    scene.traverse((node) => {
+      if (
+        node &&
+        node.isMesh &&
+        node.geometry &&
+        node.geometry.attributes &&
+        node.geometry.attributes.position &&
+        node.geometry.attributes.position.count > 0
+      ) {
+        found = true;
+      }
+    });
+    return found;
+  }
+
   function parseGlbBuffer(loader, buffer, baseDirUrl) {
     return new Promise((resolve, reject) => {
       loader.parse(buffer, baseDirUrl, resolve, reject);
@@ -116,6 +134,9 @@
           }
         }
         const gltf = await parseGlbBuffer(loader, buffer, baseDirUrl);
+        if (!hasAnyMesh(gltf.scene)) {
+          return null;
+        }
         const entry = {
           scene: gltf.scene,
           animations: Array.isArray(gltf.animations) ? gltf.animations : [],
@@ -231,17 +252,28 @@
 
   function renderDefenderPortrait(unitId) {
     if (portraitCache.has(unitId)) return portraitCache.get(unitId);
-    const spec = Rules.DEFENDER_MAP[unitId];
-    const entry = glbCache.get(`def:${unitId}`);
-    if (!spec || !entry || !entry.scene) return null;
+    const spec = unitId === 'ryder' ? Rules.RYDER_KING_CONFIG : Rules.DEFENDER_MAP[unitId];
+    if (!spec) return null;
+    const entry = glbCache.get(unitId === 'ryder' ? 'king:ryder' : `def:${unitId}`);
     if (!ensurePortraitRig()) return null;
 
     try {
-      const norm = createNormalizedGlbPivot(entry, 1.0, spec.modelFacingYaw || 0);
-      const pivot = norm.pivot;
-      const rigCtrl =
-        relaxHumanoidSkeleton(pivot, norm.clone, spec) ||
-        buildStaticHumanoidSkinDrop(pivot, norm.clone, norm.height, spec);
+      let pivot;
+      let height = 1.4;
+      let rigCtrl = null;
+      if (entry && entry.scene && hasAnyMesh(entry.scene)) {
+        const norm = createNormalizedGlbPivot(entry, 1.0, spec.modelFacingYaw || 0);
+        pivot = norm.pivot;
+        height = norm.height;
+        rigCtrl =
+          relaxHumanoidSkeleton(pivot, norm.clone, spec) ||
+          buildStaticHumanoidSkinDrop(pivot, norm.clone, norm.height, spec);
+      } else {
+        const fallback = buildProceduralDefenderMesh(spec);
+        pivot = fallback.pivot;
+        height = fallback.height;
+        rigCtrl = fallback.rigCtrl;
+      }
       if (rigCtrl) rigCtrl.update(0, false, 0);
 
       pivot.updateMatrixWorld(true);
@@ -683,18 +715,738 @@
     return { pivot, clone, height };
   }
 
+  const PUP_CONFIGS = {
+    chase: {
+      furColor: '#9a5b25',
+      muzzleColor: '#efc086',
+      gearColor: '#2563eb',
+      gearDark: '#1e3a8a',
+      accentColor: '#facc15',
+      hatType: 'police',
+      earType: 'pointy',
+      packTool: 'net_drone',
+    },
+    marshall: {
+      furColor: '#f8fafc',
+      muzzleColor: '#ffffff',
+      gearColor: '#ef4444',
+      gearDark: '#991b1b',
+      accentColor: '#fde047',
+      hatType: 'fire',
+      earType: 'floppy',
+      packTool: 'water_cannons',
+    },
+    skye: {
+      furColor: '#d9a473',
+      muzzleColor: '#f8dfc2',
+      gearColor: '#ec4899',
+      gearDark: '#9d174d',
+      accentColor: '#67e8f9',
+      hatType: 'pilot',
+      earType: 'curly',
+      packTool: 'jet_wings',
+    },
+    rubble: {
+      furColor: '#d7a86e',
+      muzzleColor: '#f5dec0',
+      gearColor: '#eab308',
+      gearDark: '#a16207',
+      accentColor: '#334155',
+      hatType: 'builder',
+      earType: 'floppy',
+      packTool: 'excavator',
+    },
+    rocky: {
+      furColor: '#9c8b83',
+      muzzleColor: '#e2d7d2',
+      gearColor: '#22c55e',
+      gearDark: '#15803d',
+      accentColor: '#bef264',
+      hatType: 'cap',
+      earType: 'mixed',
+      packTool: 'claw',
+    },
+    zuma: {
+      furColor: '#b56e35',
+      muzzleColor: '#e8b384',
+      gearColor: '#f97316',
+      gearDark: '#9a3412',
+      accentColor: '#38bdf8',
+      hatType: 'water',
+      earType: 'floppy',
+      packTool: 'scuba_jets',
+    },
+  };
+
   function buildProceduralDefenderMesh(spec) {
     const pivot = new THREE.Group();
-    const color = spec.colorPrimary || '#3b82f6';
-    const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.12 });
-    const headMat = new THREE.MeshStandardMaterial({ color: '#fde68a', roughness: 0.55 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.48, 6, 12), bodyMat);
-    body.position.y = 0.52;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), headMat);
-    head.position.y = 1.08;
-    pivot.add(body, head);
-    pivot.scale.setScalar(spec.scale || 1.0);
-    return { pivot, height: 1.35 * (spec.scale || 1.0) };
+    const id = spec.id;
+    const isPup = Boolean(PUP_CONFIGS[id] || spec.walkKind === 'pup');
+    let rigCtrl = null;
+    let baseHeight = 1.35;
+
+    const makeMat = (hex, roughness = 0.52, metalness = 0.08) =>
+      new THREE.MeshStandardMaterial({ color: hex, roughness, metalness });
+    const whiteMat = makeMat('#ffffff', 0.28, 0.02);
+    const darkMat = makeMat('#1e293b', 0.45, 0.1);
+
+    if (isPup) {
+      const cfg = PUP_CONFIGS[id] || {
+        furColor: '#9a5b25',
+        muzzleColor: '#efc086',
+        gearColor: spec.colorPrimary || '#2563eb',
+        gearDark: '#1e3a8a',
+        accentColor: '#facc15',
+        hatType: 'police',
+        earType: 'pointy',
+        packTool: 'none',
+      };
+
+      const furMat = makeMat(cfg.furColor, 0.72, 0.04);
+      const muzzleMat = makeMat(cfg.muzzleColor, 0.68, 0.02);
+      const gearMat = makeMat(cfg.gearColor, 0.42, 0.14);
+      const gearDarkMat = makeMat(cfg.gearDark, 0.45, 0.16);
+      const accentMat = makeMat(cfg.accentColor, 0.35, 0.32);
+
+      const rig = new THREE.Group();
+      pivot.add(rig);
+
+      const bodyWidth = id === 'rubble' ? 0.52 : 0.44;
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(bodyWidth * 0.5, 0.42, 6, 12), gearMat);
+      body.rotation.x = Math.PI * 0.5;
+      body.position.set(0, 0.48, 0);
+      rig.add(body);
+
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.08, 12), gearDarkMat);
+      collar.rotation.x = 0.3;
+      collar.position.set(0, 0.58, 0.22);
+      rig.add(collar);
+
+      const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.04, 10), accentMat);
+      badge.position.set(0, 0.55, 0.33);
+      rig.add(badge);
+
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.36), gearMat);
+      pack.position.set(0, 0.72, -0.06);
+      const packTrim = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.07, 0.38), accentMat);
+      packTrim.position.set(0, 0.78, -0.06);
+      rig.add(pack, packTrim);
+
+      if (cfg.packTool === 'water_cannons') {
+        [-0.18, 0.18].forEach((x) => {
+          const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.30, 8), makeMat('#e2e8f0', 0.3, 0.5));
+          tube.rotation.x = Math.PI * 0.48;
+          tube.position.set(x, 0.84, 0.06);
+          const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.08, 8), gearMat);
+          tip.rotation.x = Math.PI * 0.48;
+          tip.position.set(x, 0.84, 0.22);
+          rig.add(tube, tip);
+        });
+      } else if (cfg.packTool === 'jet_wings') {
+        [-0.28, 0.28].forEach((x, i) => {
+          const wing = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.04, 0.18), makeMat('#f472b6', 0.35, 0.3));
+          wing.position.set(x, 0.74, -0.06);
+          wing.rotation.z = (i === 0 ? -1 : 1) * 0.25;
+          rig.add(wing);
+        });
+      } else if (cfg.packTool === 'excavator') {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.08), gearDarkMat);
+        arm.position.set(0.12, 0.90, -0.10);
+        arm.rotation.x = -0.38;
+        const bucket = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.16), gearMat);
+        bucket.position.set(0.12, 1.0, 0.02);
+        rig.add(arm, bucket);
+      } else if (cfg.packTool === 'claw') {
+        const clawArm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.26, 6), gearDarkMat);
+        clawArm.position.set(-0.12, 0.90, -0.06);
+        clawArm.rotation.x = 0.32;
+        rig.add(clawArm);
+      } else if (cfg.packTool === 'scuba_jets') {
+        [-0.14, 0.14].forEach((x) => {
+          const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.32, 8), gearMat);
+          tank.position.set(x, 0.78, -0.18);
+          rig.add(tank);
+        });
+      } else if (cfg.packTool === 'net_drone') {
+        const drone = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.16, 8), darkMat);
+        drone.position.set(0, 0.92, -0.06);
+        rig.add(drone);
+      }
+
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0.54, -0.28);
+      const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.22, 4, 8), furMat);
+      tail.rotation.x = -0.72;
+      tail.position.set(0, 0.1, -0.1);
+      tailPivot.add(tail);
+      rig.add(tailPivot);
+
+      const legGeo = new THREE.CapsuleGeometry(0.08, 0.24, 4, 8);
+      const pawGeo = new THREE.SphereGeometry(0.09, 10, 8);
+      const legConfigs = [
+        { key: 'fl', x: 0.16, z: 0.18, mat: muzzleMat },
+        { key: 'fr', x: -0.16, z: 0.18, mat: muzzleMat },
+        { key: 'bl', x: 0.16, z: -0.18, mat: furMat },
+        { key: 'br', x: -0.16, z: -0.18, mat: furMat },
+      ];
+      const legs = {};
+      legConfigs.forEach((c) => {
+        const p = new THREE.Group();
+        p.position.set(c.x, 0.32, c.z);
+        const lMesh = new THREE.Mesh(legGeo, c.mat);
+        lMesh.position.set(0, -0.12, 0);
+        const paw = new THREE.Mesh(pawGeo, muzzleMat);
+        paw.scale.set(1.15, 0.72, 1.25);
+        paw.position.set(0, -0.24, 0.03);
+        p.add(lMesh, paw);
+        rig.add(p);
+        legs[c.key] = p;
+      });
+
+      const headPivot = new THREE.Group();
+      headPivot.position.set(0, 0.80, 0.22);
+      rig.add(headPivot);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), furMat);
+      headPivot.add(head);
+
+      if (id === 'marshall') {
+        [
+          [0.22, 0.10, 0.10, 0.065],
+          [-0.22, 0.08, 0.12, 0.07],
+          [0.12, 0.18, -0.16, 0.06],
+          [-0.14, -0.06, 0.20, 0.055],
+        ].forEach(([sx, sy, sz, sr]) => {
+          const spot = new THREE.Mesh(new THREE.SphereGeometry(sr, 8, 8), darkMat);
+          spot.position.set(sx, sy, sz);
+          headPivot.add(spot);
+        });
+      }
+
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), muzzleMat);
+      muzzle.scale.set(1.0, 0.85, 1.15);
+      muzzle.position.set(0, -0.06, 0.20);
+      headPivot.add(muzzle);
+
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), darkMat);
+      nose.scale.set(1.0, 0.75, 0.85);
+      nose.position.set(0, -0.02, 0.34);
+      headPivot.add(nose);
+
+      [-0.11, 0.11].forEach((ex) => {
+        const eyeW = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), whiteMat);
+        eyeW.position.set(ex, 0.06, 0.22);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), darkMat);
+        pupil.position.set(ex, 0.06, 0.275);
+        headPivot.add(eyeW, pupil);
+      });
+
+      if (cfg.earType === 'pointy') {
+        [-0.18, 0.18].forEach((ex) => {
+          const ear = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.28, 8), furMat);
+          ear.position.set(ex, 0.28, -0.04);
+          ear.rotation.z = ex > 0 ? -0.22 : 0.22;
+          headPivot.add(ear);
+        });
+      } else if (cfg.earType === 'curly') {
+        [-0.24, 0.24].forEach((ex) => {
+          [0.06, -0.04, -0.14].forEach((ey, i) => {
+            const puff = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 8), furMat);
+            puff.position.set(ex, ey, -0.04 + (i % 2) * 0.03);
+            headPivot.add(puff);
+          });
+        });
+      } else if (cfg.earType === 'mixed') {
+        const earUp = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.26, 8), furMat);
+        earUp.position.set(0.18, 0.26, -0.04);
+        earUp.rotation.z = -0.2;
+        const earFlop = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.18, 4, 8), furMat);
+        earFlop.position.set(-0.25, -0.02, -0.04);
+        earFlop.rotation.z = -0.25;
+        headPivot.add(earUp, earFlop);
+      } else {
+        const earMat = id === 'marshall' ? darkMat : furMat;
+        [-0.25, 0.25].forEach((ex) => {
+          const ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.20, 4, 8), earMat);
+          ear.position.set(ex, -0.02, -0.04);
+          ear.rotation.z = ex > 0 ? 0.25 : -0.25;
+          headPivot.add(ear);
+        });
+      }
+
+      const hatGroup = new THREE.Group();
+      hatGroup.position.set(0, 0.22, 0);
+      headPivot.add(hatGroup);
+
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.26, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.54),
+        gearMat
+      );
+      hatGroup.add(dome);
+
+      if (cfg.hatType === 'police' || cfg.hatType === 'cap' || cfg.hatType === 'water') {
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.22), gearDarkMat);
+        visor.position.set(0, 0.01, 0.20);
+        hatGroup.add(visor);
+      } else if (cfg.hatType === 'fire' || cfg.hatType === 'builder') {
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.35, 0.05, 14), gearMat);
+        hatGroup.add(brim);
+      } else if (cfg.hatType === 'pilot') {
+        [-0.12, 0.12].forEach((gx) => {
+          const goggle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 10), accentMat);
+          goggle.rotation.x = Math.PI * 0.5;
+          goggle.position.set(gx, 0.08, 0.22);
+          hatGroup.add(goggle);
+        });
+      }
+
+      const emblem = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), accentMat);
+      emblem.position.set(0, 0.14, 0.22);
+      hatGroup.add(emblem);
+
+      baseHeight = 1.35;
+      rigCtrl = {
+        update(phase, isMoving, atkBump) {
+          const s = isMoving ? Math.sin(phase) : 0;
+          legs.fl.rotation.x = isMoving ? s * 0.65 : atkBump * -0.45;
+          legs.br.rotation.x = isMoving ? s * 0.65 : 0;
+          legs.fr.rotation.x = isMoving ? -s * 0.65 : atkBump * -0.45;
+          legs.bl.rotation.x = isMoving ? -s * 0.65 : 0;
+          tailPivot.rotation.y = Math.sin(phase * 1.4) * 0.45;
+          headPivot.rotation.x = atkBump * 0.35 + (isMoving ? Math.sin(phase * 0.5) * 0.05 : 0);
+        },
+      };
+    } else if (id === 'robo_dog') {
+      const metalMat = makeMat('#94a3b8', 0.32, 0.65);
+      const darkMetal = makeMat('#475569', 0.38, 0.55);
+      const cyanGlow = new THREE.MeshStandardMaterial({
+        color: '#38bdf8',
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.85,
+        roughness: 0.2,
+      });
+
+      const rig = new THREE.Group();
+      pivot.add(rig);
+
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.46, 6, 12), metalMat);
+      body.rotation.x = Math.PI * 0.5;
+      body.position.set(0, 0.46, 0);
+      rig.add(body);
+
+      [-0.14, 0.14].forEach((x) => {
+        const booster = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.28, 8), darkMetal);
+        booster.rotation.x = Math.PI * 0.5;
+        booster.position.set(x, 0.68, -0.12);
+        const glowRing = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.04, 8), cyanGlow);
+        glowRing.rotation.x = Math.PI * 0.5;
+        glowRing.position.set(x, 0.68, -0.27);
+        rig.add(booster, glowRing);
+      });
+
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0.52, -0.28);
+      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.28, 6), darkMetal);
+      ant.rotation.x = -0.65;
+      ant.position.set(0, 0.12, -0.08);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), cyanGlow);
+      tip.position.set(0, 0.24, -0.18);
+      tailPivot.add(ant, tip);
+      rig.add(tailPivot);
+
+      const legGeo = new THREE.CapsuleGeometry(0.075, 0.24, 4, 8);
+      const pawGeo = new THREE.BoxGeometry(0.12, 0.06, 0.16);
+      const legs = {};
+      [
+        { key: 'fl', x: 0.16, z: 0.18 },
+        { key: 'fr', x: -0.16, z: 0.18 },
+        { key: 'bl', x: 0.16, z: -0.18 },
+        { key: 'br', x: -0.16, z: -0.18 },
+      ].forEach((c) => {
+        const p = new THREE.Group();
+        p.position.set(c.x, 0.30, c.z);
+        const lm = new THREE.Mesh(legGeo, metalMat);
+        lm.position.set(0, -0.11, 0);
+        const pw = new THREE.Mesh(pawGeo, darkMetal);
+        pw.position.set(0, -0.23, 0.02);
+        p.add(lm, pw);
+        rig.add(p);
+        legs[c.key] = p;
+      });
+
+      const headPivot = new THREE.Group();
+      headPivot.position.set(0, 0.78, 0.22);
+      rig.add(headPivot);
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, 0.38), metalMat);
+      headPivot.add(head);
+
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.10, 0.06), cyanGlow);
+      visor.position.set(0, 0.04, 0.20);
+      headPivot.add(visor);
+
+      [-0.16, 0.16].forEach((x) => {
+        const ear = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.18, 0.10), darkMetal);
+        ear.position.set(x, 0.20, -0.06);
+        ear.rotation.z = x > 0 ? -0.2 : 0.2;
+        headPivot.add(ear);
+      });
+
+      baseHeight = 1.30;
+      rigCtrl = {
+        update(phase, isMoving, atkBump) {
+          const s = isMoving ? Math.sin(phase) : 0;
+          legs.fl.rotation.x = isMoving ? s * 0.62 : atkBump * -0.42;
+          legs.br.rotation.x = isMoving ? s * 0.62 : 0;
+          legs.fr.rotation.x = isMoving ? -s * 0.62 : atkBump * -0.42;
+          legs.bl.rotation.x = isMoving ? -s * 0.62 : 0;
+          tailPivot.rotation.y = Math.sin(phase * 1.6) * 0.5;
+          headPivot.rotation.x = atkBump * 0.3;
+        },
+      };
+    } else if (id === 'cali') {
+      const furMat = makeMat('#c084fc', 0.68, 0.02);
+      const innerEarMat = makeMat('#f472b6', 0.65, 0.02);
+      const emeraldEyes = makeMat('#10b981', 0.3, 0.1);
+
+      const rig = new THREE.Group();
+      pivot.add(rig);
+
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.38, 6, 12), furMat);
+      body.rotation.x = Math.PI * 0.5;
+      body.position.set(0, 0.38, 0);
+      rig.add(body);
+
+      const bib = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), whiteMat);
+      bib.scale.set(0.9, 1.1, 0.6);
+      bib.position.set(0, 0.42, 0.16);
+      rig.add(bib);
+
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0.44, -0.24);
+      const tailMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.32, 8), furMat);
+      tailMesh.rotation.x = 0.5;
+      tailMesh.position.set(0, 0.16, -0.06);
+      tailPivot.add(tailMesh);
+      rig.add(tailPivot);
+
+      const legGeo = new THREE.CapsuleGeometry(0.065, 0.20, 4, 8);
+      const pawGeo = new THREE.SphereGeometry(0.075, 8, 8);
+      const legs = {};
+      [
+        { key: 'fl', x: 0.12, z: 0.15 },
+        { key: 'fr', x: -0.12, z: 0.15 },
+        { key: 'bl', x: 0.12, z: -0.15 },
+        { key: 'br', x: -0.12, z: -0.15 },
+      ].forEach((c) => {
+        const p = new THREE.Group();
+        p.position.set(c.x, 0.24, c.z);
+        const lm = new THREE.Mesh(legGeo, furMat);
+        lm.position.set(0, -0.09, 0);
+        const pw = new THREE.Mesh(pawGeo, whiteMat);
+        pw.position.set(0, -0.18, 0.02);
+        p.add(lm, pw);
+        rig.add(p);
+        legs[c.key] = p;
+      });
+
+      const headPivot = new THREE.Group();
+      headPivot.position.set(0, 0.66, 0.18);
+      rig.add(headPivot);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), furMat);
+      headPivot.add(head);
+
+      [-0.13, 0.13].forEach((x) => {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.18, 6), furMat);
+        ear.position.set(x, 0.20, 0);
+        ear.rotation.z = x > 0 ? -0.25 : 0.25;
+        const inner = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 6), innerEarMat);
+        inner.position.set(x, 0.20, 0.02);
+        inner.rotation.z = x > 0 ? -0.25 : 0.25;
+        headPivot.add(ear, inner);
+      });
+
+      [-0.08, 0.08].forEach((x) => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), emeraldEyes);
+        eye.position.set(x, 0.04, 0.18);
+        headPivot.add(eye);
+      });
+      const catNose = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), innerEarMat);
+      catNose.position.set(0, -0.02, 0.22);
+      headPivot.add(catNose);
+
+      baseHeight = 1.15;
+      rigCtrl = {
+        update(phase, isMoving, atkBump) {
+          const s = isMoving ? Math.sin(phase) : 0;
+          legs.fl.rotation.x = isMoving ? s * 0.65 : atkBump * -0.4;
+          legs.br.rotation.x = isMoving ? s * 0.65 : 0;
+          legs.fr.rotation.x = isMoving ? -s * 0.65 : atkBump * -0.4;
+          legs.bl.rotation.x = isMoving ? -s * 0.65 : 0;
+          tailPivot.rotation.y = Math.sin(phase * 1.5) * 0.5;
+          headPivot.rotation.x = atkBump * 0.3;
+        },
+      };
+    } else if (id === 'mandy') {
+      const brownFur = makeMat('#b45309', 0.72, 0.02);
+      const peachSkin = makeMat('#fed7aa', 0.65, 0.02);
+
+      const rig = new THREE.Group();
+      pivot.add(rig);
+
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.36, 6, 12), brownFur);
+      body.rotation.x = 0.22;
+      body.position.set(0, 0.45, 0);
+      rig.add(body);
+
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0.36, -0.16);
+      const tailMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.38, 8), brownFur);
+      tailMesh.rotation.x = -0.9;
+      tailMesh.position.set(0, 0.14, -0.12);
+      tailPivot.add(tailMesh);
+      rig.add(tailPivot);
+
+      const limbGeo = new THREE.CapsuleGeometry(0.06, 0.24, 4, 8);
+      const limbs = {};
+      [
+        { key: 'fl', x: 0.16, y: 0.52, z: 0.10 },
+        { key: 'fr', x: -0.16, y: 0.52, z: 0.10 },
+        { key: 'bl', x: 0.14, y: 0.28, z: -0.10 },
+        { key: 'br', x: -0.14, y: 0.28, z: -0.10 },
+      ].forEach((c) => {
+        const p = new THREE.Group();
+        p.position.set(c.x, c.y, c.z);
+        const lm = new THREE.Mesh(limbGeo, brownFur);
+        lm.position.set(0, -0.12, 0);
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), peachSkin);
+        hand.position.set(0, -0.22, 0);
+        p.add(lm, hand);
+        rig.add(p);
+        limbs[c.key] = p;
+      });
+
+      const headPivot = new THREE.Group();
+      headPivot.position.set(0, 0.74, 0.12);
+      rig.add(headPivot);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), brownFur);
+      headPivot.add(head);
+
+      const face = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), peachSkin);
+      face.scale.set(0.9, 0.85, 0.6);
+      face.position.set(0, -0.02, 0.16);
+      headPivot.add(face);
+
+      [-0.22, 0.22].forEach((x) => {
+        const ear = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), peachSkin);
+        ear.scale.set(0.4, 1, 1);
+        ear.position.set(x, 0.04, 0);
+        headPivot.add(ear);
+      });
+
+      [-0.08, 0.08].forEach((x) => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), darkMat);
+        eye.position.set(x, 0.05, 0.21);
+        headPivot.add(eye);
+      });
+
+      baseHeight = 1.25;
+      rigCtrl = {
+        update(phase, isMoving, atkBump) {
+          const s = isMoving ? Math.sin(phase) : 0;
+          limbs.fl.rotation.x = isMoving ? s * 0.65 : atkBump * -0.55;
+          limbs.fr.rotation.x = isMoving ? -s * 0.65 : atkBump * -0.55;
+          limbs.bl.rotation.x = isMoving ? -s * 0.55 : 0;
+          limbs.br.rotation.x = isMoving ? s * 0.55 : 0;
+          tailPivot.rotation.y = Math.sin(phase * 1.5) * 0.5;
+          headPivot.rotation.x = atkBump * 0.3;
+        },
+      };
+    } else {
+      const skinMat = makeMat('#fcd34d', 0.62, 0.02);
+      let shirtColor = spec.colorPrimary || '#ef4444';
+      let pantsColor = '#1d4ed8';
+      let hatColor = '#3b82f6';
+      let hairColor = '#78350f';
+
+      if (id === 'ryder') {
+        shirtColor = '#ef4444';
+        pantsColor = '#1d4ed8';
+        hairColor = '#78350f';
+      } else if (id === 'carlos') {
+        shirtColor = '#16a34a';
+        pantsColor = '#a16207';
+        hatColor = '#d97706';
+        hairColor = '#451a03';
+      } else if (id === 'katie') {
+        shirtColor = '#ec4899';
+        pantsColor = '#38bdf8';
+        hatColor = '#2dd4bf';
+        hairColor = '#facc15';
+      } else if (id === 'captain_turbot') {
+        shirtColor = '#0284c7';
+        pantsColor = '#0369a1';
+        hatColor = '#f8fafc';
+        hairColor = '#64748b';
+      } else if (id === 'princess') {
+        shirtColor = '#db2777';
+        pantsColor = '#9333ea';
+        hatColor = '#facc15';
+        hairColor = '#d97706';
+      } else if (id === 'humdinger') {
+        shirtColor = '#7e22ce';
+        pantsColor = '#581c87';
+        hatColor = '#6b21a8';
+        hairColor = '#f8fafc';
+      }
+
+      const shirtMat = makeMat(shirtColor, 0.5, 0.08);
+      const pantsMat = makeMat(pantsColor, 0.55, 0.06);
+      const hairMat = makeMat(hairColor, 0.7, 0.02);
+      const hatMat = makeMat(hatColor, 0.45, 0.15);
+
+      const rig = new THREE.Group();
+      pivot.add(rig);
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.28), shirtMat);
+      torso.position.set(0, 0.88, 0);
+      rig.add(torso);
+
+      if (id === 'ryder') {
+        const vestTrim = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.56, 0.04), whiteMat);
+        vestTrim.position.set(0, 0.88, 0.14);
+        rig.add(vestTrim);
+      }
+
+      if (id === 'princess') {
+        const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.65, 12), shirtMat);
+        skirt.position.set(0, 0.45, 0);
+        rig.add(skirt);
+      }
+
+      if (id === 'humdinger') {
+        const coatTails = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.35, 0.08), pantsMat);
+        coatTails.position.set(0, 0.60, -0.14);
+        coatTails.rotation.x = -0.2;
+        rig.add(coatTails);
+      }
+
+      const armGeo = new THREE.CapsuleGeometry(0.065, 0.32, 4, 8);
+      const armL = new THREE.Group();
+      armL.position.set(0.28, 1.05, 0);
+      const armLMesh = new THREE.Mesh(armGeo, shirtMat);
+      armLMesh.position.set(0, -0.18, 0);
+      const handL = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), skinMat);
+      handL.position.set(0, -0.34, 0);
+      armL.add(armLMesh, handL);
+
+      const armR = new THREE.Group();
+      armR.position.set(-0.28, 1.05, 0);
+      const armRMesh = new THREE.Mesh(armGeo, shirtMat);
+      armRMesh.position.set(0, -0.18, 0);
+      const handR = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), skinMat);
+      handR.position.set(0, -0.34, 0);
+      armR.add(armRMesh, handR);
+
+      if (id === 'ryder') {
+        const pupPad = new THREE.Mesh(
+          new THREE.BoxGeometry(0.12, 0.05, 0.14),
+          new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0284c7', emissiveIntensity: 0.6 })
+        );
+        pupPad.position.set(0, -0.28, 0.04);
+        armL.add(pupPad);
+      }
+
+      rig.add(armL, armR);
+
+      const legGeo = new THREE.CapsuleGeometry(0.08, 0.42, 4, 8);
+      const shoeGeo = new THREE.BoxGeometry(0.14, 0.08, 0.22);
+      const legL = new THREE.Group();
+      legL.position.set(0.13, 0.58, 0);
+      const legLMesh = new THREE.Mesh(legGeo, pantsMat);
+      legLMesh.position.set(0, -0.20, 0);
+      const shoeL = new THREE.Mesh(shoeGeo, darkMat);
+      shoeL.position.set(0, -0.42, 0.04);
+      legL.add(legLMesh, shoeL);
+
+      const legR = new THREE.Group();
+      legR.position.set(-0.13, 0.58, 0);
+      const legRMesh = new THREE.Mesh(legGeo, pantsMat);
+      legRMesh.position.set(0, -0.20, 0);
+      const shoeR = new THREE.Mesh(shoeGeo, darkMat);
+      shoeR.position.set(0, -0.42, 0.04);
+      legR.add(legRMesh, shoeR);
+
+      rig.add(legL, legR);
+
+      const headPivot = new THREE.Group();
+      headPivot.position.set(0, 1.34, 0);
+      rig.add(headPivot);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 12), skinMat);
+      headPivot.add(head);
+
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
+      hair.position.set(0, 0.04, 0);
+      headPivot.add(hair);
+
+      [-0.08, 0.08].forEach((x) => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 8), darkMat);
+        eye.position.set(x, 0.02, 0.22);
+        headPivot.add(eye);
+      });
+
+      if (id === 'humdinger') {
+        const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.04, 14), hatMat);
+        hatBrim.position.set(0, 0.22, 0);
+        const hatCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.38, 14), hatMat);
+        hatCrown.position.set(0, 0.42, 0);
+        const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.265, 0.265, 0.07, 14), darkMat);
+        ribbon.position.set(0, 0.26, 0);
+        headPivot.add(hatBrim, hatCrown, ribbon);
+
+        const stache = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.20, 4, 8), whiteMat);
+        stache.rotation.z = Math.PI * 0.5;
+        stache.position.set(0, -0.08, 0.24);
+        headPivot.add(stache);
+      } else if (id === 'princess') {
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.16, 8, 1, true), hatMat);
+        crown.position.set(0, 0.28, 0);
+        const gem = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), makeMat('#ef4444', 0.2, 0.3));
+        gem.position.set(0, 0.34, 0.18);
+        headPivot.add(crown, gem);
+      } else if (id === 'captain_turbot') {
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.24, 0.12, 14), hatMat);
+        cap.position.set(0, 0.25, 0);
+        const anchor = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), makeMat('#facc15', 0.3, 0.4));
+        anchor.position.set(0, 0.25, 0.24);
+        headPivot.add(cap, anchor);
+      } else if (id === 'carlos') {
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.04, 14), hatMat);
+        brim.position.set(0, 0.20, 0);
+        const crown = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), hatMat);
+        crown.position.set(0, 0.20, 0);
+        headPivot.add(brim, crown);
+      }
+
+      baseHeight = 1.62;
+      rigCtrl = {
+        update(phase, isMoving, atkBump) {
+          const s = isMoving ? Math.sin(phase) : 0;
+          armL.rotation.x = isMoving ? s * 0.52 : atkBump * -0.65;
+          armR.rotation.x = isMoving ? -s * 0.52 : atkBump * -0.65;
+          legL.rotation.x = isMoving ? -s * 0.55 : 0;
+          legR.rotation.x = isMoving ? s * 0.55 : 0;
+          headPivot.rotation.x = atkBump * 0.25;
+        },
+      };
+    }
+
+    const scale = spec.scale || 1.0;
+    pivot.scale.setScalar(scale);
+    return { pivot, height: baseHeight * scale, rigCtrl };
   }
 
   function createDefenderVisual(unitId, cacheKeyOverride = null) {
@@ -711,7 +1463,7 @@
     let isGlb = false;
     let rigCtrl = null;
 
-    if (entry && entry.scene) {
+    if (entry && entry.scene && hasAnyMesh(entry.scene)) {
       isGlb = true;
       const norm = createNormalizedGlbPivot(entry, spec.scale || 1.0, spec.modelFacingYaw || 0);
       pivot = norm.pivot;
@@ -723,6 +1475,7 @@
       const fallback = buildProceduralDefenderMesh(spec);
       pivot = fallback.pivot;
       height = fallback.height;
+      rigCtrl = fallback.rigCtrl;
     }
 
     container.add(pivot);
@@ -969,7 +1722,11 @@
     createEnemyVisual,
     disposeObject3DSafely,
     simplifyEnemyForCrowdLod,
-    hasLoadedDefender: (unitId) => glbCache.has(unitId === 'ryder' ? 'king:ryder' : `def:${unitId}`),
+    hasLoadedDefender: (unitId) => {
+      const key = unitId === 'ryder' ? 'king:ryder' : `def:${unitId}`;
+      const entry = glbCache.get(key);
+      return Boolean(entry && entry.scene && hasAnyMesh(entry.scene));
+    },
     getDefenderPortrait: (unitId) => portraitCache.get(unitId) || null,
     renderDefenderPortrait,
     setSharedRenderer: (r) => {

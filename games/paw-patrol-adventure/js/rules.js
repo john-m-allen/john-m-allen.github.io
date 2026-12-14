@@ -79,7 +79,7 @@
       muzzleColor: '#efc086',
       hatType: 'police',
       earType: 'pointy',
-      modelUrl: './models/chase.glb',
+      modelUrl: "/models/paw-patrol/chase.glb",
     },
     {
       id: 'marshall',
@@ -102,7 +102,7 @@
       muzzleColor: '#ffffff',
       hatType: 'fire',
       earType: 'floppy',
-      modelUrl: './models/marshall.glb',
+      modelUrl: "/models/paw-patrol/marshall.glb",
     },
     {
       id: 'skye',
@@ -125,7 +125,7 @@
       muzzleColor: '#f8dfc2',
       hatType: 'pilot',
       earType: 'curly',
-      modelUrl: './models/skye.glb',
+      modelUrl: "/models/paw-patrol/skye.glb",
     },
     {
       id: 'rubble',
@@ -148,7 +148,7 @@
       muzzleColor: '#f5dec0',
       hatType: 'builder',
       earType: 'floppy',
-      modelUrl: './models/rubble.glb',
+      modelUrl: "/models/paw-patrol/rubble.glb",
     },
     {
       id: 'rocky',
@@ -171,7 +171,7 @@
       muzzleColor: '#e2d7d2',
       hatType: 'cap',
       earType: 'mixed',
-      modelUrl: './models/rocky.glb',
+      modelUrl: "/models/paw-patrol/rocky.glb",
     },
     {
       id: 'zuma',
@@ -194,7 +194,7 @@
       muzzleColor: '#e8b384',
       hatType: 'water',
       earType: 'floppy',
-      modelUrl: './models/zuma.glb',
+      modelUrl: "/models/paw-patrol/zuma.glb",
     },
   ];
 
