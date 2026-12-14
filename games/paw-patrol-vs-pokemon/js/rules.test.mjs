@@ -182,6 +182,10 @@ test('All local assets in index.html, manifest.webmanifest, sw.js, and DEFENDER_
   for (const u of Rules.DEFENDER_UNITS) {
     const abs = path.resolve(repoRoot, u.modelUrl.replace(/^\//, ''));
     assert.ok(fs.existsSync(abs), `Missing defender GLB for ${u.id}: ${u.modelUrl}`);
+    if (u.mighty && u.mighty.modelUrl) {
+      const mightyAbs = path.resolve(repoRoot, u.mighty.modelUrl.replace(/^\//, ''));
+      assert.ok(fs.existsSync(mightyAbs), `Missing Mighty Pup GLB for ${u.id}: ${u.mighty.modelUrl}`);
+    }
     const portraitAbs = path.resolve(gameDir, `assets/portraits/${u.id}.png`);
     assert.ok(fs.existsSync(portraitAbs), `Missing 3D portrait PNG for ${u.id}: assets/portraits/${u.id}.png`);
   }
@@ -1209,20 +1213,24 @@ test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blas
   assert.ok((rubble.inspiredRemaining || 0) > 0, 'Princess #2 must skip already-buffed Chase and buff 2nd costliest (Rubble, 198g)');
   assert.equal(cali.inspiredRemaining || 0, 0, 'Cheapest unit (Cali, 15g) must not be buffed before costlier allies');
 
-  // 3. Mega Blastoise +50% Earthquake damage
+  // 3. Mega Blastoise Earthquake uses Skye heal radius (2.94) & deals 2x auto-attack damage + auto-attack melee
   const sEq = Rules.createInitialGameStatePure();
   sEq.gold = 9999;
   sEq.wave = 20;
   const eqTarget = Rules.placeUnitOnGridPure(sEq, 'chase', 2, 2).placement;
+  const eqFar = Rules.placeUnitOnGridPure(sEq, 'zuma', 2, 4).placement; // dist 3.8 > 2.94
   Rules.startWaveCombatPure(sEq);
   sEq.spawnQueue = [];
   const mb = Rules.createEnemyFromSpec(sEq, 'mega-blastoise', Rules.getWaveDefinitionPure(20), 2, 1, 1.0);
   mb.z = -1.2;
-  mb.atkCooldown = 99; // isolate earthquake damage from normal melee hit
+  mb.atkCooldown = 99; // isolate earthquake damage first
   sEq.enemies = [mb];
   for (let i = 0; i < 105; i++) Rules.stepBattlePure(sEq, 0.05); // 5.25s -> 1 earthquake
-  const expectedEqDmg = Math.max(27, Math.round(mb.atk * 0.825));
-  assert.equal(eqTarget.maxHp - eqTarget.hp, expectedEqDmg, `Earthquake damage must reflect +50% (${expectedEqDmg})`);
+  const expectedEqDmg = Math.max(1, Math.round(mb.atk * 2));
+  assert.equal(eqTarget.maxHp - eqTarget.hp, expectedEqDmg, `Earthquake damage must be 2x auto-attack (${expectedEqDmg})`);
+  assert.equal(eqFar.hp, eqFar.maxHp, 'Ally outside Skye heal radius (2.94) must not take Mega Blastoise Earthquake');
+  const eqEv = sEq.events.find((ev) => ev.type === 'earthquake');
+  assert.ok(eqEv && Math.abs(eqEv.radius - Rules.SKYE_HEAL_RADIUS) < 0.01, 'Earthquake radius must match Skye heal radius');
 
   // 4. Mewtwo Psychic Glare: warns 1s before (4.0s), freezes 3 random units 5s (5.0s), warns 1s after (6.0s)
   const sMew = Rules.createInitialGameStatePure();
@@ -1278,6 +1286,82 @@ test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blas
     );
   }
 });
+
+test('Charizard +150% range (14.5), Mega Blastoise Warrior auto-attack, and Mighty Pup on-map upgrades & abilities', () => {
+  // Charizard range = 14.5 (+150% over 5.8)
+  assert.equal(Rules.POKEMON_MAP.charizard.range, 14.5);
+
+  // Mega Blastoise performs Warrior auto-attack in combat & emits megaBlastoiseMelee
+  const sMb = Rules.createInitialGameStatePure();
+  sMb.gold = 9999;
+  sMb.wave = 20;
+  const tank = Rules.placeUnitOnGridPure(sMb, 'rubble', 2, 0).placement;
+  Rules.startWaveCombatPure(sMb);
+  sMb.spawnQueue = [];
+  const mb = Rules.createEnemyFromSpec(sMb, 'mega-blastoise', Rules.getWaveDefinitionPure(20), 2, 1, 1.0);
+  mb.z = tank.z - 2.0;
+  mb.atkCooldown = 0;
+  mb.earthquakeTimer = -99; // isolate auto-attack
+  sMb.enemies = [mb];
+  Rules.stepBattlePure(sMb, 0.05);
+  assert.ok(tank.hp < tank.maxHp, 'Mega Blastoise Warrior auto-attack must damage blocking defender');
+  assert.ok(sMb.events.some((ev) => ev.type === 'megaBlastoiseMelee'), 'Mega Blastoise must emit megaBlastoiseMelee event');
+
+  // Helper units cannot upgrade to Mighty; all 6 Pups can upgrade with proportional cost & boosted stats
+  const sM = Rules.createInitialGameStatePure();
+  sM.gold = 99999;
+  const helper = Rules.placeUnitOnGridPure(sM, 'cali', 0, 5).placement;
+  assert.equal(Rules.canUpgradeMightyPure(sM, helper.uid).ok, false);
+
+  const chasePl = Rules.placeUnitOnGridPure(sM, 'chase', 1, 4).placement;
+  const expectedChaseCost = Rules.getMightyUpgradeCostPure('chase');
+  assert.ok(expectedChaseCost > Rules.DEFENDER_MAP.chase.cost * 2);
+  const upChase = Rules.upgradePlacementToMightyPure(sM, chasePl.uid);
+  assert.equal(upChase.ok, true);
+  assert.equal(chasePl.isMighty, true);
+  assert.equal(chasePl.maxHp, 336);
+  assert.equal(Rules.canUpgradeMightyPure(sM, chasePl.uid).ok, false, 'Cannot double-upgrade Mighty Pup');
+
+  // Sell refund returns 80% of total invested gold (placement + Mighty upgrade)
+  const goldBeforeSell = sM.gold;
+  const sellRes = Rules.sellPlacementPure(sM, chasePl.uid);
+  assert.equal(sellRes.refund, Math.round((Rules.DEFENDER_MAP.chase.cost + expectedChaseCost) * 0.8));
+  assert.equal(sM.gold, goldBeforeSell + sellRes.refund);
+
+  // Mighty Chase fires laser beams & Mighty Rocky bounces up to 4 extra targets & Mighty Skye heals 9%/s
+  const chase2 = Rules.placeUnitOnGridPure(sM, 'chase', 2, 5).placement;
+  const rockyPl = Rules.placeUnitOnGridPure(sM, 'rocky', 1, 4).placement;
+  const skyePl = Rules.placeUnitOnGridPure(sM, 'skye', 2, 3).placement;
+  Rules.upgradePlacementToMightyPure(sM, chase2.uid);
+  Rules.upgradePlacementToMightyPure(sM, rockyPl.uid);
+  Rules.upgradePlacementToMightyPure(sM, skyePl.uid);
+  chase2.hp = 100;
+
+  Rules.startWaveCombatPure(sM);
+  sM.spawnQueue = [];
+  chase2.hp = 100;
+  chase2.atkCooldown = 0;
+  rockyPl.atkCooldown = 0;
+  sM.enemies = [0, 1, 2, 3, 4].map((idx) => {
+    const en = Rules.createEnemyFromSpec(sM, 'pikachu', Rules.getWaveDefinitionPure(1), idx, 5, 1.0);
+    en.x = -2 + idx * 1.0;
+    en.z = 0.0;
+    en.hp = 5000;
+    en.maxHp = 5000;
+    en.atk = 0;
+    en.speed = 0;
+    return en;
+  });
+
+  for (let i = 0; i < 30; i++) Rules.stepBattlePure(sM, 0.05);
+  assert.ok(sM.events.some((ev) => ev.type === 'laser'), 'Mighty Chase must emit laser attack event');
+  assert.ok(
+    sM.events.some((ev) => ev.type === 'chainLightning' && ev.points && ev.points.length >= 5),
+    'Mighty Rocky must bounce attacks to 4 extra enemies (5 total points)'
+  );
+  assert.ok(chase2.hp > 115, 'Mighty Skye must heal nearby allies across widened aura at 9%/s');
+});
+
 
 
 

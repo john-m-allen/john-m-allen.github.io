@@ -171,6 +171,7 @@ test('number formatting and PWA manifest + offline SW precaching checks', () => 
   assert.ok(swText.includes('upgradeIcons.js'), 'sw.js precaches upgradeIcons.js');
   for (const pup of PUPS) {
     assert.ok(swText.includes(`${pup.id}.glb`), `sw.js precaches ${pup.id}.glb`);
+    assert.ok(swText.includes(path.basename(pup.mightyModelUrl)), `sw.js precaches ${path.basename(pup.mightyModelUrl)}`);
   }
   for (const h of HELPERS) {
     const fileName = path.basename(h.modelUrl);
@@ -180,7 +181,7 @@ test('number formatting and PWA manifest + offline SW precaching checks', () => 
   // Verify lookout-slide replaced double-chute inside 16 factory upgrades
   assert.ok(FACTORY_UPGRADES.some((u) => u.id === 'lookout-slide'), 'lookout-slide upgrade exists');
 
-  // Verify all 24 pup upgrades + 16 factory upgrades + 9 help wanted characters have unique SVG icons (49 total)
+  // Verify all 30 pup upgrades + 16 factory upgrades + 9 help wanted characters have unique SVG icons (55 total)
   const iconsMod = globalThis.PupFactoryIcons;
   assert.ok(iconsMod);
   const seenSvgs = new Set();
@@ -204,7 +205,7 @@ test('number formatting and PWA manifest + offline SW precaching checks', () => 
     assert.equal(seenSvgs.has(svg), false, `Icon for helper-${h.id} is unique`);
     seenSvgs.add(svg);
   }
-  assert.equal(seenSvgs.size, 49);
+  assert.equal(seenSvgs.size, 55);
 });
 
 test('all 9 Help Wanted characters exist with valid GLBs, escalating costs, 80% scurry speeds & treat generation', () => {
@@ -326,6 +327,7 @@ test('cheapest-to-most-expensive upgrade curve from Chase Auto-Eat follows smoot
     const candidates = [];
     for (const p of PUPS) {
       for (const [k, sp] of Object.entries(p.upgrades)) {
+        if (k === 'mighty' && (state.pupUpgrades[p.id].autoEat || 0) < 1) continue;
         const lv = state.pupUpgrades[p.id][k] || 0;
         if (lv < sp.maxLevel) {
           candidates.push({
@@ -374,7 +376,7 @@ test('cheapest-to-most-expensive upgrade curve from Chase Auto-Eat follows smoot
     prevTps = tpsAfter;
   }
 
-  assert.equal(dts.length, 397);
+  assert.equal(dts.length, 403);
   const totalDays = cumSec / 86400;
   assert.ok(totalDays >= 165 && totalDays <= 195, `Total time (${totalDays.toFixed(1)}d) is ~6 months`);
   assert.ok(dts[0] >= 100 && dts[0] <= 150, `First upgrade ~2m (${dts[0]}s)`);
@@ -779,6 +781,47 @@ test('idle pup reactions wait for quiet time, award 0 treats, and drive yawn/gig
   assert.equal(eatingPose.eating, true);
   assert.equal(eatingPose.idleReacting, false, 'Active chomp overrides idle reaction');
 });
+
+test('Mighty Pup end-game upgrades require Auto-Eat, grant 2x pup power, persist cleanly, and fix Mighty Skye scale', () => {
+  const { computeGlbNormalizeScalePure } = globalThis.PupFactoryRules;
+  const st = createInitialState(1000);
+  st.treats = 1e16;
+
+  // Mighty requires autoEat first
+  const lockedRes = buyPupUpgradePure(st, 'skye', 'mighty');
+  assert.equal(lockedRes.ok, false);
+  assert.equal(lockedRes.reason, 'requires-auto-eat');
+
+  // Unlock Auto-Eat then upgrade to Mighty Skye
+  assert.equal(buyPupUpgradePure(st, 'skye', 'autoEat').ok, true);
+  const beforeStats = getPupStatsPure(st, 'skye');
+  const beforeTap = tapPupPure(st, 'skye', () => 0.99);
+  assert.equal(beforeStats.mightyUnlocked, false);
+
+  const mightyRes = buyPupUpgradePure(st, 'skye', 'mighty');
+  assert.equal(mightyRes.ok, true);
+  const afterStats = getPupStatsPure(st, 'skye');
+  assert.equal(afterStats.mightyUnlocked, true);
+  assert.equal(afterStats.pupValueMult, beforeStats.pupValueMult * 2);
+
+  const afterTap = tapPupPure(st, 'skye', () => 0.99);
+  assert.equal(afterTap.gained, beforeTap.gained * 2);
+
+  // Serialization round-trip preserves mightyUnlocked
+  const reloaded = deserializeStatePure(serializeStatePure(st, 2000), 2000);
+  assert.equal(getPupStatsPure(reloaded, 'skye').mightyUnlocked, true);
+
+  // Mighty Skye scale normalization fixes wide wingspan bounding box ([8.351, 7.881, 6.393])
+  const skyePup = getPupById('skye');
+  const oldScale = computeGlbNormalizeScalePure({ x: 8.351, y: 7.881, z: 6.393 }, skyePup.scale);
+  const mightyScale = computeGlbNormalizeScalePure(
+    { x: 8.351, y: 7.881, z: 6.393 },
+    skyePup.scale,
+    { useHeight: true, scaleMult: skyePup.mightyScaleMult }
+  );
+  assert.ok(mightyScale >= oldScale * 2.3, `Mighty Skye scale (${mightyScale.toFixed(3)}) must boost >2.3x over old (${oldScale.toFixed(3)})`);
+});
+
 
 
 

@@ -890,10 +890,11 @@
 
     function rebuildAllDefenderVisuals() {
       for (const [uid, rec] of defenderMeshes.entries()) {
-        if (!rec.visual.isGlb && Models.hasLoadedDefender(rec.unitId)) {
+        const useMighty = Boolean(rec.isMighty);
+        if (!rec.visual.isGlb && Models.hasLoadedDefender(rec.unitId, useMighty)) {
           rec.wrapper.remove(rec.visual.group);
           if (Models.disposeObject3DSafely) Models.disposeObject3DSafely(rec.visual.group);
-          const fresh = Models.createDefenderVisual(rec.unitId);
+          const fresh = Models.createDefenderVisual(rec.unitId, null, useMighty);
           rec.wrapper.add(fresh.group);
           rec.visual = fresh;
           rec.hpBar.group.position.y = fresh.height + 0.35;
@@ -1116,9 +1117,10 @@
         if (!pl.alive) continue;
         activeUids.add(pl.uid);
         let rec = defenderMeshes.get(pl.uid);
+        const wantMighty = Boolean(pl.isMighty);
         if (!rec) {
-          if (!Models.hasLoadedDefender(pl.unitId) && typeof Models.loadDefenderGlbNow === 'function') {
-            Models.loadDefenderGlbNow(pl.unitId);
+          if (!Models.hasLoadedDefender(pl.unitId, wantMighty) && typeof Models.loadDefenderGlbNow === 'function') {
+            Models.loadDefenderGlbNow(pl.unitId, wantMighty);
           }
           const spec = Rules.DEFENDER_MAP[pl.unitId] || Rules.DEFENDER_UNITS[0];
           const wrapper = new THREE.Group();
@@ -1142,7 +1144,7 @@
           const fearPurpleAura = createFearPurpleAura(1.02);
           wrapper.add(fearPurpleAura);
 
-          const visual = Models.createDefenderVisual(pl.unitId);
+          const visual = Models.createDefenderVisual(pl.unitId, null, wantMighty);
           wrapper.add(visual.group);
 
           let skyeAura = null;
@@ -1198,6 +1200,10 @@
             skyeAura.add(disc, outerRing, innerRing);
             wrapper.add(skyeAura);
             skyeAura.userData = { discMat, outerMat, innerMat, innerRing, outerRing, sparkles, sparkleMat };
+            if (wantMighty && Rules.getPlacementStatsPure) {
+              const st = Rules.getPlacementStatsPure(pl);
+              skyeAura.scale.setScalar((st?.healRadius || healRad) / healRad);
+            }
           }
 
           const hpBar = createHpBillboard(1.1, 0.13, hpGreenMat);
@@ -1205,8 +1211,35 @@
           wrapper.add(hpBar.group);
 
           scene.add(wrapper);
-          rec = { wrapper, visual, hpBar, ring, spdBoostAura, slowRedAura, fearPurpleAura, skyeAura, unitId: pl.unitId };
+          rec = {
+            wrapper,
+            visual,
+            hpBar,
+            ring,
+            spdBoostAura,
+            slowRedAura,
+            fearPurpleAura,
+            skyeAura,
+            unitId: pl.unitId,
+            isMighty: wantMighty,
+          };
           defenderMeshes.set(pl.uid, rec);
+        } else if (rec.isMighty !== wantMighty) {
+          rec.isMighty = wantMighty;
+          if (!Models.hasLoadedDefender(pl.unitId, wantMighty) && typeof Models.loadDefenderGlbNow === 'function') {
+            Models.loadDefenderGlbNow(pl.unitId, wantMighty);
+          }
+          rec.wrapper.remove(rec.visual.group);
+          if (Models.disposeObject3DSafely) Models.disposeObject3DSafely(rec.visual.group);
+          const fresh = Models.createDefenderVisual(pl.unitId, null, wantMighty);
+          rec.wrapper.add(fresh.group);
+          rec.visual = fresh;
+          rec.hpBar.group.position.y = fresh.height + 0.36;
+          if (rec.skyeAura && Rules.getPlacementStatsPure) {
+            const st = Rules.getPlacementStatsPure(pl);
+            const baseRad = Rules.SKYE_HEAL_RADIUS || 2.94;
+            rec.skyeAura.scale.setScalar((st?.healRadius || baseRad) / baseRad);
+          }
         }
 
         rec.wrapper.position.set(pl.x, 0.04, pl.z);
@@ -1652,6 +1685,39 @@
       });
     }
 
+    function spawnLaserEffect(fromX, fromZ, toX, toZ, color = '#38bdf8') {
+      const g = new THREE.Group();
+      const a = new THREE.Vector3(fromX, 1.05, fromZ);
+      const b = new THREE.Vector3(toX, 0.85, toZ);
+      const dist = Math.max(0.15, a.distanceTo(b));
+      const dir = b.clone().sub(a).normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+
+      const coreMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.98 });
+      const glowMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72 });
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, dist, 8), coreMat);
+      core.position.copy(a).lerp(b, 0.5);
+      core.quaternion.copy(q);
+
+      const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.22, dist, 8), glowMat);
+      glow.position.copy(a).lerp(b, 0.5);
+      glow.quaternion.copy(q);
+
+      const hitMat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+      const hitRing = new THREE.Mesh(new THREE.RingGeometry(0.24, 0.62, 16), hitMat);
+      hitRing.rotation.x = -Math.PI / 2;
+      hitRing.position.set(toX, 0.16, toZ);
+
+      g.add(glow, core, hitRing);
+      pushTempFx(g, 0.22, (u) => {
+        const fade = Math.max(0, 1 - u);
+        coreMat.opacity = 0.98 * fade;
+        glowMat.opacity = 0.72 * fade;
+        hitMat.opacity = 0.9 * fade;
+        hitRing.scale.setScalar(0.8 + u * 1.3);
+      });
+    }
+
     function spawnInspireEffect(fromX, fromZ, toX, toZ) {
       spawnChainLightningEffect(
         [{ x: fromX, y: 1.0, z: fromZ }, { x: toX, y: 1.1, z: toZ }],
@@ -2046,6 +2112,7 @@
       spawnHyperBeamEffect,
       spawnWaterSplashEffect,
       spawnHealAuraEffect,
+      spawnLaserEffect,
       spawnInspireEffect,
       spawnPsychicGlareEffect,
       worldToScreen,

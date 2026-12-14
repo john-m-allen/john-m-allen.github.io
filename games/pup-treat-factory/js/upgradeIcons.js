@@ -51,8 +51,12 @@
       <polygon points="32,10 38,24 53,25 41,35 45,50 32,42 19,50 23,35 11,25 26,24" fill="#facc15" stroke="#1e293b" stroke-width="2.5" stroke-linejoin="round"/>
       <circle cx="32" cy="31" r="6" fill="#2563eb" stroke="#1e293b" stroke-width="2"/>
     `),
+    'chase-mighty': svgWrap('#fef08a', '#1d4ed8', `
+      <polygon points="32,8 39,23 55,24 42,35 46,52 32,43 18,52 22,35 9,24 25,23" fill="#fde047" stroke="#1e293b" stroke-width="2.5" stroke-linejoin="round"/>
+      <polygon points="34,19 25,33 32,33 30,45 40,30 33,30" fill="#38bdf8" stroke="#1e293b" stroke-width="1.8" stroke-linejoin="round"/>
+    `),
 
-    // --- MARSHALL (4) ---
+    // --- MARSHALL (5) ---
     'marshall-autoEat': svgWrap('#fecaca', '#dc2626', `
       <path d="M16 42 C16 49, 48 49, 48 42 L44 33 L20 33 Z" fill="#ef4444" stroke="#1e293b" stroke-width="2.5"/>
       <circle cx="26" cy="40" r="2.2" fill="#1e293b"/>
@@ -81,8 +85,13 @@
       <circle cx="40" cy="29" r="2.5" fill="#1e293b"/>
       <path d="M32 13 L35 20 L42 20 L36 24 L38 30 L32 26 L26 30 L28 24 L22 20 L29 20 Z" fill="#fde047" stroke="#1e293b" stroke-width="1.8"/>
     `),
+    'marshall-mighty': svgWrap('#fed7aa', '#dc2626', `
+      <path d="M32 11 C40 20, 48 28, 46 39 C44 48, 37 52, 32 52 C27 52, 20 48, 18 39 C16 28, 24 20, 32 11 Z" fill="#f97316" stroke="#1e293b" stroke-width="2.5"/>
+      <path d="M32 21 C37 27, 41 33, 39 41 C37 46, 34 48, 32 48 C30 48, 27 46, 25 41 C23 33, 27 27, 32 21 Z" fill="#fde047" stroke="#1e293b" stroke-width="1.8"/>
+      <circle cx="32" cy="36" r="3.5" fill="#ef4444"/>
+    `),
 
-    // --- SKYE (4) ---
+    // --- SKYE (5) ---
     'skye-autoEat': svgWrap('#fbcfe8', '#db2777', `
       <ellipse cx="32" cy="40" rx="14" ry="8" fill="#ec4899" stroke="#1e293b" stroke-width="2.3"/>
       <path d="M18 36 C10 26, 20 18, 28 31" fill="#ffffff" stroke="#1e293b" stroke-width="2.2"/>
@@ -108,8 +117,13 @@
       <path d="M26 24 C29 16, 37 16, 40 24" fill="#4ade80" stroke="#1e293b" stroke-width="2.2"/>
       <circle cx="24" cy="32" r="2" fill="#ffffff"/>
     `),
+    'skye-mighty': svgWrap('#fbcfe8', '#9d174d', `
+      <path d="M12 24 C22 20, 28 28, 30 35 L16 39 C11 36, 9 28, 12 24 Z" fill="#f9a8d4" stroke="#1e293b" stroke-width="2.3"/>
+      <path d="M52 24 C42 20, 36 28, 34 35 L48 39 C53 36, 55 28, 52 24 Z" fill="#f9a8d4" stroke="#1e293b" stroke-width="2.3"/>
+      <polygon points="32,14 36,26 48,27 38,34 42,46 32,39 22,46 26,34 16,27 28,26" fill="#fde047" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/>
+    `),
 
-    // --- RUBBLE (4) ---
+    // --- RUBBLE (5) ---
     'rubble-autoEat': svgWrap('#fef08a', '#ca8a04', `
       <path d="M15 24 L37 24 L47 42 L20 45 Z" fill="#facc15" stroke="#1e293b" stroke-width="2.5" stroke-linejoin="round"/>
       <circle cx="48" cy="39" r="5" fill="#334155" stroke="#1e293b" stroke-width="2"/>
@@ -133,8 +147,14 @@
       <polygon points="20,46 15,28 28,17 44,21 49,38 37,48" fill="#facc15" stroke="#1e293b" stroke-width="2.5" stroke-linejoin="round"/>
       <polygon points="25,29 33,22 40,28 35,38 26,37" fill="#fef08a" stroke="#1e293b" stroke-width="1.8"/>
     `),
+    'rubble-mighty': svgWrap('#fde047', '#854d0e', `
+      <circle cx="32" cy="33" r="15" fill="#334155" stroke="#1e293b" stroke-width="2.6"/>
+      <polygon points="32,19 36,28 45,29 38,35 40,44 32,39 24,44 26,35 19,29 28,28" fill="#facc15" stroke="#1e293b" stroke-width="1.9" stroke-linejoin="round"/>
+      <line x1="12" y1="18" x2="18" y2="23" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
+      <line x1="52" y1="18" x2="46" y2="23" stroke="#fde047" stroke-width="3" stroke-linecap="round"/>
+    `),
 
-    // --- ROCKY (4) ---
+    // --- ROCKY (5) ---
     'rocky-autoEat': svgWrap('#bbf7d0', '#16a34a', `
       <path d="M18 46 L18 28 L36 22 L45 30" fill="none" stroke="#64748b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
       <circle cx="18" cy="46" r="6" fill="#22c55e" stroke="#1e293b" stroke-width="2.3"/>
@@ -156,8 +176,12 @@
       <path d="M22 25 C22 18, 42 18, 42 25" fill="#ffffff" stroke="#1e293b" stroke-width="2"/>
       <circle cx="32" cy="18" r="4" fill="#22c55e" stroke="#1e293b" stroke-width="1.8"/>
     `),
+    'rocky-mighty': svgWrap('#bef264', '#15803d', `
+      <polygon points="32,12 48,22 48,42 32,52 16,42 16,22" fill="#4ade80" stroke="#1e293b" stroke-width="2.5" stroke-linejoin="round"/>
+      <polygon points="35,19 25,33 32,33 29,46 41,30 33,30" fill="#fde047" stroke="#1e293b" stroke-width="2" stroke-linejoin="round"/>
+    `),
 
-    // --- ZUMA (4) ---
+    // --- ZUMA (5) ---
     'zuma-autoEat': svgWrap('#fed7aa', '#ea580c', `
       <ellipse cx="32" cy="41" rx="18" ry="8" fill="#1e293b"/>
       <path d="M18 37 L46 37 L42 27 L22 27 Z" fill="#f97316" stroke="#1e293b" stroke-width="2.2"/>
@@ -177,6 +201,10 @@
       <circle cx="32" cy="34" r="14" fill="#38bdf8" stroke="#1e293b" stroke-width="2.4"/>
       <path d="M22 32 C26 24, 38 24, 42 32 C38 42, 26 42, 22 32 Z" fill="#f97316" stroke="#1e293b" stroke-width="2"/>
       <circle cx="32" cy="17" r="4" fill="#fde047" stroke="#1e293b" stroke-width="1.8"/>
+    `),
+    'zuma-mighty': svgWrap('#38bdf8', '#ea580c', `
+      <path d="M13 38 C20 26, 29 25, 34 34 C39 20, 49 20, 52 38 C46 47, 19 48, 13 38 Z" fill="#0ea5e9" stroke="#1e293b" stroke-width="2.5"/>
+      <polygon points="32,12 35,20 44,21 37,26 39,34 32,29 25,34 27,26 20,21 29,20" fill="#fde047" stroke="#1e293b" stroke-width="1.8" stroke-linejoin="round"/>
     `),
 
     // --- 16 FACTORY UPGRADES ---

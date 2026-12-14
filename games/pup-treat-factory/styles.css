@@ -391,6 +391,10 @@ body {
   height: 176px;
 }
 
+.pup-upgrades-grid.has-mighty {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 .factory-upgrades-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -512,6 +516,11 @@ body {
   border-color: #ca8a04;
   box-shadow: 0 3px 0 #ca8a04;
   cursor: default;
+}
+
+.up-card.is-mighty-card:not(.owned) {
+  border-color: #eab308;
+  box-shadow: 0 4px 0 #ca8a04;
 }
 
 .up-card:disabled:not(.owned) {
@@ -758,8 +767,16 @@ body {
     border-radius: 11px;
   }
 
+  .dock-context-left,
+  .dock-title-block {
+    min-width: 0;
+  }
+
   .dock-title-block strong {
-    font-size: 0.95rem;
+    font-size: 0.88rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .dock-title-block span {
@@ -767,15 +784,16 @@ body {
   }
 
   .dock-stats-pill {
-    padding: 4px 8px;
-    font-size: 0.72rem;
+    padding: 3px 7px;
+    font-size: 0.68rem;
   }
 
   .upgrade-panel {
     height: 268px;
   }
 
-  .pup-upgrades-grid {
+  .pup-upgrades-grid,
+  .pup-upgrades-grid.has-mighty {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 7px;
     height: 268px;
@@ -796,20 +814,20 @@ body {
   }
 
   .up-card {
-    min-height: 124px;
-    padding: 8px 7px 7px;
+    min-height: 126px;
+    padding: 6px 6px 7px;
     border-radius: 15px;
-    gap: 4px;
+    gap: 3px;
   }
 
   .up-medallion {
-    width: 48px;
-    height: 48px;
+    width: 42px;
+    height: 42px;
   }
 
   .up-medallion svg {
-    width: 42px;
-    height: 42px;
+    width: 36px;
+    height: 36px;
   }
 
   .up-title {
@@ -817,11 +835,13 @@ body {
   }
 
   .up-desc {
-    font-size: 0.68rem;
+    font-size: 0.67rem;
+    line-height: 1.18;
   }
 
   .up-cost {
-    padding: 4px 6px;
-    font-size: 0.76rem;
+    padding: 3px 6px;
+    font-size: 0.73rem;
+    flex-shrink: 0;
   }
 }

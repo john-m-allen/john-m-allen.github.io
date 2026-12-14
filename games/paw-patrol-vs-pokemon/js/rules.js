@@ -262,6 +262,23 @@
       projectileColor: '#38bdf8',
       projectileKind: 'melee',
       colorPrimary: '#f97316',
+      mighty: {
+        name: 'Mighty Zuma',
+        roleLabel: 'Super Wave Guardian',
+        hp: 516,
+        atk: 81,
+        attackInterval: 0.84,
+        range: 2.35,
+        splashRadius: 1.65,
+        moveSpeed: 3.55,
+        reflectRatio: 0.75,
+        abilityPremium: 1.08,
+        modelUrl: '/models/paw-patrol/might_zuma.glb',
+        scale: 1.24,
+        projectileColor: '#38bdf8',
+        projectileKind: 'melee',
+        skillDesc: 'Mighty Form: Reflects 75% of damage taken & widens tidal cleave!',
+      },
       skillDesc: 'Reflects 50% of damage taken.',
     },
     {
@@ -286,6 +303,24 @@
       projectileColor: '#4ade80',
       projectileKind: 'arrow',
       colorPrimary: '#22c55e',
+      bounceCount: 2,
+      mighty: {
+        name: 'Mighty Rocky',
+        roleLabel: 'Moto Energy Blaster',
+        hp: 240,
+        atk: 105,
+        attackInterval: 0.74,
+        range: 6.1,
+        splashRadius: 0,
+        moveSpeed: 3.1,
+        bounceCount: 4,
+        abilityPremium: 1.12,
+        modelUrl: '/models/paw-patrol/rocky_moto.glb',
+        scale: 1.22,
+        projectileColor: '#22c55e',
+        projectileKind: 'arrow',
+        skillDesc: 'Mighty Form: Attacks bounce to 4 extra enemies with higher arc power!',
+      },
       skillDesc: 'Attacks bounce to 2 extra enemies.',
     },
     {
@@ -310,6 +345,26 @@
       projectileColor: '#f472b6',
       projectileKind: 'magic',
       colorPrimary: '#ec4899',
+      healRadius: SKYE_HEAL_RADIUS,
+      healPct: 0.05,
+      mighty: {
+        name: 'Mighty Skye',
+        roleLabel: 'Whirlwind Healer',
+        hp: 216,
+        atk: 135,
+        attackInterval: 0.82,
+        range: 5.3,
+        splashRadius: 2.55,
+        moveSpeed: 3.25,
+        healRadius: Number((SKYE_HEAL_RADIUS * 1.45).toFixed(2)),
+        healPct: 0.09,
+        abilityPremium: 1.15,
+        modelUrl: '/models/paw-patrol/might_skye.glb',
+        scale: 1.18,
+        projectileColor: '#f472b6',
+        projectileKind: 'magic',
+        skillDesc: 'Mighty Form: Huge heal aura heals nearby allies 9% HP per second!',
+      },
       skillDesc: 'Heals nearby units 5% HP per second.',
     },
     {
@@ -334,6 +389,24 @@
       projectileColor: '#facc15',
       projectileKind: 'melee',
       colorPrimary: '#eab308',
+      damageTakenMult: 0.50,
+      mighty: {
+        name: 'Mighty Rubble',
+        roleLabel: 'Wrecking Titan',
+        hp: 730,
+        atk: 120,
+        attackInterval: 0.90,
+        range: 2.55,
+        splashRadius: 2.0,
+        moveSpeed: 3.35,
+        damageTakenMult: 0.35,
+        abilityPremium: 1.10,
+        modelUrl: '/models/paw-patrol/might_rubble.glb',
+        scale: 1.34,
+        projectileColor: '#fde047',
+        projectileKind: 'melee',
+        skillDesc: 'Mighty Form: Takes 65% reduced damage & triggers quake cleaves!',
+      },
       skillDesc: 'Takes 50% reduced damage.',
     },
     {
@@ -358,6 +431,22 @@
       projectileColor: '#38bdf8',
       projectileKind: 'arrow',
       colorPrimary: '#2563eb',
+      mighty: {
+        name: 'Mighty Chase',
+        roleLabel: 'Super Sonic Laser',
+        hp: 336,
+        atk: 68,
+        attackInterval: 0.21,
+        range: 6.8,
+        splashRadius: 0,
+        moveSpeed: 3.45,
+        abilityPremium: 1.10,
+        modelUrl: '/models/paw-patrol/chase__mighty.glb',
+        scale: 1.26,
+        projectileColor: '#38bdf8',
+        projectileKind: 'laser',
+        skillDesc: 'Mighty Form: Fires blazing sonic laser beams ~4.8x per second!',
+      },
       skillDesc: 'Attacks 3x faster than normal units.',
     },
     {
@@ -382,11 +471,97 @@
       projectileColor: '#ef4444',
       projectileKind: 'magic',
       colorPrimary: '#ef4444',
+      mighty: {
+        name: 'Mighty Marshall',
+        roleLabel: 'Inferno Nova Mage',
+        hp: 648,
+        atk: 248,
+        attackInterval: 0.70,
+        range: 5.6,
+        splashRadius: 3.9,
+        moveSpeed: 3.2,
+        abilityPremium: 1.12,
+        modelUrl: '/models/paw-patrol/marshall_mighty.glb',
+        scale: 1.30,
+        projectileColor: '#fb923c',
+        projectileKind: 'magic',
+        skillDesc: 'Mighty Form: Massive fireball bursts hit a much wider AOE!',
+      },
       skillDesc: 'Deals wide AOE splash damage.',
     },
   ];
 
   const DEFENDER_MAP = Object.fromEntries(DEFENDER_UNITS.map((u) => [u.id, u]));
+
+  function getMightyUpgradeCostPure(unitId) {
+    const unit = DEFENDER_MAP[unitId];
+    if (!unit || !unit.mighty) return 0;
+    const m = unit.mighty;
+    const baseMit = unit.damageTakenMult || (unit.id === 'rubble' ? 0.5 : 1.0);
+    const mightyMit = m.damageTakenMult || baseMit;
+    const baseEffHp = unit.hp / Math.max(0.05, baseMit);
+    const mightyEffHp = m.hp / Math.max(0.05, mightyMit);
+    const hpEffMult = mightyEffHp / Math.max(1, baseEffHp);
+    const baseDps = unit.atk / Math.max(0.1, unit.attackInterval);
+    const mightyDps = m.atk / Math.max(0.1, m.attackInterval);
+    const dpsMult = mightyDps / Math.max(0.1, baseDps);
+    const abilityPremium = m.abilityPremium || 1.1;
+    return Math.round(unit.cost * hpEffMult * dpsMult * abilityPremium);
+  }
+
+  function getPlacementStatsPure(placementOrUnitId, forceMighty = false) {
+    const isObj = placementOrUnitId && typeof placementOrUnitId === 'object';
+    const unitId = isObj ? placementOrUnitId.unitId : placementOrUnitId;
+    const isMighty = isObj ? Boolean(placementOrUnitId.isMighty) : Boolean(forceMighty);
+    const unit = DEFENDER_MAP[unitId];
+    if (!unit) return null;
+    if (!isMighty || !unit.mighty) {
+      return {
+        ...unit,
+        isMighty: false,
+        reflectRatio: unit.id === 'zuma' ? 0.5 : 0,
+        damageTakenMult: unit.damageTakenMult || (unit.id === 'rubble' ? 0.5 : 1.0),
+        bounceCount: unit.bounceCount || (unit.id === 'rocky' ? 2 : 0),
+        healRadius: unit.healRadius || (unit.id === 'skye' ? SKYE_HEAL_RADIUS : 0),
+        healPct: unit.healPct || (unit.id === 'skye' ? 0.05 : 0),
+      };
+    }
+    return {
+      ...unit,
+      ...unit.mighty,
+      id: unit.id,
+      combatClass: unit.combatClass,
+      tier: unit.tier,
+      cost: unit.cost,
+      isMighty: true,
+    };
+  }
+
+  function canUpgradeMightyPure(state, uid) {
+    if (!state || state.status !== 'playing' || state.phase !== 'build') return { ok: false, reason: 'locked', cost: 0 };
+    const pl = state.placements.find((p) => p.uid === uid);
+    if (!pl) return { ok: false, reason: 'missing', cost: 0 };
+    const unit = DEFENDER_MAP[pl.unitId];
+    if (!unit || unit.tier !== 'pup' || !unit.mighty) return { ok: false, reason: 'not-pup', cost: 0 };
+    if (pl.isMighty) return { ok: false, reason: 'already-mighty', cost: 0 };
+    const cost = getMightyUpgradeCostPure(pl.unitId);
+    if (state.gold < cost) return { ok: false, reason: 'insufficient-gold', cost };
+    return { ok: true, cost, placement: pl };
+  }
+
+  function upgradePlacementToMightyPure(state, uid) {
+    const check = canUpgradeMightyPure(state, uid);
+    if (!check.ok) return { ok: false, reason: check.reason, cost: check.cost };
+    const pl = check.placement;
+    const unit = DEFENDER_MAP[pl.unitId];
+    state.gold -= check.cost;
+    pl.isMighty = true;
+    pl.investedCost = (pl.investedCost || unit.cost) + check.cost;
+    const stats = getPlacementStatsPure(pl);
+    pl.maxHp = stats.hp;
+    pl.hp = stats.hp;
+    return { ok: true, cost: check.cost, placement: pl };
+  }
 
   const RYDER_KING_CONFIG = {
     id: 'ryder',
@@ -512,7 +687,7 @@
     { speciesId: 'eevee', name: 'Eevee', stage: 1, combatClass: 'mage', baseHp: 56, baseAtk: 8, interval: 0.98, range: 4.5, speed: 2.1, gold: 4, scale: 0.84 },
 
     // --- MAGES (Stage 2 Full Evolutions) ---
-    { speciesId: 'charizard', name: 'Charizard', stage: 2, combatClass: 'mage', baseHp: 650, baseAtk: 48, interval: 0.95, range: 5.8, speed: 2.0, gold: 14, scale: 1.32, isThirdEvo: true },
+    { speciesId: 'charizard', name: 'Charizard', stage: 2, combatClass: 'mage', baseHp: 650, baseAtk: 48, interval: 0.95, range: 14.5, speed: 2.0, gold: 14, scale: 1.32, isThirdEvo: true },
     { speciesId: 'blastoise', name: 'Blastoise', stage: 2, combatClass: 'mage', baseHp: 790, baseAtk: 42, interval: 1.02, range: 5.6, speed: 1.85, gold: 13, scale: 1.3, isThirdEvo: true },
     { speciesId: 'gengar', name: 'Gengar', stage: 2, combatClass: 'mage', baseHp: 540, baseAtk: 46, interval: 0.90, range: 5.7, speed: 2.1, gold: 12, scale: 1.2, isThirdEvo: true },
     { speciesId: 'alakazam', name: 'Alakazam', stage: 2, combatClass: 'mage', baseHp: 510, baseAtk: 50, interval: 0.92, range: 6.0, speed: 2.05, gold: 12, scale: 1.2, isThirdEvo: true },
@@ -584,7 +759,7 @@
     { wave: 19, title: 'Boulder Colossi', themeColor: '#57534e', combatClass: 'warrior', spawns: [{ id: 'coalossal', count: 3 }, { id: 'garganacl', count: 2 }, { id: 'tyranitar', count: 2 }], clearBonus: 55, fastSec: 25, hpMult: 1.02, atkMult: 1.56 },
 
     // Round 20: Giant Mega Boss #2 — Mega Blastoise (Tank / Warrior, +500% HP)
-    { wave: 20, title: 'BOSS: Mega Blastoise', themeColor: '#2563eb', combatClass: 'warrior', isBoss: true, spawns: [{ id: 'mega-blastoise', count: 1 }], clearBonus: 83, fastSec: 26, hpMult: 1.0, atkMult: 0.32, bossScale: 1.24 },
+    { wave: 20, title: 'BOSS: Mega Blastoise', themeColor: '#2563eb', combatClass: 'warrior', isBoss: true, spawns: [{ id: 'mega-blastoise', count: 1 }], clearBonus: 83, fastSec: 26, hpMult: 1.0, atkMult: 0.28, bossScale: 1.24 },
 
     // Rounds 21-29: Mastery, Triangle Counter Ratios & Legendaries (Legendaries ONLY after Wave 20, except Wave 15 Mini-Boss Lugia!)
     { wave: 21, title: 'Aqua Shinobi', themeColor: '#1d4ed8', combatClass: 'ranger', spawns: [{ id: 'greninja', count: 5 }, { id: 'feraligatr', count: 3 }], clearBonus: 60, fastSec: 25, hpMult: 0.95, atkMult: 0.56 },
@@ -713,6 +888,8 @@
     const placement = {
       uid: state.nextPlacementUid++,
       unitId: unit.id,
+      isMighty: false,
+      investedCost: unit.cost,
       col,
       row,
       baseX: world.x,
@@ -759,7 +936,8 @@
     if (idx === -1) return { ok: false, refund: 0 };
     const pl = state.placements[idx];
     const unit = DEFENDER_MAP[pl.unitId];
-    const refund = unit ? Math.round(unit.cost * 0.8) : 0;
+    const baseCost = pl.investedCost || (unit ? unit.cost : 0);
+    const refund = baseCost > 0 ? Math.round(baseCost * 0.8) : 0;
     state.placements.splice(idx, 1);
     state.gold += refund;
     return { ok: true, refund };
@@ -870,7 +1048,7 @@
 
     // Ensure every defender is full HP & at assigned grid position at wave start
     for (const pl of state.placements) {
-      const unit = DEFENDER_MAP[pl.unitId];
+      const unit = getPlacementStatsPure(pl);
       if (!unit) continue;
       pl.maxHp = unit.hp;
       pl.hp = unit.hp;
@@ -949,7 +1127,7 @@
 
   function respawnAllDefendersPure(state) {
     for (const pl of state.placements) {
-      const unit = DEFENDER_MAP[pl.unitId];
+      const unit = getPlacementStatsPure(pl);
       if (!unit) continue;
       pl.maxHp = unit.hp;
       pl.hp = unit.hp;
@@ -1072,9 +1250,10 @@
     }
 
     let dmg = Math.max(1, Math.round(rawDmg));
-    // Rubble: takes 50% damage
-    if (!isUltimateKo && def.unitId === 'rubble') {
-      dmg = Math.max(1, Math.round(dmg * 0.5));
+    const defStats = getPlacementStatsPure(def);
+    // Rubble / Mighty Rubble: takes reduced damage (50% base, 65% Mighty)
+    if (!isUltimateKo && defStats && defStats.damageTakenMult < 1) {
+      dmg = Math.max(1, Math.round(dmg * defStats.damageTakenMult));
     }
 
     def.hp = Math.max(0, def.hp - dmg);
@@ -1084,9 +1263,10 @@
       state.events.push({ type: 'defenderKo', uid: def.uid, unitId: def.unitId, x: def.x, z: def.z });
     }
 
-    // Zuma: reflects 50% of damage taken back to attacker
-    if (!isUltimateKo && def.unitId === 'zuma' && dmg > 0 && attackerEnemy && attackerEnemy.alive) {
-      const reflectDmg = Math.max(1, Math.round(dmg * 0.5));
+    // Zuma / Mighty Zuma: reflects damage taken back to attacker (50% base, 75% Mighty)
+    const reflectRatio = defStats ? (defStats.reflectRatio || 0) : 0;
+    if (!isUltimateKo && reflectRatio > 0 && dmg > 0 && attackerEnemy && attackerEnemy.alive) {
+      const reflectDmg = Math.max(1, Math.round(dmg * reflectRatio));
       applyDamageToEnemy(state, attackerEnemy, reflectDmg, null, 0, 'zuma_reflect');
       state.events.push({
         type: 'reflect',
@@ -1171,10 +1351,10 @@
       pl.slowAtkRemaining = Math.max(0, (pl.slowAtkRemaining || 0) - clampedDt);
     }
 
-    // 2. Step Defenders (+ Skye healing aura, Princess inspire, Chase 3x speed, Mewtwo fear paralysis)
+    // 2. Step Defenders (+ Skye healing aura, Princess inspire, Chase 3x speed / Mighty skills, Mewtwo fear paralysis)
     for (let i = 0; i < aliveDefenders.length; i++) {
       const pl = aliveDefenders[i];
-      const unit = DEFENDER_MAP[pl.unitId];
+      const unit = getPlacementStatsPure(pl);
       if (!unit) continue;
       pl.atkCooldown = Math.max(0, pl.atkCooldown - clampedDt);
       pl.attackAnimTimer = Math.max(0, (pl.attackAnimTimer || 0) - clampedDt);
@@ -1186,16 +1366,17 @@
         continue;
       }
 
-      // Skye skill: heals 5% max HP/sec of alive units within SKYE_HEAL_RADIUS
+      // Skye / Mighty Skye skill: heals nearby alive units % max HP/sec
       if (pl.unitId === 'skye') {
-        const healRadius = SKYE_HEAL_RADIUS;
+        const healRadius = unit.healRadius || SKYE_HEAL_RADIUS;
+        const healPct = unit.healPct || 0.05;
         pl.healPulseTimer = (pl.healPulseTimer || 0) + clampedDt;
         for (let h = 0; h < aliveDefenders.length; h++) {
           const ally = aliveDefenders[h];
           if (!ally.alive) continue;
           if (dist2D(pl.x, pl.z, ally.x, ally.z) <= healRadius) {
             if (ally.hp < ally.maxHp) {
-              ally.hp = Math.min(ally.maxHp, ally.hp + ally.maxHp * 0.05 * clampedDt);
+              ally.hp = Math.min(ally.maxHp, ally.hp + ally.maxHp * healPct * clampedDt);
             }
           }
         }
@@ -1215,9 +1396,11 @@
           if (unbuffed.length > 0) {
             pl.inspireCooldown = 5.0;
             unbuffed.sort((a, b) => {
-              const costDiff = (DEFENDER_MAP[b.unitId]?.cost || 0) - (DEFENDER_MAP[a.unitId]?.cost || 0);
+              const costA = a.investedCost || DEFENDER_MAP[a.unitId]?.cost || 0;
+              const costB = b.investedCost || DEFENDER_MAP[b.unitId]?.cost || 0;
+              const costDiff = costB - costA;
               if (costDiff !== 0) return costDiff;
-              return (DEFENDER_MAP[b.unitId]?.atk || 0) - (DEFENDER_MAP[a.unitId]?.atk || 0);
+              return (getPlacementStatsPure(b)?.atk || 0) - (getPlacementStatsPure(a)?.atk || 0);
             });
             const blessed = unbuffed[0];
             blessed.inspiredRemaining = 5.0;
@@ -1288,11 +1471,26 @@
               if (unit.combatClass === 'warrior') {
                 // Instant melee strike (+ cleave if splashRadius > 0)
                 applyDamageToEnemy(state, target, rawDmg, aliveEnemies, unit.splashRadius, pl.unitId);
+              } else if (unit.projectileKind === 'laser') {
+                // Mighty Chase sonic laser beam: instant beam strike + visible laser VFX
+                const tx = target.x;
+                const tz = target.z;
+                applyDamageToEnemy(state, target, rawDmg, aliveEnemies, unit.splashRadius || 0, pl.unitId);
+                state.events.push({
+                  type: 'laser',
+                  fromX: pl.x,
+                  fromZ: pl.z,
+                  toX: tx,
+                  toZ: tz,
+                  color: unit.projectileColor || '#38bdf8',
+                });
               } else {
                 // Visible ranged projectile
                 state.projectiles.push({
                   uid: state.nextProjUid++,
                   fromUnitId: pl.unitId,
+                  isMighty: Boolean(pl.isMighty),
+                  bounceCount: unit.bounceCount || 0,
                   kind: unit.projectileKind,
                   color: unit.projectileColor,
                   x: pl.x,
@@ -1483,20 +1681,22 @@
               }
             }
           }
-          // Rocky: attack bounces to 2 other enemy units
+          // Rocky / Mighty Rocky: attack bounces to extra enemy units (2 base, 4 Mighty)
           if (pr.fromUnitId === 'rocky') {
+            const maxBounces = pr.bounceCount || (pr.isMighty ? 4 : 2);
+            const bounceMults = pr.isMighty ? [0.78, 0.62, 0.50, 0.40] : [0.72, 0.52];
             const bounced = [liveTarget];
             const hitIds = new Set([liveTarget.uid]);
             let prevE = liveTarget;
-            for (let b = 0; b < 2; b++) {
+            for (let b = 0; b < maxBounces; b++) {
               const nextHop = currentAlive
                 .filter((e) => e.alive && !hitIds.has(e.uid))
                 .map((e) => ({ e, d: dist2D(prevE.x, prevE.z, e.x, e.z) }))
-                .filter((row) => row.d <= 5.5)
+                .filter((row) => row.d <= (pr.isMighty ? 6.4 : 5.5))
                 .sort((a, b2) => a.d - b2.d)[0];
               if (!nextHop) break;
               hitIds.add(nextHop.e.uid);
-              const bounceMult = b === 0 ? 0.72 : 0.52;
+              const bounceMult = bounceMults[b] || 0.4;
               const hopTri = getTriangleMultiplierPure(pr.combatClass, nextHop.e.combatClass);
               applyDamageToEnemy(state, nextHop.e, pr.baseAtk * hopTri * bounceMult, null, 0, 'rocky_bounce');
               bounced.push(nextHop.e);
@@ -1506,7 +1706,7 @@
               state.events.push({
                 type: 'chainLightning',
                 points: bounced.map((be) => ({ x: be.x, y: 0.9, z: be.z })),
-                color: '#4ade80',
+                color: pr.isMighty ? '#22c55e' : '#4ade80',
               });
             }
           }
@@ -1573,14 +1773,14 @@
       const atkIntervalMult = (e.slowAtkRemaining || 0) > 0 ? 1 / 0.70 : 1.0; // Katie 30% attack-speed slow
       const effAtkInterval = e.attackInterval * atkIntervalMult;
 
-      // Mega Blastoise AOE Earthquake every 5s in addition to normal attack
+      // Mega Blastoise AOE Earthquake every 5s (Skye heal radius, 2x auto-attack damage) in addition to normal auto-attack
       if (e.speciesId === 'mega-blastoise' && e.z >= -12.0) {
         e.earthquakeTimer = (e.earthquakeTimer || 0) + clampedDt;
         if (e.earthquakeTimer >= 5.0) {
           e.earthquakeTimer -= 5.0;
           e.earthquakeAnimTimer = 0.72;
-          const eqRadius = 3.6;
-          const eqDmg = Math.max(27, Math.round(e.atk * 0.825)); // +50% Earthquake damage
+          const eqRadius = SKYE_HEAL_RADIUS;
+          const eqDmg = Math.max(1, Math.round(e.atk * 2));
           for (const def of state.placements) {
             if (!def.alive) continue;
             if (dist2D(e.x, e.z, def.x, def.z) <= eqRadius) {
@@ -1768,6 +1968,9 @@
           const dmg = Math.max(1, Math.round(e.atk * mult));
           if (e.combatClass === 'warrior') {
             damageDefenderPure(state, engageDef, dmg, e);
+            if (e.speciesId === 'mega-blastoise') {
+              state.events.push({ type: 'megaBlastoiseMelee', x: engageDef.x, z: engageDef.z, fromX: e.x, fromZ: e.z });
+            }
           } else {
             const projKind =
               e.speciesId === 'mega-raichu-y'
@@ -2024,6 +2227,10 @@
     TRIANGLE_WEAK_MULT,
     DEFENDER_UNITS,
     DEFENDER_MAP,
+    getMightyUpgradeCostPure,
+    getPlacementStatsPure,
+    canUpgradeMightyPure,
+    upgradePlacementToMightyPure,
     RYDER_KING_CONFIG,
     POKEMON_CATALOG,
     POKEMON_MAP,

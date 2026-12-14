@@ -1,5 +1,5 @@
 // Paw Patrol vs Pokémon - Offline Service Worker (Precaches UI, Vendor libs, Pokémon scripts, and all 15 Paw Patrol & Helper GLBs)
-const CACHE_NAME = 'paw-vs-pokemon-v17';
+const CACHE_NAME = 'paw-vs-pokemon-v18';
 const MODEL_CACHE_NAME = 'paw-vs-pokemon-models-v1';
 const POKEMON_API_CACHE = 'pokepark-models-v1';
 const APP_SCOPE = self.registration.scope;
@@ -7,7 +7,7 @@ const APP_SCOPE = self.registration.scope;
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=17',
+  'styles.css?v=18',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -15,31 +15,31 @@ const PRECACHE_ASSETS = [
   'public/pwa-maskable-512x512.png',
   'public/apple-touch-icon.png',
   '../../public/assets/aistudio/image_0087c087.png',
-  'assets/portraits/cali.png?v=17',
-  'assets/portraits/mandy.png?v=17',
-  'assets/portraits/robo_dog.png?v=17',
-  'assets/portraits/carlos.png?v=17',
-  'assets/portraits/katie.png?v=17',
-  'assets/portraits/captain_turbot.png?v=17',
-  'assets/portraits/princess.png?v=17',
-  'assets/portraits/humdinger.png?v=17',
-  'assets/portraits/zuma.png?v=17',
-  'assets/portraits/rocky.png?v=17',
-  'assets/portraits/skye.png?v=17',
-  'assets/portraits/rubble.png?v=17',
-  'assets/portraits/chase.png?v=17',
-  'assets/portraits/marshall.png?v=17',
+  'assets/portraits/cali.png?v=18',
+  'assets/portraits/mandy.png?v=18',
+  'assets/portraits/robo_dog.png?v=18',
+  'assets/portraits/carlos.png?v=18',
+  'assets/portraits/katie.png?v=18',
+  'assets/portraits/captain_turbot.png?v=18',
+  'assets/portraits/princess.png?v=18',
+  'assets/portraits/humdinger.png?v=18',
+  'assets/portraits/zuma.png?v=18',
+  'assets/portraits/rocky.png?v=18',
+  'assets/portraits/skye.png?v=18',
+  'assets/portraits/rubble.png?v=18',
+  'assets/portraits/chase.png?v=18',
+  'assets/portraits/marshall.png?v=18',
   'vendor/three.global.js',
   'vendor/three-loaders.global.js',
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/rules.js?v=17',
-  'js/uiArt.js?v=17',
-  'js/audio.js?v=17',
-  'js/unitModels.js?v=17',
-  'js/battleScene.js?v=17',
-  'js/app.js?v=17',
+  'js/rules.js?v=18',
+  'js/uiArt.js?v=18',
+  'js/audio.js?v=18',
+  'js/unitModels.js?v=18',
+  'js/battleScene.js?v=18',
+  'js/app.js?v=18',
   '../pokemon-park-3d/js/species.js',
   '../pokemon-park-3d/js/rules.js',
   '../pokemon-park-3d/js/textures.js',
@@ -52,6 +52,12 @@ const PRECACHE_ASSETS = [
   "/models/paw-patrol/rubble.glb",
   "/models/paw-patrol/rocky.glb",
   "/models/paw-patrol/zuma.glb",
+  "/models/paw-patrol/chase__mighty.glb",
+  "/models/paw-patrol/marshall_mighty.glb",
+  "/models/paw-patrol/might_skye.glb",
+  "/models/paw-patrol/might_rubble.glb",
+  "/models/paw-patrol/rocky_moto.glb",
+  "/models/paw-patrol/might_zuma.glb",
   "/models/paw-patrol/robo_dog.glb",
   "/models/paw-patrol/cali_katies_kitty.glb",
   "/models/paw-patrol/monkey.glb",
@@ -88,10 +94,17 @@ self.addEventListener('install', (event) => {
           batch.map(async (assetUrl) => {
             try {
               const existing = await modelCache.match(assetUrl, { ignoreSearch: true });
-              if (existing && existing.ok) return;
+              if (existing && existing.ok) {
+                const buf = await existing.clone().arrayBuffer();
+                if (buf && buf.byteLength >= 4096) return;
+                await modelCache.delete(assetUrl, { ignoreSearch: true });
+              }
               const resp = await fetch(assetUrl, { cache: 'reload' });
               if (resp && resp.status === 200) {
-                await modelCache.put(assetUrl, resp);
+                const buf = await resp.clone().arrayBuffer();
+                if (buf && buf.byteLength >= 4096) {
+                  await modelCache.put(assetUrl, resp);
+                }
               }
             } catch {}
           })
@@ -151,11 +164,18 @@ self.addEventListener('fetch', (event) => {
         const cached =
           (await cache.match(request, { ignoreSearch: true })) ||
           (await cache.match(url.href, { ignoreSearch: true }));
-        if (cached && cached.ok) return cached;
+        if (cached && cached.ok) {
+          const cachedBuf = await cached.clone().arrayBuffer();
+          if (cachedBuf && cachedBuf.byteLength >= 4096) return cached;
+          await cache.delete(url.href, { ignoreSearch: true }).catch(() => {});
+        }
         try {
           const networkResp = await fetch(request);
           if (networkResp && networkResp.status === 200) {
-            await cache.put(url.href, networkResp.clone());
+            const netBuf = await networkResp.clone().arrayBuffer();
+            if (netBuf && netBuf.byteLength >= 4096) {
+              await cache.put(url.href, networkResp.clone());
+            }
           }
           return networkResp;
         } catch {

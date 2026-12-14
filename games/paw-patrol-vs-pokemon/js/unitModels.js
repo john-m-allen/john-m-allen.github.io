@@ -109,18 +109,41 @@
       const cache = sharedCache !== undefined ? sharedCache : await openModelCache();
 
       try {
-        let buffer = null;
+        let gltf = null;
+        let bustedStaleCache = false;
         if (cache) {
           const cached = await cache.match(absUrl, { ignoreSearch: true });
-          if (cached && cached.ok) buffer = await cached.arrayBuffer();
+          if (cached && cached.ok) {
+            try {
+              const cachedBuf = await cached.arrayBuffer();
+              if (cachedBuf && cachedBuf.byteLength > 2048) {
+                const parsed = await parseGlbBuffer(loader, cachedBuf, baseDirUrl);
+                if (hasAnyMesh(parsed.scene)) {
+                  gltf = parsed;
+                }
+              }
+            } catch {}
+            if (!gltf) {
+              bustedStaleCache = true;
+              await cache.delete(absUrl, { ignoreSearch: true }).catch(() => {});
+            }
+          }
         }
-        if (!buffer) {
+        if (!gltf) {
           if (typeof root.navigator !== 'undefined' && root.navigator.onLine === false) {
             return null;
           }
-          const resp = await fetch(absUrl, { cache: 'default' });
+          const resp = await fetch(absUrl, { cache: bustedStaleCache ? 'reload' : 'default' });
           if (!resp || !resp.ok) return null;
-          buffer = await resp.arrayBuffer();
+          const buffer = await resp.arrayBuffer();
+          if (!buffer || buffer.byteLength <= 2048) {
+            return null;
+          }
+          const parsed = await parseGlbBuffer(loader, buffer, baseDirUrl);
+          if (!hasAnyMesh(parsed.scene)) {
+            return null;
+          }
+          gltf = parsed;
           if (cache) {
             await cache
               .put(
@@ -132,10 +155,6 @@
               )
               .catch(() => {});
           }
-        }
-        const gltf = await parseGlbBuffer(loader, buffer, baseDirUrl);
-        if (!hasAnyMesh(gltf.scene)) {
-          return null;
         }
         const entry = {
           scene: gltf.scene,
@@ -311,10 +330,10 @@
     }
   }
 
-  function notifyLoaded(unitId) {
+  function notifyLoaded(unitId, isMighty = false) {
     for (const cb of loadListeners) {
       try {
-        cb(unitId);
+        cb(unitId, Boolean(isMighty));
       } catch {}
     }
   }
@@ -383,12 +402,18 @@
     })();
   }
 
-  function loadDefenderGlbNow(unitId) {
-    const cacheKey = unitId === 'ryder' ? 'king:ryder' : `def:${unitId}`;
-    const url = unitId === 'ryder' ? Rules.RYDER_KING_CONFIG.modelUrl : (Rules.DEFENDER_MAP[unitId]?.modelUrl);
+  function loadDefenderGlbNow(unitId, isMighty = false) {
+    const unit = Rules.DEFENDER_MAP[unitId];
+    const useMighty = Boolean(isMighty && unit && unit.mighty && unit.mighty.modelUrl);
+    const cacheKey = useMighty ? `mighty:${unitId}` : (unitId === 'ryder' ? 'king:ryder' : `def:${unitId}`);
+    const url = useMighty
+      ? unit.mighty.modelUrl
+      : unitId === 'ryder'
+        ? Rules.RYDER_KING_CONFIG.modelUrl
+        : (unit?.modelUrl);
     if (!url) return Promise.resolve(null);
     return loadSingleGlb(cacheKey, url).then((entry) => {
-      if (entry) notifyLoaded(unitId);
+      if (entry) notifyLoaded(unitId, useMighty);
       return entry;
     });
   }
@@ -401,11 +426,14 @@
 
     preloadPromise = (async () => {
       const cache = await openModelCache();
-      // Load Ryder first, then stagger Paw Patrol defenders cleanly from cheapest to costliest
+      // Load Ryder first, then stagger Paw Patrol defenders & Mighty Pup forms cleanly
       // so the main thread never hitches on startup or low-RAM devices!
       const queue = [
-        { key: 'king:ryder', id: 'ryder', url: Rules.RYDER_KING_CONFIG.modelUrl },
-        ...Rules.DEFENDER_UNITS.map((u) => ({ key: `def:${u.id}`, id: u.id, url: u.modelUrl })),
+        { key: 'king:ryder', id: 'ryder', isMighty: false, url: Rules.RYDER_KING_CONFIG.modelUrl },
+        ...Rules.DEFENDER_UNITS.map((u) => ({ key: `def:${u.id}`, id: u.id, isMighty: false, url: u.modelUrl })),
+        ...Rules.DEFENDER_UNITS
+          .filter((u) => u.mighty && u.mighty.modelUrl)
+          .map((u) => ({ key: `mighty:${u.id}`, id: u.id, isMighty: true, url: u.mighty.modelUrl })),
       ];
 
       let loadedCount = 0;
@@ -419,7 +447,7 @@
           const entry = await loadSingleGlb(item.key, item.url, cache);
           if (entry) {
             loadedCount += 1;
-            notifyLoaded(item.id);
+            notifyLoaded(item.id, item.isMighty);
           }
           await yieldToBrowserIdle(isLowPowerDevice() ? 45 : 18);
         }
@@ -678,9 +706,68 @@
     };
   }
 
-  function createNormalizedGlbPivot(entry, targetScale, facingYawOffset = 0) {
+  function stripChainNodes(rootObj) {
+    if (!rootObj) return;
+    const toRemove = [];
+    rootObj.traverse((node) => {
+      if (node === rootObj) return;
+      if (node.isSkinnedMesh && node.skeleton && Array.isArray(node.skeleton.bones) && node.geometry) {
+        const chainBoneSet = new Set();
+        node.skeleton.bones.forEach((b, idx) => {
+          if (b && b.name && /chain/i.test(b.name)) chainBoneSet.add(idx);
+        });
+        if (chainBoneSet.size > 0) {
+          const skinIdx = node.geometry.attributes && node.geometry.attributes.skinIndex;
+          const skinWt = node.geometry.attributes && node.geometry.attributes.skinWeight;
+          if (skinIdx && skinWt) {
+            const count = skinIdx.count;
+            let chainVerts = 0;
+            const isChainVert = new Uint8Array(count);
+            for (let v = 0; v < count; v++) {
+              for (let k = 0; k < 4; k++) {
+                const bi = Math.round(skinIdx.array[v * 4 + k]);
+                const w = skinWt.array[v * 4 + k];
+                if (w > 0.1 && chainBoneSet.has(bi)) {
+                  isChainVert[v] = 1;
+                  chainVerts++;
+                  break;
+                }
+              }
+            }
+            if (chainVerts >= count) {
+              toRemove.push(node);
+              return;
+            }
+            if (chainVerts > 0 && node.geometry.index) {
+              const clonedGeo = node.geometry.clone();
+              const idxArr = clonedGeo.index.array;
+              const kept = [];
+              for (let i = 0; i < idxArr.length; i += 3) {
+                if (!isChainVert[idxArr[i]] && !isChainVert[idxArr[i + 1]] && !isChainVert[idxArr[i + 2]]) {
+                  kept.push(idxArr[i], idxArr[i + 1], idxArr[i + 2]);
+                }
+              }
+              clonedGeo.setIndex(kept);
+              node.geometry = clonedGeo;
+            }
+          }
+        }
+      }
+      if (!node.isBone && node.name && /chain/i.test(node.name)) {
+        toRemove.push(node);
+      }
+    });
+    for (const node of toRemove) {
+      if (node.parent) {
+        node.parent.remove(node);
+      }
+    }
+  }
+
+  function createNormalizedGlbPivot(entry, targetScale, facingYawOffset = 0, useHeightNorm = false) {
     const clone =
       SkeletonUtils && SkeletonUtils.clone ? SkeletonUtils.clone(entry.scene) : entry.scene.clone();
+    stripChainNodes(clone);
     clone.position.set(0, 0, 0);
     clone.rotation.set(0, facingYawOffset, 0);
     clone.updateMatrixWorld(true);
@@ -696,7 +783,9 @@
     const box = new THREE.Box3().setFromObject(clone);
     const size = new THREE.Vector3();
     box.getSize(size);
-    const maxDim = Math.max(0.01, size.x, size.y, size.z);
+    const maxDim = useHeightNorm
+      ? Math.max(0.01, size.y)
+      : Math.max(0.01, size.x, size.y, size.z);
     const normScale = (targetScale * 1.45) / maxDim;
     clone.scale.multiplyScalar(normScale);
     clone.updateMatrixWorld(true);
@@ -778,7 +867,7 @@
     },
   };
 
-  function buildProceduralDefenderMesh(spec) {
+  function buildProceduralDefenderMesh(spec, isMighty = false) {
     const pivot = new THREE.Group();
     const id = spec.id;
     const isPup = Boolean(PUP_CONFIGS[id] || spec.walkKind === 'pup');
@@ -804,9 +893,13 @@
 
       const furMat = makeMat(cfg.furColor, 0.72, 0.04);
       const muzzleMat = makeMat(cfg.muzzleColor, 0.68, 0.02);
-      const gearMat = makeMat(cfg.gearColor, 0.42, 0.14);
+      const gearMat = isMighty
+        ? new THREE.MeshStandardMaterial({ color: cfg.gearColor, emissive: cfg.gearColor, emissiveIntensity: 0.32, roughness: 0.3, metalness: 0.32 })
+        : makeMat(cfg.gearColor, 0.42, 0.14);
       const gearDarkMat = makeMat(cfg.gearDark, 0.45, 0.16);
-      const accentMat = makeMat(cfg.accentColor, 0.35, 0.32);
+      const accentMat = isMighty
+        ? new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#f59e0b', emissiveIntensity: 0.72, roughness: 0.22, metalness: 0.5 })
+        : makeMat(cfg.accentColor, 0.35, 0.32);
 
       const rig = new THREE.Group();
       pivot.add(rig);
@@ -822,9 +915,21 @@
       collar.position.set(0, 0.58, 0.22);
       rig.add(collar);
 
-      const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.04, 10), accentMat);
-      badge.position.set(0, 0.55, 0.33);
+      const badge = new THREE.Mesh(new THREE.CylinderGeometry(isMighty ? 0.115 : 0.085, 0.085, 0.05, 10), accentMat);
+      badge.position.set(0, 0.55, 0.34);
       rig.add(badge);
+
+      if (isMighty) {
+        const cape = new THREE.Mesh(
+          new THREE.BoxGeometry(0.46, 0.04, 0.52),
+          new THREE.MeshStandardMaterial({ color: '#fde047', emissive: '#f59e0b', emissiveIntensity: 0.38, roughness: 0.35 })
+        );
+        cape.position.set(0, 0.68, -0.22);
+        cape.rotation.x = -0.35;
+        const crownStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), accentMat);
+        crownStar.position.set(0, 1.18, 0.16);
+        rig.add(cape, crownStar);
+      }
 
       const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.36), gearMat);
       pack.position.set(0, 0.72, -0.06);
@@ -1449,12 +1554,22 @@
     return { pivot, height: baseHeight * scale, rigCtrl };
   }
 
-  function createDefenderVisual(unitId, cacheKeyOverride = null) {
-    const spec =
+  function createDefenderVisual(unitId, cacheKeyOverride = null, isMighty = false) {
+    const baseSpec =
       unitId === 'ryder'
         ? { ...Rules.RYDER_KING_CONFIG, walkKind: 'humanoid' }
-        : Rules.DEFENDER_MAP[unitId] || Rules.DEFENDER_UNITS[0];
-    const cacheKey = cacheKeyOverride || (unitId === 'ryder' ? 'king:ryder' : `def:${spec.id}`);
+        : (Rules.getPlacementStatsPure && isMighty
+            ? Rules.getPlacementStatsPure(unitId, true)
+            : Rules.DEFENDER_MAP[unitId]) || Rules.DEFENDER_UNITS[0];
+    const useMighty = Boolean(isMighty && baseSpec && baseSpec.tier === 'pup');
+    const hasMightyModel = Boolean(useMighty && (baseSpec.mightyModelUrl || (baseSpec.mighty && baseSpec.mighty.modelUrl)));
+    const cacheKey = cacheKeyOverride || (
+      hasMightyModel
+        ? `mighty:${baseSpec.id}`
+        : unitId === 'ryder'
+          ? 'king:ryder'
+          : `def:${baseSpec.id}`
+    );
     const entry = glbCache.get(cacheKey);
 
     const container = new THREE.Group();
@@ -1465,14 +1580,14 @@
 
     if (entry && entry.scene && hasAnyMesh(entry.scene)) {
       isGlb = true;
-      const norm = createNormalizedGlbPivot(entry, spec.scale || 1.0, spec.modelFacingYaw || 0);
+      const norm = createNormalizedGlbPivot(entry, baseSpec.scale || 1.0, baseSpec.modelFacingYaw || 0, useMighty);
       pivot = norm.pivot;
       height = norm.height;
       rigCtrl =
-        relaxHumanoidSkeleton(pivot, norm.clone, spec) ||
-        buildStaticHumanoidSkinDrop(pivot, norm.clone, height, spec);
+        relaxHumanoidSkeleton(pivot, norm.clone, baseSpec) ||
+        buildStaticHumanoidSkinDrop(pivot, norm.clone, height, baseSpec);
     } else {
-      const fallback = buildProceduralDefenderMesh(spec);
+      const fallback = buildProceduralDefenderMesh(baseSpec, useMighty);
       pivot = fallback.pivot;
       height = fallback.height;
       rigCtrl = fallback.rigCtrl;
@@ -1722,8 +1837,10 @@
     createEnemyVisual,
     disposeObject3DSafely,
     simplifyEnemyForCrowdLod,
-    hasLoadedDefender: (unitId) => {
-      const key = unitId === 'ryder' ? 'king:ryder' : `def:${unitId}`;
+    hasLoadedDefender: (unitId, isMighty = false) => {
+      const unit = Rules.DEFENDER_MAP[unitId];
+      const useMighty = Boolean(isMighty && unit && unit.mighty && unit.mighty.modelUrl);
+      const key = useMighty ? `mighty:${unitId}` : (unitId === 'ryder' ? 'king:ryder' : `def:${unitId}`);
       const entry = glbCache.get(key);
       return Boolean(entry && entry.scene && hasAnyMesh(entry.scene));
     },

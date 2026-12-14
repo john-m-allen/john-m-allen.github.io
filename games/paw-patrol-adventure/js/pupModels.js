@@ -54,20 +54,55 @@
       const cache = sharedCache !== undefined ? sharedCache : await openModelCache();
 
       try {
-        let buffer = null;
+        let gltf = null;
+        let busted = false;
         if (cache) {
           const cached = await cache.match(absUrl, { ignoreSearch: true });
           if (cached && cached.ok) {
-            buffer = await cached.arrayBuffer();
+            try {
+              const cachedBuf = await cached.arrayBuffer();
+              if (cachedBuf && cachedBuf.byteLength > 2048) {
+                const parsed = await parseGlbBuffer(loader, cachedBuf);
+                let okMesh = false;
+                if (parsed && parsed.scene) {
+                  parsed.scene.traverse((node) => {
+                    if (node && node.isMesh && node.geometry && node.geometry.attributes && node.geometry.attributes.position && node.geometry.attributes.position.count > 0) {
+                      okMesh = true;
+                    }
+                  });
+                }
+                if (okMesh) gltf = parsed;
+              }
+            } catch {}
+            if (!gltf) {
+              busted = true;
+              await cache.delete(absUrl, { ignoreSearch: true }).catch(() => {});
+            }
           }
         }
 
-        if (!buffer) {
-          const resp = await fetch(absUrl, { cache: 'default' });
+        if (!gltf) {
+          const resp = await fetch(absUrl, { cache: busted ? 'reload' : 'default' });
           if (!resp || !resp.ok) {
             return null;
           }
-          buffer = await resp.arrayBuffer();
+          const buffer = await resp.arrayBuffer();
+          if (!buffer || buffer.byteLength <= 2048) {
+            return null;
+          }
+          const parsed = await parseGlbBuffer(loader, buffer);
+          let hasMesh = false;
+          if (parsed && parsed.scene) {
+            parsed.scene.traverse((node) => {
+              if (node && node.isMesh && node.geometry && node.geometry.attributes && node.geometry.attributes.position && node.geometry.attributes.position.count > 0) {
+                hasMesh = true;
+              }
+            });
+          }
+          if (!hasMesh) {
+            return null;
+          }
+          gltf = parsed;
           if (cache) {
             await cache
               .put(
@@ -79,19 +114,6 @@
               )
               .catch(() => {});
           }
-        }
-
-        const gltf = await parseGlbBuffer(loader, buffer);
-        let hasMesh = false;
-        if (gltf && gltf.scene) {
-          gltf.scene.traverse((node) => {
-            if (node && node.isMesh && node.geometry && node.geometry.attributes && node.geometry.attributes.position && node.geometry.attributes.position.count > 0) {
-              hasMesh = true;
-            }
-          });
-        }
-        if (!hasMesh) {
-          return null;
         }
         const entry = {
           scene: gltf.scene,

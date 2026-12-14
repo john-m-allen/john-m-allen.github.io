@@ -1054,7 +1054,7 @@
       modelAnchor.position.y = 0.14;
       stationRoot.add(modelAnchor);
 
-      const visual = PupModels.createPupVisual(pup.id);
+      const visual = PupModels.createPupVisual(pup.id, false);
       modelAnchor.add(visual.group);
 
       pupStations.set(pup.id, {
@@ -1066,6 +1066,7 @@
         accessory,
         padStarBeacon,
         visual,
+        isMighty: false,
         eatElapsed: -1,
         trickAnim: 0,
         idleReactionKind: null,
@@ -1260,11 +1261,17 @@
       }
     }
 
-    function refreshPupModel(pupId) {
+    function refreshPupModel(pupId, isMightyArg) {
       const st = pupStations.get(pupId);
       if (!st) return;
+      const curState = typeof getState === 'function' ? getState() : null;
+      const wantMighty =
+        typeof isMightyArg === 'boolean'
+          ? isMightyArg
+          : Boolean(curState && Rules.getPupStatsPure(curState, pupId).mightyUnlocked);
+      st.isMighty = wantMighty;
       st.modelAnchor.remove(st.visual.group);
-      st.visual = PupModels.createPupVisual(pupId);
+      st.visual = PupModels.createPupVisual(pupId, wantMighty);
       st.modelAnchor.add(st.visual.group);
     }
 
@@ -1783,12 +1790,17 @@
           st.modelAnchor.position.y = 0.14;
         }
 
-        const stats = state ? Rules.getPupStatsPure(state, pupId) : { autoEatUnlocked: false, levels: {} };
+        const stats = state ? Rules.getPupStatsPure(state, pupId) : { autoEatUnlocked: false, mightyUnlocked: false, levels: {} };
+        const wantMighty = Boolean(stats.mightyUnlocked);
+        if (Boolean(st.isMighty) !== wantMighty) {
+          refreshPupModel(pupId, wantMighty);
+        }
         const totalRanks =
           (stats.levels.autoEat || 0) +
           (stats.levels.fasterEat || 0) +
           (stats.levels.multiBite || 0) +
-          (stats.levels.treatPower || 0);
+          (stats.levels.treatPower || 0) +
+          (stats.levels.mighty || 0);
         st.bowlMat.color.set(totalRanks >= 1 ? st.pup.colorPrimary : '#ffffff');
 
         st.accessory.grp.visible = Boolean(stats.autoEatUnlocked || totalRanks >= 2);
@@ -1812,7 +1824,7 @@
 
         const isSelected = activeMenu === 'pups' && state && state.selectedPupId === pupId;
         st.padRim.material.color.set(
-          st.isHeld || isSelected ? '#fde047' : stats.autoEatUnlocked ? '#4ade80' : '#ffffff'
+          wantMighty ? '#facc15' : st.isHeld || isSelected ? '#fde047' : stats.autoEatUnlocked ? '#4ade80' : '#ffffff'
         );
         st.padRim.scale.setScalar(
           st.isHeld

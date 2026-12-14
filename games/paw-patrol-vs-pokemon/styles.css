@@ -579,11 +579,13 @@ body {
 
 .tile-pop-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
   align-items: center;
 }
 
+.btn-tile-mighty,
 .btn-tile-move,
 .btn-tile-sell,
 .btn-tile-cancel {
@@ -596,6 +598,24 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
+}
+
+.btn-tile-mighty {
+  background: linear-gradient(135deg, #fde047 0%, #f59e0b 100%);
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.btn-tile-mighty.unaffordable {
+  background: #e5decb;
+  color: #78716c;
+  opacity: 0.82;
+}
+
+.btn-tile-mighty.is-active {
+  background: #dcfce7;
+  color: #166534;
+  cursor: default;
 }
 
 .btn-tile-move {

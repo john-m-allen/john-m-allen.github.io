@@ -1,12 +1,12 @@
 // Pup Treat Factory - Offline Service Worker (Precaches UI, Vendor libs & Shared GLB Models)
-const CACHE_NAME = 'pup-treat-factory-v16';
+const CACHE_NAME = 'pup-treat-factory-v17';
 const MODEL_CACHE_NAME = 'paw-treat-factory-models-v1';
 const APP_SCOPE = self.registration.scope;
 
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=16',
+  'styles.css?v=17',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -18,18 +18,24 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/rules.js?v=16',
-  'js/upgradeIcons.js?v=16',
-  'js/audio.js?v=16',
-  'js/pupModels.js?v=16',
-  'js/factoryScene.js?v=16',
-  'js/app.js?v=16',
+  'js/rules.js?v=17',
+  'js/upgradeIcons.js?v=17',
+  'js/audio.js?v=17',
+  'js/pupModels.js?v=17',
+  'js/factoryScene.js?v=17',
+  'js/app.js?v=17',
   "/models/paw-patrol/chase.glb",
   "/models/paw-patrol/marshall.glb",
   "/models/paw-patrol/skye.glb",
   "/models/paw-patrol/rubble.glb",
   "/models/paw-patrol/rocky.glb",
   "/models/paw-patrol/zuma.glb",
+  "/models/paw-patrol/chase__mighty.glb",
+  "/models/paw-patrol/marshall_mighty.glb",
+  "/models/paw-patrol/might_skye.glb",
+  "/models/paw-patrol/might_rubble.glb",
+  "/models/paw-patrol/rocky_moto.glb",
+  "/models/paw-patrol/might_zuma.glb",
   "/models/paw-patrol/robo_dog.glb",
   "/models/paw-patrol/cali_katies_kitty.glb",
   "/models/paw-patrol/monkey.glb",
@@ -68,11 +74,22 @@ self.addEventListener('install', (event) => {
             const targetCache = isGlb ? modelCache : cache;
             if (isGlb) {
               const existing = await targetCache.match(assetUrl, { ignoreSearch: true });
-              if (existing && existing.ok) return;
+              if (existing && existing.ok) {
+                const buf = await existing.clone().arrayBuffer();
+                if (buf && buf.byteLength >= 4096) return;
+                await targetCache.delete(assetUrl, { ignoreSearch: true });
+              }
             }
             const resp = await fetch(assetUrl, { cache: 'reload' });
             if (resp && resp.status === 200) {
-              await targetCache.put(assetUrl, resp);
+              if (isGlb) {
+                const buf = await resp.clone().arrayBuffer();
+                if (buf && buf.byteLength >= 4096) {
+                  await targetCache.put(assetUrl, resp);
+                }
+              } else {
+                await targetCache.put(assetUrl, resp);
+              }
             }
           } catch {
             // Skip failed fetch gracefully
@@ -109,11 +126,18 @@ self.addEventListener('fetch', (event) => {
         const cached =
           (await cache.match(request, { ignoreSearch: true })) ||
           (await cache.match(url.href, { ignoreSearch: true }));
-        if (cached && cached.ok) return cached;
+        if (cached && cached.ok) {
+          const buf = await cached.clone().arrayBuffer();
+          if (buf && buf.byteLength >= 4096) return cached;
+          await cache.delete(url.href, { ignoreSearch: true });
+        }
         try {
           const networkResp = await fetch(request);
           if (networkResp && networkResp.status === 200) {
-            await cache.put(url.href, networkResp.clone());
+            const buf = await networkResp.clone().arrayBuffer();
+            if (buf && buf.byteLength >= 4096) {
+              await cache.put(url.href, networkResp.clone());
+            }
           }
           return networkResp;
         } catch {

@@ -27,6 +27,7 @@
         fasterEat: { name: 'Turbo Paws', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 42, costMult: 4.8, maxLevel: 15 },
         multiBite: { name: 'Double Crunch', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 85, costMult: 5.8, maxLevel: 20 },
         treatPower: { name: 'Police Badge Bonus', icon: '⭐', desc: 'Treats worth 1.1x more!', baseCost: 160, costMult: 6.5, maxLevel: 25 },
+        mighty: { name: 'Mighty Chase', icon: '⚡', desc: 'Unlocks Mighty Form! 2x total treat output!', baseCost: 85000000000, maxLevel: 1, requiresAutoEat: true },
       },
     },
     {
@@ -52,6 +53,7 @@
         fasterEat: { name: 'Ladder Dash', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 340, costMult: 4.9, maxLevel: 16 },
         multiBite: { name: 'Hydrant Gulp', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 620, costMult: 5.9, maxLevel: 20 },
         treatPower: { name: 'Dalmatian Delight', icon: '⭐', desc: 'Treats worth 1.14x more!', baseCost: 1150, costMult: 6.6, maxLevel: 25 },
+        mighty: { name: 'Mighty Marshall', icon: '⚡', desc: 'Unlocks Mighty Form! 2x total treat output!', baseCost: 720000000000, maxLevel: 1, requiresAutoEat: true },
       },
     },
     {
@@ -67,6 +69,7 @@
       hatType: 'pilot',
       earType: 'curly',
       scale: 1.02,
+      mightyScaleMult: 2.4,
       modelUrl: "/models/paw-patrol/skye.glb",
       mightyModelUrl: "/models/paw-patrol/might_skye.glb",
       baseIntervalSec: 3.8,
@@ -77,6 +80,7 @@
         fasterEat: { name: 'Propeller Spin', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 2400, costMult: 4.9, maxLevel: 16 },
         multiBite: { name: 'Airborne Grab', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 4400, costMult: 6.0, maxLevel: 20 },
         treatPower: { name: 'Cloud Berry Charm', icon: '⭐', desc: 'Treats worth 1.18x more!', baseCost: 8200, costMult: 6.7, maxLevel: 25 },
+        mighty: { name: 'Mighty Skye', icon: '⚡', desc: 'Unlocks Mighty Form! 2x total treat output!', baseCost: 5800000000000, maxLevel: 1, requiresAutoEat: true },
       },
     },
     {
@@ -102,6 +106,7 @@
         fasterEat: { name: 'Digger Speed', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 18000, costMult: 5.0, maxLevel: 17 },
         multiBite: { name: 'Bulldozer Scoop', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 34000, costMult: 6.1, maxLevel: 20 },
         treatPower: { name: 'Snack Lover Gold', icon: '⭐', desc: 'Treats worth 1.22x more!', baseCost: 64000, costMult: 6.8, maxLevel: 25 },
+        mighty: { name: 'Mighty Rubble', icon: '⚡', desc: 'Unlocks Mighty Form! 2x total treat output!', baseCost: 48000000000000, maxLevel: 1, requiresAutoEat: true },
       },
     },
     {
@@ -127,6 +132,7 @@
         fasterEat: { name: 'Wrench Tune-Up', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 140000, costMult: 5.1, maxLevel: 17 },
         multiBite: { name: 'Super Grabber', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 270000, costMult: 6.2, maxLevel: 20 },
         treatPower: { name: 'Eco Mint Glaze', icon: '⭐', desc: 'Treats worth 1.26x more!', baseCost: 520000, costMult: 6.9, maxLevel: 25 },
+        mighty: { name: 'Mighty Rocky', icon: '⚡', desc: 'Unlocks Mighty Form! 2x total treat output!', baseCost: 390000000000000, maxLevel: 1, requiresAutoEat: true },
       },
     },
     {
@@ -152,6 +158,7 @@
         fasterEat: { name: 'Jet Splash Chomp', icon: '⚡', desc: 'Eats 0.2s faster!', baseCost: 1200000, costMult: 5.2, maxLevel: 16 },
         multiBite: { name: 'Tidal Wave Bite', icon: '🦴', desc: 'Eats +1 more treat at once!', baseCost: 2300000, costMult: 6.3, maxLevel: 20 },
         treatPower: { name: 'Ocean Berry Feast', icon: '⭐', desc: 'Treats worth 1.3x more!', baseCost: 4500000, costMult: 7.0, maxLevel: 25 },
+        mighty: { name: 'Mighty Zuma', icon: '⚡', desc: 'Unlocks Mighty Form! 2x total treat output!', baseCost: 3200000000000000, maxLevel: 1, requiresAutoEat: true },
       },
     },
   ];
@@ -420,7 +427,7 @@
         const startLv = p.id === 'chase' && k === 'autoEat' ? 1 : 0;
         for (let lv = startLv; lv < spec.maxLevel; lv += 1) {
           const cost =
-            k === 'autoEat'
+            k === 'autoEat' || k === 'mighty'
               ? spec.baseCost
               : Math.round(spec.baseCost * Math.pow(spec.costMult || 4, lv));
           ordered.push({ id: `${p.id}.${k}.${lv + 1}`, cost });
@@ -502,6 +509,7 @@
         fasterEat: 0,
         multiBite: 0,
         treatPower: 0,
+        mighty: 0,
       };
       pupTimers[p.id] = p.baseIntervalSec * 0.45;
     });
@@ -614,7 +622,7 @@
     const spec = pup.upgrades[upgradeKey];
     if (!spec) return Infinity;
     if (currentLevel >= spec.maxLevel) return Infinity;
-    if (upgradeKey === 'autoEat') return spec.baseCost;
+    if (upgradeKey === 'autoEat' || upgradeKey === 'mighty') return spec.baseCost;
     return Math.round(spec.baseCost * Math.pow(spec.costMult || 4, currentLevel));
   }
 
@@ -622,6 +630,7 @@
     const pup = getPupById(pupId);
     const levels = (state && state.pupUpgrades && state.pupUpgrades[pup.id]) || {};
     const autoEatUnlocked = (levels.autoEat || 0) >= 1;
+    const mightyUnlocked = (levels.mighty || 0) >= 1;
     const fasterLv = levels.fasterEat || 0;
     const multiLv = levels.multiBite || 0;
     const powerLv = levels.treatPower || 0;
@@ -630,11 +639,13 @@
     const bitesPerEat = pup.baseBites + multiLv;
     const powerSpec = pup.upgrades.treatPower;
     const perLvFactor = Number(powerSpec.desc.match(/([\d.]+)x/)?.[1]) || 1.1;
-    const pupValueMult = Math.pow(perLvFactor, powerLv);
+    const mightyMult = mightyUnlocked ? 2 : 1;
+    const pupValueMult = Math.pow(perLvFactor, powerLv) * mightyMult;
 
     return {
       pup,
       autoEatUnlocked,
+      mightyUnlocked,
       eatIntervalSec,
       bitesPerEat,
       pupValueMult,
@@ -643,6 +654,7 @@
         fasterEat: fasterLv,
         multiBite: multiLv,
         treatPower: powerLv,
+        mighty: mightyUnlocked ? 1 : 0,
       },
     };
   }
@@ -919,6 +931,7 @@
       const keys = Object.keys(p.upgrades);
       for (let j = 0; j < keys.length; j += 1) {
         const k = keys[j];
+        if (k === 'mighty' && (lvMap.autoEat || 0) < 1) continue;
         const lv = lvMap[k] || 0;
         if (lv < p.upgrades[k].maxLevel && treats >= getPupUpgradeCostPure(p.id, k, lv)) {
           canAny = true;
@@ -963,6 +976,9 @@
     const spec = pup.upgrades[upgradeKey];
     if (!spec) return { ok: false, reason: 'invalid' };
     const lvMap = state.pupUpgrades[pup.id];
+    if (upgradeKey === 'mighty' && (lvMap.autoEat || 0) < 1) {
+      return { ok: false, reason: 'requires-auto-eat' };
+    }
     const currentLv = lvMap[upgradeKey] || 0;
     if (currentLv >= spec.maxLevel) return { ok: false, reason: 'maxed' };
     const cost = getPupUpgradeCostPure(pup.id, upgradeKey, currentLv);
@@ -1283,12 +1299,13 @@
     return `${fixed.replace(/\.0+$/, '').replace(/(\.\d)0$/, '$1')}${units[tier]}`;
   }
 
-  function computeGlbNormalizeScalePure(boundsSize, pupScale) {
+  function computeGlbNormalizeScalePure(boundsSize, pupScale, opts = {}) {
     const h = Math.max(0.01, Number(boundsSize && boundsSize.y) || 1);
     const w = Math.max(0.01, Number(boundsSize && boundsSize.x) || 1);
     const d = Math.max(0.01, Number(boundsSize && boundsSize.z) || 1);
-    const maxDim = Math.max(h, w, d);
-    return (1.5 / maxDim) * (Number(pupScale) || 1);
+    const refDim = opts && opts.useHeight ? h : Math.max(h, w, d);
+    const extraMult = Math.max(0.1, Number(opts && opts.scaleMult) || 1);
+    return (1.5 / refDim) * (Number(pupScale) || 1) * extraMult;
   }
 
   function resolvePwaInstallUiState({ isStandalone, hasDeferredPrompt, isIOS }) {

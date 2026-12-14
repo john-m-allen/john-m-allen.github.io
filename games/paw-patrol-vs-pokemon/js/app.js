@@ -47,6 +47,7 @@
     tilePopover: document.getElementById('tile-popover'),
     tilePopName: document.getElementById('tile-pop-name'),
     tilePopSkill: document.getElementById('tile-pop-skill'),
+    btnTileMighty: document.getElementById('btn-tile-mighty'),
     btnTileMove: document.getElementById('btn-tile-move'),
     btnTileSell: document.getElementById('btn-tile-sell'),
     btnTileCancel: document.getElementById('btn-tile-cancel'),
@@ -129,14 +130,16 @@
 
   function formatUnitSkillText(unit) {
     if (!unit) return 'No special ability (basic attacks only).';
-    if (unit.skillDesc) return `Special Ability: ${unit.skillDesc}`;
+    if (unit.skillDesc) return unit.isMighty ? unit.skillDesc : `Special Ability: ${unit.skillDesc}`;
     return 'No special ability (basic attacks only).';
   }
 
-  function showUnitTooltip(unitId, source = 'dock') {
+  function showUnitTooltip(unitId, source = 'dock', placement = null) {
     if (!el.unitTooltip || !el.unitTooltipTitle || !el.unitTooltipBody) return;
     if (source === 'map' && state.phase !== 'build') return;
-    const unit = Rules.DEFENDER_MAP[unitId];
+    const unit = placement && Rules.getPlacementStatsPure
+      ? Rules.getPlacementStatsPure(placement)
+      : Rules.DEFENDER_MAP[unitId];
     if (!unit) return;
     tooltipSource = source;
     const tri = Rules.TRIANGLE[unit.combatClass];
@@ -231,7 +234,7 @@
   function applyCardPortrait(previewEl, unit) {
     if (!previewEl || !unit) return;
     const runtimeUrl = Models && Models.getDefenderPortrait ? Models.getDefenderPortrait(unit.id) : null;
-    const portraitUrl = runtimeUrl || `./assets/portraits/${unit.id}.png?v=17`;
+    const portraitUrl = runtimeUrl || `./assets/portraits/${unit.id}.png?v=18`;
     let img = previewEl.querySelector('.unit-card-portrait');
     if (!img) {
       previewEl.innerHTML = '';
@@ -730,7 +733,9 @@
     const existing = Rules.getPlacementAtTilePure(state, col, row);
     if (existing) {
       inspectedPlacementUid = existing.uid;
-      const spec = Rules.DEFENDER_MAP[existing.unitId];
+      const spec = Rules.getPlacementStatsPure
+        ? Rules.getPlacementStatsPure(existing)
+        : Rules.DEFENDER_MAP[existing.unitId];
       if (spec) {
         el.tilePopName.innerHTML = `${iconHtml(spec.combatClass, 'art-icon-sm')}<span>${spec.name}</span>`;
       } else {
@@ -740,10 +745,32 @@
         el.tilePopSkill.textContent = formatUnitSkillText(spec);
         el.tilePopSkill.classList.toggle('has-special', Boolean(spec && spec.skillDesc));
       }
-      const refund = spec ? Math.round(spec.cost * 0.8) : 0;
+      if (el.btnTileMighty) {
+        const baseSpec = Rules.DEFENDER_MAP[existing.unitId];
+        if (baseSpec && baseSpec.tier === 'pup' && baseSpec.mighty) {
+          el.btnTileMighty.classList.remove('hidden');
+          if (existing.isMighty) {
+            el.btnTileMighty.innerHTML = '<span>⚡ Mighty Active</span>';
+            el.btnTileMighty.disabled = true;
+            el.btnTileMighty.classList.add('is-active');
+            el.btnTileMighty.classList.remove('unaffordable');
+          } else {
+            const mCost = Rules.getMightyUpgradeCostPure ? Rules.getMightyUpgradeCostPure(existing.unitId) : 0;
+            const canAfford = state.gold >= mCost;
+            el.btnTileMighty.innerHTML = `<span>⚡ Mighty (${mCost}</span>${iconHtml('coin', 'art-icon-xs')}<span>)</span>`;
+            el.btnTileMighty.disabled = !canAfford;
+            el.btnTileMighty.classList.remove('is-active');
+            el.btnTileMighty.classList.toggle('unaffordable', !canAfford);
+          }
+        } else {
+          el.btnTileMighty.classList.add('hidden');
+        }
+      }
+      const invested = existing.investedCost || (spec ? spec.cost : 0);
+      const refund = invested ? Math.round(invested * 0.8) : 0;
       el.btnTileSell.innerHTML = `<span>Sell (+${refund}</span>${iconHtml('coin', 'art-icon-xs')}<span>)</span>`;
       el.tilePopover.classList.remove('hidden');
-      if (spec) showUnitTooltip(spec.id, 'map');
+      if (spec) showUnitTooltip(spec.id, 'map', existing);
       return;
     }
 
@@ -817,8 +844,14 @@
         if (battleScene.spawnWaterSplashEffect) {
           battleScene.spawnWaterSplashEffect(ev.x, ev.z, ev.fromX, ev.fromZ);
         }
+      } else if (ev.type === 'megaBlastoiseMelee') {
+        battleScene.spawnBurstEffect(ev.x, ev.z, '#38bdf8', 1.35);
+      } else if (ev.type === 'laser') {
+        if (battleScene.spawnLaserEffect) {
+          battleScene.spawnLaserEffect(ev.fromX, ev.fromZ, ev.toX, ev.toZ, ev.color || '#38bdf8');
+        }
       } else if (ev.type === 'marshallBlast') {
-        battleScene.spawnBurstEffect(ev.x, ev.z, '#ef4444', 1.9);
+        battleScene.spawnBurstEffect(ev.x, ev.z, '#ef4444', (ev.radius || 2.85) / 1.5);
       } else if (ev.type === 'clear') {
         if (Audio) Audio.playWaveClear();
         const parts = [`+${ev.clearBonus} gold`];
@@ -939,6 +972,22 @@
     el.btnMute.innerHTML = iconHtml(next ? 'soundOff' : 'soundOn', 'art-icon-sm');
   });
 
+  if (el.btnTileMighty) {
+    el.btnTileMighty.addEventListener('click', () => {
+      if (!inspectedPlacementUid || !Rules.upgradePlacementToMightyPure) return;
+      const res = Rules.upgradePlacementToMightyPure(state, inspectedPlacementUid);
+      if (res.ok) {
+        if (Audio) Audio.playWaveClear();
+        battleScene.spawnBurstEffect(res.placement.x, res.placement.z, '#facc15', 1.45);
+        spawnPopup(res.placement.x, 1.55, res.placement.z, 'MIGHTY!');
+        closeTilePopover();
+        updateUi();
+      } else if (res.reason === 'insufficient-gold') {
+        showWaveBanner(`Need ${res.cost} Gold for Mighty Pup!`, 1.6, 'coin');
+      }
+    });
+  }
+
   el.btnTileMove.addEventListener('click', () => {
     if (inspectedPlacementUid) {
       movingPlacementUid = inspectedPlacementUid;
@@ -1010,7 +1059,7 @@
   if ('serviceWorker' in navigator) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker
-      .register('./sw.js?v=17', { scope: './', updateViaCache: 'none' })
+      .register('./sw.js?v=18', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         if (reg && typeof reg.update === 'function') {
           reg.update().catch(() => {});
@@ -1021,8 +1070,8 @@
       const freshOnWave1 = state.status === 'playing' && state.wave === 1 && state.placements.length === 0 && state.phase === 'build';
       if (hadController && (state.status === 'title' || freshOnWave1)) {
         try {
-          if (!sessionStorage.getItem('paw_sw_reloaded_v17')) {
-            sessionStorage.setItem('paw_sw_reloaded_v17', '1');
+          if (!sessionStorage.getItem('paw_sw_reloaded_v18')) {
+            sessionStorage.setItem('paw_sw_reloaded_v18', '1');
             window.location.reload();
           }
         } catch {}

@@ -216,14 +216,16 @@
     const stats = Rules.getPupStatsPure(state, pup.id);
 
     if (activeMenu === 'pups') {
-      el.dockBadge.textContent = pup.icon;
+      el.dockBadge.textContent = stats.mightyUnlocked ? '⚡' : pup.icon;
       el.dockBadge.style.background = pup.colorPrimary;
-      el.dockTitle.textContent = `${pup.name}'s Upgrades`;
+      el.dockTitle.textContent = stats.mightyUnlocked ? `⚡ Mighty ${pup.name}'s Upgrades` : `${pup.name}'s Upgrades`;
       el.dockHint.textContent = 'Tap a pup, Help Sign, or factory!';
-      el.dockStats.textContent = `${stats.bitesPerEat} treat${stats.bitesPerEat > 1 ? 's' : ''}/bite · ${stats.eatIntervalSec.toFixed(1)}s${stats.autoEatUnlocked ? ' · 🤖 Auto' : ''}`;
+      el.dockStats.textContent = `${stats.bitesPerEat} treat${stats.bitesPerEat > 1 ? 's' : ''}/bite · ${stats.eatIntervalSec.toFixed(1)}s${stats.autoEatUnlocked ? ' · 🤖 Auto' : ''}${stats.mightyUnlocked ? ' · ⚡ 2x' : ''}`;
     }
 
-    const order = ['autoEat', 'fasterEat', 'multiBite', 'treatPower'];
+    el.pupUpgradesGrid.classList.toggle('has-mighty', Boolean(stats.autoEatUnlocked));
+
+    const order = ['autoEat', 'fasterEat', 'multiBite', 'treatPower', 'mighty'];
     if (renderedUpgradePupId !== pup.id) {
       renderedUpgradePupId = pup.id;
       pupCardCache.clear();
@@ -231,6 +233,7 @@
 
       order.forEach((key) => {
         const spec = pup.upgrades[key];
+        if (!spec) return;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'up-card is-locked';
@@ -251,6 +254,14 @@
           const res = Rules.buyPupUpgradePure(state, pup.id, key);
           if (res.ok) {
             if (Audio) Audio.playUpgrade();
+            if (key === 'mighty') {
+              scene.refreshPupModel(pup.id, true);
+              if (PupModels && typeof PupModels.ensureSingleMightyPupLoaded === 'function') {
+                PupModels.ensureSingleMightyPupLoaded(pup.id, (loadedId) => {
+                  scene.refreshPupModel(loadedId, true);
+                });
+              }
+            }
             scene.triggerCelebrationBurst('pup', pup.id);
             saveState();
             renderHudAndCards();
@@ -269,15 +280,17 @@
     order.forEach((key) => {
       const spec = pup.upgrades[key];
       const refs = pupCardCache.get(key);
-      if (!refs) return;
+      if (!spec || !refs) return;
+      const isMightyCard = key === 'mighty';
+      const hideMighty = isMightyCard && !stats.autoEatUnlocked;
       const lv = stats.levels[key] || 0;
       const unlocked = lv >= 1;
       const maxed = lv >= spec.maxLevel;
       const cost = Rules.getPupUpgradeCostPure(pup.id, key, lv);
-      const canAfford = !maxed && state.treats >= cost;
-      const nextClass = `up-card ${unlocked ? 'is-unlocked' : 'is-locked'}${maxed ? ' owned' : canAfford ? ' affordable' : ''}`;
+      const canAfford = !hideMighty && !maxed && state.treats >= cost;
+      const nextClass = `up-card ${unlocked ? 'is-unlocked' : 'is-locked'}${isMightyCard ? ' is-mighty-card' : ''}${maxed ? ' owned' : canAfford ? ' affordable' : ''}${hideMighty ? ' hidden' : ''}`;
       if (refs.btn.className !== nextClass) refs.btn.className = nextClass;
-      const shouldDisable = maxed || !canAfford;
+      const shouldDisable = hideMighty || maxed || !canAfford;
       if (refs.btn.disabled !== shouldDisable) refs.btn.disabled = shouldDisable;
 
       if (refs.fillEl) {

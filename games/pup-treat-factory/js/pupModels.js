@@ -48,25 +48,24 @@
 
       try {
         let buffer = null;
+        let fromCache = false;
         if (cache) {
           const cached = await cache.match(absUrl, { ignoreSearch: true });
-          if (cached && cached.ok) buffer = await cached.arrayBuffer();
+          if (cached && cached.ok) {
+            buffer = await cached.arrayBuffer();
+            fromCache = true;
+            if (!buffer || buffer.byteLength <= 2048) {
+              buffer = null;
+              fromCache = false;
+              await cache.delete(absUrl, { ignoreSearch: true }).catch(() => {});
+            }
+          }
         }
         if (!buffer) {
-          const resp = await fetch(absUrl, { cache: 'default' });
+          const resp = await fetch(absUrl, { cache: fromCache ? 'reload' : 'default' });
           if (!resp || !resp.ok) return null;
           buffer = await resp.arrayBuffer();
-          if (cache) {
-            await cache
-              .put(
-                absUrl,
-                new Response(buffer, {
-                  status: 200,
-                  headers: { 'Content-Type': 'model/gltf-binary' },
-                })
-              )
-              .catch(() => {});
-          }
+          if (!buffer || buffer.byteLength <= 2048) return null;
         }
         const gltf = await parseGlbBuffer(loader, buffer, baseDirUrl);
         let hasMesh = false;
@@ -78,7 +77,21 @@
           });
         }
         if (!hasMesh) {
+          if (cache && fromCache) {
+            await cache.delete(absUrl, { ignoreSearch: true }).catch(() => {});
+          }
           return null;
+        }
+        if (cache && !fromCache) {
+          await cache
+            .put(
+              absUrl,
+              new Response(buffer, {
+                status: 200,
+                headers: { 'Content-Type': 'model/gltf-binary' },
+              })
+            )
+            .catch(() => {});
         }
         const entry = {
           scene: gltf.scene,
@@ -154,15 +167,31 @@
     return new THREE.MeshStandardMaterial({ color: hex, roughness, metalness });
   }
 
-  function buildProceduralPupGroup(pup) {
+  function buildProceduralPupGroup(pup, isMighty = false) {
     const group = new THREE.Group();
     const rig = new THREE.Group();
     group.add(rig);
 
     const furMat = makeMat(pup.furColor || '#d9a473', 0.72, 0.04);
     const muzzleMat = makeMat(pup.muzzleColor || '#f8dfc2', 0.68, 0.02);
-    const gearMat = makeMat(pup.colorPrimary || '#38bdf8', 0.4, 0.14);
-    const accentMat = makeMat(pup.colorAccent || '#facc15', 0.35, 0.3);
+    const gearMat = isMighty
+      ? new THREE.MeshStandardMaterial({
+          color: pup.colorPrimary || '#38bdf8',
+          emissive: pup.colorPrimary || '#38bdf8',
+          emissiveIntensity: 0.32,
+          roughness: 0.25,
+          metalness: 0.28,
+        })
+      : makeMat(pup.colorPrimary || '#38bdf8', 0.4, 0.14);
+    const accentMat = isMighty
+      ? new THREE.MeshStandardMaterial({
+          color: '#fde047',
+          emissive: '#facc15',
+          emissiveIntensity: 0.55,
+          roughness: 0.2,
+          metalness: 0.35,
+        })
+      : makeMat(pup.colorAccent || '#facc15', 0.35, 0.3);
     const darkMat = makeMat('#1e293b', 0.4, 0.1);
     const whiteMat = makeMat('#ffffff', 0.25, 0.05);
 
@@ -174,6 +203,25 @@
     const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.42, 6, 12), gearMat);
     body.position.set(0, 0.12, -0.04);
     torsoPivot.add(body);
+
+    if (isMighty) {
+      const cape = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.44, 0.06),
+        new THREE.MeshStandardMaterial({
+          color: '#facc15',
+          emissive: '#f59e0b',
+          emissiveIntensity: 0.35,
+          roughness: 0.3,
+        })
+      );
+      cape.position.set(0, 0.12, -0.25);
+      cape.rotation.x = 0.22;
+      torsoPivot.add(cape);
+
+      const chestStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), accentMat);
+      chestStar.position.set(0, 0.22, 0.22);
+      torsoPivot.add(chestStar);
+    }
 
     const tailPivot = new THREE.Group();
     tailPivot.position.set(0, -0.02, -0.24);
@@ -264,9 +312,68 @@
     };
   }
 
-  function createNormalizedGlbPivot(entry, targetScale, facingYawOffset = 0) {
+  function stripChainNodes(rootObj) {
+    if (!rootObj) return;
+    const toRemove = [];
+    rootObj.traverse((node) => {
+      if (node === rootObj) return;
+      if (node.isSkinnedMesh && node.skeleton && Array.isArray(node.skeleton.bones) && node.geometry) {
+        const chainBoneSet = new Set();
+        node.skeleton.bones.forEach((b, idx) => {
+          if (b && b.name && /chain/i.test(b.name)) chainBoneSet.add(idx);
+        });
+        if (chainBoneSet.size > 0) {
+          const skinIdx = node.geometry.attributes && node.geometry.attributes.skinIndex;
+          const skinWt = node.geometry.attributes && node.geometry.attributes.skinWeight;
+          if (skinIdx && skinWt) {
+            const count = skinIdx.count;
+            let chainVerts = 0;
+            const isChainVert = new Uint8Array(count);
+            for (let v = 0; v < count; v++) {
+              for (let k = 0; k < 4; k++) {
+                const bi = Math.round(skinIdx.array[v * 4 + k]);
+                const w = skinWt.array[v * 4 + k];
+                if (w > 0.1 && chainBoneSet.has(bi)) {
+                  isChainVert[v] = 1;
+                  chainVerts++;
+                  break;
+                }
+              }
+            }
+            if (chainVerts >= count) {
+              toRemove.push(node);
+              return;
+            }
+            if (chainVerts > 0 && node.geometry.index) {
+              const clonedGeo = node.geometry.clone();
+              const idxArr = clonedGeo.index.array;
+              const kept = [];
+              for (let i = 0; i < idxArr.length; i += 3) {
+                if (!isChainVert[idxArr[i]] && !isChainVert[idxArr[i + 1]] && !isChainVert[idxArr[i + 2]]) {
+                  kept.push(idxArr[i], idxArr[i + 1], idxArr[i + 2]);
+                }
+              }
+              clonedGeo.setIndex(kept);
+              node.geometry = clonedGeo;
+            }
+          }
+        }
+      }
+      if (!node.isBone && node.name && /chain/i.test(node.name)) {
+        toRemove.push(node);
+      }
+    });
+    for (const node of toRemove) {
+      if (node.parent) {
+        node.parent.remove(node);
+      }
+    }
+  }
+
+  function createNormalizedGlbPivot(entry, targetScale, facingYawOffset = 0, normOpts = {}) {
     const clone =
       SkeletonUtils && SkeletonUtils.clone ? SkeletonUtils.clone(entry.scene) : entry.scene.clone();
+    stripChainNodes(clone);
     clone.position.set(0, 0, 0);
     clone.rotation.set(0, facingYawOffset, 0);
     clone.updateMatrixWorld(true);
@@ -274,7 +381,7 @@
     const box = new THREE.Box3().setFromObject(clone);
     const size = new THREE.Vector3();
     box.getSize(size);
-    const normScale = Rules.computeGlbNormalizeScalePure(size, targetScale);
+    const normScale = Rules.computeGlbNormalizeScalePure(size, targetScale, normOpts);
     clone.scale.multiplyScalar(normScale);
     clone.updateMatrixWorld(true);
 
@@ -1027,7 +1134,10 @@
 
     if (entry && entry.scene) {
       const container = new THREE.Group();
-      const { pivot, clone, height } = createNormalizedGlbPivot(entry, pup.scale, 0);
+      const normOpts = isMighty
+        ? { useHeight: true, scaleMult: pup.mightyScaleMult || 1 }
+        : {};
+      const { pivot, clone, height } = createNormalizedGlbPivot(entry, pup.scale, 0, normOpts);
       pivot.rotation.y = 0.14;
       container.add(pivot);
 
@@ -1099,7 +1209,7 @@
       };
     }
 
-    return buildProceduralPupGroup(pup);
+    return buildProceduralPupGroup(pup, isMighty);
   }
 
   function createHelperVisual(helperId, seedPhase = 0) {
