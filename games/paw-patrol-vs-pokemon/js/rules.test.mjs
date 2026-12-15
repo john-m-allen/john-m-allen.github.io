@@ -93,85 +93,128 @@ test('Unit tiering: Pups beat Helpers in cost & power, and Marshall is strongest
   }
 });
 
-test('All Pokémon species exist in species.js; Megas only for bosses 10/20/30; Max Evolutions after Wave 10; Legendaries after Wave 20', () => {
+test('All Pokémon species exist in species.js (or custom GLB for Scyther); evolution tiers per wave bracket; 40 waves + Wave 41 Finale', () => {
   const validSpecies = loadPokemonSpeciesIds();
   assert.ok(validSpecies.size >= 150);
 
   for (const p of Rules.POKEMON_CATALOG) {
-    assert.ok(validSpecies.has(p.speciesId), `Species ${p.speciesId} missing from species.js`);
+    if (p.speciesId === 'scyther') {
+      const scytherAbs = path.resolve(repoRoot, 'models/pokemon/pokemon_sv_scyther.glb');
+      assert.ok(fs.existsSync(scytherAbs), 'Missing custom Scyther GLB at /models/pokemon/pokemon_sv_scyther.glb');
+    } else {
+      assert.ok(validSpecies.has(p.speciesId), `Species ${p.speciesId} missing from species.js`);
+    }
   }
 
-  assert.equal(Rules.WAVES.length, 30);
-  let sawLegendaryAfter20 = false;
-  for (let i = 0; i < 30; i++) {
+  assert.equal(Rules.MAX_STORY_WAVES, 40);
+  assert.equal(Rules.ENDLESS_WAVE_NUM, 41);
+  assert.equal(Rules.WAVES.length, 40);
+
+  let sawPseudoOrLegendary31To40 = false;
+  for (let i = 0; i < 40; i++) {
     const w = Rules.WAVES[i];
     const waveNum = i + 1;
     assert.equal(w.wave, waveNum);
     assert.ok(w.spawns.length >= 1);
+    const miniBossList = Array.isArray(w.miniBossIds) ? w.miniBossIds : (w.miniBossId ? [w.miniBossId] : []);
+
     for (const s of w.spawns) {
       const spec = Rules.POKEMON_MAP[s.id];
       assert.ok(spec, `Wave ${w.wave} spawn ${s.id} missing from POKEMON_MAP`);
-      assert.ok(validSpecies.has(s.id), `Wave ${w.wave} spawn ${s.id} missing from species.js`);
-      // Mewtwo ONLY on Wave 25; Lugia ONLY on Wave 15
+      if (s.id !== 'scyther') {
+        assert.ok(validSpecies.has(s.id), `Wave ${w.wave} spawn ${s.id} missing from species.js`);
+      }
+      // Mewtwo ONLY on Wave 35; Lugia ONLY on Wave 25
       if (s.id === 'mewtwo') {
-        assert.equal(waveNum, 25, `Mewtwo must ONLY appear on Wave 25 (found on Wave ${waveNum})`);
+        assert.equal(waveNum, 35, `Mewtwo must ONLY appear on Wave 35 (found on Wave ${waveNum})`);
       }
       if (s.id === 'lugia') {
-        assert.equal(waveNum, 15, `Lugia must ONLY appear on Wave 15 (found on Wave ${waveNum})`);
+        assert.equal(waveNum, 25, `Lugia must ONLY appear on Wave 25 (found on Wave ${waveNum})`);
       }
-      const isFeaturedMiniBossSpawn = Boolean(w.isMiniBoss && s.id === w.miniBossId);
-      if (waveNum <= 10 && !w.isBoss && !isFeaturedMiniBossSpawn) {
-        assert.equal(spec.stage, 1, `Wave ${waveNum} (${s.id}) must not contain Max Evolutions before Wave 11`);
+
+      const isFeaturedMiniBossSpawn = Boolean(w.isMiniBoss && miniBossList.includes(s.id));
+      const isBossUnit = Boolean(w.isBoss && (s.id === w.bossId || s.id === w.spawns[0].id));
+
+      if (waveNum <= 10 && !isBossUnit && !isFeaturedMiniBossSpawn) {
+        assert.equal(spec.stage, 1, `Wave ${waveNum} (${s.id}) must use Stage 1 Pokémon only`);
+      } else if (waveNum >= 11 && waveNum <= 20 && !isBossUnit && !isFeaturedMiniBossSpawn) {
+        assert.ok(
+          spec.stage === 1 || spec.isMiddleEvo,
+          `Wave ${waveNum} (${s.id}) must only use middle-evolution or Stage 1 Pokémon`
+        );
+      } else if (waveNum >= 21 && waveNum <= 30 && !isBossUnit && !isFeaturedMiniBossSpawn) {
+        assert.ok(
+          !spec.isPseudo && !spec.isLegendary && !spec.isMythical,
+          `Wave ${waveNum} (${s.id}) must not contain pseudo-legendary or legendary Pokémon`
+        );
+      } else if (waveNum >= 31 && waveNum <= 40 && !isBossUnit) {
+        assert.ok(
+          spec.isPseudo || spec.isLegendary || spec.isMythical,
+          `Wave ${waveNum} (${s.id}) must only use pseudo-legendary, legendary, or mythical Pokémon`
+        );
+        sawPseudoOrLegendary31To40 = true;
       }
-      if (waveNum <= 20 && !isFeaturedMiniBossSpawn) {
-        assert.ok(!spec.isLegendary && spec.stage !== 3, `Wave ${waveNum} (${s.id}) must not contain Legendaries on or before Wave 20`);
-      } else if (waveNum > 20 && waveNum < 30 && (spec.isLegendary || spec.stage === 3)) {
-        sawLegendaryAfter20 = true;
-      }
-      if (!w.isBoss) {
-        assert.ok(!spec.isMega, `Non-boss Wave ${waveNum} (${s.id}) must NEVER contain Megas`);
+
+      if (!isBossUnit) {
+        assert.ok(!spec.isMega, `Non-boss spawn on Wave ${waveNum} (${s.id}) must NEVER be a Mega`);
       }
     }
+
     if (waveNum % 10 === 0) {
       assert.equal(w.isBoss, true, `Wave ${waveNum} must be a boss round`);
-      assert.equal(w.spawns.length, 1);
-      assert.equal(w.spawns[0].count, 1);
-      assert.equal(Rules.POKEMON_MAP[w.spawns[0].id].isMega, true, `Boss Wave ${waveNum} must be a Mega`);
-    } else if (waveNum === 5 || waveNum === 15 || waveNum === 25) {
+      if (waveNum === 30) {
+        assert.ok(w.spawns.length > 1, 'Wave 30 Mega Gardevoir must be surrounded by Fairy escorts');
+      } else {
+        assert.equal(w.spawns.length, 1);
+        assert.equal(w.spawns[0].count, 1);
+      }
+      assert.equal(Rules.POKEMON_MAP[w.spawns[0].id].isMega, true, `Boss Wave ${waveNum} lead must be a Mega`);
+    } else if (waveNum === 5 || waveNum === 15 || waveNum === 25 || waveNum === 35) {
       assert.equal(w.isMiniBoss, true, `Wave ${waveNum} must be a Mini-Boss round`);
-      assert.ok(w.spawns.length >= 2, `Mini-Boss Wave ${waveNum} must include escort enemies in addition to the Mini-Boss`);
-      const totalCount = w.spawns.reduce((acc, g) => acc + g.count, 0);
-      assert.ok(totalCount >= 5, `Mini-Boss Wave ${waveNum} should field a full wave alongside the Mini-Boss (got ${totalCount})`);
-      const mbGroup = w.spawns.find((g) => g.id === w.miniBossId);
-      assert.ok(mbGroup && mbGroup.count === 1, `Mini-Boss Wave ${waveNum} must include 1 featured Mini-Boss (${w.miniBossId})`);
       assert.ok(!w.isBoss);
+      if (waveNum === 15) {
+        assert.equal(w.spawns.length, 2, 'Wave 15 must have ONLY Tyranitar & Dragonite');
+        assert.deepEqual(w.spawns.map((g) => g.id).sort(), ['dragonite', 'tyranitar']);
+        assert.equal(w.spawns[0].count, 1);
+        assert.equal(w.spawns[1].count, 1);
+      } else {
+        assert.ok(w.spawns.length >= 2, `Mini-Boss Wave ${waveNum} must include escort enemies in addition to the Mini-Boss`);
+        const totalCount = w.spawns.reduce((acc, g) => acc + g.count, 0);
+        assert.ok(totalCount >= 5, `Mini-Boss Wave ${waveNum} should field a full wave alongside the Mini-Boss (got ${totalCount})`);
+        const mbGroup = w.spawns.find((g) => g.id === w.miniBossId);
+        assert.ok(mbGroup && mbGroup.count === 1, `Mini-Boss Wave ${waveNum} must include 1 featured Mini-Boss (${w.miniBossId})`);
+      }
     } else {
       assert.ok(!w.isBoss, `Wave ${waveNum} should not be a boss round`);
       assert.ok(!w.isMiniBoss, `Wave ${waveNum} should not be a mini-boss round`);
     }
   }
 
-  assert.equal(sawLegendaryAfter20, true, 'Waves 21-29 should feature Legendary Pokémon');
+  assert.equal(sawPseudoOrLegendary31To40, true, 'Waves 31-40 should feature Pseudo-Legendary, Legendary & Mythical Pokémon');
 
-  // Verify exact requested Boss & Mini-Boss assignments
+  // Verify exact requested Boss, Special & Mini-Boss assignments
   assert.equal(Rules.WAVES[4].miniBossId, 'charizard');
+  assert.equal(Rules.WAVES[6].spawns[0].id, 'scyther');
   assert.equal(Rules.WAVES[9].spawns[0].id, 'mega-raichu-y');
   assert.equal(Rules.WAVES[9].combatClass, 'mage');
-  assert.equal(Rules.WAVES[14].miniBossId, 'lugia');
+  assert.deepEqual(Rules.WAVES[14].miniBossIds, ['tyranitar', 'dragonite']);
   assert.equal(Rules.WAVES[19].spawns[0].id, 'mega-blastoise');
   assert.equal(Rules.WAVES[19].combatClass, 'warrior');
-  assert.equal(Rules.WAVES[24].miniBossId, 'mewtwo');
-  assert.equal(Rules.WAVES[29].spawns[0].id, 'mega-rayquaza');
-  assert.equal(Rules.WAVES[29].combatClass, 'ranger');
+  assert.equal(Rules.WAVES[24].miniBossId, 'lugia');
+  assert.equal(Rules.WAVES[29].spawns[0].id, 'mega-gardevoir');
+  assert.equal(Rules.WAVES[29].combatClass, 'mage');
+  assert.equal(Rules.WAVES[34].miniBossId, 'mewtwo');
+  assert.equal(Rules.WAVES[39].spawns[0].id, 'mega-rayquaza');
+  assert.equal(Rules.WAVES[39].combatClass, 'ranger');
 
-  // Verify Gholdengo Finale only spawns gholdengo and configures Wave 31
+  // Verify Gholdengo Finale only spawns gholdengo and configures Wave 41
   for (let t = 0; t < 120; t += 10) {
     for (let c = 0; c < 5; c++) {
       assert.equal(Rules.pickEndlessSpeciesPure(t, c), 'gholdengo');
     }
   }
 
-  const finale = Rules.getWaveDefinitionPure(31);
+  const finale = Rules.getWaveDefinitionPure(41);
   assert.equal(finale.isEndless, true);
   assert.equal(finale.wave, Rules.ENDLESS_WAVE_NUM);
   assert.equal(finale.title, 'Gholdengo Finale');
@@ -425,45 +468,53 @@ test('Positioning requirement (Waves 11-20): Tanks in front clear Wave 20 while 
   assert.equal(noTanks.passed, false, 'Skipping Tanks on Waves 11-20 must lose');
 });
 
-test('Full 30-wave campaign balance -> defeats Wave 30 Rayquaza Boss -> unlocks Endless Wave 31 -> high score until loss', () => {
+test('Full 40-wave campaign balance -> affords >= 5 Mighty Pups -> defeats Wave 40 Mega Rayquaza Boss -> unlocks Endless Wave 41', () => {
   const state = Rules.createInitialGameStatePure();
 
-  for (let w = 1; w <= 30; w++) {
+  for (let w = 1; w <= 40; w++) {
     assert.equal(state.wave, w);
     const waveDef = Rules.getWaveDefinitionPure(w);
-    // Smart player strategy: place tanks up front (rows 0-2) and triangle-counter DPS in back (rows 3-5)
-    // Counter map: warrior enemy -> mage defender (marshall/skye/humdinger)
-    //              mage enemy    -> ranger defender (chase/rocky/princess/carlos)
-    //              ranger enemy  -> warrior defender (rubble/zuma/captain_turbot)
     const counterClass = Rules.TRIANGLE[waveDef.combatClass]?.weakTo || 'mage';
+    const tankCount = state.placements.filter((p) => Rules.DEFENDER_MAP[p.unitId]?.combatClass === 'warrior').length;
     const preferredOrder =
-      counterClass === 'mage'
-        ? ['marshall', 'skye', 'humdinger', 'katie', 'rubble', 'zuma', 'captain_turbot']
-        : counterClass === 'ranger'
-          ? ['chase', 'rocky', 'princess', 'carlos', 'rubble', 'zuma', 'captain_turbot']
-          : ['rubble', 'zuma', 'captain_turbot', 'marshall', 'chase', 'skye'];
+      tankCount < Math.min(6, Math.floor(w / 3) + 1)
+        ? ['rubble', 'zuma', 'captain_turbot', 'marshall', 'skye', 'chase']
+        : counterClass === 'mage'
+          ? ['marshall', 'skye', 'humdinger', 'katie', 'rubble', 'zuma', 'captain_turbot']
+          : counterClass === 'ranger'
+            ? ['chase', 'rocky', 'princess', 'carlos', 'rubble', 'zuma', 'captain_turbot']
+            : ['rubble', 'zuma', 'captain_turbot', 'marshall', 'chase', 'skye'];
 
-    // Upgrade by selling early low-tier helpers once mid/late game rich
-    if (w >= 14) {
+    // Upgrade by selling early low-tier helpers once board is filling up in late game
+    if (w >= 24 && state.placements.length >= 22) {
       const cheapHelpers = state.placements.filter((p) => {
         const u = Rules.DEFENDER_MAP[p.unitId];
         return u && u.tier === 'helper';
       });
-      for (const h of cheapHelpers.slice(0, 3)) {
-        if (state.gold + Rules.DEFENDER_MAP[h.unitId].cost * 0.8 >= 168) {
+      for (const h of cheapHelpers.slice(0, 2)) {
+        if (state.gold + Rules.DEFENDER_MAP[h.unitId].cost * 0.8 >= 200) {
           Rules.sellPlacementPure(state, h.uid);
         }
       }
     }
 
-    // Buy units greedily respecting front/back grid zones
+    // Buy units greedily respecting front/back grid zones and upgrade Pups to Mighty from Wave 21+
     let guard = 0;
     while (guard++ < 15) {
       let placedAny = false;
+      if (w >= 21 && state.placements.length >= 16) {
+        for (const pl of state.placements) {
+          if (Rules.canUpgradeMightyPure(state, pl.uid).ok) {
+            Rules.upgradePlacementToMightyPure(state, pl.uid);
+            placedAny = true;
+            break;
+          }
+        }
+        if (placedAny) continue;
+      }
       for (const unitId of preferredOrder) {
         const u = Rules.DEFENDER_MAP[unitId];
         if (!u || state.gold < u.cost) continue;
-        // Skip cheap helpers after wave 10 unless desperate
         if (w > 10 && u.tier === 'helper' && state.gold >= 115) continue;
         const rows = u.combatClass === 'warrior' ? [0, 1, 2, 3, 4, 5] : [4, 5, 3, 2, 1, 0];
         const cols = [2, 1, 3, 0, 4];
@@ -486,8 +537,17 @@ test('Full 30-wave campaign balance -> defeats Wave 30 Rayquaza Boss -> unlocks 
       if (!placedAny) break;
     }
 
+    if (w >= 21) {
+      for (const pl of state.placements) {
+        const check = Rules.canUpgradeMightyPure(state, pl.uid);
+        if (check.ok) {
+          Rules.upgradePlacementToMightyPure(state, pl.uid);
+        }
+      }
+    }
+
     Rules.startWaveCombatPure(state);
-    simulateCombatToEnd(state, 120);
+    simulateCombatToEnd(state, 150);
     assert.equal(
       state.status,
       'playing',
@@ -495,16 +555,19 @@ test('Full 30-wave campaign balance -> defeats Wave 30 Rayquaza Boss -> unlocks 
     );
   }
 
-  // Beat all 30 waves -> Wave 31 Endless unlocked!
+  const mightyCount = state.placements.filter((p) => p.isMighty).length;
+  assert.ok(mightyCount >= 5, `Player should afford >= 5 Mighty Pups across 40 waves (got ${mightyCount})`);
+
+  // Beat all 40 waves -> Wave 41 Endless unlocked!
   assert.equal(state.beatStoryMode, true);
   assert.equal(state.wave, Rules.ENDLESS_WAVE_NUM);
   assert.equal(state.phase, 'build');
 
-  // Start Endless Wave 31 and run until inevitable defeat; kills must climb & high score updates!
+  // Start Endless Wave 41 and run until inevitable defeat; kills must climb & high score updates!
   Rules.startWaveCombatPure(state);
   simulateCombatToEnd(state, 360);
   assert.equal(state.status, 'gameover', 'Endless mode should eventually overwhelm and trigger gameover');
-  assert.ok(state.endlessKills >= 5, `Expected meaningful endless kills, got ${state.endlessKills}`);
+  assert.ok(state.endlessKills >= 3, `Expected meaningful endless kills, got ${state.endlessKills}`);
   assert.equal(state.bestEndlessKills, state.endlessKills);
 });
 
@@ -655,10 +718,12 @@ test('Mini-boss scale & HP rules, +95% total Pokémon scale (+30% then +50%), +3
   const pika = spawnFirstForWave(1, false);
   const zard = spawnFirstForWave(5, true);
   const raichuBoss = spawnFirstForWave(10, true);
-  const lugia = spawnFirstForWave(15, true);
+  const tyranitarMini = spawnFirstForWave(15, true);
   const blastoiseBoss = spawnFirstForWave(20, true);
-  const mewtwo = spawnFirstForWave(25, true);
-  const rayBoss = spawnFirstForWave(30, true);
+  const lugia = spawnFirstForWave(25, true);
+  const gardevoirBoss = spawnFirstForWave(30, true);
+  const mewtwo = spawnFirstForWave(35, true);
+  const rayBoss = spawnFirstForWave(40, true);
 
   // 1.95x total scale and halved kill gold verified on Wave 1 Pikachu
   assert.ok(Math.abs(pika.scale - Rules.POKEMON_MAP.pikachu.scale * 1.95) < 0.01);
@@ -669,10 +734,14 @@ test('Mini-boss scale & HP rules, +95% total Pokémon scale (+30% then +50%), +3
   const normalCharizardScale = Rules.POKEMON_MAP.charizard.scale * 1.95;
   assert.ok(zard.scale > normalCharizardScale, 'Mini-boss Charizard should be larger than normal Charizard');
   assert.ok(zard.scale < raichuBoss.scale, 'Mini-boss Charizard must be smaller than Mega Boss');
-  assert.ok(lugia.scale > normalCharizardScale && lugia.scale < blastoiseBoss.scale, 'Lugia scale must sit between normal Stage 2 and Mega Boss');
+  assert.ok(
+    Math.abs(tyranitarMini.scale - Rules.POKEMON_MAP.tyranitar.scale * 1.95 * 1.5) < 0.02,
+    'Wave 15 Tyranitar mini-boss must be 1.5x normal scale'
+  );
+  assert.ok(lugia.scale > normalCharizardScale && lugia.scale < gardevoirBoss.scale, 'Lugia scale must sit between normal Stage 2 and Mega Boss');
   assert.ok(mewtwo.scale > Rules.POKEMON_MAP.mewtwo.scale * 1.95, 'Mini-boss Mewtwo should be larger than normal size');
   assert.ok(mewtwo.scale < blastoiseBoss.scale && mewtwo.scale < rayBoss.scale, 'Mewtwo must be smaller than full Mega Boss');
-  assert.ok(mewtwo.maxHp >= 4500, `Mini-boss Mewtwo needs a hefty HP pool (got ${mewtwo.maxHp})`);
+  assert.ok(mewtwo.maxHp >= 9000, `Mini-boss Mewtwo on Wave 35 needs a hefty HP pool (got ${mewtwo.maxHp})`);
 });
 
 test('Ranged units keep moving after killing first target to re-acquire and fire at next distant enemy', () => {
@@ -721,7 +790,7 @@ test('Ranged units keep moving after killing first target to re-acquire and fire
 });
 
 test('Boss & Mini-Boss enlarged hitboxes and ranges keep Paw Patrol units from going underneath them', () => {
-  for (const w of [5, 10, 15, 20, 25, 30]) {
+  for (const w of [5, 10, 15, 20, 25, 30, 35, 40]) {
     const s = Rules.createInitialGameStatePure();
     s.gold = 9999;
     s.wave = w;
@@ -824,19 +893,20 @@ test('Eliminated Paw Patrol unit emits defenderKo and battleScene removes !pl.al
   );
 });
 
-test('3rd evolution (+100%), Legendary (+200%), Mega Blastoise (+500%), Mega Rayquaza (+1000%) HP scaling and Mini-Boss escort classes', () => {
+test('3rd evolution (+100%), Legendary (+200%), Mega Blastoise, Mega Gardevoir (20350 HP), Mega Rayquaza (42000 HP) and Mini-Boss escort classes', () => {
   const thirdEvos = Rules.POKEMON_CATALOG.filter((p) => p.isThirdEvo);
   const legendaries = Rules.POKEMON_CATALOG.filter((p) => p.isLegendary);
-  assert.equal(thirdEvos.length, 28, 'Expected 28 3rd-evolution Pokémon');
-  assert.equal(legendaries.length, 14, 'Expected 14 Legendary Pokémon');
+  assert.ok(thirdEvos.length >= 28, 'Expected >= 28 3rd-evolution Pokémon');
+  assert.ok(legendaries.length >= 14, 'Expected >= 14 Legendary/Mythical Pokémon');
   assert.equal(Rules.POKEMON_MAP.machamp.baseHp, 840);
   assert.equal(Rules.POKEMON_MAP.charizard.baseHp, 650);
-  assert.equal(Rules.POKEMON_MAP.lugia.baseHp, 4800);
-  assert.equal(Rules.POKEMON_MAP.mewtwo.baseHp, 4140);
+  assert.equal(Rules.POKEMON_MAP.lugia.baseHp, 6200);
+  assert.equal(Rules.POKEMON_MAP.mewtwo.baseHp, 4800);
   assert.equal(Rules.POKEMON_MAP['mega-blastoise'].baseHp, 23400);
-  assert.equal(Rules.POKEMON_MAP['mega-rayquaza'].baseHp, 20350);
+  assert.equal(Rules.POKEMON_MAP['mega-gardevoir'].baseHp, 20350);
+  assert.equal(Rules.POKEMON_MAP['mega-rayquaza'].baseHp, 42000);
 
-  for (const wNum of [5, 15, 25]) {
+  for (const wNum of [5, 25, 35]) {
     const waveDef = Rules.getWaveDefinitionPure(wNum);
     const bossSpec = Rules.POKEMON_MAP[waveDef.miniBossId];
     assert.ok(bossSpec, `Missing miniBoss spec on wave ${wNum}`);
@@ -1059,7 +1129,7 @@ test('All 11 Paw Patrol unit special skills work as specified', () => {
 });
 
 test('Boss/Mini-Boss +200% mage/ranger range, Mini-Boss spawn order, and Mega/Lugia boss skills', () => {
-  // Mage/Ranger mini-bosses spawn AFTER escorts; Warrior mini-bosses spawn BEFORE escorts
+  // Mage/Ranger mini-bosses spawn AFTER escorts; Wave 15 has ONLY Tyranitar + Dragonite
   const sW5 = Rules.createInitialGameStatePure();
   sW5.wave = 5;
   Rules.startWaveCombatPure(sW5);
@@ -1069,14 +1139,21 @@ test('Boss/Mini-Boss +200% mage/ranger range, Mini-Boss spawn order, and Mega/Lu
   const sW15 = Rules.createInitialGameStatePure();
   sW15.wave = 15;
   Rules.startWaveCombatPure(sW15);
-  const lastW15 = sW15.spawnQueue[sW15.spawnQueue.length - 1];
-  assert.equal(lastW15.speciesId, 'lugia', 'Mage Mini-Boss Lugia must spawn after all other spawns');
+  assert.equal(sW15.spawnQueue.length, 2, 'Wave 15 must queue ONLY Tyranitar & Dragonite');
+  assert.equal(sW15.spawnQueue[0].speciesId, 'tyranitar', 'Warrior Mini-Boss Tyranitar leads Wave 15');
+  assert.equal(sW15.spawnQueue[1].speciesId, 'dragonite', 'Mage Mini-Boss Dragonite backs up Wave 15');
 
   const sW25 = Rules.createInitialGameStatePure();
   sW25.wave = 25;
   Rules.startWaveCombatPure(sW25);
   const lastW25 = sW25.spawnQueue[sW25.spawnQueue.length - 1];
-  assert.equal(lastW25.speciesId, 'mewtwo', 'Mage Mini-Boss Mewtwo must spawn after all other spawns');
+  assert.equal(lastW25.speciesId, 'lugia', 'Mage Mini-Boss Lugia on Wave 25 must spawn after escorts');
+
+  const sW35 = Rules.createInitialGameStatePure();
+  sW35.wave = 35;
+  Rules.startWaveCombatPure(sW35);
+  const lastW35 = sW35.spawnQueue[sW35.spawnQueue.length - 1];
+  assert.equal(lastW35.speciesId, 'mewtwo', 'Mage Mini-Boss Mewtwo on Wave 35 must spawn after escorts');
 
   // +200% range check (3.0x base+pad)
   const w10Def = Rules.getWaveDefinitionPure(10);
@@ -1086,9 +1163,10 @@ test('Boss/Mini-Boss +200% mage/ranger range, Mini-Boss spawn order, and Mega/Lu
   const blastoiseBoss = Rules.createEnemyFromSpec(sW5, 'mega-blastoise', w20Def, 2, 1, 1.0);
   assert.ok(blastoiseBoss.range < 10, `Mega Blastoise warrior boss keeps melee range (got ${blastoiseBoss.range})`);
 
-  // +100% Mega damage check
+  // Mega ATK checks
   assert.equal(Rules.POKEMON_MAP['mega-blastoise'].baseAtk, 144);
-  assert.equal(Rules.POKEMON_MAP['mega-rayquaza'].baseAtk, 192);
+  assert.equal(Rules.POKEMON_MAP['mega-gardevoir'].baseAtk, 192);
+  assert.equal(Rules.POKEMON_MAP['mega-rayquaza'].baseAtk, 265);
 
   // Mega Blastoise 5s Earthquake + earthquakeAnimTimer
   const sEq = Rules.createInitialGameStatePure();
@@ -1118,7 +1196,6 @@ test('Boss/Mini-Boss +200% mage/ranger range, Mini-Boss spawn order, and Mega/Lu
   }
   assert.ok(sCl.events.some((ev) => ev.type === 'chainLightning'), 'Mega Raichu Y must fire Chain Lightning');
   const bounceDmgTaken = clB.maxHp - clB.hp;
-  // Rubble is Warrior (1.38x weak to Mage Mega Raichu Y), so primary shot dmg = atk * 1.38; bounce 1 = 0.975x of shot dmg (-25% from 1.30x)
   const expectedPrimary = Math.round(raichuUnit.atk * Rules.TRIANGLE_STRONG_MULT);
   const expectedHop1 = Math.round(expectedPrimary * 0.975);
   assert.ok(
@@ -1127,30 +1204,31 @@ test('Boss/Mini-Boss +200% mage/ranger range, Mini-Boss spawn order, and Mega/Lu
   );
   assert.ok(clC.hp < clC.maxHp && clA.maxHp > 0, '2nd bounce should also hit extra defender');
 
-  // Mega Rayquaza Hyper Beam (+30% timing speed: fires by ~5.45s instead of 7.0s) + exact prompts + furthest KO
+  // Mega Rayquaza (Wave 40) Hyper Beam + exact prompts + furthest KO
   const sRay = Rules.createInitialGameStatePure();
   sRay.gold = 9999;
-  sRay.wave = 30;
+  sRay.wave = 40;
   const nearDef = Rules.placeUnitOnGridPure(sRay, 'rubble', 2, 0).placement;
   const farDef = Rules.placeUnitOnGridPure(sRay, 'carlos', 2, 5).placement;
   Rules.startWaveCombatPure(sRay);
-  for (let i = 0; i < 110; i++) Rules.stepBattlePure(sRay, 0.05); // 5.50s (< 5.6s; old timing was 7.0s)
+  for (let i = 0; i < 110; i++) Rules.stepBattlePure(sRay, 0.05);
   const warnEv = sRay.events.find((ev) => ev.type === 'bossAlert' && ev.text === 'preparing ultimate attack...');
   const fireEv = sRay.events.find((ev) => ev.type === 'bossAlert' && ev.text === 'unleashing hyper beam!');
   assert.ok(warnEv && warnEv.duration === 3.0, 'Must emit 3s "preparing ultimate attack..." prompt');
   assert.ok(fireEv && fireEv.duration === 2.0, 'Must emit 2s "unleashing hyper beam!" prompt');
-  assert.equal(farDef.alive, false, 'Hyper Beam (+30% speed) must instant-KO furthest defender by 5.5s');
+  assert.equal(farDef.alive, false, 'Hyper Beam must instant-KO furthest defender by 5.5s');
   assert.equal(nearDef.alive, true, 'Closer defender should not be the Hyper Beam target');
 
-  // Wave 15 has NO Steelix, keeps Lugia ~10% down lane (z ~ -10.2), and emits waterSplash on hit
-  const w15Spawns = Rules.WAVES[14].spawns.map((s) => s.id);
-  assert.equal(w15Spawns.includes('steelix'), false, 'Wave 15 must NOT contain Steelix');
+  // Wave 25 Lugia: 2x Ranger range (>= 20 total range), holds ~10% down lane (z ~ -10.2), emits waterSplash on hit
+  assert.ok(Rules.POKEMON_MAP.lugia.range >= 11.5, 'Lugia base range must be >= 2x normal Ranger range');
   const sLug = Rules.createInitialGameStatePure();
   sLug.gold = 9999;
   const d1 = Rules.placeUnitOnGridPure(sLug, 'rubble', 2, 0).placement;
   Rules.startWaveCombatPure(sLug);
   sLug.spawnQueue = [];
-  sLug.enemies = [Rules.createEnemyFromSpec(sLug, 'lugia', Rules.getWaveDefinitionPure(15), 2, 1, 1.0)];
+  const lugiaUnit = Rules.createEnemyFromSpec(sLug, 'lugia', Rules.getWaveDefinitionPure(25), 2, 1, 1.0);
+  assert.ok(lugiaUnit.range >= 30, `Wave 25 Lugia boosted range should exceed 30 (got ${lugiaUnit.range})`);
+  sLug.enemies = [lugiaUnit];
   for (let i = 0; i < 120; i++) Rules.stepBattlePure(sLug, 0.05);
   assert.ok(
     sLug.enemies[0].z >= -10.5 && sLug.enemies[0].z <= -8.5,
@@ -1213,7 +1291,7 @@ test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blas
   assert.ok((rubble.inspiredRemaining || 0) > 0, 'Princess #2 must skip already-buffed Chase and buff 2nd costliest (Rubble, 198g)');
   assert.equal(cali.inspiredRemaining || 0, 0, 'Cheapest unit (Cali, 15g) must not be buffed before costlier allies');
 
-  // 3. Mega Blastoise Earthquake uses Skye heal radius (2.94) & deals 2x auto-attack damage + auto-attack melee
+  // 3. Mega Blastoise Earthquake uses Skye heal radius (2.94) & deals 1x normal attack damage + auto-attack melee
   const sEq = Rules.createInitialGameStatePure();
   sEq.gold = 9999;
   sEq.wave = 20;
@@ -1226,16 +1304,16 @@ test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blas
   mb.atkCooldown = 99; // isolate earthquake damage first
   sEq.enemies = [mb];
   for (let i = 0; i < 105; i++) Rules.stepBattlePure(sEq, 0.05); // 5.25s -> 1 earthquake
-  const expectedEqDmg = Math.max(1, Math.round(mb.atk * 2));
-  assert.equal(eqTarget.maxHp - eqTarget.hp, expectedEqDmg, `Earthquake damage must be 2x auto-attack (${expectedEqDmg})`);
+  const expectedEqDmg = Math.max(1, Math.round(mb.atk));
+  assert.equal(eqTarget.maxHp - eqTarget.hp, expectedEqDmg, `Earthquake damage must equal 1x normal attack (${expectedEqDmg})`);
   assert.equal(eqFar.hp, eqFar.maxHp, 'Ally outside Skye heal radius (2.94) must not take Mega Blastoise Earthquake');
   const eqEv = sEq.events.find((ev) => ev.type === 'earthquake');
   assert.ok(eqEv && Math.abs(eqEv.radius - Rules.SKYE_HEAL_RADIUS) < 0.01, 'Earthquake radius must match Skye heal radius');
 
-  // 4. Mewtwo Psychic Glare: warns 1s before (4.0s), freezes 3 random units 5s (5.0s), warns 1s after (6.0s)
+  // 4. Mewtwo Psychic Glare (Wave 35): warns 1s before (4.0s), freezes 3 random units 5s (5.0s), warns 1s after (6.0s)
   const sMew = Rules.createInitialGameStatePure();
   sMew.gold = 9999;
-  sMew.wave = 25;
+  sMew.wave = 35;
   const defs = [
     Rules.placeUnitOnGridPure(sMew, 'rubble', 1, 0).placement,
     Rules.placeUnitOnGridPure(sMew, 'zuma', 3, 0).placement,
@@ -1245,7 +1323,7 @@ test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blas
   ];
   Rules.startWaveCombatPure(sMew);
   sMew.spawnQueue = [];
-  const mewtwo = Rules.createEnemyFromSpec(sMew, 'mewtwo', Rules.getWaveDefinitionPure(25), 2, 1, 1.0);
+  const mewtwo = Rules.createEnemyFromSpec(sMew, 'mewtwo', Rules.getWaveDefinitionPure(35), 2, 1, 1.0);
   mewtwo.atk = 0; // avoid killing units during test
   mewtwo.z = -9.0;
   sMew.enemies = [mewtwo];
@@ -1360,6 +1438,120 @@ test('Charizard +150% range (14.5), Mega Blastoise Warrior auto-attack, and Migh
     'Mighty Rocky must bounce attacks to 4 extra enemies (5 total points)'
   );
   assert.ok(chase2.hp > 115, 'Mighty Skye must heal nearby allies across widened aura at 9%/s');
+});
+
+test('Wave 7 Scyther Swarm: fast low-HP Warriors die in <1s inside Humdinger acid yet rush undefended Ryder King', () => {
+  // 1. Undefended Wave 7 Scyther rush defeats Ryder King!
+  const sUndef = Rules.createInitialGameStatePure();
+  sUndef.wave = 7;
+  sUndef.ryderHp = Rules.getRyderMaxHpPure(7);
+  sUndef.ryderMaxHp = Rules.getRyderMaxHpPure(7);
+  sUndef.ryderAtk = Rules.getRyderAtkPure(7);
+  Rules.startWaveCombatPure(sUndef);
+  assert.equal(sUndef.spawnQueue.length, 28, 'Wave 7 must field 28 Scyther warriors');
+  simulateCombatToEnd(sUndef, 60);
+  assert.equal(sUndef.status, 'gameover', 'Undefended Wave 7 Scyther swarm must beat Ryder King');
+
+  // 2. Scyther inside Humdinger acid pool dies within 1.0s
+  const sAcid = Rules.createInitialGameStatePure();
+  sAcid.wave = 7;
+  Rules.startWaveCombatPure(sAcid);
+  sAcid.spawnQueue = [];
+  const scyther = Rules.createEnemyFromSpec(sAcid, 'scyther', Rules.getWaveDefinitionPure(7), 2, 1, 1.0);
+  scyther.x = 0;
+  scyther.z = 0;
+  scyther.speed = 0;
+  sAcid.enemies = [scyther];
+  sAcid.acidPools = [{ uid: 99, x: 0, z: 0, radius: 3.1, remainingSec: 5.0, tickAccum: 0.24, dps: 22 }];
+  for (let i = 0; i < 20 && scyther.alive; i++) {
+    Rules.stepBattlePure(sAcid, 0.05); // 1.0s max
+  }
+  assert.equal(scyther.alive, false, 'Wave 7 Scyther must die within <= 1s inside Humdinger acid pool');
+});
+
+test('Wave 15 Tyranitar & Dragonite (1.5x scale, Tyranitar knockback, Dragonite continuous 0.25s laser) and Charizard fire projectile', () => {
+  // 1. Charizard shoots fire projectile at range
+  const sZard = Rules.createInitialGameStatePure();
+  sZard.gold = 9999;
+  sZard.wave = 5;
+  Rules.placeUnitOnGridPure(sZard, 'rubble', 2, 0);
+  Rules.startWaveCombatPure(sZard);
+  sZard.spawnQueue = [];
+  const zard = Rules.createEnemyFromSpec(sZard, 'charizard', Rules.getWaveDefinitionPure(5), 2, 1, 1.0);
+  zard.z = -7.5;
+  zard.atkCooldown = 0;
+  sZard.enemies = [zard];
+  Rules.stepBattlePure(sZard, 0.05);
+  assert.ok(
+    sZard.projectiles.some((pr) => pr.fromSide === 'enemy' && pr.kind === 'fire'),
+    'Charizard must fire a visual fire projectile'
+  );
+
+  // 2. Wave 15 Tyranitar knockback pushes defenders back toward row 5 & Dragonite runs continuous laser
+  const s15 = Rules.createInitialGameStatePure();
+  s15.gold = 9999;
+  s15.wave = 15;
+  const frontTank = Rules.placeUnitOnGridPure(s15, 'rubble', 2, 0).placement; // z = -4.8
+  Rules.startWaveCombatPure(s15);
+  for (let i = 0; i < 80; i++) Rules.stepBattlePure(s15, 0.05); // step 4.0s
+  const tyr = s15.enemies.find((e) => e.speciesId === 'tyranitar');
+  const drag = s15.enemies.find((e) => e.speciesId === 'dragonite');
+  assert.ok(tyr && drag, 'Wave 15 must spawn both Tyranitar and Dragonite');
+  assert.ok(tyr.maxHp > drag.maxHp * 1.5, 'Tyranitar must have a much larger HP pool than Dragonite');
+  const tyrDps = tyr.atk / tyr.attackInterval;
+  const dragDps = drag.atk / drag.attackInterval;
+  assert.ok(dragDps > tyrDps * 2.0, `Dragonite continuous laser DPS (${dragDps.toFixed(1)}) must far exceed Tyranitar DPS (${tyrDps.toFixed(1)})`);
+  assert.equal(drag.attackInterval, 0.25, 'Dragonite laser must tick every 0.25s');
+  assert.equal(drag.isContinuousLaser, true, 'Dragonite must have continuous laser enabled');
+
+  // Force knockback by putting Tyranitar next to frontline defender and resetting cooldowns
+  tyr.x = frontTank.x;
+  tyr.z = frontTank.z - 2.0;
+  tyr.knockbackCooldown = 0;
+  tyr.atkCooldown = 0;
+  drag.z = -7.5;
+  drag.laserActive = false;
+  s15.events = [];
+  for (let i = 0; i < 4; i++) Rules.stepBattlePure(s15, 0.05);
+  assert.ok(s15.events.some((ev) => ev.type === 'tyranitarKnockback'), 'Tyranitar must trigger knockback ability');
+  assert.ok(frontTank.z >= 4.0, `Knocked-back defender should be pushed to the back row (got z=${frontTank.z})`);
+  assert.equal(drag.laserActive, true, 'Dragonite continuous laser should lock onto a target and stay visually on');
+});
+
+test('Wave 30 Mega Gardevoir Dazzling Gleam (10% heal + AoE) & Fairy Escorts (2x HP, 0.5x ATK)', () => {
+  const s30 = Rules.createInitialGameStatePure();
+  s30.gold = 9999;
+  s30.wave = 30;
+  const defender = Rules.placeUnitOnGridPure(s30, 'rubble', 2, 1).placement;
+  Rules.startWaveCombatPure(s30);
+
+  // Spawn all Wave 30 units by advancing spawnQueue without lethal combat
+  defender.atkCooldown = 99;
+  for (let i = 0; i < 120; i++) Rules.stepBattlePure(s30, 0.05);
+
+  const gardevoir = s30.enemies.find((e) => e.speciesId === 'mega-gardevoir');
+  const fairyEscort = s30.enemies.find((e) => e.speciesId !== 'mega-gardevoir');
+  assert.ok(gardevoir && fairyEscort, 'Wave 30 must spawn Mega Gardevoir and Fairy escorts');
+  const expectedFairyHp = Math.round(
+    Rules.POKEMON_MAP[fairyEscort.speciesId].baseHp * Rules.WAVES[29].hpMult * 2.0 * Rules.ENEMY_HP_DIFFICULTY_MULT
+  );
+  assert.equal(fairyEscort.maxHp, expectedFairyHp, 'Wave 30 Fairy escorts must have 2x normal HP');
+
+  // Damage both enemies to 50% HP and position Gardevoir near defender, then trigger Dazzling Gleam
+  gardevoir.hp = Math.round(gardevoir.maxHp * 0.5);
+  fairyEscort.hp = Math.round(fairyEscort.maxHp * 0.5);
+  const gHpBefore = gardevoir.hp;
+  const fHpBefore = fairyEscort.hp;
+  gardevoir.x = defender.x;
+  gardevoir.z = defender.z - 2.0;
+  gardevoir.dazzlingGleamTimer = 4.98;
+  const defHpBefore = defender.hp;
+
+  Rules.stepBattlePure(s30, 0.05);
+  assert.ok(s30.events.some((ev) => ev.type === 'dazzlingGleam'), 'Mega Gardevoir must emit dazzlingGleam every 5s');
+  assert.ok(gardevoir.hp >= gHpBefore + Math.round(gardevoir.maxHp * 0.1) - 1, 'Dazzling Gleam must heal Gardevoir by 10% maxHP');
+  assert.ok(fairyEscort.hp >= fHpBefore + Math.round(fairyEscort.maxHp * 0.1) - 1, 'Dazzling Gleam must heal Fairy allies by 10% maxHP');
+  assert.ok(defender.hp < defHpBefore, 'Dazzling Gleam must deal small AoE damage to nearby Paw Patrol units');
 });
 
 

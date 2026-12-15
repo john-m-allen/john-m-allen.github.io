@@ -8,6 +8,9 @@
   if (!THREE || !Rules) return;
 
   const MODEL_CACHE_NAME = Rules.MODEL_CACHE_NAME || 'paw-vs-pokemon-models-v1';
+  const POKEMON_CUSTOM_GLB_URLS = {
+    scyther: '/models/pokemon/pokemon_sv_scyther.glb',
+  };
   const glbCache = new Map();
   const inFlight = new Map();
   const portraitCache = new Map();
@@ -372,7 +375,6 @@
   }
 
   function preloadUpcomingWaveModels(currentWave = 1, isBusyFn = null) {
-    if (!root.PokemonModelLoader || typeof root.PokemonModelLoader.preloadSpecies !== 'function') return;
     const needed = collectWaveSpeciesIds(currentWave, isLowPowerDevice() ? 2 : 3);
     for (const spId of needed) {
       if (!warmedPokemonSpecies.has(spId) && !waveLookaheadQueue.includes(spId)) {
@@ -393,7 +395,11 @@
           const spId = waveLookaheadQueue.shift();
           if (!spId || warmedPokemonSpecies.has(spId)) continue;
           warmedPokemonSpecies.add(spId);
-          await root.PokemonModelLoader.preloadSpecies(spId, false).catch(() => null);
+          if (POKEMON_CUSTOM_GLB_URLS[spId]) {
+            await loadSingleGlb(`enemy:${spId}`, POKEMON_CUSTOM_GLB_URLS[spId]).catch(() => null);
+          } else if (root.PokemonModelLoader && typeof root.PokemonModelLoader.preloadSpecies === 'function') {
+            await root.PokemonModelLoader.preloadSpecies(spId, false).catch(() => null);
+          }
           await yieldToBrowserIdle(isLowPowerDevice() ? 70 : 32);
         }
       } finally {
@@ -434,6 +440,12 @@
         ...Rules.DEFENDER_UNITS
           .filter((u) => u.mighty && u.mighty.modelUrl)
           .map((u) => ({ key: `mighty:${u.id}`, id: u.id, isMighty: true, url: u.mighty.modelUrl })),
+        ...Object.entries(POKEMON_CUSTOM_GLB_URLS).map(([spId, url]) => ({
+          key: `enemy:${spId}`,
+          id: `enemy:${spId}`,
+          isMighty: false,
+          url,
+        })),
       ];
 
       let loadedCount = 0;
@@ -714,7 +726,7 @@
       if (node.isSkinnedMesh && node.skeleton && Array.isArray(node.skeleton.bones) && node.geometry) {
         const chainBoneSet = new Set();
         node.skeleton.bones.forEach((b, idx) => {
-          if (b && b.name && /chain/i.test(b.name)) chainBoneSet.add(idx);
+          if (b && b.name && /chain|prop_skye_twist/i.test(b.name)) chainBoneSet.add(idx);
         });
         if (chainBoneSet.size > 0) {
           const skinIdx = node.geometry.attributes && node.geometry.attributes.skinIndex;
@@ -753,7 +765,7 @@
           }
         }
       }
-      if (!node.isBone && node.name && /chain/i.test(node.name)) {
+      if (!node.isBone && node.name && /chain|prop_skye_twist/i.test(node.name)) {
         toRemove.push(node);
       }
     });
@@ -1714,41 +1726,90 @@
     });
   }
 
+  function buildProceduralScytherFallback() {
+    const g = new THREE.Group();
+    const greenMat = new THREE.MeshStandardMaterial({ color: '#4ade80', roughness: 0.45 });
+    const creamMat = new THREE.MeshStandardMaterial({ color: '#fefce8', roughness: 0.35 });
+    const wingMat = new THREE.MeshStandardMaterial({ color: '#ecfccb', transparent: true, opacity: 0.72, roughness: 0.3, side: THREE.DoubleSide });
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.55, 6, 10), greenMat);
+    torso.position.y = 0.72;
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.46, 8), greenMat);
+    head.rotation.x = Math.PI * 0.35;
+    head.position.set(0, 1.24, 0.16);
+    [-0.36, 0.36].forEach((sx) => {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.62, 0.22), creamMat);
+      blade.position.set(sx, 0.88, 0.34);
+      blade.rotation.x = 0.75;
+      blade.rotation.z = sx > 0 ? -0.25 : 0.25;
+      g.add(blade);
+    });
+    [-0.22, 0.22].forEach((wx) => {
+      const wing = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.7), wingMat);
+      wing.position.set(wx, 1.05, -0.22);
+      wing.rotation.y = wx > 0 ? 0.45 : -0.45;
+      wing.rotation.x = -0.35;
+      g.add(wing);
+    });
+    g.add(torso, head);
+    return g;
+  }
+
   function createEnemyVisual(enemySpec) {
     const sp = findSpeciesDef(enemySpec.speciesId);
     const isShiny = Boolean(enemySpec && enemySpec.isShiny);
     const group = new THREE.Group();
+    const customUrl = POKEMON_CUSTOM_GLB_URLS[enemySpec.speciesId];
     let visualRoot = null;
-
-    if (root.PokemonBuilder && typeof root.PokemonBuilder.buildPokemon3D === 'function') {
-      visualRoot = root.PokemonBuilder.buildPokemon3D(sp, {
-        isShiny,
-        isDark: false,
-        isLight: false,
-        forShowcase: false,
-      });
-    } else {
-      visualRoot = new THREE.Group();
-      const mesh = new THREE.Mesh(
-        new THREE.SphereGeometry(0.55, 10, 8),
-        new THREE.MeshStandardMaterial({ color: sp.body || '#ef4444', roughness: 0.5 })
-      );
-      mesh.position.y = 0.6;
-      visualRoot.add(mesh);
+    let isCustomGlb = false;
+    let baseEnemyRootScale = (enemySpec.scale || 1.0) * 0.68;
+    if (!customUrl && (enemySpec.speciesId === 'tyranitar' || enemySpec.speciesId === 'dragonite')) {
+      // Both species already normalize to overworldScale 1.68 (~2.39u tall); scale cleanly to ~1.5x normal units on W15 (~2.55u)
+      baseEnemyRootScale = enemySpec.isMiniBoss ? 1.06 : 0.80;
     }
 
-    // Remove built-in park blob shadow if PokemonBuilder added one (we attach our own crisp shadow ring)
-    const oldShadow = visualRoot.getObjectByName && visualRoot.getObjectByName('blobShadow');
-    if (oldShadow && oldShadow.parent) oldShadow.parent.remove(oldShadow);
+    if (customUrl) {
+      const entry = glbCache.get(`enemy:${enemySpec.speciesId}`);
+      if (entry && entry.scene && hasAnyMesh(entry.scene)) {
+        const norm = createNormalizedGlbPivot(entry, (enemySpec.scale || 1.0) * 0.85, 0, true);
+        visualRoot = norm.pivot;
+        baseEnemyRootScale = 1.0;
+        isCustomGlb = true;
+      } else {
+        loadSingleGlb(`enemy:${enemySpec.speciesId}`, customUrl).catch(() => null);
+        visualRoot = buildProceduralScytherFallback();
+        baseEnemyRootScale = (enemySpec.scale || 1.0) * 0.78;
+      }
+      group.add(visualRoot);
+    } else {
+      if (root.PokemonBuilder && typeof root.PokemonBuilder.buildPokemon3D === 'function') {
+        visualRoot = root.PokemonBuilder.buildPokemon3D(sp, {
+          isShiny,
+          isDark: false,
+          isLight: false,
+          forShowcase: false,
+        });
+      } else {
+        visualRoot = new THREE.Group();
+        const mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.55, 10, 8),
+          new THREE.MeshStandardMaterial({ color: sp.body || '#ef4444', roughness: 0.5 })
+        );
+        mesh.position.y = 0.6;
+        visualRoot.add(mesh);
+      }
 
-    const baseEnemyRootScale = (enemySpec.scale || 1.0) * 0.68;
-    visualRoot.scale.setScalar(baseEnemyRootScale);
-    group.add(visualRoot);
+      // Remove built-in park blob shadow if PokemonBuilder added one (we attach our own crisp shadow ring)
+      const oldShadow = visualRoot.getObjectByName && visualRoot.getObjectByName('blobShadow');
+      if (oldShadow && oldShadow.parent) oldShadow.parent.remove(oldShadow);
 
-    if (root.PokemonModelLoader && typeof root.PokemonModelLoader.upgradePokemonGroup === 'function') {
-      root.PokemonModelLoader.upgradePokemonGroup(visualRoot, sp, isShiny, false, {
-        scaleContext: 'overworld',
-      });
+      visualRoot.scale.setScalar(baseEnemyRootScale);
+      group.add(visualRoot);
+
+      if (root.PokemonModelLoader && typeof root.PokemonModelLoader.upgradePokemonGroup === 'function') {
+        root.PokemonModelLoader.upgradePokemonGroup(visualRoot, sp, isShiny, false, {
+          scaleContext: 'overworld',
+        });
+      }
     }
 
     return {
@@ -1761,16 +1822,16 @@
         const ph = time * animSpeed * 5.2 + enemyData.uid * 0.67;
 
         // Always reset visualRoot baseline Y so animations never accumulate upward drift frame-over-frame!
-        visualRoot.position.y = useLite && !keepGrounded ? Math.abs(Math.sin(ph)) * 0.085 : 0;
+        visualRoot.position.y = (useLite || isCustomGlb) && !keepGrounded ? Math.abs(Math.sin(ph)) * 0.085 : 0;
 
-        if (!useLite && root.PokemonModelLoader && typeof root.PokemonModelLoader.animatePokemonGroup === 'function') {
+        if (!isCustomGlb && !useLite && root.PokemonModelLoader && typeof root.PokemonModelLoader.animatePokemonGroup === 'function') {
           root.PokemonModelLoader.animatePokemonGroup(visualRoot, time * animSpeed, dt * animSpeed, {
             isMoving: true,
             phaseOffset: enemyData.uid * 0.53,
             disableHover: keepGrounded,
           });
         } else {
-          // Ultra-lightweight hop & waddle for dense crowds / low-power devices (skips skeletal matrix walks)
+          // Ultra-lightweight hop & waddle for dense crowds / custom GLBs (skips skeletal matrix walks)
           visualRoot.rotation.z = Math.sin(ph * 0.5) * 0.06;
         }
 

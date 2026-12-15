@@ -880,9 +880,17 @@
 
     // Visual entity tracking maps
     const defenderMeshes = new Map();
+    const defenderHitboxes = [];
+    const hitboxGeo = new THREE.CylinderGeometry(0.96, 0.96, 2.3, 8);
+    const hitboxMat = markSharedMat(new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    }));
     const enemyMeshes = new Map();
     const projectileMeshes = new Map();
     const acidPoolMeshes = new Map();
+    const continuousLaserMeshes = new Map();
     const slashEffects = [];
     const customEffects = [];
     const _projVecA = new THREE.Vector3();
@@ -1210,11 +1218,18 @@
           hpBar.group.position.set(0, visual.height + 0.36, 0);
           wrapper.add(hpBar.group);
 
+          const hitbox = new THREE.Mesh(hitboxGeo, hitboxMat);
+          hitbox.position.y = 1.15;
+          hitbox.userData = { col: pl.col, row: pl.row, uid: pl.uid };
+          wrapper.add(hitbox);
+          defenderHitboxes.push(hitbox);
+
           scene.add(wrapper);
           rec = {
             wrapper,
             visual,
             hpBar,
+            hitbox,
             ring,
             spdBoostAura,
             slowRedAura,
@@ -1242,6 +1257,11 @@
           }
         }
 
+        if (rec.hitbox) {
+          rec.hitbox.userData.col = pl.col;
+          rec.hitbox.userData.row = pl.row;
+          rec.hitbox.visible = state.phase === 'build';
+        }
         rec.wrapper.position.set(pl.x, 0.04, pl.z);
         rec.visual.group.rotation.y = pl.faceYaw;
         rec.visual.animate(time, pl.animState, pl.attackAnimTimer, pl.uid * 1.13);
@@ -1289,6 +1309,10 @@
 
       for (const [uid, rec] of defenderMeshes.entries()) {
         if (!activeUids.has(uid)) {
+          if (rec.hitbox) {
+            const hbIdx = defenderHitboxes.indexOf(rec.hitbox);
+            if (hbIdx >= 0) defenderHitboxes.splice(hbIdx, 1);
+          }
           scene.remove(rec.wrapper);
           if (Models.disposeObject3DSafely) Models.disposeObject3DSafely(rec.wrapper);
           defenderMeshes.delete(uid);
@@ -1420,42 +1444,211 @@
       }
     }
 
-    function syncProjectiles(state) {
+    function syncProjectiles(state, time) {
       const activeUids = new Set();
       for (const pr of state.projectiles) {
         activeUids.add(pr.uid);
         let rec = projectileMeshes.get(pr.uid);
         if (!rec) {
-          const mat = new THREE.MeshStandardMaterial({
-            color: pr.color || '#facc15',
-            emissive: pr.color || '#facc15',
-            emissiveIntensity: 0.9,
-            roughness: 0.2,
-          });
-          const mesh = new THREE.Mesh(sharedGeo.projSphere, mat);
-          const projScale =
-            pr.kind === 'lugiaWater'
-              ? 1.75
-              : pr.kind === 'chainLightning'
-                ? 1.48
-                : pr.fromUnitId === 'marshall' || pr.fromUnitId === 'ryder'
-                  ? 1.55
-                  : pr.fromSide === 'enemy'
-                    ? 1.05
-                    : 1.28;
-          mesh.scale.setScalar(projScale);
-          scene.add(mesh);
-          rec = { mesh, mat };
+          if (pr.kind === 'fire') {
+            const g = new THREE.Group();
+            const coreMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+            const auraMat = new THREE.MeshBasicMaterial({ color: '#f97316', transparent: true, opacity: 0.72 });
+            const tailMat = new THREE.MeshBasicMaterial({ color: '#ef4444', transparent: true, opacity: 0.85 });
+            const core = new THREE.Mesh(sharedGeo.projSphere, coreMat);
+            core.scale.setScalar(1.35);
+            const aura = new THREE.Mesh(sharedGeo.projSphere, auraMat);
+            aura.scale.setScalar(2.05);
+            const tail = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.78, 8), tailMat);
+            tail.rotation.x = -Math.PI / 2;
+            tail.position.z = -0.36;
+            g.add(aura, core, tail);
+            scene.add(g);
+            rec = { mesh: g, mat: coreMat, extraMats: [auraMat, tailMat], isFire: true, lastX: pr.x, lastZ: pr.z };
+          } else {
+            const mat = new THREE.MeshStandardMaterial({
+              color: pr.color || '#facc15',
+              emissive: pr.color || '#facc15',
+              emissiveIntensity: 0.9,
+              roughness: 0.2,
+            });
+            const mesh = new THREE.Mesh(sharedGeo.projSphere, mat);
+            const projScale =
+              pr.kind === 'lugiaWater'
+                ? 1.75
+                : pr.kind === 'chainLightning'
+                  ? 1.48
+                  : pr.fromUnitId === 'marshall' || pr.fromUnitId === 'ryder'
+                    ? 1.55
+                    : pr.fromSide === 'enemy'
+                      ? 1.05
+                      : 1.28;
+            mesh.scale.setScalar(projScale);
+            scene.add(mesh);
+            rec = { mesh, mat, isFire: false, lastX: pr.x, lastZ: pr.z };
+          }
           projectileMeshes.set(pr.uid, rec);
         }
         rec.mesh.position.set(pr.x, pr.y || 0.95, pr.z);
+        rec.lastX = pr.x;
+        rec.lastZ = pr.z;
+        if (rec.isFire) {
+          rec.mesh.lookAt(pr.targetX, pr.y || 0.95, pr.targetZ);
+          const flicker = 0.92 + 0.16 * Math.sin((time || 0) * 28 + pr.uid);
+          rec.mesh.scale.setScalar(flicker);
+        }
       }
 
       for (const [uid, rec] of projectileMeshes.entries()) {
         if (!activeUids.has(uid)) {
+          if (rec.isFire) {
+            spawnBurstEffect(rec.lastX, rec.lastZ, '#f97316', 1.15);
+          }
           scene.remove(rec.mesh);
           rec.mat.dispose();
+          if (rec.extraMats) {
+            for (const m of rec.extraMats) m.dispose();
+          }
           projectileMeshes.delete(uid);
+        }
+      }
+    }
+
+    function syncContinuousLasers(state, time) {
+      const activeIds = new Set();
+      if (state.status === 'playing' && state.phase === 'combat' && Array.isArray(state.enemies)) {
+        for (const e of state.enemies) {
+          if (!e.alive || !e.laserActive) continue;
+          activeIds.add(e.uid);
+          let targetX = e.laserTargetX ?? 0;
+          let targetZ = e.laserTargetZ ?? Rules.RYDER_Z;
+          let targetY = 0.85;
+          if (e.laserTargetKind === 'ryder') {
+            targetX = 0;
+            targetZ = Rules.RYDER_Z;
+            targetY = 1.05;
+          } else if (e.laserTargetUid) {
+            const liveDef = state.placements.find((p) => p.uid === e.laserTargetUid && p.alive);
+            if (liveDef) {
+              targetX = liveDef.x;
+              targetZ = liveDef.z;
+              targetY = 0.78;
+            }
+          }
+
+          let rec = continuousLaserMeshes.get(e.uid);
+          if (!rec) {
+            const g = new THREE.Group();
+            const coreMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.98, depthWrite: false });
+            const glowMat = new THREE.MeshBasicMaterial({
+              color: e.laserColor || '#fb923c',
+              transparent: true,
+              opacity: 0.78,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            });
+            const outerMat = new THREE.MeshBasicMaterial({
+              color: '#f97316',
+              transparent: true,
+              opacity: 0.34,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            });
+            const core = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.20, 1, 12), coreMat);
+            const glow = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 1, 12), glowMat);
+            const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 1, 12), outerMat);
+            const muzzleMat = new THREE.MeshBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.95, depthWrite: false });
+            const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), muzzleMat);
+            const impactMat = new THREE.MeshBasicMaterial({
+              color: '#fb923c',
+              transparent: true,
+              opacity: 0.88,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            });
+            const impactOrb = new THREE.Mesh(new THREE.SphereGeometry(0.40, 10, 8), impactMat);
+            const scorchMat = new THREE.MeshBasicMaterial({ color: '#fb923c', transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false });
+            const scorch = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.86, 20), scorchMat);
+            scorch.rotation.x = -Math.PI / 2;
+
+            const pulseRings = [];
+            const pulseMat = new THREE.MeshBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.92, depthWrite: false });
+            const pulseGeo = new THREE.TorusGeometry(0.32, 0.075, 6, 14);
+            for (let rIdx = 0; rIdx < 3; rIdx++) {
+              const pr = new THREE.Mesh(pulseGeo, pulseMat);
+              pr.rotation.x = Math.PI / 2;
+              g.add(pr);
+              pulseRings.push(pr);
+            }
+
+            g.add(outer, glow, core, muzzle, impactOrb, scorch);
+            scene.add(g);
+            rec = {
+              group: g,
+              core,
+              glow,
+              outer,
+              muzzle,
+              impactOrb,
+              scorch,
+              pulseRings,
+              coreMat,
+              glowMat,
+              outerMat,
+              muzzleMat,
+              impactMat,
+              scorchMat,
+              pulseMat,
+            };
+            continuousLaserMeshes.set(e.uid, rec);
+          }
+
+          const originY = e.isMiniBoss ? 2.02 : 1.72;
+          const rawA = new THREE.Vector3(e.x, originY, e.z);
+          const b = new THREE.Vector3(targetX, targetY, targetZ);
+          const dir = b.clone().sub(rawA).normalize();
+          const a = rawA.clone().addScaledVector(dir, 0.42);
+          const dist = Math.max(0.25, a.distanceTo(b));
+          const mid = a.clone().lerp(b, 0.5);
+          const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+          const pulse = 0.88 + 0.24 * Math.sin(time * 22 + e.uid);
+          const glowPulse = 0.94 + 0.22 * Math.cos(time * 18 + e.uid);
+
+          rec.core.position.copy(mid);
+          rec.core.quaternion.copy(q);
+          rec.core.scale.set(pulse, dist, pulse);
+
+          rec.glow.position.copy(mid);
+          rec.glow.quaternion.copy(q);
+          rec.glow.scale.set(glowPulse, dist, glowPulse);
+
+          rec.outer.position.copy(mid);
+          rec.outer.quaternion.copy(q);
+          rec.outer.scale.set(glowPulse, dist, glowPulse);
+
+          rec.muzzle.position.copy(a);
+          rec.muzzle.scale.setScalar(0.85 + 0.25 * Math.sin(time * 24));
+
+          rec.impactOrb.position.copy(b);
+          rec.impactOrb.scale.setScalar(0.85 + 0.30 * Math.abs(Math.sin(time * 20)));
+
+          rec.scorch.position.set(targetX, 0.14, targetZ);
+          rec.scorch.scale.setScalar(0.85 + 0.35 * Math.abs(Math.sin(time * 16)));
+
+          for (let rIdx = 0; rIdx < rec.pulseRings.length; rIdx++) {
+            const pr = rec.pulseRings[rIdx];
+            const travel = (time * 2.2 + rIdx * 0.333) % 1;
+            pr.position.copy(a).lerp(b, travel);
+            pr.quaternion.copy(q);
+            pr.scale.setScalar(0.85 + 0.35 * Math.sin(travel * Math.PI));
+          }
+        }
+      }
+      for (const [uid, rec] of continuousLaserMeshes.entries()) {
+        if (!activeIds.has(uid)) {
+          scene.remove(rec.group);
+          if (Models.disposeObject3DSafely) Models.disposeObject3DSafely(rec.group);
+          continuousLaserMeshes.delete(uid);
         }
       }
     }
@@ -1558,12 +1751,19 @@
 
     function spawnEarthquakeEffect(x, z, radius = 4.8) {
       const g = new THREE.Group();
-      g.position.set(x, 0.1, z);
+      g.position.set(x, 0.12, z);
+      const visRadius = Math.max(6.4, radius * 2.15);
       const mats = [];
       const rings = [];
-      ['#f59e0b', '#92400e', '#fde047'].forEach((col, idx) => {
-        const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
-        const ring = new THREE.Mesh(new THREE.RingGeometry(0.65, 0.95, 24), mat);
+      ['#f59e0b', '#ea580c', '#fde047'].forEach((col, idx) => {
+        const mat = new THREE.MeshBasicMaterial({
+          color: col,
+          transparent: true,
+          opacity: 0.95,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.68, 1.0, 28), mat);
         ring.rotation.x = -Math.PI / 2;
         ring.position.y = idx * 0.03;
         g.add(ring);
@@ -1571,30 +1771,85 @@
         rings.push({ ring, idx });
       });
 
-      const chunks = [];
-      const chunkMat = new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.85, transparent: true, opacity: 0.95 });
-      const chunkGeo = new THREE.BoxGeometry(0.36, 0.28, 0.36);
-      for (let i = 0; i < 8; i++) {
-        const ang = (i / 8) * Math.PI * 2 + 0.2;
-        const c = new THREE.Mesh(chunkGeo, chunkMat);
-        c.position.set(Math.cos(ang) * 0.9, 0.2, Math.sin(ang) * 0.9);
-        g.add(c);
-        chunks.push({ mesh: c, ang, dist: 1.4 + (i % 3) * 0.95 });
+      // Radiating ground fissure cracks (dark chasm + glowing amber inner seam extending clearly past boss footprint)
+      const fissures = [];
+      const crackOuterMat = new THREE.MeshBasicMaterial({
+        color: '#0f172a',
+        transparent: true,
+        opacity: 0.98,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      });
+      const crackGlowMat = new THREE.MeshBasicMaterial({
+        color: '#fbbf24',
+        transparent: true,
+        opacity: 0.96,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+      });
+      const fissureCount = 10;
+      for (let f = 0; f < fissureCount; f++) {
+        const baseAng = (f / fissureCount) * Math.PI * 2 + (f % 2) * 0.14;
+        const crackGroup = new THREE.Group();
+        crackGroup.rotation.y = baseAng;
+        const segCount = 3;
+        let zCur = 1.05;
+        let xCur = 0;
+        for (let seg = 0; seg < segCount; seg++) {
+          const segLen = (visRadius * 0.30) * (0.9 + (seg % 2) * 0.25);
+          const zigzag = (seg % 2 === 0 ? 1 : -1) * (0.20 + (f % 3) * 0.08);
+          const outer = new THREE.Mesh(new THREE.PlaneGeometry(0.48 - seg * 0.07, segLen), crackOuterMat);
+          outer.rotation.x = -Math.PI / 2;
+          outer.rotation.z = zigzag;
+          outer.position.set(xCur + zigzag * 0.18, 0.05, zCur + segLen * 0.45);
+          const inner = new THREE.Mesh(new THREE.PlaneGeometry(0.20 - seg * 0.03, segLen * 0.92), crackGlowMat);
+          inner.rotation.x = -Math.PI / 2;
+          inner.rotation.z = zigzag;
+          inner.position.set(xCur + zigzag * 0.18, 0.065, zCur + segLen * 0.45);
+          crackGroup.add(outer, inner);
+          zCur += segLen * 0.88;
+          xCur += zigzag * 0.32;
+        }
+        crackGroup.scale.set(1, 1, 0.55);
+        g.add(crackGroup);
+        fissures.push(crackGroup);
       }
 
-      pushTempFx(g, 0.64, (u) => {
+      const chunks = [];
+      const chunkMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.85, transparent: true, opacity: 0.95 });
+      const chunkGeo = new THREE.BoxGeometry(0.52, 0.40, 0.52);
+      for (let i = 0; i < 10; i++) {
+        const ang = (i / 10) * Math.PI * 2 + 0.15;
+        const c = new THREE.Mesh(chunkGeo, chunkMat);
+        c.position.set(Math.cos(ang) * 1.8, 0.28, Math.sin(ang) * 1.8);
+        g.add(c);
+        chunks.push({ mesh: c, ang, dist: 2.2 + (i % 3) * 1.15 });
+      }
+
+      pushTempFx(g, 1.25, (u) => {
         rings.forEach(({ ring, idx }) => {
-          const localU = Math.max(0, Math.min(1, u * 1.25 - idx * 0.12));
-          ring.scale.setScalar(0.5 + localU * radius);
-          mats[idx].opacity = Math.max(0, 0.88 * (1 - localU));
+          const localU = Math.max(0, Math.min(1, u * 1.2 - idx * 0.1));
+          ring.scale.setScalar(1.8 + localU * (visRadius - 1.4));
+          mats[idx].opacity = Math.max(0, 0.95 * (1 - localU));
         });
+        const crackGrow = Math.min(1, 0.55 + u * 2.5);
+        const crackFade = u < 0.65 ? 1 : Math.max(0, 1 - (u - 0.65) / 0.35);
+        fissures.forEach((fg) => {
+          fg.scale.set(1, 1, crackGrow);
+        });
+        crackOuterMat.opacity = 0.98 * crackFade;
+        crackGlowMat.opacity = 0.96 * crackFade;
         chunks.forEach((ch, i) => {
-          const r = 0.9 + u * ch.dist;
-          ch.mesh.position.set(Math.cos(ch.ang) * r, 0.18 + Math.sin(u * Math.PI) * (0.95 + (i % 2) * 0.35), Math.sin(ch.ang) * r);
-          ch.mesh.rotation.x += 0.14;
-          ch.mesh.rotation.z += 0.11;
+          const r = 1.8 + u * ch.dist;
+          ch.mesh.position.set(Math.cos(ch.ang) * r, 0.24 + Math.sin(u * Math.PI) * (1.45 + (i % 2) * 0.4), Math.sin(ch.ang) * r);
+          ch.mesh.rotation.x += 0.15;
+          ch.mesh.rotation.z += 0.12;
         });
-        chunkMat.opacity = Math.max(0, 0.95 * (1 - u * 0.95));
+        chunkMat.opacity = Math.max(0, 0.95 * (1 - u * 0.9));
       });
     }
 
@@ -1752,6 +2007,79 @@
           m.ringMat.opacity = 0.9 * fade;
           m.ring.scale.setScalar(0.8 + u * 1.4);
         }
+      });
+    }
+
+    function spawnDazzlingGleamEffect(x, z, radius = 5.0) {
+      const g = new THREE.Group();
+      g.position.set(x, 0.16, z);
+      const visRadius = Math.max(6.2, radius * 1.25);
+      const domeMat = new THREE.MeshBasicMaterial({
+        color: '#f472b6',
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(1.0, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), domeMat);
+      const ring1Mat = new THREE.MeshBasicMaterial({ color: '#ec4899', transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false });
+      const ring1 = new THREE.Mesh(new THREE.RingGeometry(0.72, 1.0, 28), ring1Mat);
+      ring1.rotation.x = -Math.PI / 2;
+      const ring2Mat = new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.94, side: THREE.DoubleSide, depthWrite: false });
+      const ring2 = new THREE.Mesh(new THREE.RingGeometry(0.50, 0.78, 24), ring2Mat);
+      ring2.rotation.x = -Math.PI / 2;
+      ring2.position.y = 0.05;
+      const sparkles = [];
+      const sparkMat = new THREE.MeshBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.96, depthWrite: false });
+      const sparkGeo = new THREE.OctahedronGeometry(0.32, 0);
+      for (let i = 0; i < 8; i++) {
+        const sp = new THREE.Mesh(sparkGeo, sparkMat);
+        g.add(sp);
+        sparkles.push({ mesh: sp, ang: (i / 8) * Math.PI * 2 });
+      }
+      g.add(dome, ring1, ring2);
+      pushTempFx(g, 0.95, (u) => {
+        const fade = Math.max(0, 1 - u);
+        dome.scale.setScalar(1.8 + u * (visRadius * 0.78));
+        ring1.scale.setScalar(2.0 + u * (visRadius - 1.5));
+        ring2.scale.setScalar(1.6 + u * (visRadius * 0.85 - 1.2));
+        domeMat.opacity = 0.42 * fade;
+        ring1Mat.opacity = 0.95 * fade;
+        ring2Mat.opacity = 0.94 * fade;
+        sparkMat.opacity = 0.96 * fade;
+        sparkles.forEach((s) => {
+          const r = 2.0 + u * (visRadius * 0.82);
+          s.mesh.position.set(Math.cos(s.ang + u * 2.2) * r, 0.65 + Math.sin(u * Math.PI) * 1.8, Math.sin(s.ang + u * 2.2) * r);
+          s.mesh.rotation.y += 0.2;
+        });
+      });
+    }
+
+    function spawnKnockbackEffect(fromX, fromZ, targets = []) {
+      const g = new THREE.Group();
+      const ringMat = new THREE.MeshBasicMaterial({ color: '#d97706', transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.2, 24), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(fromX, 0.14, fromZ);
+      g.add(ring);
+
+      const streaks = [];
+      const fromV = new THREE.Vector3(fromX, 0.7, fromZ);
+      for (const tgt of targets) {
+        const toV = new THREE.Vector3(tgt.x, 0.7, tgt.z);
+        const dist = Math.max(0.3, fromV.distanceTo(toV));
+        const sMat = new THREE.MeshBasicMaterial({ color: '#fbbf24', transparent: true, opacity: 0.85 });
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.18, dist, 6), sMat);
+        cyl.position.copy(fromV).lerp(toV, 0.5);
+        cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), toV.clone().sub(fromV).normalize());
+        g.add(cyl);
+        streaks.push(sMat);
+      }
+      pushTempFx(g, 0.48, (u) => {
+        const fade = Math.max(0, 1 - u);
+        ring.scale.setScalar(0.8 + u * 2.8);
+        ringMat.opacity = 0.9 * fade;
+        for (const m of streaks) m.opacity = 0.85 * fade;
       });
     }
 
@@ -1918,7 +2246,7 @@
       }
     }
 
-    function pickTileFromClient(clientX, clientY) {
+    function pickTileFromClient(clientX, clientY, preferTiles = false) {
       const state = getState();
       if (!state || state.status !== 'playing' || state.phase !== 'build') return null;
       const rect = canvas.getBoundingClientRect();
@@ -1926,12 +2254,43 @@
       pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
+
+      // Priority 1: tall 3D defender hitboxes so clicking any pup/hero body reliably selects its tile
+      if (!preferTiles && defenderHitboxes.length > 0) {
+        const defHits = raycaster.intersectObjects(defenderHitboxes, false);
+        if (defHits.length > 0 && defHits[0].object && defHits[0].object.userData) {
+          return {
+            col: defHits[0].object.userData.col,
+            row: defHits[0].object.userData.row,
+          };
+        }
+      }
+
+      // Priority 2: flat grid tile meshes
       const hits = raycaster.intersectObjects(tileMeshes, false);
       if (hits.length > 0 && hits[0].object && hits[0].object.userData) {
         return {
           col: hits[0].object.userData.col,
           row: hits[0].object.userData.row,
         };
+      }
+
+      // Priority 3: ground-plane nearest tile fallback for edge/seam taps
+      if (raycaster.ray.intersectPlane(dragGroundPlane, dragGroundHit)) {
+        let bestTile = null;
+        let bestDist = Infinity;
+        for (const t of gridTiles) {
+          const dx = Math.abs(dragGroundHit.x - t.worldPos.x);
+          const dz = Math.abs(dragGroundHit.z - t.worldPos.z);
+          if (dx <= 1.06 && dz <= 0.94) {
+            const d = dx * dx + dz * dz;
+            if (d < bestDist) {
+              bestDist = d;
+              bestTile = { col: t.col, row: t.row };
+            }
+          }
+        }
+        if (bestTile) return bestTile;
       }
       return null;
     }
@@ -1945,9 +2304,9 @@
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       pointerDownPos = null;
       if (dist > 28) return;
-      const picked = pickTileFromClient(e.clientX, e.clientY);
-      if (picked && onTapTile) {
-        onTapTile(picked.col, picked.row, e.clientX, e.clientY);
+      const picked = pickTileFromClient(e.clientX, e.clientY, opts.isMovingMode ? opts.isMovingMode() : false);
+      if (onTapTile) {
+        onTapTile(picked ? picked.col : null, picked ? picked.row : null, e.clientX, e.clientY);
       }
     });
 
@@ -2052,7 +2411,8 @@
 
         syncDefenderEntities(state, animTime);
         syncEnemyEntities(state, animTime, simAnimDt);
-        syncProjectiles(state);
+        syncProjectiles(state, animTime);
+        syncContinuousLasers(state, animTime);
         syncAcidPools(state, animTime);
         if (!statePaused) frozenAnimTime = elapsedTime;
 
@@ -2115,6 +2475,8 @@
       spawnLaserEffect,
       spawnInspireEffect,
       spawnPsychicGlareEffect,
+      spawnDazzlingGleamEffect,
+      spawnKnockbackEffect,
       worldToScreen,
       getBossHpBarScreenRects() {
         const rect = canvas.getBoundingClientRect();

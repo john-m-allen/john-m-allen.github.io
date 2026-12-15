@@ -257,6 +257,23 @@ body {
   pointer-events: auto;
 }
 
+.hud-top.boss-hud-translucent .sketch-card,
+.hud-top.boss-hud-translucent .hud-btn,
+.boss-hud-bar.boss-hud-translucent {
+  opacity: 0.62;
+  transition: opacity 0.2s ease;
+}
+
+.hud-top.boss-hud-translucent .sketch-card,
+.boss-hud-bar.boss-hud-translucent {
+  background-color: rgba(249, 242, 227, 0.46);
+}
+
+.hud-top.boss-hud-translucent .hud-btn:hover,
+.hud-top.boss-hud-translucent .hud-btn:focus-visible {
+  opacity: 0.92;
+}
+
 .hud-left-card {
   padding: 7px 11px;
   background-color: var(--paper);
@@ -636,6 +653,35 @@ body {
   min-width: 44px;
 }
 
+.tile-sell-confirm {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 2px dashed rgba(43, 38, 35, 0.28);
+}
+
+.tile-sell-confirm-text {
+  font-size: 0.84rem;
+  font-weight: 900;
+  color: #991b1b;
+  margin-bottom: 8px;
+}
+
+.btn-tile-sell-confirm {
+  padding: 8px 14px;
+  font-weight: 900;
+  font-size: 0.86rem;
+  cursor: pointer;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: var(--crayon-red);
+  color: #fffdf4;
+  text-shadow: 0 1px 0 var(--ink);
+  white-space: nowrap;
+}
+
 /* Same-Row Combat Triangle & Ability Tooltip inside Bottom Dock Wrapper */
 .hud-bottom-row {
   display: flex;
@@ -762,7 +808,7 @@ body {
   padding: 3px 11px;
   border-radius: 10px;
   border: 2px solid var(--ink);
-  pointer-events: auto;
+  pointer-events: none;
 }
 
 .unit-dock {
