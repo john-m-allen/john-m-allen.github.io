@@ -195,12 +195,12 @@
     ocean.position.y = -0.24;
     scene.add(ocean);
 
-    // Subtle light cyan coastal wave shimmer rim bordering the peninsula
+    // Subtle light cyan coastal wave shimmer rim bordering the wider peninsula
     const foamMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.42 });
     const foamSouthL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.04, 26.8), foamMat);
-    foamSouthL.position.set(-6.75, -0.2, -1.6);
+    foamSouthL.position.set(-8.05, -0.2, -1.6);
     const foamSouthR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.04, 26.8), foamMat);
-    foamSouthR.position.set(6.75, -0.2, -1.6);
+    foamSouthR.position.set(8.05, -0.2, -1.6);
     scene.add(foamSouthL, foamSouthR);
 
     // Distant Golden Sandy Beach + Lush Emerald Rolling Hills across the Bay (North & Flanks)
@@ -260,27 +260,27 @@
     // Lush Side Grass Banks flanking the tarmac apron with yellow safety shoulder stripes
     const grassBankMat = new THREE.MeshStandardMaterial({ color: '#22c55e', roughness: 0.85 });
     const bankL = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.28, 7.6), grassBankMat);
-    bankL.position.set(-12.2, -0.09, -6.9);
+    bankL.position.set(-13.5, -0.09, -6.9);
     const bankR = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.28, 7.6), grassBankMat);
-    bankR.position.set(12.2, -0.09, -6.9);
+    bankR.position.set(13.5, -0.09, -6.9);
     scene.add(bankL, bankR);
 
     const hazardTex = createShoulderHazardTexture(maxAniso, texScale);
     const hazardMat = new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.75 });
     const shoulderL = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 5.4), hazardMat);
     shoulderL.rotation.x = -Math.PI / 2;
-    shoulderL.position.set(-8.6, 0.06, -5.8);
+    shoulderL.position.set(-9.85, 0.06, -5.8);
     const shoulderR = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 5.4), hazardMat);
     shoulderR.rotation.x = -Math.PI / 2;
-    shoulderR.position.set(8.6, 0.06, -5.8);
+    shoulderR.position.set(9.85, 0.06, -5.8);
     scene.add(shoulderL, shoulderR);
 
     // Coastal pine trees on side banks & far north shore
     const treeTrunkMat = new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.85 });
     const treeLeafMat = new THREE.MeshStandardMaterial({ color: '#15803d', roughness: 0.78 });
     [
-      [-10.4, -7.8, 0.95], [-12.6, -5.8, 1.1], [-14.2, -8.2, 1.0], [-15.8, -12.6, 1.15],
-      [10.4, -7.8, 0.95], [12.6, -5.8, 1.1], [14.2, -8.2, 1.0], [15.8, -12.6, 1.15],
+      [-11.8, -7.8, 0.95], [-13.9, -5.8, 1.1], [-15.4, -8.2, 1.0], [-16.6, -12.6, 1.15],
+      [11.8, -7.8, 0.95], [13.9, -5.8, 1.1], [15.4, -8.2, 1.0], [16.6, -12.6, 1.15],
       [-14, -22, 1.3], [-9, -24, 1.15], [9, -24, 1.2], [14, -22, 1.3],
     ].forEach(([tx, tz, sc]) => {
       const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24 * sc, 0.34 * sc, 1.2 * sc, 7), treeTrunkMat);
@@ -290,17 +290,17 @@
       scene.add(trunk, crown);
     });
 
-    // Main Dark Charcoal Asphalt Runway (Combat Grid Lane)
+    // Main Dark Charcoal Asphalt Runway (Enlarged Combat Grid Lane)
     const runwayTex = createRunwaySurfaceTexture(maxAniso, texScale);
     const runwayDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(12.6, 0.26, 26.8),
+      new THREE.BoxGeometry(15.2, 0.26, 26.8),
       new THREE.MeshStandardMaterial({ color: '#3b424c', roughness: 0.84 })
     );
     runwayDeck.position.set(0, -0.13, -1.6);
     scene.add(runwayDeck);
 
     const runwayOverlay = new THREE.Mesh(
-      new THREE.PlaneGeometry(12.4, 26.5),
+      new THREE.PlaneGeometry(15.0, 26.5),
       new THREE.MeshStandardMaterial({
         map: runwayTex,
         roughness: 0.78,
@@ -316,14 +316,14 @@
     // Wide Horizontal North Airport Tarmac Apron behind the battle lane
     const apronTex = createApronTexture(maxAniso, texScale);
     const apronDeck = new THREE.Mesh(
-      new THREE.BoxGeometry(35.0, 0.26, 10.6),
+      new THREE.BoxGeometry(38.0, 0.26, 10.6),
       new THREE.MeshStandardMaterial({ color: '#3b424c', roughness: 0.84 })
     );
     apronDeck.position.set(0, -0.132, -13.6);
     scene.add(apronDeck);
 
     const apronOverlay = new THREE.Mesh(
-      new THREE.PlaneGeometry(34.6, 10.2),
+      new THREE.PlaneGeometry(37.6, 10.2),
       new THREE.MeshStandardMaterial({
         map: apronTex,
         roughness: 0.78,
@@ -342,7 +342,7 @@
     const baseCapMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.6 });
     const baseCapGeo = new THREE.CylinderGeometry(0.2, 0.24, 0.1, 8);
     for (let bz = -8.5; bz <= 10.5; bz += 3.15) {
-      for (const bx of [-6.02, 6.02]) {
+      for (const bx of [-7.28, 7.28]) {
         const cap = new THREE.Mesh(baseCapGeo, baseCapMat);
         cap.position.set(bx, 0.04, bz);
         const bulb = new THREE.Mesh(beaconGeo, beaconMat);
@@ -758,12 +758,12 @@
           : 1);
     const airportRig = buildAdventureBayAirportHorizon(scene, maxAniso, isLowEndDevice);
 
-    // Zone Divider Banner (Front Tank Zone vs Back Ranged Zone across the asphalt runway)
+    // Zone Divider Banner (Front Tank Zone vs Back Ranged Zone across the enlarged asphalt runway)
     const zoneLine = new THREE.Mesh(
-      new THREE.BoxGeometry(11.4, 0.025, 0.16),
+      new THREE.BoxGeometry(14.0, 0.025, 0.16),
       new THREE.MeshStandardMaterial({ color: '#facc15', emissive: '#ca8a04', emissiveIntensity: 0.28 })
     );
-    zoneLine.position.set(0, 0.015, -0.05);
+    zoneLine.position.set(0, 0.015, -0.025);
     scene.add(zoneLine);
 
     // North Deployment Pad (compact ground vortex ring + low beacons at z = -12.6 so Airport Lookout Tower shines behind!)
@@ -833,13 +833,35 @@
     const ryderHpBar = createHpBillboard(2.1, 0.2, hpGoldMat);
     ryderHpBar.group.position.set(0, 2.95, 0);
     kingKeepGroup.add(ryderHpBar.group);
+
+    const ryderHitbox = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.65, 2.75, 3.5, 12),
+      markSharedMat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }))
+    );
+    ryderHitbox.position.y = 1.7;
+    ryderHitbox.userData = { isRyder: true };
+    kingKeepGroup.add(ryderHitbox);
+
+    const ryderUpgradeRingMat = new THREE.MeshBasicMaterial({
+      color: '#facc15',
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ryderUpgradeRing = new THREE.Mesh(new THREE.RingGeometry(2.42, 2.72, 28), ryderUpgradeRingMat);
+    ryderUpgradeRing.rotation.x = -Math.PI / 2;
+    ryderUpgradeRing.position.y = 0.39;
+    ryderUpgradeRing.visible = false;
+    kingKeepGroup.add(ryderUpgradeRing);
+
     scene.add(kingKeepGroup);
 
     // --- Interactive 5x6 Grid Tiles (visible ONLY during build phase) ---
     const gridTiles = [];
     const tileMeshes = [];
-    const tileGeo = new THREE.BoxGeometry(1.88, 0.06, 1.62);
-    const tileBorderGeo = new THREE.RingGeometry(0.62, 0.76, 4);
+    const tileGeo = new THREE.BoxGeometry(2.38, 0.06, 1.92);
+    const tileBorderGeo = new THREE.RingGeometry(0.80, 0.98, 4);
 
     for (let row = 0; row < Rules.GRID_ROWS; row++) {
       for (let col = 0; col < Rules.GRID_COLS; col++) {
@@ -881,7 +903,7 @@
     // Visual entity tracking maps
     const defenderMeshes = new Map();
     const defenderHitboxes = [];
-    const hitboxGeo = new THREE.CylinderGeometry(0.96, 0.96, 2.3, 8);
+    const hitboxGeo = new THREE.CylinderGeometry(1.22, 1.22, 2.75, 10);
     const hitboxMat = markSharedMat(new THREE.MeshBasicMaterial({
       transparent: true,
       opacity: 0,
@@ -893,6 +915,7 @@
     const continuousLaserMeshes = new Map();
     const slashEffects = [];
     const customEffects = [];
+    let earthquakeShakeTimer = 0;
     const _projVecA = new THREE.Vector3();
     const _projVecB = new THREE.Vector3();
 
@@ -1219,7 +1242,7 @@
           wrapper.add(hpBar.group);
 
           const hitbox = new THREE.Mesh(hitboxGeo, hitboxMat);
-          hitbox.position.y = 1.15;
+          hitbox.position.y = 1.35;
           hitbox.userData = { col: pl.col, row: pl.row, uid: pl.uid };
           wrapper.add(hitbox);
           defenderHitboxes.push(hitbox);
@@ -1370,8 +1393,9 @@
           const visual = Models.createEnemyVisual(e);
           wrapper.add(visual.group);
 
+          const computeBarY = (topY) => Math.min(6.85, Math.max(1.35, (Number.isFinite(topY) ? topY : (e.scale || 1) * 1.15) + 0.34));
           const eBox = new THREE.Box3().setFromObject(visual.visualRoot);
-          const barY = Math.min(4.15, Math.max(1.35, (Number.isFinite(eBox.max.y) ? eBox.max.y : (e.scale || 1) * 1.15) + 0.34));
+          const barY = computeBarY(eBox.max.y);
 
           const hpBar = createHpBillboard(
             e.isBoss ? 2.2 : e.isMiniBoss ? 1.65 : 1.15,
@@ -1382,7 +1406,14 @@
           wrapper.add(hpBar.group);
 
           scene.add(wrapper);
-          rec = { wrapper, visual, hpBar, baseBarY: barY, shadow, slowRedAura, isBoss: e.isBoss, isMiniBoss: e.isMiniBoss };
+          rec = { wrapper, visual, hpBar, baseBarY: barY, shadow, slowRedAura, isBoss: e.isBoss, isMiniBoss: e.isMiniBoss, speciesId: e.speciesId, targetWorldHeight: e.targetWorldHeight || null };
+          if (typeof visual.setOnHeightReady === 'function') {
+            visual.setOnHeightReady((newTopY) => {
+              const updatedY = computeBarY(newTopY);
+              rec.baseBarY = updatedY;
+              rec.hpBar.group.position.y = updatedY;
+            });
+          }
           enemyMeshes.set(e.uid, rec);
         }
 
@@ -1749,29 +1780,59 @@
       });
     }
 
-    function spawnEarthquakeEffect(x, z, radius = 4.8) {
+    function spawnEarthquakeEffect(x, z, radius = Rules.MEGA_BLASTOISE_EQ_RADIUS || 4.41) {
+      earthquakeShakeTimer = 0.56;
       const g = new THREE.Group();
-      g.position.set(x, 0.12, z);
-      const visRadius = Math.max(6.4, radius * 2.15);
+      g.position.set(x, 0.10, z);
+      const visRadius = Math.max(radius * 1.18, 5.2);
+
+      // Exact blast-perimeter impact zone ring so +50% radius is unmistakably clear
+      const zoneMat = new THREE.MeshBasicMaterial({
+        color: '#f97316',
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      });
+      const zoneRing = new THREE.Mesh(new THREE.RingGeometry(radius * 0.90, radius * 1.02, 42), zoneMat);
+      zoneRing.rotation.x = -Math.PI / 2;
+      zoneRing.position.y = 0.02;
+      g.add(zoneRing);
+
+      // Scorched crater disc in center
+      const craterMat = new THREE.MeshBasicMaterial({
+        color: '#431407',
+        transparent: true,
+        opacity: 0.68,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const crater = new THREE.Mesh(new THREE.CircleGeometry(radius * 0.62, 28), craterMat);
+      crater.rotation.x = -Math.PI / 2;
+      crater.position.y = 0.015;
+      g.add(crater);
+
       const mats = [];
       const rings = [];
-      ['#f59e0b', '#ea580c', '#fde047'].forEach((col, idx) => {
+      ['#fde047', '#f97316', '#dc2626'].forEach((col, idx) => {
         const mat = new THREE.MeshBasicMaterial({
           color: col,
           transparent: true,
-          opacity: 0.95,
+          opacity: 0.96,
           side: THREE.DoubleSide,
           depthWrite: false,
         });
-        const ring = new THREE.Mesh(new THREE.RingGeometry(0.68, 1.0, 28), mat);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.65, 1.02, 32), mat);
         ring.rotation.x = -Math.PI / 2;
-        ring.position.y = idx * 0.03;
+        ring.position.y = 0.04 + idx * 0.025;
         g.add(ring);
         mats.push(mat);
         rings.push({ ring, idx });
       });
 
-      // Radiating ground fissure cracks (dark chasm + glowing amber inner seam extending clearly past boss footprint)
+      // Radiating ground fissure cracks extending across the full +50% Earthquake radius
       const fissures = [];
       const crackOuterMat = new THREE.MeshBasicMaterial({
         color: '#0f172a',
@@ -1791,65 +1852,99 @@
         polygonOffset: true,
         polygonOffsetFactor: -4,
       });
-      const fissureCount = 10;
+      const fissureCount = 12;
       for (let f = 0; f < fissureCount; f++) {
-        const baseAng = (f / fissureCount) * Math.PI * 2 + (f % 2) * 0.14;
+        const baseAng = (f / fissureCount) * Math.PI * 2 + (f % 2) * 0.11;
         const crackGroup = new THREE.Group();
         crackGroup.rotation.y = baseAng;
         const segCount = 3;
-        let zCur = 1.05;
+        let zCur = 1.15;
         let xCur = 0;
         for (let seg = 0; seg < segCount; seg++) {
-          const segLen = (visRadius * 0.30) * (0.9 + (seg % 2) * 0.25);
-          const zigzag = (seg % 2 === 0 ? 1 : -1) * (0.20 + (f % 3) * 0.08);
-          const outer = new THREE.Mesh(new THREE.PlaneGeometry(0.48 - seg * 0.07, segLen), crackOuterMat);
+          const segLen = (visRadius * 0.30) * (0.95 + (seg % 2) * 0.22);
+          const zigzag = (seg % 2 === 0 ? 1 : -1) * (0.22 + (f % 3) * 0.08);
+          const outer = new THREE.Mesh(new THREE.PlaneGeometry(0.56 - seg * 0.08, segLen), crackOuterMat);
           outer.rotation.x = -Math.PI / 2;
           outer.rotation.z = zigzag;
-          outer.position.set(xCur + zigzag * 0.18, 0.05, zCur + segLen * 0.45);
-          const inner = new THREE.Mesh(new THREE.PlaneGeometry(0.20 - seg * 0.03, segLen * 0.92), crackGlowMat);
+          outer.position.set(xCur + zigzag * 0.20, 0.055, zCur + segLen * 0.45);
+          const inner = new THREE.Mesh(new THREE.PlaneGeometry(0.26 - seg * 0.04, segLen * 0.92), crackGlowMat);
           inner.rotation.x = -Math.PI / 2;
           inner.rotation.z = zigzag;
-          inner.position.set(xCur + zigzag * 0.18, 0.065, zCur + segLen * 0.45);
+          inner.position.set(xCur + zigzag * 0.20, 0.072, zCur + segLen * 0.45);
           crackGroup.add(outer, inner);
           zCur += segLen * 0.88;
-          xCur += zigzag * 0.32;
+          xCur += zigzag * 0.34;
         }
-        crackGroup.scale.set(1, 1, 0.55);
+        crackGroup.scale.set(1, 1, 0.45);
         g.add(crackGroup);
         fissures.push(crackGroup);
       }
 
+      // Jagged erupting tectonic rock spires thrusting up around the blast ring & sinking back
+      const spires = [];
+      const spireMat = new THREE.MeshStandardMaterial({ color: '#57534e', roughness: 0.78, emissive: '#9a3412', emissiveIntensity: 0.18, transparent: true, opacity: 0.96 });
+      const spireGeo = new THREE.ConeGeometry(0.45, 1.85, 5);
+      for (let s = 0; s < 10; s++) {
+        const ang = (s / 10) * Math.PI * 2 + 0.25;
+        const radDist = radius * (0.58 + (s % 3) * 0.17);
+        const spire = new THREE.Mesh(spireGeo, spireMat);
+        spire.position.set(Math.cos(ang) * radDist, -0.5, Math.sin(ang) * radDist);
+        spire.rotation.z = Math.cos(ang) * 0.30;
+        spire.rotation.x = -Math.sin(ang) * 0.30;
+        spire.scale.setScalar(0.95 + (s % 3) * 0.22);
+        g.add(spire);
+        spires.push({ mesh: spire, maxH: 0.92 + (s % 3) * 0.34 });
+      }
+
+      // Flying seismic boulders & dust ring
       const chunks = [];
-      const chunkMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.85, transparent: true, opacity: 0.95 });
-      const chunkGeo = new THREE.BoxGeometry(0.52, 0.40, 0.52);
-      for (let i = 0; i < 10; i++) {
-        const ang = (i / 10) * Math.PI * 2 + 0.15;
+      const chunkMat = new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.85, transparent: true, opacity: 0.96 });
+      const chunkGeo = new THREE.BoxGeometry(0.48, 0.38, 0.48);
+      for (let i = 0; i < 16; i++) {
+        const ang = (i / 16) * Math.PI * 2 + 0.15;
         const c = new THREE.Mesh(chunkGeo, chunkMat);
         c.position.set(Math.cos(ang) * 1.8, 0.28, Math.sin(ang) * 1.8);
         g.add(c);
-        chunks.push({ mesh: c, ang, dist: 2.2 + (i % 3) * 1.15 });
+        chunks.push({ mesh: c, ang, startR: 1.8 + (i % 2) * 0.6, travel: radius * 0.72 + (i % 3) * 0.65 });
       }
 
-      pushTempFx(g, 1.25, (u) => {
+      pushTempFx(g, 1.4, (u) => {
+        const fastUp = Math.min(1, u * 4.5);
+        zoneRing.scale.setScalar(0.96 + 0.06 * Math.sin(u * Math.PI * 4));
+        zoneMat.opacity = Math.max(0, 0.76 * (u < 0.55 ? 1 : (1 - u) / 0.45));
+        craterMat.opacity = Math.max(0, 0.68 * (u < 0.6 ? 1 : (1 - u) / 0.4));
+
         rings.forEach(({ ring, idx }) => {
-          const localU = Math.max(0, Math.min(1, u * 1.2 - idx * 0.1));
-          ring.scale.setScalar(1.8 + localU * (visRadius - 1.4));
-          mats[idx].opacity = Math.max(0, 0.95 * (1 - localU));
+          const localU = Math.max(0, Math.min(1, u * 1.25 - idx * 0.1));
+          ring.scale.setScalar(1.1 + localU * (visRadius - 0.9));
+          mats[idx].opacity = Math.max(0, 0.96 * (1 - localU));
         });
-        const crackGrow = Math.min(1, 0.55 + u * 2.5);
+
+        const crackGrow = Math.min(1, 0.45 + u * 3.0);
         const crackFade = u < 0.65 ? 1 : Math.max(0, 1 - (u - 0.65) / 0.35);
         fissures.forEach((fg) => {
           fg.scale.set(1, 1, crackGrow);
         });
         crackOuterMat.opacity = 0.98 * crackFade;
         crackGlowMat.opacity = 0.96 * crackFade;
-        chunks.forEach((ch, i) => {
-          const r = 1.8 + u * ch.dist;
-          ch.mesh.position.set(Math.cos(ch.ang) * r, 0.24 + Math.sin(u * Math.PI) * (1.45 + (i % 2) * 0.4), Math.sin(ch.ang) * r);
-          ch.mesh.rotation.x += 0.15;
-          ch.mesh.rotation.z += 0.12;
+
+        const spireEnvelope = u < 0.18 ? fastUp : Math.max(0, 1 - (u - 0.18) / 0.72);
+        spires.forEach((sp) => {
+          sp.mesh.position.y = -0.35 + spireEnvelope * sp.maxH * 1.3;
         });
-        chunkMat.opacity = Math.max(0, 0.95 * (1 - u * 0.9));
+        spireMat.opacity = Math.max(0, 0.96 * (u < 0.7 ? 1 : (1 - u) / 0.3));
+
+        chunks.forEach((ch, i) => {
+          const r = ch.startR + u * ch.travel;
+          ch.mesh.position.set(
+            Math.cos(ch.ang) * r,
+            0.22 + Math.sin(Math.min(1, u * 1.1) * Math.PI) * (1.85 + (i % 3) * 0.42),
+            Math.sin(ch.ang) * r
+          );
+          ch.mesh.rotation.x += 0.16;
+          ch.mesh.rotation.z += 0.13;
+        });
+        chunkMat.opacity = Math.max(0, 0.96 * (1 - u * 0.88));
       });
     }
 
@@ -2103,17 +2198,20 @@
       }
       camera.aspect = aspect;
       if (aspect < 0.78) {
-        camera.fov = 49;
-        camera.position.set(0, 18.8, 24.4);
-        camera.lookAt(0, 0.3, -1.35);
+        // Portrait phones (e.g. Pixel 10 412x915): frame the 15.2u runway to fill ~92.5% (90-95%) of device width!
+        camera.position.set(0, 29.0, 27.5);
+        camera.lookAt(0, 0.0, -0.35);
+        const halfTan = 8.216 / (39.96 * Math.max(0.35, aspect));
+        const dynFov = (2 * Math.atan(halfTan) * 180) / Math.PI;
+        camera.fov = THREE.MathUtils.clamp(dynFov, 36, 62);
       } else if (aspect < 1.15) {
-        camera.fov = 45;
-        camera.position.set(0, 17.6, 23.6);
-        camera.lookAt(0, 1.4, -1.8);
+        camera.fov = 49;
+        camera.position.set(0, 22.8, 30.8);
+        camera.lookAt(0, 0.2, 0.3);
       } else {
-        camera.fov = 42;
-        camera.position.set(0, 17.4, 23.6);
-        camera.lookAt(0, 1.5, -2.0);
+        camera.fov = 46;
+        camera.position.set(0, 22.5, 30.6);
+        camera.lookAt(0, 0.2, 0.5);
       }
       camera.updateProjectionMatrix();
     }
@@ -2217,8 +2315,8 @@
           pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
           raycaster.setFromCamera(pointerNdc, camera);
           if (raycaster.ray.intersectPlane(dragGroundPlane, dragGroundHit)) {
-            worldX = Math.max(-5.6, Math.min(5.6, dragGroundHit.x));
-            worldZ = Math.max(-6.4, Math.min(6.4, dragGroundHit.z));
+            worldX = Math.max(-6.5, Math.min(6.5, dragGroundHit.x));
+            worldZ = Math.max(-6.8, Math.min(6.8, dragGroundHit.z));
           }
         }
       }
@@ -2266,6 +2364,14 @@
         }
       }
 
+      // Priority 1b: Ryder King helipad hitbox during Build Phase
+      if (!preferTiles && ryderHitbox && ryderHitbox.visible) {
+        const ryderHits = raycaster.intersectObject(ryderHitbox, false);
+        if (ryderHits.length > 0) {
+          return { isRyder: true };
+        }
+      }
+
       // Priority 2: flat grid tile meshes
       const hits = raycaster.intersectObjects(tileMeshes, false);
       if (hits.length > 0 && hits[0].object && hits[0].object.userData) {
@@ -2282,7 +2388,7 @@
         for (const t of gridTiles) {
           const dx = Math.abs(dragGroundHit.x - t.worldPos.x);
           const dz = Math.abs(dragGroundHit.z - t.worldPos.z);
-          if (dx <= 1.06 && dz <= 0.94) {
+          if (dx <= 1.65 && dz <= 1.38) {
             const d = dx * dx + dz * dz;
             if (d < bestDist) {
               bestDist = d;
@@ -2303,10 +2409,10 @@
       if (!pointerDownPos) return;
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       pointerDownPos = null;
-      if (dist > 28) return;
+      if (dist > 36) return;
       const picked = pickTileFromClient(e.clientX, e.clientY, opts.isMovingMode ? opts.isMovingMode() : false);
       if (onTapTile) {
-        onTapTile(picked ? picked.col : null, picked ? picked.row : null, e.clientX, e.clientY);
+        onTapTile(picked ? picked.col : null, picked ? picked.row : null, e.clientX, e.clientY, picked || null);
       }
     });
 
@@ -2353,6 +2459,12 @@
       elapsedTime += rawDt;
 
       updateResponsiveCamera();
+      if (earthquakeShakeTimer > 0) {
+        earthquakeShakeTimer = Math.max(0, earthquakeShakeTimer - rawDt);
+        const amp = (earthquakeShakeTimer / 0.56) * 0.28;
+        camera.position.x += Math.sin(elapsedTime * 52) * amp;
+        camera.position.y += Math.cos(elapsedTime * 68) * amp * 0.7;
+      }
 
       if (onFrame) {
         onFrame(rawDt, elapsedTime);
@@ -2403,7 +2515,15 @@
         const animTime = statePaused ? frozenAnimTime : elapsedTime;
         const simAnimDt = statePaused ? 0 : rawDt * (state.speedMult || 1);
 
-        // Ryder King bar + faceYaw + subtle lookout bounce
+        // Ryder King bar + faceYaw + subtle lookout bounce + upgrade halo + clickable hitbox
+        ryderHitbox.visible = state.status === 'playing' && state.phase === 'build';
+        const ryderUp = state.ryderUpgrades || {};
+        const ryderTotalTier = (ryderUp.regenTier || 0) + (ryderUp.dmgTier || 0) + (ryderUp.killGoldTier || 0);
+        ryderUpgradeRing.visible = ryderTotalTier > 0;
+        if (ryderUpgradeRing.visible) {
+          ryderUpgradeRing.scale.setScalar(1.0 + 0.05 * Math.sin(animTime * 4.2));
+          ryderUpgradeRingMat.opacity = Math.min(0.95, 0.48 + ryderTotalTier * 0.08 + 0.14 * Math.sin(animTime * 4.2));
+        }
         ryderVisual.group.rotation.y = state.ryderFaceYaw !== undefined ? state.ryderFaceYaw : Math.PI;
         ryderVisual.animate(animTime, state.ryderAtkCooldown > 0.55 ? 'attack' : 'idle', state.ryderAtkCooldown > 0.55 ? 0.2 : 0, 0);
         ryderHpBar.setRatio(state.ryderHp / Math.max(1, state.ryderMaxHp));
@@ -2513,6 +2633,55 @@
       getTileScreenCenter(col, row) {
         const w = Rules.tileToWorldPosPure(col, row);
         return worldToScreen(w.x, 0.2, w.z);
+      },
+      getRyderScreenCenter() {
+        return worldToScreen(0, 1.35, Rules.RYDER_Z);
+      },
+      getLaneScreenBounds() {
+        const rect = canvas.getBoundingClientRect();
+        const leftMid = worldToScreen(-7.6, 0, 0);
+        const rightMid = worldToScreen(7.6, 0, 0);
+        const leftFront = worldToScreen(-7.6, 0, 5.35);
+        const rightFront = worldToScreen(7.6, 0, 5.35);
+        const ryderTop = worldToScreen(0, 1.6, Rules.RYDER_Z);
+        const tileTop = worldToScreen(0, 0, -5.4);
+        const tileBottom = worldToScreen(0, 0, 5.35);
+        return {
+          viewportWidth: rect.width,
+          viewportHeight: rect.height,
+          runwayMidLeftX: +leftMid.x.toFixed(1),
+          runwayMidRightX: +rightMid.x.toFixed(1),
+          runwayMidWidthRatio: rect.width > 0 ? +((rightMid.x - leftMid.x) / rect.width).toFixed(4) : 0,
+          runwayFrontWidthRatio: rect.width > 0 ? +((rightFront.x - leftFront.x) / rect.width).toFixed(4) : 0,
+          ryderY: +ryderTop.y.toFixed(1),
+          tileTopY: +tileTop.y.toFixed(1),
+          tileBottomY: +tileBottom.y.toFixed(1),
+        };
+      },
+      getEnemyVisualMetrics() {
+        const out = [];
+        for (const [uid, rec] of enemyMeshes.entries()) {
+          rec.visual.visualRoot.updateMatrixWorld(true);
+          const b = new THREE.Box3().setFromObject(rec.visual.visualRoot);
+          const boneInfo = [];
+          rec.visual.visualRoot.traverse((n) => {
+            if (n && n.isBone && /(arm|forearm|hand|wing|shoulder)/i.test(n.name || '')) {
+              boneInfo.push({
+                name: n.name,
+                q: [+n.quaternion.x.toFixed(4), +n.quaternion.y.toFixed(4), +n.quaternion.z.toFixed(4), +n.quaternion.w.toFixed(4)],
+              });
+            }
+          });
+          out.push({
+            uid,
+            speciesId: rec.speciesId,
+            targetWorldHeight: rec.targetWorldHeight,
+            boxHeight: Number.isFinite(b.max.y - b.min.y) ? +(b.max.y - b.min.y).toFixed(3) : null,
+            boneSampleCount: boneInfo.length,
+            bones: boneInfo.slice(0, 6),
+          });
+        }
+        return out;
       },
       getVisibleTileCount() {
         let n = 0;

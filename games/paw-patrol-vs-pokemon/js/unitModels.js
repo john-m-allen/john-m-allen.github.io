@@ -10,6 +10,8 @@
   const MODEL_CACHE_NAME = Rules.MODEL_CACHE_NAME || 'paw-vs-pokemon-models-v1';
   const POKEMON_CUSTOM_GLB_URLS = {
     scyther: '/models/pokemon/pokemon_sv_scyther.glb',
+    tyranitar: '/models/pokemon/tyranitar.glb',
+    dragonite: '/models/pokemon/dragonite.glb',
   };
   const glbCache = new Map();
   const inFlight = new Map();
@@ -493,6 +495,28 @@
 
     const relParentQ = pivotWorldQ.clone().invert().multiply(parentWorldQ);
     const deltaPivotQ = new THREE.Quaternion().setFromAxisAngle(pivotAxis, angleRad);
+    bone.quaternion
+      .copy(relParentQ)
+      .invert()
+      .multiply(deltaPivotQ)
+      .multiply(relParentQ)
+      .multiply(restQuat);
+  }
+
+  function applyBoneDualAxisInPivotSpace(pivot, bone, restQuat, axisA, angleA, axisB, angleB) {
+    if (!bone || !bone.parent || (Math.abs(angleA) < 1e-5 && Math.abs(angleB) < 1e-5)) {
+      if (bone && restQuat) bone.quaternion.copy(restQuat);
+      return;
+    }
+    const pivotWorldQ = new THREE.Quaternion();
+    const parentWorldQ = new THREE.Quaternion();
+    pivot.getWorldQuaternion(pivotWorldQ);
+    bone.parent.getWorldQuaternion(parentWorldQ);
+
+    const relParentQ = pivotWorldQ.clone().invert().multiply(parentWorldQ);
+    const qA = new THREE.Quaternion().setFromAxisAngle(axisA, angleA);
+    const qB = new THREE.Quaternion().setFromAxisAngle(axisB, angleB);
+    const deltaPivotQ = qB.multiply(qA);
     bone.quaternion
       .copy(relParentQ)
       .invert()
@@ -1754,30 +1778,280 @@
     return g;
   }
 
+  function createCustomEnemyRigController(speciesId, pivot, clone) {
+    if (!pivot || !clone) return null;
+    const bones = [];
+    clone.traverse((obj) => {
+      if (obj && obj.isBone) bones.push(obj);
+    });
+    if (bones.length < 4) return null;
+
+    const findBone = (re) => bones.find((b) => re.test(b.name || ''));
+    pivot.updateMatrixWorld(true);
+
+    const axisX = new THREE.Vector3(1, 0, 0);
+    const axisY = new THREE.Vector3(0, 1, 0);
+    const axisZ = new THREE.Vector3(0, 0, 1);
+
+    const restMap = new Map();
+    const reg = (b) => {
+      if (b && !restMap.has(b)) restMap.set(b, b.quaternion.clone());
+      return b || null;
+    };
+
+    if (speciesId === 'scyther') {
+      const lArm = reg(findBone(/left_arm_01/i));
+      const lFore = reg(findBone(/left_arm_02/i));
+      const lHand = reg(findBone(/left_hand/i));
+      const rArm = reg(findBone(/right_arm_01/i));
+      const rFore = reg(findBone(/right_arm_02/i));
+      const rHand = reg(findBone(/right_hand/i));
+      const lLeg = reg(findBone(/left_leg_01/i));
+      const rLeg = reg(findBone(/right_leg_01/i));
+      const lWingA = reg(findBone(/left_wing_a/i));
+      const lWingB = reg(findBone(/left_wing_b/i));
+      const rWingA = reg(findBone(/right_wing_a/i));
+      const rWingB = reg(findBone(/right_wing_b/i));
+
+      return {
+        update(time, enemyData) {
+          const animSpd = (enemyData.slowAtkRemaining || 0) > 0 ? 0.65 : 1.0;
+          const ph = time * animSpd * 8.5 + (enemyData.uid || 0) * 0.7;
+          const swing = Math.sin(ph);
+          const atkT = enemyData.attackAnimTimer || 0;
+          const isAtk = atkT > 0;
+          const atkU = isAtk ? 1 - Math.max(0, Math.min(1, atkT / 0.25)) : 0;
+          const slashArc = isAtk ? Math.sin(atkU * Math.PI) : 0;
+          const windup = isAtk ? Math.cos(atkU * Math.PI) : 0;
+
+          pivot.updateMatrixWorld(true);
+
+          if (lArm) {
+            const yaw = isAtk ? -0.55 - slashArc * 0.72 : -0.35 - swing * 0.56;
+            const raise = isAtk ? windup * 0.45 - slashArc * 0.62 : 0.12 + Math.cos(ph) * 0.22;
+            applyBoneDualAxisInPivotSpace(pivot, lArm, restMap.get(lArm), axisY, yaw, axisZ, raise);
+            lArm.updateMatrixWorld(true);
+          }
+          if (lFore) {
+            const foreYaw = isAtk ? -0.45 - slashArc * 0.75 : -0.52 - Math.max(0, swing) * 0.36;
+            applyBoneRotationInPivotSpace(pivot, lFore, restMap.get(lFore), axisY, foreYaw);
+            lFore.updateMatrixWorld(true);
+          }
+          if (lHand) {
+            applyBoneRotationInPivotSpace(pivot, lHand, restMap.get(lHand), axisZ, isAtk ? -slashArc * 0.55 : swing * 0.24);
+          }
+
+          if (rArm) {
+            const yaw = isAtk ? 0.55 + slashArc * 0.72 : 0.35 - swing * 0.56;
+            const raise = isAtk ? -windup * 0.45 + slashArc * 0.62 : -0.12 + Math.cos(ph) * 0.22;
+            applyBoneDualAxisInPivotSpace(pivot, rArm, restMap.get(rArm), axisY, yaw, axisZ, raise);
+            rArm.updateMatrixWorld(true);
+          }
+          if (rFore) {
+            const foreYaw = isAtk ? 0.45 + slashArc * 0.75 : 0.52 - Math.min(0, swing) * 0.36;
+            applyBoneRotationInPivotSpace(pivot, rFore, restMap.get(rFore), axisY, foreYaw);
+            rFore.updateMatrixWorld(true);
+          }
+          if (rHand) {
+            applyBoneRotationInPivotSpace(pivot, rHand, restMap.get(rHand), axisZ, isAtk ? slashArc * 0.55 : swing * 0.24);
+          }
+
+          if (lLeg) applyBoneRotationInPivotSpace(pivot, lLeg, restMap.get(lLeg), axisX, swing * 0.58);
+          if (rLeg) applyBoneRotationInPivotSpace(pivot, rLeg, restMap.get(rLeg), axisX, -swing * 0.58);
+
+          const flap = Math.sin(time * 26 + (enemyData.uid || 0)) * 0.36;
+          if (lWingA) applyBoneRotationInPivotSpace(pivot, lWingA, restMap.get(lWingA), axisZ, flap);
+          if (lWingB) applyBoneRotationInPivotSpace(pivot, lWingB, restMap.get(lWingB), axisZ, flap * 0.85);
+          if (rWingA) applyBoneRotationInPivotSpace(pivot, rWingA, restMap.get(rWingA), axisZ, -flap);
+          if (rWingB) applyBoneRotationInPivotSpace(pivot, rWingB, restMap.get(rWingB), axisZ, -flap * 0.85);
+        },
+      };
+    }
+
+    if (speciesId === 'tyranitar') {
+      const lArm = reg(findBone(/^LArm_/i));
+      const lFore = reg(findBone(/^LForeArm_/i));
+      const lHand = reg(findBone(/^LHand_/i));
+      const rArm = reg(findBone(/^RArm_/i));
+      const rFore = reg(findBone(/^RForeArm_/i));
+      const rHand = reg(findBone(/^RHand_/i));
+      const lThigh = reg(findBone(/^LThigh_/i));
+      const rThigh = reg(findBone(/^RThigh_/i));
+      const tail1 = reg(findBone(/^Tail1_/i));
+      const tail2 = reg(findBone(/^Tail2_/i));
+      const jaw = reg(findBone(/^LowerJaw_/i));
+
+      return {
+        update(time, enemyData) {
+          const animSpd = (enemyData.slowAtkRemaining || 0) > 0 ? 0.65 : 1.0;
+          const ph = time * animSpd * 6.0 + (enemyData.uid || 0) * 0.7;
+          const swing = Math.sin(ph);
+          const atkT = enemyData.attackAnimTimer || 0;
+          const isAtk = atkT > 0;
+          const atkU = isAtk ? 1 - Math.max(0, Math.min(1, atkT / 0.25)) : 0;
+          const smash = isAtk ? Math.sin(atkU * Math.PI) : 0;
+
+          pivot.updateMatrixWorld(true);
+
+          if (lArm) {
+            const pitch = isAtk ? -0.45 - smash * 0.75 : -0.18 - swing * 0.44;
+            const yaw = isAtk ? -0.35 - smash * 0.42 : -0.18 - swing * 0.34;
+            applyBoneDualAxisInPivotSpace(pivot, lArm, restMap.get(lArm), axisX, pitch, axisY, yaw);
+            lArm.updateMatrixWorld(true);
+          }
+          if (lFore) {
+            const forePitch = isAtk ? -0.35 - smash * 0.55 : -0.32 - Math.abs(swing) * 0.16;
+            applyBoneRotationInPivotSpace(pivot, lFore, restMap.get(lFore), axisX, forePitch);
+            lFore.updateMatrixWorld(true);
+          }
+          if (lHand) {
+            applyBoneRotationInPivotSpace(pivot, lHand, restMap.get(lHand), axisZ, isAtk ? -smash * 0.45 : swing * 0.18);
+          }
+
+          if (rArm) {
+            const pitch = isAtk ? -0.45 - smash * 0.75 : -0.18 + swing * 0.44;
+            const yaw = isAtk ? 0.35 + smash * 0.42 : 0.18 - swing * 0.34;
+            applyBoneDualAxisInPivotSpace(pivot, rArm, restMap.get(rArm), axisX, pitch, axisY, yaw);
+            rArm.updateMatrixWorld(true);
+          }
+          if (rFore) {
+            const forePitch = isAtk ? -0.35 - smash * 0.55 : -0.32 - Math.abs(swing) * 0.16;
+            applyBoneRotationInPivotSpace(pivot, rFore, restMap.get(rFore), axisX, forePitch);
+            rFore.updateMatrixWorld(true);
+          }
+          if (rHand) {
+            applyBoneRotationInPivotSpace(pivot, rHand, restMap.get(rHand), axisZ, isAtk ? smash * 0.45 : swing * 0.18);
+          }
+
+          if (lThigh) applyBoneRotationInPivotSpace(pivot, lThigh, restMap.get(lThigh), axisX, swing * 0.40);
+          if (rThigh) applyBoneRotationInPivotSpace(pivot, rThigh, restMap.get(rThigh), axisX, -swing * 0.40);
+
+          if (tail1) {
+            applyBoneRotationInPivotSpace(pivot, tail1, restMap.get(tail1), axisY, Math.sin(ph * 0.5) * 0.22);
+            tail1.updateMatrixWorld(true);
+          }
+          if (tail2) applyBoneRotationInPivotSpace(pivot, tail2, restMap.get(tail2), axisY, Math.sin(ph * 0.5 + 0.6) * 0.24);
+          if (jaw) applyBoneRotationInPivotSpace(pivot, jaw, restMap.get(jaw), axisX, isAtk ? smash * 0.42 : Math.abs(Math.sin(ph * 0.5)) * 0.10);
+        },
+      };
+    }
+
+    if (speciesId === 'dragonite') {
+      const lArm = reg(findBone(/^LArm_/i));
+      const lFore = reg(findBone(/^LForeArm_/i));
+      const rArm = reg(findBone(/^RArm_/i));
+      const rFore = reg(findBone(/^RForeArm_/i));
+      const lWing1 = reg(findBone(/^LFeelerA1_/i));
+      const rWing1 = reg(findBone(/^RFeelerA1_/i));
+      const lThigh = reg(findBone(/^LThigh_/i));
+      const rThigh = reg(findBone(/^RThigh_/i));
+      const tail1 = reg(findBone(/^Tail1_/i));
+      const jaw = reg(findBone(/^Jaw_/i));
+
+      return {
+        update(time, enemyData) {
+          const animSpd = (enemyData.slowAtkRemaining || 0) > 0 ? 0.65 : 1.0;
+          const ph = time * animSpd * 7.2 + (enemyData.uid || 0) * 0.7;
+          const swing = Math.sin(ph);
+          const laserOn = Boolean(enemyData.laserActive);
+          const atkT = enemyData.attackAnimTimer || 0;
+          const isAtk = laserOn || atkT > 0;
+          const slash = laserOn ? (0.45 + 0.18 * Math.sin(time * 14)) : (atkT > 0 ? Math.sin((1 - atkT / 0.25) * Math.PI) : 0);
+
+          pivot.updateMatrixWorld(true);
+
+          if (lArm) {
+            applyBoneDualAxisInPivotSpace(pivot, lArm, restMap.get(lArm), axisX, isAtk ? -0.35 - slash * 0.45 : -swing * 0.36, axisY, isAtk ? -0.32 : -swing * 0.28);
+            lArm.updateMatrixWorld(true);
+          }
+          if (lFore) applyBoneRotationInPivotSpace(pivot, lFore, restMap.get(lFore), axisX, -0.28 - slash * 0.32);
+
+          if (rArm) {
+            applyBoneDualAxisInPivotSpace(pivot, rArm, restMap.get(rArm), axisX, isAtk ? -0.35 - slash * 0.45 : swing * 0.36, axisY, isAtk ? 0.32 : -swing * 0.28);
+            rArm.updateMatrixWorld(true);
+          }
+          if (rFore) applyBoneRotationInPivotSpace(pivot, rFore, restMap.get(rFore), axisX, -0.28 - slash * 0.32);
+
+          const wingFlap = Math.sin(time * (isAtk ? 13 : 8.5)) * 0.34;
+          if (lWing1) applyBoneRotationInPivotSpace(pivot, lWing1, restMap.get(lWing1), axisY, 0.12 + wingFlap);
+          if (rWing1) applyBoneRotationInPivotSpace(pivot, rWing1, restMap.get(rWing1), axisY, -0.12 - wingFlap);
+          if (lThigh) applyBoneRotationInPivotSpace(pivot, lThigh, restMap.get(lThigh), axisX, swing * 0.32);
+          if (rThigh) applyBoneRotationInPivotSpace(pivot, rThigh, restMap.get(rThigh), axisX, -swing * 0.32);
+          if (tail1) applyBoneRotationInPivotSpace(pivot, tail1, restMap.get(tail1), axisY, Math.sin(ph * 0.5) * 0.20);
+          if (jaw) applyBoneRotationInPivotSpace(pivot, jaw, restMap.get(jaw), axisX, isAtk ? (0.36 + 0.08 * Math.sin(time * 22)) : 0.08);
+        },
+      };
+    }
+
+    return null;
+  }
+
   function createEnemyVisual(enemySpec) {
     const sp = findSpeciesDef(enemySpec.speciesId);
     const isShiny = Boolean(enemySpec && enemySpec.isShiny);
     const group = new THREE.Group();
     const customUrl = POKEMON_CUSTOM_GLB_URLS[enemySpec.speciesId];
+    const targetWorldHeight = enemySpec && enemySpec.targetWorldHeight > 0 ? enemySpec.targetWorldHeight : null;
     let visualRoot = null;
     let isCustomGlb = false;
+    let customRigCtrl = null;
+    let heightReadyCb = null;
     let baseEnemyRootScale = (enemySpec.scale || 1.0) * 0.68;
-    if (!customUrl && (enemySpec.speciesId === 'tyranitar' || enemySpec.speciesId === 'dragonite')) {
-      // Both species already normalize to overworldScale 1.68 (~2.39u tall); scale cleanly to ~1.5x normal units on W15 (~2.55u)
-      baseEnemyRootScale = enemySpec.isMiniBoss ? 1.06 : 0.80;
-    }
+
+    const applyNormalizedTargetHeight = (targetObj) => {
+      if (!targetWorldHeight || !targetObj) return null;
+      targetObj.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(targetObj);
+      const curH = b.max.y - b.min.y;
+      if (curH > 0.05 && Number.isFinite(curH)) {
+        const mult = targetWorldHeight / curH;
+        baseEnemyRootScale *= mult;
+        targetObj.scale.setScalar(baseEnemyRootScale);
+        targetObj.updateMatrixWorld(true);
+        const b2 = new THREE.Box3().setFromObject(targetObj);
+        return b2.max.y;
+      }
+      return null;
+    };
 
     if (customUrl) {
+      const customTargetScale = targetWorldHeight
+        ? targetWorldHeight / 1.45
+        : (enemySpec.scale || 1.0) * 0.85;
+      const attachLoadedCustom = (entry) => {
+        const norm = createNormalizedGlbPivot(entry, customTargetScale, 0, true);
+        const rig = createCustomEnemyRigController(enemySpec.speciesId, norm.pivot, norm.clone);
+        return { norm, rig };
+      };
       const entry = glbCache.get(`enemy:${enemySpec.speciesId}`);
       if (entry && entry.scene && hasAnyMesh(entry.scene)) {
-        const norm = createNormalizedGlbPivot(entry, (enemySpec.scale || 1.0) * 0.85, 0, true);
-        visualRoot = norm.pivot;
+        const built = attachLoadedCustom(entry);
+        visualRoot = built.norm.pivot;
+        customRigCtrl = built.rig;
         baseEnemyRootScale = 1.0;
         isCustomGlb = true;
       } else {
-        loadSingleGlb(`enemy:${enemySpec.speciesId}`, customUrl).catch(() => null);
         visualRoot = buildProceduralScytherFallback();
-        baseEnemyRootScale = (enemySpec.scale || 1.0) * 0.78;
+        baseEnemyRootScale = targetWorldHeight
+          ? targetWorldHeight / 1.45
+          : (enemySpec.scale || 1.0) * 0.78;
+        visualRoot.scale.setScalar(baseEnemyRootScale);
+        loadSingleGlb(`enemy:${enemySpec.speciesId}`, customUrl).then((loadedEntry) => {
+          if (!loadedEntry || !loadedEntry.scene || !hasAnyMesh(loadedEntry.scene) || group.userData.disposed) return;
+          group.remove(visualRoot);
+          disposeObject3DSafely(visualRoot);
+          const built = attachLoadedCustom(loadedEntry);
+          visualRoot = built.norm.pivot;
+          customRigCtrl = built.rig;
+          baseEnemyRootScale = 1.0;
+          isCustomGlb = true;
+          group.add(visualRoot);
+          if (heightReadyCb) {
+            visualRoot.updateMatrixWorld(true);
+            const b = new THREE.Box3().setFromObject(visualRoot);
+            heightReadyCb(b.max.y);
+          }
+        }).catch(() => null);
       }
       group.add(visualRoot);
     } else {
@@ -1803,35 +2077,56 @@
       if (oldShadow && oldShadow.parent) oldShadow.parent.remove(oldShadow);
 
       visualRoot.scale.setScalar(baseEnemyRootScale);
+      applyNormalizedTargetHeight(visualRoot);
       group.add(visualRoot);
 
       if (root.PokemonModelLoader && typeof root.PokemonModelLoader.upgradePokemonGroup === 'function') {
         root.PokemonModelLoader.upgradePokemonGroup(visualRoot, sp, isShiny, false, {
           scaleContext: 'overworld',
+          onGlbReady: (outerGroup) => {
+            if (!outerGroup || group.userData.disposed) return;
+            const newTopY = applyNormalizedTargetHeight(outerGroup);
+            if (heightReadyCb && newTopY !== null) {
+              heightReadyCb(newTopY);
+            } else if (heightReadyCb) {
+              outerGroup.updateMatrixWorld(true);
+              const b = new THREE.Box3().setFromObject(outerGroup);
+              if (Number.isFinite(b.max.y)) heightReadyCb(b.max.y);
+            }
+          },
         });
       }
     }
 
     return {
       group,
-      visualRoot,
+      get visualRoot() {
+        return visualRoot;
+      },
+      setOnHeightReady(cb) {
+        heightReadyCb = typeof cb === 'function' ? cb : null;
+      },
       animate(time, dt, enemyData, lodOpts = null) {
         const useLite = Boolean(lodOpts && (lodOpts.crowdLod || lodOpts.liteSkip));
         const animSpeed = (enemyData.slowAtkRemaining || 0) > 0 ? 0.65 : 1.0;
         const keepGrounded = enemyData.speciesId === 'lugia' || enemyData.speciesId === 'mega-blastoise';
         const ph = time * animSpeed * 5.2 + enemyData.uid * 0.67;
 
-        // Always reset visualRoot baseline Y so animations never accumulate upward drift frame-over-frame!
+        // Always reset visualRoot baseline offsets so animations never accumulate drift frame-over-frame
+        visualRoot.position.x = 0;
         visualRoot.position.y = (useLite || isCustomGlb) && !keepGrounded ? Math.abs(Math.sin(ph)) * 0.085 : 0;
 
-        if (!isCustomGlb && !useLite && root.PokemonModelLoader && typeof root.PokemonModelLoader.animatePokemonGroup === 'function') {
+        if (isCustomGlb && customRigCtrl) {
+          customRigCtrl.update(time, enemyData);
+          visualRoot.rotation.z = Math.sin(ph * 0.5) * 0.05;
+        } else if (!isCustomGlb && !useLite && root.PokemonModelLoader && typeof root.PokemonModelLoader.animatePokemonGroup === 'function') {
           root.PokemonModelLoader.animatePokemonGroup(visualRoot, time * animSpeed, dt * animSpeed, {
             isMoving: true,
             phaseOffset: enemyData.uid * 0.53,
             disableHover: keepGrounded,
           });
         } else {
-          // Ultra-lightweight hop & waddle for dense crowds / custom GLBs (skips skeletal matrix walks)
+          // Ultra-lightweight hop & waddle for dense crowds / placeholders (skips skeletal matrix walks)
           visualRoot.rotation.z = Math.sin(ph * 0.5) * 0.06;
         }
 
@@ -1842,28 +2137,60 @@
 
         const eqTimer = enemyData.earthquakeAnimTimer || 0;
         if (enemyData.speciesId === 'mega-blastoise' && eqTimer > 0) {
-          const u = 1 - Math.max(0, Math.min(1, eqTimer / 0.72));
-          if (u < 0.48) {
-            const chargeT = u / 0.48;
+          const u = 1 - Math.max(0, Math.min(1, eqTimer / 0.85));
+          if (u < 0.18) {
+            // Snappy crouch wind-up before seismic leap
+            const chargeT = u / 0.18;
             const charge = Math.sin(chargeT * Math.PI * 0.5);
-            visualRoot.position.y = 0;
-            visualRoot.position.z = -charge * 0.16;
-            visualRoot.rotation.x = -charge * 0.18;
+            visualRoot.position.y = -0.14 * charge;
+            visualRoot.position.z = -charge * 0.22;
+            visualRoot.rotation.x = -charge * 0.24;
+            visualRoot.rotation.z = Math.sin(chargeT * Math.PI * 3) * 0.05;
             visualRoot.scale.set(
-              baseEnemyRootScale * (1 + 0.07 * charge),
-              baseEnemyRootScale * (1 - 0.12 * charge),
-              baseEnemyRootScale * (1 + 0.07 * charge)
+              baseEnemyRootScale * (1 + 0.14 * charge),
+              baseEnemyRootScale * (1 - 0.18 * charge),
+              baseEnemyRootScale * (1 + 0.14 * charge)
+            );
+          } else if (u < 0.48) {
+            // High explosive upward leap
+            const leapT = (u - 0.18) / 0.30;
+            const lift = Math.sin(leapT * Math.PI * 0.5);
+            visualRoot.position.y = lift * 1.85;
+            visualRoot.position.z = -0.22 * (1 - leapT) + 0.12 * leapT;
+            visualRoot.rotation.x = -0.24 * (1 - leapT) + 0.16 * leapT;
+            visualRoot.rotation.z = Math.sin(leapT * Math.PI) * 0.08;
+            visualRoot.scale.set(
+              baseEnemyRootScale * (1 - 0.09 * lift),
+              baseEnemyRootScale * (1 + 0.16 * lift),
+              baseEnemyRootScale * (1 - 0.09 * lift)
+            );
+          } else if (u < 0.64) {
+            // Fast heavy ground slam
+            const slamT = (u - 0.48) / 0.16;
+            const drop = Math.cos(slamT * Math.PI * 0.5);
+            visualRoot.position.y = drop * 1.85;
+            visualRoot.position.z = 0.12 + 0.20 * slamT;
+            visualRoot.rotation.x = 0.16 + 0.36 * slamT;
+            visualRoot.rotation.z = 0;
+            visualRoot.scale.set(
+              baseEnemyRootScale * (1 + 0.20 * slamT),
+              baseEnemyRootScale * (1 - 0.18 * slamT),
+              baseEnemyRootScale * (1 + 0.20 * slamT)
             );
           } else {
-            const slamT = (u - 0.48) / 0.52;
-            const recoil = Math.sin(slamT * Math.PI);
-            visualRoot.position.y = 0;
-            visualRoot.position.z = recoil * 0.24;
-            visualRoot.rotation.x = recoil * 0.34;
+            // Heavy impact squash & seismic recoil tremor
+            const settleT = (u - 0.64) / 0.36;
+            const decay = 1 - settleT;
+            const tremor = Math.sin(settleT * Math.PI * 7) * decay * 0.11;
+            visualRoot.position.x = tremor;
+            visualRoot.position.y = Math.max(0, Math.sin(settleT * Math.PI) * 0.14 * decay);
+            visualRoot.position.z = 0.32 * decay;
+            visualRoot.rotation.x = 0.45 * decay;
+            visualRoot.rotation.z = tremor * 0.9;
             visualRoot.scale.set(
-              baseEnemyRootScale * (1 + 0.16 * recoil),
-              baseEnemyRootScale * (1 - 0.14 * recoil),
-              baseEnemyRootScale * (1 + 0.16 * recoil)
+              baseEnemyRootScale * (1 + 0.24 * decay),
+              baseEnemyRootScale * (1 - 0.20 * decay),
+              baseEnemyRootScale * (1 + 0.24 * decay)
             );
           }
           return;

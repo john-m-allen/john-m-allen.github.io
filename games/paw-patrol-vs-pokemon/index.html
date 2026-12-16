@@ -26,7 +26,7 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=19" />
+    <link rel="stylesheet" href="./styles.css?v=21" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
     <!-- Reused Pokémon 3D Engine & Species from pokemon-park-3d -->
@@ -37,12 +37,12 @@
     <script defer src="../pokemon-park-3d/js/pokemonBuilder.js"></script>
     <script defer src="../pokemon-park-3d/js/pokemonModelLoader.js"></script>
     <!-- Paw Patrol vs Pokémon Core Modules -->
-    <script defer src="./js/rules.js?v=19"></script>
-    <script defer src="./js/uiArt.js?v=19"></script>
-    <script defer src="./js/audio.js?v=19"></script>
-    <script defer src="./js/unitModels.js?v=19"></script>
-    <script defer src="./js/battleScene.js?v=19"></script>
-    <script defer src="./js/app.js?v=19"></script>
+    <script defer src="./js/rules.js?v=21"></script>
+    <script defer src="./js/uiArt.js?v=21"></script>
+    <script defer src="./js/audio.js?v=21"></script>
+    <script defer src="./js/unitModels.js?v=21"></script>
+    <script defer src="./js/battleScene.js?v=21"></script>
+    <script defer src="./js/app.js?v=21"></script>
   </head>
   <body data-state="title">
     <!-- Shared SVG Crayon Stroke Filter & Clipping Definitions (applied strictly to borders/icons, never 3D canvas or text) -->
@@ -206,6 +206,16 @@
           <div class="tile-pop-actions">
             <button type="button" id="btn-tile-sell-confirm" class="btn-tile-sell-confirm sketch-btn" data-testid="btn-tile-sell-confirm">Confirm Sell</button>
             <button type="button" id="btn-tile-sell-back" class="btn-tile-move sketch-btn" data-testid="btn-tile-sell-back">Keep</button>
+          </div>
+        </div>
+        <div id="tile-ryder-upgrades" class="tile-ryder-upgrades hidden" data-testid="tile-ryder-upgrades">
+          <div class="ryder-upgrade-list">
+            <button type="button" id="btn-ryder-regen" class="btn-ryder-upgrade sketch-btn" data-testid="btn-ryder-regen"></button>
+            <button type="button" id="btn-ryder-dmg" class="btn-ryder-upgrade sketch-btn" data-testid="btn-ryder-dmg"></button>
+            <button type="button" id="btn-ryder-killgold" class="btn-ryder-upgrade sketch-btn" data-testid="btn-ryder-killgold"></button>
+          </div>
+          <div class="tile-pop-actions">
+            <button type="button" id="btn-ryder-close" class="btn-tile-move sketch-btn" data-testid="btn-ryder-close">Done</button>
           </div>
         </div>
       </div>

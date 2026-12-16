@@ -56,6 +56,11 @@
     tileSellConfirmText: document.getElementById('tile-sell-confirm-text'),
     btnTileSellConfirm: document.getElementById('btn-tile-sell-confirm'),
     btnTileSellBack: document.getElementById('btn-tile-sell-back'),
+    tileRyderUpgrades: document.getElementById('tile-ryder-upgrades'),
+    btnRyderRegen: document.getElementById('btn-ryder-regen'),
+    btnRyderDmg: document.getElementById('btn-ryder-dmg'),
+    btnRyderKillGold: document.getElementById('btn-ryder-killgold'),
+    btnRyderClose: document.getElementById('btn-ryder-close'),
     hudTriangleWidget: document.getElementById('hud-triangle-widget'),
     unitDockWrap: document.getElementById('unit-dock-wrap'),
     unitTooltip: document.getElementById('unit-tooltip'),
@@ -129,6 +134,7 @@
 
   let movingPlacementUid = null;
   let inspectedPlacementUid = null;
+  let inspectedRyder = false;
   let pendingSellConfirm = false;
   let popoverOpenedAt = 0;
   let tooltipSource = null; // 'dock' | 'map' | null
@@ -241,7 +247,9 @@
 
   function closeTilePopover() {
     inspectedPlacementUid = null;
+    inspectedRyder = false;
     setSellConfirmMode(false);
+    if (el.tileRyderUpgrades) el.tileRyderUpgrades.classList.add('hidden');
     if (el.tilePopover) el.tilePopover.classList.add('hidden');
     if (tooltipSource === 'map') {
       hideUnitTooltip();
@@ -251,7 +259,7 @@
   function applyCardPortrait(previewEl, unit) {
     if (!previewEl || !unit) return;
     const runtimeUrl = Models && Models.getDefenderPortrait ? Models.getDefenderPortrait(unit.id) : null;
-    const portraitUrl = runtimeUrl || `./assets/portraits/${unit.id}.png?v=19`;
+    const portraitUrl = runtimeUrl || `./assets/portraits/${unit.id}.png?v=21`;
     let img = previewEl.querySelector('.unit-card-portrait');
     if (!img) {
       previewEl.innerHTML = '';
@@ -733,11 +741,74 @@
     showWaveBanner('Drag or tap Pups onto pads · 30s to Wave 1!', 2.6, 'paw');
   }
 
-  function handleTileTap(col, row) {
+  function renderRyderPopoverContent() {
+    if (!el.tilePopover || !el.tileRyderUpgrades) return;
+    const regenRate = Rules.getRyderRegenRatePure ? Rules.getRyderRegenRatePure(state) : 0;
+    const dmgMult = Rules.getTeamDamageMultPure ? Rules.getTeamDamageMultPure(state) : 1;
+    const killBonus = Rules.getRyderKillGoldBonusPure ? Rules.getRyderKillGoldBonusPure(state) : 0;
+
+    if (el.tilePopName) {
+      el.tilePopName.innerHTML = `${iconHtml('crest', 'art-icon-sm')}<span>Ryder King Upgrades</span>`;
+    }
+    if (el.tilePopSkill) {
+      const dmgPct = Math.round((dmgMult - 1) * 100);
+      el.tilePopSkill.textContent = `Active: Regen ${Math.round(regenRate * 100)}%/s · Team DMG +${dmgPct}% · Kill Gold +${killBonus}g`;
+      el.tilePopSkill.classList.add('has-special');
+    }
+
+    const bindTrackBtn = (btnEl, trackKey) => {
+      if (!btnEl || !Rules.RYDER_UPGRADES || !Rules.getRyderUpgradeNextPure) return;
+      const track = Rules.RYDER_UPGRADES[trackKey];
+      const next = Rules.getRyderUpgradeNextPure(state, trackKey);
+      const trackName = track ? (track.name || track.title || trackKey) : trackKey;
+      const tiersTotal = track ? track.tiers.length : 2;
+      if (!next || next.maxed) {
+        const activeLabel = next && next.currentLabel ? `${next.currentLabel} · MAX` : 'Maximum Tier Active';
+        btnEl.innerHTML = `<span class="ryder-up-main"><span class="ryder-up-title">${trackName} (${tiersTotal}/${tiersTotal})</span><span class="ryder-up-desc">${activeLabel}</span></span><span class="ryder-up-cost">MAX</span>`;
+        btnEl.disabled = true;
+        btnEl.classList.add('is-maxed');
+        btnEl.classList.remove('unaffordable');
+      } else {
+        const canAfford = state.gold >= next.cost;
+        const nextTierNum = (next.currentTier || 0) + 1;
+        btnEl.innerHTML = `<span class="ryder-up-main"><span class="ryder-up-title">${trackName} (${nextTierNum}/${tiersTotal})</span><span class="ryder-up-desc">${next.nextLabel}</span></span><span class="ryder-up-cost">${next.cost}${iconHtml('coin', 'art-icon-xs')}</span>`;
+        btnEl.disabled = false;
+        btnEl.classList.remove('is-maxed');
+        btnEl.classList.toggle('unaffordable', !canAfford);
+      }
+    };
+
+    bindTrackBtn(el.btnRyderRegen, 'regen');
+    bindTrackBtn(el.btnRyderDmg, 'dmg');
+    bindTrackBtn(el.btnRyderKillGold, 'killGold');
+
+    if (el.tilePopActions) el.tilePopActions.classList.add('hidden');
+    if (el.tileSellConfirm) el.tileSellConfirm.classList.add('hidden');
+    el.tileRyderUpgrades.classList.remove('hidden');
+    el.tilePopover.classList.remove('hidden');
+  }
+
+  function openRyderUpgradePopover() {
+    if (state.status !== 'playing' || state.phase !== 'build' || state.paused) return;
+    movingPlacementUid = null;
+    inspectedPlacementUid = null;
+    inspectedRyder = true;
+    pendingSellConfirm = false;
+    popoverOpenedAt = performance.now();
+    hideUnitTooltip();
+    renderRyderPopoverContent();
+  }
+
+  function handleTileTap(col, row, clientX, clientY, picked) {
     if (Audio) Audio.unlockFromGesture();
     if (state.status !== 'playing' || state.paused) return;
 
     if (state.phase !== 'build') {
+      return;
+    }
+
+    if (picked && picked.isRyder) {
+      openRyderUpgradePopover();
       return;
     }
 
@@ -762,8 +833,10 @@
 
     const existing = Rules.getPlacementAtTilePure(state, col, row);
     if (existing) {
+      inspectedRyder = false;
       inspectedPlacementUid = existing.uid;
       popoverOpenedAt = performance.now();
+      if (el.tileRyderUpgrades) el.tileRyderUpgrades.classList.add('hidden');
       setSellConfirmMode(false);
       const spec = Rules.getPlacementStatsPure
         ? Rules.getPlacementStatsPure(existing)
@@ -864,7 +937,7 @@
         }
       } else if (ev.type === 'earthquake') {
         if (battleScene.spawnEarthquakeEffect) {
-          battleScene.spawnEarthquakeEffect(ev.x, ev.z, ev.radius || 4.8);
+          battleScene.spawnEarthquakeEffect(ev.x, ev.z, ev.radius || Rules.MEGA_BLASTOISE_EQ_RADIUS || 4.41);
         }
         showWaveBanner('Mega Blastoise Earthquake!', 1.6, 'battle');
       } else if (ev.type === 'dazzlingGleam') {
@@ -1070,6 +1143,28 @@
   }
 
   el.btnTileCancel.addEventListener('click', closeTilePopover);
+  if (el.btnRyderClose) {
+    el.btnRyderClose.addEventListener('click', closeTilePopover);
+  }
+  const bindRyderPurchase = (btnEl, trackKey) => {
+    if (!btnEl) return;
+    btnEl.addEventListener('click', () => {
+      if (isPopoverFreshClick() || !inspectedRyder || !Rules.upgradeRyderPure) return;
+      const res = Rules.upgradeRyderPure(state, trackKey);
+      if (res.ok) {
+        if (Audio) Audio.playWaveClear();
+        battleScene.spawnBurstEffect(0, Rules.RYDER_Z, '#facc15', 1.45);
+        spawnPopup(0, 2.1, Rules.RYDER_Z, res.label || 'Upgraded!');
+        renderRyderPopoverContent();
+        updateUi();
+      } else if (res.reason === 'insufficient-gold') {
+        showWaveBanner(`Need ${res.cost} Gold for upgrade!`, 1.5, 'coin');
+      }
+    });
+  };
+  bindRyderPurchase(el.btnRyderRegen, 'regen');
+  bindRyderPurchase(el.btnRyderDmg, 'dmg');
+  bindRyderPurchase(el.btnRyderKillGold, 'killGold');
   if (el.btnCloseTooltip) {
     el.btnCloseTooltip.addEventListener('click', hideUnitTooltip);
   }
@@ -1123,7 +1218,7 @@
   if ('serviceWorker' in navigator) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker
-      .register('./sw.js?v=19', { scope: './', updateViaCache: 'none' })
+      .register('./sw.js?v=21', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         if (reg && typeof reg.update === 'function') {
           reg.update().catch(() => {});
@@ -1134,8 +1229,8 @@
       const freshOnWave1 = state.status === 'playing' && state.wave === 1 && state.placements.length === 0 && state.phase === 'build';
       if (hadController && (state.status === 'title' || freshOnWave1)) {
         try {
-          if (!sessionStorage.getItem('paw_sw_reloaded_v19')) {
-            sessionStorage.setItem('paw_sw_reloaded_v19', '1');
+          if (!sessionStorage.getItem('paw_sw_reloaded_v21')) {
+            sessionStorage.setItem('paw_sw_reloaded_v21', '1');
             window.location.reload();
           }
         } catch {}

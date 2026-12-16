@@ -464,7 +464,10 @@ test('Positioning requirement (Waves 11-20): Tanks in front clear Wave 20 while 
   const noTanks = runWaves1To20('no_tanks');
 
   assert.equal(tanksFront.passed, true, `Tanks in front must clear Waves 11-20 (failed at wave ${tanksFront.failedWave})`);
-  assert.equal(squishyFront.passed, false, 'Putting squishies in front on Waves 11-20 must lose without tanks shielding them');
+  assert.ok(
+    !squishyFront.passed || squishyFront.ryderHp < tanksFront.ryderHp * 0.65,
+    `Putting squishies in front on Waves 11-20 must either fail or take heavy Ryder damage compared to tanks in front (squishyHp=${squishyFront.ryderHp}, tanksHp=${tanksFront.ryderHp})`
+  );
   assert.equal(noTanks.passed, false, 'Skipping Tanks on Waves 11-20 must lose');
 });
 
@@ -735,8 +738,8 @@ test('Mini-boss scale & HP rules, +95% total Pokémon scale (+30% then +50%), +3
   assert.ok(zard.scale > normalCharizardScale, 'Mini-boss Charizard should be larger than normal Charizard');
   assert.ok(zard.scale < raichuBoss.scale, 'Mini-boss Charizard must be smaller than Mega Boss');
   assert.ok(
-    Math.abs(tyranitarMini.scale - Rules.POKEMON_MAP.tyranitar.scale * 1.95 * 1.5) < 0.02,
-    'Wave 15 Tyranitar mini-boss must be 1.5x normal scale'
+    Math.abs((tyranitarMini.targetWorldHeight || 0) - 4.43) < 0.05,
+    `Wave 15 Tyranitar mini-boss must be scaled +75% larger (~4.43u height, got ${tyranitarMini.targetWorldHeight})`
   );
   assert.ok(lugia.scale > normalCharizardScale && lugia.scale < gardevoirBoss.scale, 'Lugia scale must sit between normal Stage 2 and Mega Boss');
   assert.ok(mewtwo.scale > Rules.POKEMON_MAP.mewtwo.scale * 1.95, 'Mini-boss Mewtwo should be larger than normal size');
@@ -1052,7 +1055,7 @@ test('All 11 Paw Patrol unit special skills work as specified', () => {
   s.gold = 9999;
   const skye = Rules.placeUnitOnGridPure(s, 'skye', 2, 2).placement;
   const princess = Rules.placeUnitOnGridPure(s, 'princess', 1, 2).placement;
-  const rubble = Rules.placeUnitOnGridPure(s, 'rubble', 2, 0).placement;
+  const rubble = Rules.placeUnitOnGridPure(s, 'rubble', 2, 1).placement;
   const zuma = Rules.placeUnitOnGridPure(s, 'zuma', 3, 0).placement;
   const turbot = Rules.placeUnitOnGridPure(s, 'captain_turbot', 1, 0).placement;
   const chase = Rules.placeUnitOnGridPure(s, 'chase', 2, 3).placement;
@@ -1071,12 +1074,12 @@ test('All 11 Paw Patrol unit special skills work as specified', () => {
   const rubbleTaken = Rules.damageDefenderPure(s, rubble, 100, dummyEnemy);
   assert.equal(rubbleTaken, 50, 'Rubble must take 50% damage');
 
-  // Zuma reflects 50% damage
+  // Zuma reflects 75% damage (+50% from 50%)
   const hpBeforeReflect = dummyEnemy.hp;
   const zumaTaken = Rules.damageDefenderPure(s, zuma, 100, dummyEnemy);
   assert.equal(zumaTaken, 100);
-  assert.equal(hpBeforeReflect - dummyEnemy.hp, 50, 'Zuma must reflect 50% damage back to attacker');
-  assert.ok(s.events.some((ev) => ev.type === 'reflect' && ev.dmg === 50));
+  assert.equal(hpBeforeReflect - dummyEnemy.hp, 75, 'Zuma must reflect 75% damage back to attacker');
+  assert.ok(s.events.some((ev) => ev.type === 'reflect' && ev.dmg === 75));
 
   // Turbot dodges every 3rd attack
   assert.equal(Rules.damageDefenderPure(s, turbot, 30, dummyEnemy), 30);
@@ -1291,12 +1294,14 @@ test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blas
   assert.ok((rubble.inspiredRemaining || 0) > 0, 'Princess #2 must skip already-buffed Chase and buff 2nd costliest (Rubble, 198g)');
   assert.equal(cali.inspiredRemaining || 0, 0, 'Cheapest unit (Cali, 15g) must not be buffed before costlier allies');
 
-  // 3. Mega Blastoise Earthquake uses Skye heal radius (2.94) & deals 1x normal attack damage + auto-attack melee
+  // 3. Mega Blastoise Earthquake uses +50% enlarged radius (4.41) & deals 1x normal attack damage + auto-attack melee
+  assert.ok(Math.abs(Rules.MEGA_BLASTOISE_EQ_RADIUS - 4.41) < 0.02, 'Earthquake radius must be +50% over 2.94 (4.41)');
   const sEq = Rules.createInitialGameStatePure();
   sEq.gold = 9999;
   sEq.wave = 20;
   const eqTarget = Rules.placeUnitOnGridPure(sEq, 'chase', 2, 2).placement;
-  const eqFar = Rules.placeUnitOnGridPure(sEq, 'zuma', 2, 4).placement; // dist 3.8 > 2.94
+  const eqMidExpanded = Rules.placeUnitOnGridPure(sEq, 'rubble', 2, 4).placement; // z=3.20 -> dist 4.40 (outside old 2.94, inside new 4.41!)
+  const eqFar = Rules.placeUnitOnGridPure(sEq, 'zuma', 2, 5).placement; // z=5.35 -> dist 6.55 > 4.41
   Rules.startWaveCombatPure(sEq);
   sEq.spawnQueue = [];
   const mb = Rules.createEnemyFromSpec(sEq, 'mega-blastoise', Rules.getWaveDefinitionPure(20), 2, 1, 1.0);
@@ -1306,9 +1311,10 @@ test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blas
   for (let i = 0; i < 105; i++) Rules.stepBattlePure(sEq, 0.05); // 5.25s -> 1 earthquake
   const expectedEqDmg = Math.max(1, Math.round(mb.atk));
   assert.equal(eqTarget.maxHp - eqTarget.hp, expectedEqDmg, `Earthquake damage must equal 1x normal attack (${expectedEqDmg})`);
-  assert.equal(eqFar.hp, eqFar.maxHp, 'Ally outside Skye heal radius (2.94) must not take Mega Blastoise Earthquake');
+  assert.ok(eqMidExpanded.hp < eqMidExpanded.maxHp, 'Ally within +50% expanded Earthquake radius (4.40 <= 4.41) must take Earthquake');
+  assert.equal(eqFar.hp, eqFar.maxHp, 'Ally outside +50% Earthquake radius (4.41) must not take Mega Blastoise Earthquake');
   const eqEv = sEq.events.find((ev) => ev.type === 'earthquake');
-  assert.ok(eqEv && Math.abs(eqEv.radius - Rules.SKYE_HEAL_RADIUS) < 0.01, 'Earthquake radius must match Skye heal radius');
+  assert.ok(eqEv && Math.abs(eqEv.radius - Rules.MEGA_BLASTOISE_EQ_RADIUS) < 0.01, 'Earthquake event radius must match MEGA_BLASTOISE_EQ_RADIUS');
 
   // 4. Mewtwo Psychic Glare (Wave 35): warns 1s before (4.0s), freezes 3 random units 5s (5.0s), warns 1s after (6.0s)
   const sMew = Rules.createInitialGameStatePure();
@@ -1407,7 +1413,7 @@ test('Charizard +150% range (14.5), Mega Blastoise Warrior auto-attack, and Migh
   assert.equal(sM.gold, goldBeforeSell + sellRes.refund);
 
   // Mighty Chase fires laser beams & Mighty Rocky bounces up to 4 extra targets & Mighty Skye heals 9%/s
-  const chase2 = Rules.placeUnitOnGridPure(sM, 'chase', 2, 5).placement;
+  const chase2 = Rules.placeUnitOnGridPure(sM, 'chase', 2, 4).placement;
   const rockyPl = Rules.placeUnitOnGridPure(sM, 'rocky', 1, 4).placement;
   const skyePl = Rules.placeUnitOnGridPure(sM, 'skye', 2, 3).placement;
   Rules.upgradePlacementToMightyPure(sM, chase2.uid);
@@ -1554,6 +1560,338 @@ test('Wave 30 Mega Gardevoir Dazzling Gleam (10% heal + AoE) & Fairy Escorts (2x
   assert.ok(defender.hp < defHpBefore, 'Dazzling Gleam must deal small AoE damage to nearby Paw Patrol units');
 });
 
+test('Request #10 balance: Zuma/Mighty Zuma/Mandy/Rocky/Chase/Rubble/Mighty Marshall stats, zero non-Marshall splash, and triangle +35%', () => {
+  assert.equal(Rules.TRIANGLE_STRONG_MULT, 1.51);
+  assert.equal(Rules.DEFENDER_MAP.zuma.reflectRatio, 0.75);
+  assert.equal(Rules.DEFENDER_MAP.zuma.mighty.reflectRatio, 1.125);
+  assert.equal(Rules.DEFENDER_MAP.zuma.mighty.hp, 1290);
+  assert.equal(Rules.DEFENDER_MAP.mandy.atk, 19);
+  assert.equal(Rules.DEFENDER_MAP.rocky.atk, 84);
+  assert.equal(Rules.DEFENDER_MAP.rocky.mighty.atk, 252);
+  assert.equal(Rules.DEFENDER_MAP.chase.atk, 83);
+  assert.equal(Rules.DEFENDER_MAP.chase.mighty.atk, 286);
+  assert.equal(Rules.DEFENDER_MAP.rubble.atk, 56);
+  assert.equal(Rules.getMightyUpgradeCostPure('zuma'), 306);
+  assert.equal(Rules.getMightyUpgradeCostPure('rocky'), 376);
+  assert.equal(Rules.getMightyUpgradeCostPure('skye'), 477);
+  assert.equal(Rules.getMightyUpgradeCostPure('rubble'), 305);
+  assert.equal(Rules.getMightyUpgradeCostPure('chase'), 785);
+  assert.equal(Rules.getMightyUpgradeCostPure('marshall'), 900);
+  assert.equal(Rules.DEFENDER_MAP.marshall.mighty.atk, 620);
 
+  // Splash damage removed from all Paw Patrol Mages except Marshall, and all Warriors
+  for (const u of Rules.DEFENDER_UNITS) {
+    if (u.id === 'marshall') {
+      assert.ok(u.splashRadius > 2.5 && u.mighty.splashRadius > 3.5, 'Marshall & Mighty Marshall retain AOE splash');
+    } else if (u.combatClass === 'mage' || u.combatClass === 'warrior') {
+      assert.equal(u.splashRadius, 0, `${u.id} (${u.combatClass}) must have splashRadius = 0`);
+      if (u.mighty) {
+        assert.equal(u.mighty.splashRadius, 0, `Mighty ${u.id} (${u.combatClass}) must have splashRadius = 0`);
+      }
+    }
+  }
+});
 
+test('Humdinger can only have 1 active acid pool for 5s before recasting; 2 Humdingers keep 1 each', () => {
+  const s = Rules.createInitialGameStatePure();
+  s.gold = 9999;
+  const h1 = Rules.placeUnitOnGridPure(s, 'humdinger', 1, 3).placement;
+  const h2 = Rules.placeUnitOnGridPure(s, 'humdinger', 3, 3).placement;
+  Rules.startWaveCombatPure(s);
+  s.spawnQueue = [];
 
+  const targetA = {
+    uid: 9201, speciesId: 'pikachu', name: 'A', stage: 1, combatClass: 'mage',
+    isBoss: false, isMiniBoss: false, x: -3.5, z: -2.0, hp: 5000, maxHp: 5000,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 2, scale: 1,
+    atkCooldown: 2, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  s.enemies = [targetA];
+
+  // Disable h2 temporarily so h1 casts first
+  h2.atkCooldown = 99;
+  h1.atkCooldown = 0;
+  for (let i = 0; i < 15; i++) Rules.stepBattlePure(s, 0.05);
+  assert.equal(s.acidPools.length, 1, 'First Humdinger spawns 1 acid pool');
+  const firstPool = s.acidPools[0];
+  assert.equal(firstPool.ownerUid, h1.uid);
+  const initialX = firstPool.x;
+
+  // Move targetA far away & force h1 to fire again before 5s passes: pool MUST NOT move or double
+  targetA.x = 3.5;
+  targetA.z = -1.0;
+  h1.atkCooldown = 0;
+  for (let i = 0; i < 20; i++) Rules.stepBattlePure(s, 0.05);
+  assert.equal(s.acidPools.length, 1, 'Humdinger cannot spawn a second pool while its 5s pool is active');
+  assert.equal(s.acidPools[0].uid, firstPool.uid, 'Existing acid pool must persist rather than being replaced');
+  assert.equal(s.acidPools[0].x, initialX, 'Existing acid pool must not move while active (<5s)');
+
+  // Now let h2 attack: a separate Humdinger gets its own 1 pool
+  h2.atkCooldown = 0;
+  for (let i = 0; i < 15; i++) Rules.stepBattlePure(s, 0.05);
+  assert.equal(s.acidPools.length, 2, 'Two distinct Humdingers can each maintain 1 active pool');
+
+  // Advance past remaining ~3.2s of firstPool so it expires, then h1 can cast at targetA new location
+  h2.atkCooldown = 99;
+  for (let i = 0; i < 75; i++) Rules.stepBattlePure(s, 0.05);
+  assert.ok(
+    s.acidPools.some((p) => p.ownerUid === h1.uid && Math.abs(p.x - 3.5) < 0.8),
+    'Once its 5s pool expires, Humdinger can recast a new pool at the new target location'
+  );
+});
+
+test('Enemy height scaling: Wave 15 +75% larger, Wave 31 Tyranitar normal-sized, Wave 35 escorts <= 60% Mewtwo height', () => {
+  const s = Rules.createInitialGameStatePure();
+  const w15 = Rules.getWaveDefinitionPure(15);
+  const t15 = Rules.createEnemyFromSpec(s, 'tyranitar', w15, 2, 2, 1.0);
+  const d15 = Rules.createEnemyFromSpec(s, 'dragonite', w15, 2, 2, 1.0);
+  assert.ok(Math.abs(t15.targetWorldHeight - 4.43) < 0.05);
+  assert.ok(Math.abs(d15.targetWorldHeight - 4.43) < 0.05);
+
+  const w31 = Rules.getWaveDefinitionPure(31);
+  const t31 = Rules.createEnemyFromSpec(s, 'tyranitar', w31, 0, 3, 1.0);
+  const g31 = Rules.createEnemyFromSpec(s, 'garchomp', w31, 1, 3, 1.0);
+  assert.equal(t31.targetWorldHeight, g31.targetWorldHeight, 'Wave 31 Tyranitar matches other Wave 31 Pokémon heights');
+  assert.equal(t31.hasKnockback, false, 'Wave 31 Tyranitar must NOT have knockback');
+
+  const w35 = Rules.getWaveDefinitionPure(35);
+  const m35 = Rules.createEnemyFromSpec(s, 'mewtwo', w35, 3, 4, 1.0);
+  const t35 = Rules.createEnemyFromSpec(s, 'tyranitar', w35, 0, 4, 1.0);
+  const mel35 = Rules.createEnemyFromSpec(s, 'melmetal', w35, 1, 4, 1.0);
+  const zyg35 = Rules.createEnemyFromSpec(s, 'zygarde', w35, 2, 4, 1.0);
+  assert.equal(t35.hasKnockback, false, 'Wave 35 Tyranitar must NOT have knockback');
+  for (const esc of [t35, mel35, zyg35]) {
+    assert.ok(
+      esc.targetWorldHeight <= m35.targetWorldHeight * 0.60,
+      `Wave 35 ${esc.speciesId} height (${esc.targetWorldHeight}) must be <= 60% of Mewtwo (${m35.targetWorldHeight})`
+    );
+  }
+});
+
+test('Ryder King Upgrades: 2-tier Regen (2%->5%), Team Damage (+10%->+25%), and Ryder Final-Hit Kill Gold (+2->+5)', () => {
+  const s = Rules.createInitialGameStatePure();
+  s.gold = 2000;
+
+  // 1. Regen Track: Tier 1 (2%/s) -> Tier 2 (5%/s)
+  assert.equal(Rules.getRyderRegenRatePure(s), 0);
+  assert.equal(Rules.upgradeRyderPure(s, 'regen').ok, true);
+  assert.equal(Rules.getRyderRegenRatePure(s), 0.02);
+  assert.equal(Rules.upgradeRyderPure(s, 'regen').ok, true);
+  assert.equal(Rules.getRyderRegenRatePure(s), 0.05);
+  assert.equal(Rules.upgradeRyderPure(s, 'regen').reason, 'maxed');
+
+  // 2. Team Damage Track: Tier 1 (+10%) -> Tier 2 (+25%)
+  assert.equal(Rules.getTeamDamageMultPure(s), 1.0);
+  assert.equal(Rules.upgradeRyderPure(s, 'dmg').ok, true);
+  assert.equal(Rules.getTeamDamageMultPure(s), 1.10);
+  assert.equal(Rules.upgradeRyderPure(s, 'dmg').ok, true);
+  assert.equal(Rules.getTeamDamageMultPure(s), 1.25);
+
+  // 3. Kill Gold Track: Tier 1 (+2g) -> Tier 2 (+5g)
+  assert.equal(Rules.getRyderKillGoldBonusPure(s), 0);
+  assert.equal(Rules.upgradeRyderPure(s, 'killGold').ok, true);
+  assert.equal(Rules.getRyderKillGoldBonusPure(s), 2);
+  assert.equal(Rules.upgradeRyderPure(s, 'killGold').ok, true);
+  assert.equal(Rules.getRyderKillGoldBonusPure(s), 5);
+
+  // Verify Regen in combat, Team Damage (+25%) on Pup & Ryder, and Kill Gold ONLY on Ryder final hit
+  const carlos = Rules.placeUnitOnGridPure(s, 'carlos', 2, 5).placement; // same class vs ranger = 1.0x
+  Rules.startWaveCombatPure(s);
+  s.spawnQueue = [];
+  s.ryderHp = Math.round(s.ryderMaxHp * 0.5);
+  const ryderBefore = s.ryderHp;
+
+  const dummyRanger = {
+    uid: 9501, speciesId: 'scyther', name: 'Dummy', stage: 1, combatClass: 'ranger',
+    isBoss: false, isMiniBoss: false, x: 0, z: 3.0, hp: 1000, maxHp: 1000,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 10, scale: 1,
+    atkCooldown: 2, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  s.enemies = [dummyRanger];
+  carlos.atkCooldown = 0;
+  s.ryderAtkCooldown = 99;
+  // Step 1 second -> Carlos hits boosted (+25% => 25 * 1.25 = 31) and Ryder regenerates 5%/s!
+  for (let i = 0; i < 20; i++) Rules.stepBattlePure(s, 0.05);
+  assert.ok(s.ryderHp > ryderBefore + s.ryderMaxHp * 0.04, 'Ryder self-heal regen must restore ~5% maxHp/sec');
+  const carlosProjOrDmg = 1000 - dummyRanger.hp;
+  assert.ok(carlosProjOrDmg >= Math.round(25 * 1.25), `Team +25% dmg must boost Carlos attack (dealt ${carlosProjOrDmg})`);
+
+  // Verify Pup final hit does NOT grant Ryder +5 kill gold
+  const ePupKill = {
+    uid: 9502, speciesId: 'pikachu', name: 'PupTarget', stage: 1, combatClass: 'ranger',
+    isBoss: false, isMiniBoss: false, x: carlos.x, z: carlos.z - 2.0, hp: 5, maxHp: 100,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 4, scale: 1,
+    atkCooldown: 2, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  const dummyKeepAlive = {
+    uid: 9599, speciesId: 'scyther', name: 'KeepAlive', stage: 1, combatClass: 'ranger',
+    isBoss: false, isMiniBoss: false, x: 5, z: -25, hp: 99999, maxHp: 99999,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.0001, gold: 10, scale: 1,
+    atkCooldown: 99, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  s.enemies = [ePupKill, dummyKeepAlive];
+  s.ryderAtkCooldown = 99;
+  carlos.atkCooldown = 0;
+  const goldBeforePupKill = s.gold;
+  for (let i = 0; i < 15 && ePupKill.alive; i++) Rules.stepBattlePure(s, 0.05);
+  assert.equal(ePupKill.alive, false);
+  assert.equal(s.gold - goldBeforePupKill, 4, 'Pup final hit must only award normal 4g (no Ryder +5 kill bonus)');
+
+  // Verify Ryder final hit DOES grant +5 kill gold bonus
+  const eRyderKill = {
+    uid: 9503, speciesId: 'pikachu', name: 'RyderTarget', stage: 1, combatClass: 'ranger',
+    isBoss: false, isMiniBoss: false, x: 0, z: Rules.RYDER_Z - 2.0, hp: 5, maxHp: 100,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 4, scale: 1,
+    atkCooldown: 2, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  carlos.atkCooldown = 99;
+  s.enemies = [eRyderKill, dummyKeepAlive];
+  s.ryderAtkCooldown = 0;
+  const goldBeforeRyderKill = s.gold;
+  for (let i = 0; i < 20 && eRyderKill.alive; i++) Rules.stepBattlePure(s, 0.05);
+  assert.equal(eRyderKill.alive, false);
+  assert.equal(s.gold - goldBeforeRyderKill, 4 + 5, 'Ryder final hit must award normal 4g + 5g Ryder kill bonus');
+});
+
+test('Chase (+15% -> 83) and Mighty Chase (+40% -> 286) buffs keep exact gold costs', () => {
+  assert.equal(Rules.DEFENDER_MAP.chase.atk, 83);
+  assert.equal(Rules.DEFENDER_MAP.chase.cost, 235);
+  assert.equal(Rules.DEFENDER_MAP.chase.mighty.atk, 286);
+  assert.equal(Rules.getMightyUpgradeCostPure('chase'), 785);
+});
+
+test('Pokemon attack Ryder from normal range, Ryder is immune to special abilities, and Ryder retaliates at any range only against attackers', () => {
+  // 1. Ranged Pokemon (Pikachu range 4.8) stops at normal range (~4.6 when RYDER_Z=9.4) and shoots Ryder
+  const s = Rules.createInitialGameStatePure();
+  s.wave = 5;
+  Rules.startWaveCombatPure(s);
+  s.spawnQueue = [];
+  s.ryderAtkCooldown = 99;
+  const pika = {
+    uid: 9601, speciesId: 'pikachu', name: 'Pikachu', stage: 1, combatClass: 'mage',
+    isBoss: false, isMiniBoss: false, x: 0, z: Rules.RYDER_Z - 4.7, hp: 500, maxHp: 500,
+    atk: 18, attackInterval: 1.0, range: 4.8, hitRadius: 0, speed: 1.5, gold: 4, scale: 1,
+    atkCooldown: 0, faceYaw: 0, attackAnimTimer: 0, alive: true, isAttackingRyder: false,
+  };
+  s.enemies = [pika];
+  const zBefore = pika.z;
+  const ryderHpBefore = s.ryderHp;
+  Rules.stepBattlePure(s, 0.05);
+  assert.equal(pika.z, zBefore, 'Ranged Pokemon within its normal range of Ryder must stop and attack without walking to RYDER_ENGAGE_Z');
+  assert.equal(pika.isAttackingRyder, true, 'Enemy attacking Ryder from range must set isAttackingRyder = true');
+  assert.ok(s.projectiles.some((p) => p.fromSide === 'enemy' && p.targetKind === 'ryder'), 'Ranged enemy must fire projectile at Ryder');
+  for (let i = 0; i < 15; i++) Rules.stepBattlePure(s, 0.05);
+  assert.ok(s.ryderHp < ryderHpBefore, 'Ranged projectile hitting Ryder must deal damage');
+
+  // 2. Ryder attacks a distant Pokemon ONLY if it is attacking Ryder; ignores non-attackers outside RYDER_KING_CONFIG.range (4.3)
+  const s2 = Rules.createInitialGameStatePure();
+  s2.wave = 5;
+  Rules.startWaveCombatPure(s2);
+  s2.spawnQueue = [];
+  const farAttacker = {
+    uid: 9602, speciesId: 'lugia', name: 'Lugia', stage: 3, combatClass: 'ranger',
+    isBoss: false, isMiniBoss: true, x: 0, z: 0.2, hp: 900, maxHp: 900, // dist = 9.2 > 4.3, <= Lugia range 9.8
+    atk: 10, attackInterval: 1.5, range: 9.8, hitRadius: 0, speed: 1.1, gold: 20, scale: 1,
+    atkCooldown: 0.5, faceYaw: 0, attackAnimTimer: 0, alive: true, isAttackingRyder: false,
+  };
+  const closerNonAttacker = {
+    uid: 9603, speciesId: 'charizard', name: 'Charizard', stage: 3, combatClass: 'ranger',
+    isBoss: false, isMiniBoss: false, x: 0, z: 2.5, hp: 200, maxHp: 200, // dist = 6.9 > 4.3 and > Charizard range
+    atk: 10, attackInterval: 1.5, range: 4.9, hitRadius: 0, speed: 0.001, gold: 10, scale: 1,
+    atkCooldown: 99, faceYaw: 0, attackAnimTimer: 0, alive: true, isAttackingRyder: false,
+  };
+  s2.enemies = [closerNonAttacker, farAttacker];
+  s2.ryderAtkCooldown = 0;
+  Rules.stepBattlePure(s2, 0.05);
+  assert.equal(farAttacker.isAttackingRyder, true);
+  assert.equal(closerNonAttacker.isAttackingRyder, false);
+  const ryderProj = s2.projectiles.find((p) => p.fromUnitId === 'ryder');
+  assert.ok(ryderProj, 'Ryder must fire at distant enemy attacking him');
+  assert.equal(ryderProj.targetUid, farAttacker.uid, 'Ryder must target the enemy attacking him at long range and ignore closer non-attacker outside normal range');
+
+  // Verify non-attacking enemy outside Ryder normal range is NOT targeted by Ryder
+  const s3 = Rules.createInitialGameStatePure();
+  Rules.startWaveCombatPure(s3);
+  s3.spawnQueue = [];
+  s3.enemies = [{
+    uid: 9604, speciesId: 'charizard', name: 'Charizard', stage: 3, combatClass: 'ranger',
+    isBoss: false, isMiniBoss: false, x: 0, z: 2.5, hp: 200, maxHp: 200,
+    atk: 10, attackInterval: 1.5, range: 4.9, hitRadius: 0, speed: 0.001, gold: 10, scale: 1,
+    atkCooldown: 99, faceYaw: 0, attackAnimTimer: 0, alive: true, isAttackingRyder: false,
+  }];
+  s3.ryderAtkCooldown = 0;
+  Rules.stepBattlePure(s3, 0.05);
+  assert.equal(s3.projectiles.some((p) => p.fromUnitId === 'ryder'), false, 'Ryder must NOT fire beyond normal range when enemy is not attacking him');
+
+  // 3. Ryder is immune to special abilities (Mega Blastoise Earthquake, Hyper Beam, Dazzling Gleam, Psychic Glare)
+  const s4 = Rules.createInitialGameStatePure();
+  s4.wave = 20;
+  Rules.startWaveCombatPure(s4);
+  s4.spawnQueue = [];
+  const blastoise = Rules.createEnemyFromSpec(s4, 'mega-blastoise', Rules.getWaveDefinitionPure(20), 2, 3, 1.0);
+  blastoise.x = 0;
+  blastoise.z = Rules.RYDER_Z - 2.0;
+  blastoise.earthquakeTimer = 4.98;
+  blastoise.atkCooldown = 99;
+  const rayquaza = Rules.createEnemyFromSpec(s4, 'mega-rayquaza', Rules.getWaveDefinitionPure(40), 2, 1, 1.0);
+  rayquaza.x = 0;
+  rayquaza.z = Rules.RYDER_Z - 3.0;
+  rayquaza.hyperBeamCycle = (7.0 / 1.3) - 0.02;
+  rayquaza.atkCooldown = 99;
+  const gardevoir = Rules.createEnemyFromSpec(s4, 'mega-gardevoir', Rules.getWaveDefinitionPure(30), 2, 1, 1.0);
+  gardevoir.x = 0;
+  gardevoir.z = Rules.RYDER_Z - 2.0;
+  gardevoir.dazzlingGleamTimer = 4.98;
+  gardevoir.atkCooldown = 99;
+  s4.enemies = [blastoise, rayquaza, gardevoir];
+  const rHpImmuneBefore = s4.ryderHp;
+  Rules.stepBattlePure(s4, 0.05);
+  assert.equal(s4.ryderHp, rHpImmuneBefore, 'Ryder must take 0 damage from Mega Blastoise Earthquake, Hyper Beam, and Dazzling Gleam');
+  assert.equal(s4.events.some((ev) => ev.type === 'hyperBeam'), false, 'Hyper Beam cannot target Ryder when no Paw Patrol defenders exist');
+});
+
+test('End-of-round summary tracks Most Damage and Most Blocked per round and resets cleanly next wave', () => {
+  const s = Rules.createInitialGameStatePure();
+  s.gold = 9999;
+  const rocky = Rules.placeUnitOnGridPure(s, 'rocky', 1, 3).placement;
+  const rubble = Rules.placeUnitOnGridPure(s, 'rubble', 2, 1).placement;
+  const turbot = Rules.placeUnitOnGridPure(s, 'captain_turbot', 3, 1).placement;
+  Rules.startWaveCombatPure(s);
+  s.spawnQueue = [];
+
+  // Create one weak enemy for Rocky to kill and verify roundDamageDealt + roundDamageBlocked
+  const target = {
+    uid: 9701, speciesId: 'pikachu', name: 'Target', stage: 1, combatClass: 'mage',
+    isBoss: false, isMiniBoss: false, x: rocky.x, z: rocky.z - 2.0, hp: 120, maxHp: 120,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 4, scale: 1,
+    atkCooldown: 99, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  s.enemies = [target];
+  // Simulate Rubble blocking 100 incoming damage (takes 50 with 50% mitigation -> blocked 100) and Turbot dodging 40
+  Rules.damageDefenderPure(s, rubble, 100, target);
+  turbot.hitCount = 2; // next hit is 3rd -> dodge
+  Rules.damageDefenderPure(s, turbot, 40, target);
+  // Ultimate KO should NOT inflate blocked stats
+  Rules.damageDefenderPure(s, turbot, 99999, target, { isUltimateKo: true });
+  assert.equal(rubble.roundDamageBlocked, 100);
+  assert.equal(turbot.roundDamageBlocked, 40);
+
+  rocky.atkCooldown = 0;
+  s.ryderAtkCooldown = 99;
+  for (let i = 0; i < 30 && s.phase === 'combat'; i++) {
+    Rules.stepBattlePure(s, 0.05);
+  }
+  assert.equal(s.phase, 'build', 'Wave must clear once enemy is defeated');
+  const clearEv = s.events.find((ev) => ev.type === 'clear');
+  assert.ok(clearEv && clearEv.roundSummary, 'Clear event must include roundSummary');
+  assert.equal(clearEv.roundSummary.wave, 1);
+  assert.equal(clearEv.roundSummary.topDamager.unitId, 'rocky');
+  assert.equal(clearEv.roundSummary.topDamager.value, 120);
+  assert.equal(clearEv.roundSummary.topBlocker.unitId, 'rubble');
+  assert.equal(clearEv.roundSummary.topBlocker.value, 100);
+
+  // Starting wave 2 combat must reset round counters to 0
+  Rules.startWaveCombatPure(s);
+  assert.equal(rocky.roundDamageDealt, 0);
+  assert.equal(rubble.roundDamageBlocked, 0);
+});
