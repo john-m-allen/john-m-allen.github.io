@@ -835,10 +835,10 @@
     kingKeepGroup.add(ryderHpBar.group);
 
     const ryderHitbox = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.65, 2.75, 3.5, 12),
+      new THREE.CylinderGeometry(1.18, 1.28, 1.85, 12),
       markSharedMat(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }))
     );
-    ryderHitbox.position.y = 1.7;
+    ryderHitbox.position.y = 0.92;
     ryderHitbox.userData = { isRyder: true };
     kingKeepGroup.add(ryderHitbox);
 
@@ -903,7 +903,7 @@
     // Visual entity tracking maps
     const defenderMeshes = new Map();
     const defenderHitboxes = [];
-    const hitboxGeo = new THREE.CylinderGeometry(1.22, 1.22, 2.75, 10);
+    const hitboxGeo = new THREE.BoxGeometry(1.94, 1.15, 1.50);
     const hitboxMat = markSharedMat(new THREE.MeshBasicMaterial({
       transparent: true,
       opacity: 0,
@@ -1242,7 +1242,7 @@
           wrapper.add(hpBar.group);
 
           const hitbox = new THREE.Mesh(hitboxGeo, hitboxMat);
-          hitbox.position.y = 1.35;
+          hitbox.position.y = 0.58;
           hitbox.userData = { col: pl.col, row: pl.row, uid: pl.uid };
           wrapper.add(hitbox);
           defenderHitboxes.push(hitbox);
@@ -2353,7 +2353,28 @@
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
 
-      // Priority 1: tall 3D defender hitboxes so clicking any pup/hero body reliably selects its tile
+      const tileHits = raycaster.intersectObjects(tileMeshes, false);
+      const hitTile = tileHits.length > 0 && tileHits[0].object ? tileHits[0].object.userData : null;
+      const hitTileOccupied = Boolean(
+        hitTile && Rules.getPlacementAtTilePure(state, hitTile.col, hitTile.row)
+      );
+
+      // Empty grid tiles take priority so nearby units or Ryder never steal placement taps
+      if (hitTile && !hitTileOccupied) {
+        return {
+          col: hitTile.col,
+          row: hitTile.row,
+        };
+      }
+
+      // Occupied tile or contained unit hitbox opens that unit's upgrade menu
+      if (hitTile && hitTileOccupied) {
+        return {
+          col: hitTile.col,
+          row: hitTile.row,
+        };
+      }
+
       if (!preferTiles && defenderHitboxes.length > 0) {
         const defHits = raycaster.intersectObjects(defenderHitboxes, false);
         if (defHits.length > 0 && defHits[0].object && defHits[0].object.userData) {
@@ -2364,7 +2385,7 @@
         }
       }
 
-      // Priority 1b: Ryder King helipad hitbox during Build Phase
+      // Ryder King helipad hitbox during Build Phase (only when tap did not hit any grid tile)
       if (!preferTiles && ryderHitbox && ryderHitbox.visible) {
         const ryderHits = raycaster.intersectObject(ryderHitbox, false);
         if (ryderHits.length > 0) {
@@ -2372,23 +2393,14 @@
         }
       }
 
-      // Priority 2: flat grid tile meshes
-      const hits = raycaster.intersectObjects(tileMeshes, false);
-      if (hits.length > 0 && hits[0].object && hits[0].object.userData) {
-        return {
-          col: hits[0].object.userData.col,
-          row: hits[0].object.userData.row,
-        };
-      }
-
-      // Priority 3: ground-plane nearest tile fallback for edge/seam taps
+      // Fallback: ground-plane nearest tile for seam/edge taps (excluding Ryder's helipad zone)
       if (raycaster.ray.intersectPlane(dragGroundPlane, dragGroundHit)) {
         let bestTile = null;
         let bestDist = Infinity;
         for (const t of gridTiles) {
           const dx = Math.abs(dragGroundHit.x - t.worldPos.x);
           const dz = Math.abs(dragGroundHit.z - t.worldPos.z);
-          if (dx <= 1.65 && dz <= 1.38) {
+          if (dx <= 1.32 && dz <= 1.05) {
             const d = dx * dx + dz * dz;
             if (d < bestDist) {
               bestDist = d;

@@ -320,7 +320,7 @@
       if (node.isSkinnedMesh && node.skeleton && Array.isArray(node.skeleton.bones) && node.geometry) {
         const chainBoneSet = new Set();
         node.skeleton.bones.forEach((b, idx) => {
-          if (b && b.name && /chain/i.test(b.name)) chainBoneSet.add(idx);
+          if (b && b.name && /chain|prop_skye_twist/i.test(b.name)) chainBoneSet.add(idx);
         });
         if (chainBoneSet.size > 0) {
           const skinIdx = node.geometry.attributes && node.geometry.attributes.skinIndex;
@@ -359,7 +359,7 @@
           }
         }
       }
-      if (!node.isBone && node.name && /chain/i.test(node.name)) {
+      if (!node.isBone && node.name && /chain|prop_skye_twist/i.test(node.name)) {
         toRemove.push(node);
       }
     });
@@ -823,11 +823,29 @@
     let tongueBox = null;
     let browBox = null;
 
+    const tmpVert = new THREE.Vector3();
+    clone.updateMatrixWorld(true);
+
     for (let mIdx = 0; mIdx < rawMeshes.length; mIdx += 1) {
       const src = rawMeshes[mIdx];
+      src.updateMatrixWorld(true);
       const bakeMat = new THREE.Matrix4().multiplyMatrices(pivotInv, src.matrixWorld);
       const geom = src.geometry.clone();
-      geom.applyMatrix4(bakeMat);
+      if (src.isSkinnedMesh && src.skeleton && typeof src.getVertexPosition === 'function') {
+        src.skeleton.update();
+        const posAttr = geom.attributes.position;
+        for (let vi = 0; vi < posAttr.count; vi += 1) {
+          src.getVertexPosition(vi, tmpVert);
+          tmpVert.applyMatrix4(bakeMat);
+          posAttr.setXYZ(vi, tmpVert.x, tmpVert.y, tmpVert.z);
+        }
+        posAttr.needsUpdate = true;
+        geom.deleteAttribute('skinIndex');
+        geom.deleteAttribute('skinWeight');
+        geom.computeVertexNormals();
+      } else {
+        geom.applyMatrix4(bakeMat);
+      }
       geom.computeBoundingBox();
 
       const fullName = resolvePupPartSemanticName(src);
@@ -1135,7 +1153,7 @@
     if (entry && entry.scene) {
       const container = new THREE.Group();
       const normOpts = isMighty
-        ? { useHeight: true, scaleMult: pup.mightyScaleMult || 1 }
+        ? { useHeight: true }
         : {};
       const { pivot, clone, height } = createNormalizedGlbPivot(entry, pup.scale, 0, normOpts);
       pivot.rotation.y = 0.14;

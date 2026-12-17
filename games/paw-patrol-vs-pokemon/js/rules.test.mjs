@@ -254,15 +254,16 @@ test('All local assets in index.html, manifest.webmanifest, sw.js, and DEFENDER_
   }
 });
 
-test('Grid placement (multiple copies), move/sell, 30s build countdown, defender heal & Ryder HP pool delta', () => {
+test('Grid placement (multiple copies), move/sell, 60s build countdown, defender heal & Ryder HP pool delta', () => {
   assert.equal(Rules.STARTING_GOLD, 72);
   assert.equal(Rules.SPAWN_GOLD_MULT, 0.25);
   assert.equal(Rules.SHINY_CHANCE, 0.01);
+  assert.equal(Rules.BUILD_DURATION_SEC, 60);
 
   const state = Rules.createInitialGameStatePure();
   assert.equal(state.gold, 72);
   assert.equal(state.phase, 'build');
-  assert.equal(state.buildTimerSec, 30);
+  assert.equal(state.buildTimerSec, 60);
 
   // Can place multiple copies of Robo-Dog on different open tiles
   const p1 = Rules.placeUnitOnGridPure(state, 'robo_dog', 1, 1);
@@ -285,8 +286,8 @@ test('Grid placement (multiple copies), move/sell, 30s build countdown, defender
   assert.equal(sell.ok, true);
   assert.ok(state.gold > goldBeforeSell);
 
-  // 30s build countdown triggers combat automatically
-  for (let i = 0; i < 305; i++) {
+  // 60s build countdown triggers combat automatically
+  for (let i = 0; i < 605; i++) {
     Rules.stepBattlePure(state, 0.1);
   }
   assert.equal(state.phase, 'combat');
@@ -301,7 +302,7 @@ test('Grid placement (multiple copies), move/sell, 30s build countdown, defender
 
   assert.equal(state.wave, 2);
   assert.equal(state.phase, 'build');
-  assert.equal(state.buildTimerSec, 30);
+  assert.equal(state.buildTimerSec, 60);
   // Defender respawns & heals to 100%
   assert.equal(p1.placement.alive, true);
   assert.equal(p1.placement.hp, p1.placement.maxHp);
@@ -479,33 +480,39 @@ test('Full 40-wave campaign balance -> affords >= 5 Mighty Pups -> defeats Wave 
     const waveDef = Rules.getWaveDefinitionPure(w);
     const counterClass = Rules.TRIANGLE[waveDef.combatClass]?.weakTo || 'mage';
     const tankCount = state.placements.filter((p) => Rules.DEFENDER_MAP[p.unitId]?.combatClass === 'warrior').length;
+    const healerCount = state.placements.filter((p) => p.unitId === 'skye').length;
     const preferredOrder =
-      tankCount < Math.min(6, Math.floor(w / 3) + 1)
-        ? ['rubble', 'zuma', 'captain_turbot', 'marshall', 'skye', 'chase']
-        : counterClass === 'mage'
-          ? ['marshall', 'skye', 'humdinger', 'katie', 'rubble', 'zuma', 'captain_turbot']
-          : counterClass === 'ranger'
-            ? ['chase', 'rocky', 'princess', 'carlos', 'rubble', 'zuma', 'captain_turbot']
-            : ['rubble', 'zuma', 'captain_turbot', 'marshall', 'chase', 'skye'];
+      tankCount < Math.min(5, Math.floor(w / 5) + 2)
+        ? ['zuma', 'rubble', 'captain_turbot', 'marshall', 'skye', 'chase']
+        : healerCount < Math.min(3, Math.floor(w / 10) + 1)
+          ? ['skye', 'marshall', 'chase', 'rocky', 'zuma', 'rubble']
+          : counterClass === 'mage'
+            ? ['marshall', 'skye', 'humdinger', 'katie', 'rubble', 'zuma', 'captain_turbot']
+            : counterClass === 'ranger'
+              ? ['chase', 'rocky', 'princess', 'carlos', 'rubble', 'zuma', 'captain_turbot']
+              : ['rubble', 'zuma', 'captain_turbot', 'marshall', 'chase'];
 
     // Upgrade by selling early low-tier helpers once board is filling up in late game
-    if (w >= 24 && state.placements.length >= 22) {
+    if (w >= 18 && state.placements.length >= 16) {
       const cheapHelpers = state.placements.filter((p) => {
         const u = Rules.DEFENDER_MAP[p.unitId];
         return u && u.tier === 'helper';
       });
       for (const h of cheapHelpers.slice(0, 2)) {
-        if (state.gold + Rules.DEFENDER_MAP[h.unitId].cost * 0.8 >= 200) {
-          Rules.sellPlacementPure(state, h.uid);
-        }
+        Rules.sellPlacementPure(state, h.uid);
       }
     }
 
-    // Buy units greedily respecting front/back grid zones and upgrade Pups to Mighty from Wave 21+
+    if (w >= 20) {
+      while (Rules.canUpgradeRyderPure(state, 'dmg').ok) Rules.upgradeRyderPure(state, 'dmg');
+      while (Rules.canUpgradeRyderPure(state, 'regen').ok) Rules.upgradeRyderPure(state, 'regen');
+    }
+
+    // Buy units greedily respecting front/healer/DPS grid zones and upgrade Pups to Mighty from Wave 21+
     let guard = 0;
-    while (guard++ < 15) {
+    while (guard++ < 25) {
       let placedAny = false;
-      if (w >= 21 && state.placements.length >= 16) {
+      if (w >= 21 && state.placements.length >= 12) {
         for (const pl of state.placements) {
           if (Rules.canUpgradeMightyPure(state, pl.uid).ok) {
             Rules.upgradePlacementToMightyPure(state, pl.uid);
@@ -519,7 +526,11 @@ test('Full 40-wave campaign balance -> affords >= 5 Mighty Pups -> defeats Wave 
         const u = Rules.DEFENDER_MAP[unitId];
         if (!u || state.gold < u.cost) continue;
         if (w > 10 && u.tier === 'helper' && state.gold >= 115) continue;
-        const rows = u.combatClass === 'warrior' ? [0, 1, 2, 3, 4, 5] : [4, 5, 3, 2, 1, 0];
+        const rows = unitId === 'skye'
+          ? [2, 3, 4, 5, 1, 0]
+          : u.combatClass === 'warrior'
+            ? [0, 1, 2, 3, 4, 5]
+            : [4, 5, 3, 2, 1, 0];
         const cols = [2, 1, 3, 0, 4];
         let done = false;
         for (const r of rows) {
@@ -1375,11 +1386,11 @@ test('Charizard +150% range (14.5), Mega Blastoise Warrior auto-attack, and Migh
   // Charizard range = 14.5 (+150% over 5.8)
   assert.equal(Rules.POKEMON_MAP.charizard.range, 14.5);
 
-  // Mega Blastoise performs Warrior auto-attack in combat & emits megaBlastoiseMelee
+  // Mega Blastoise performs Warrior auto-attack (-30% reduced damage) in combat & emits megaBlastoiseMelee
   const sMb = Rules.createInitialGameStatePure();
   sMb.gold = 9999;
   sMb.wave = 20;
-  const tank = Rules.placeUnitOnGridPure(sMb, 'rubble', 2, 0).placement;
+  const tank = Rules.placeUnitOnGridPure(sMb, 'zuma', 2, 0).placement; // warrior vs warrior = 1.0x triangle, 1.0x dmg taken
   Rules.startWaveCombatPure(sMb);
   sMb.spawnQueue = [];
   const mb = Rules.createEnemyFromSpec(sMb, 'mega-blastoise', Rules.getWaveDefinitionPure(20), 2, 1, 1.0);
@@ -1388,7 +1399,8 @@ test('Charizard +150% range (14.5), Mega Blastoise Warrior auto-attack, and Migh
   mb.earthquakeTimer = -99; // isolate auto-attack
   sMb.enemies = [mb];
   Rules.stepBattlePure(sMb, 0.05);
-  assert.ok(tank.hp < tank.maxHp, 'Mega Blastoise Warrior auto-attack must damage blocking defender');
+  const expectedAutoDmg = Math.max(1, Math.round(mb.atk * 0.70));
+  assert.equal(tank.maxHp - tank.hp, expectedAutoDmg, `Mega Blastoise auto-attack must deal 30% reduced damage (${expectedAutoDmg})`);
   assert.ok(sMb.events.some((ev) => ev.type === 'megaBlastoiseMelee'), 'Mega Blastoise must emit megaBlastoiseMelee event');
 
   // Helper units cannot upgrade to Mighty; all 6 Pups can upgrade with proportional cost & boosted stats
@@ -1473,6 +1485,17 @@ test('Wave 7 Scyther Swarm: fast low-HP Warriors die in <1s inside Humdinger aci
     Rules.stepBattlePure(sAcid, 0.05); // 1.0s max
   }
   assert.equal(scyther.alive, false, 'Wave 7 Scyther must die within <= 1s inside Humdinger acid pool');
+
+  // 3. Every defender unit in DEFENDER_UNITS must 1-shot Wave 7 Scyther with a normal auto-attack
+  const w7Scyther = Rules.createEnemyFromSpec(Rules.createInitialGameStatePure(), 'scyther', Rules.getWaveDefinitionPure(7), 2, 1, 1.0);
+  for (const def of Rules.DEFENDER_UNITS) {
+    const triMult = Rules.getTriangleMultiplierPure(def.combatClass, w7Scyther.combatClass);
+    const hitDmg = Math.max(1, Math.round(def.atk * triMult));
+    assert.ok(
+      hitDmg >= w7Scyther.maxHp,
+      `${def.name} (${def.atk} atk * ${triMult} = ${hitDmg} dmg) must 1-shot Wave 7 Scyther (${w7Scyther.maxHp} HP)`
+    );
+  }
 });
 
 test('Wave 15 Tyranitar & Dragonite (1.5x scale, Tyranitar knockback, Dragonite continuous 0.25s laser) and Charizard fire projectile', () => {
@@ -1687,7 +1710,13 @@ test('Ryder King Upgrades: 2-tier Regen (2%->5%), Team Damage (+10%->+25%), and 
   assert.equal(Rules.upgradeRyderPure(s, 'dmg').ok, true);
   assert.equal(Rules.getTeamDamageMultPure(s), 1.25);
 
-  // 3. Kill Gold Track: Tier 1 (+2g) -> Tier 2 (+5g)
+  // 3. Ryder KO Coins Track: Tier 1 (+2g) -> Tier 2 (+5g) with kid-friendly KO wording (no "kill")
+  assert.ok(!/kill/i.test(Rules.RYDER_UPGRADES.killGold.name), 'Ryder upgrade name must avoid "kill"');
+  assert.ok(/ko/i.test(Rules.RYDER_UPGRADES.killGold.name), 'Ryder upgrade name must use "KO"');
+  for (const tier of Rules.RYDER_UPGRADES.killGold.tiers) {
+    assert.ok(!/kill/i.test(tier.label), `Tier label "${tier.label}" must avoid "kill"`);
+    assert.ok(/ko/i.test(tier.label) && /ryder/i.test(tier.label), `Tier label "${tier.label}" must clarify Ryder-only KO bonus`);
+  }
   assert.equal(Rules.getRyderKillGoldBonusPure(s), 0);
   assert.equal(Rules.upgradeRyderPure(s, 'killGold').ok, true);
   assert.equal(Rules.getRyderKillGoldBonusPure(s), 2);
@@ -1895,3 +1924,177 @@ test('End-of-round summary tracks Most Damage and Most Blocked per round and res
   assert.equal(rocky.roundDamageDealt, 0);
   assert.equal(rubble.roundDamageBlocked, 0);
 });
+
+test('Special damage sources count toward round damage calculation (Zuma reflect, Rocky bounce, Marshall AoE, Humdinger acid pool)', () => {
+  // 1. Zuma reflect damage counts toward roundDamageDealt & topDamager
+  const sZ = Rules.createInitialGameStatePure();
+  sZ.gold = 9999;
+  const zuma = Rules.placeUnitOnGridPure(sZ, 'zuma', 2, 1).placement;
+  Rules.startWaveCombatPure(sZ);
+  sZ.spawnQueue = [];
+  zuma.atkCooldown = 99; // isolate reflect damage only
+  sZ.ryderAtkCooldown = 99;
+  const att = {
+    uid: 9801, speciesId: 'pikachu', name: 'Attacker', stage: 1, combatClass: 'warrior',
+    isBoss: false, isMiniBoss: false, x: zuma.x, z: zuma.z - 1.0, hp: 75, maxHp: 75,
+    atk: 100, attackInterval: 2, range: 2.0, hitRadius: 0, speed: 0.001, gold: 4, scale: 1,
+    atkCooldown: 0, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  sZ.enemies = [att];
+  Rules.stepBattlePure(sZ, 0.05);
+  assert.equal(zuma.roundDamageDealt, 75, 'Zuma reflect damage (75% of 100) must count in roundDamageDealt');
+  const clearZ = sZ.events.find((ev) => ev.type === 'clear');
+  assert.ok(clearZ && clearZ.roundSummary && clearZ.roundSummary.topDamager.unitId === 'zuma');
+  assert.equal(clearZ.roundSummary.topDamager.value, 75);
+
+  // 2. Rocky primary + bouncing attack damage counts in roundDamageDealt
+  const sR = Rules.createInitialGameStatePure();
+  sR.gold = 9999;
+  const rocky = Rules.placeUnitOnGridPure(sR, 'rocky', 2, 3).placement;
+  Rules.startWaveCombatPure(sR);
+  sR.spawnQueue = [];
+  sR.ryderAtkCooldown = 99;
+  const r1 = {
+    uid: 9811, speciesId: 'pikachu', name: 'R1', stage: 1, combatClass: 'ranger',
+    isBoss: false, isMiniBoss: false, x: rocky.x, z: rocky.z - 2.0, hp: 200, maxHp: 200,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 2, scale: 1,
+    atkCooldown: 99, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  const r2 = {
+    uid: 9812, speciesId: 'pikachu', name: 'R2', stage: 1, combatClass: 'ranger',
+    isBoss: false, isMiniBoss: false, x: rocky.x + 1.5, z: rocky.z - 2.5, hp: 200, maxHp: 200,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 2, scale: 1,
+    atkCooldown: 99, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  const r3 = {
+    uid: 9813, speciesId: 'pikachu', name: 'R3', stage: 1, combatClass: 'ranger',
+    isBoss: false, isMiniBoss: false, x: rocky.x + 3.0, z: rocky.z - 2.5, hp: 200, maxHp: 200,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 2, scale: 1,
+    atkCooldown: 99, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  sR.enemies = [r1, r2, r3];
+  rocky.atkCooldown = 0;
+  for (let i = 0; i < 15; i++) {
+    Rules.stepBattlePure(sR, 0.05);
+    if (r2.hp < 200 && r3.hp < 200) break;
+  }
+  const expectedRockyTotal = (200 - r1.hp) + (200 - r2.hp) + (200 - r3.hp);
+  assert.ok(r2.hp < 200 && r3.hp < 200, 'Rocky bounce must hit extra targets');
+  assert.equal(Math.round(rocky.roundDamageDealt), Math.round(expectedRockyTotal), 'Rocky primary + bounce damage must sum accurately in roundDamageDealt');
+
+  // 3. Marshall AoE primary + splash hits count in roundDamageDealt
+  const sM = Rules.createInitialGameStatePure();
+  sM.gold = 9999;
+  const marshall = Rules.placeUnitOnGridPure(sM, 'marshall', 2, 4).placement;
+  Rules.startWaveCombatPure(sM);
+  sM.spawnQueue = [];
+  sM.ryderAtkCooldown = 99;
+  const m1 = {
+    uid: 9821, speciesId: 'pikachu', name: 'M1', stage: 1, combatClass: 'mage',
+    isBoss: false, isMiniBoss: false, x: marshall.x, z: marshall.z - 2.0, hp: 500, maxHp: 500,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 2, scale: 1,
+    atkCooldown: 99, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  const m2 = {
+    uid: 9822, speciesId: 'pikachu', name: 'M2', stage: 1, combatClass: 'mage',
+    isBoss: false, isMiniBoss: false, x: marshall.x + 1.2, z: marshall.z - 2.0, hp: 500, maxHp: 500,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 2, scale: 1,
+    atkCooldown: 99, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  sM.enemies = [m1, m2];
+  marshall.atkCooldown = 0;
+  for (let i = 0; i < 15; i++) {
+    Rules.stepBattlePure(sM, 0.05);
+    if (m2.hp < 500) break;
+  }
+  const expectedMarshallTotal = (500 - m1.hp) + (500 - m2.hp);
+  assert.ok(m2.hp < 500, 'Marshall AoE splash must damage nearby enemy');
+  assert.equal(Math.round(marshall.roundDamageDealt), Math.round(expectedMarshallTotal), 'Marshall AoE damage must count primary + all splash hits');
+
+  // 4. Humdinger acid pool damage ticks count in roundDamageDealt
+  const sH = Rules.createInitialGameStatePure();
+  sH.gold = 9999;
+  const hum = Rules.placeUnitOnGridPure(sH, 'humdinger', 2, 3).placement;
+  Rules.startWaveCombatPure(sH);
+  sH.spawnQueue = [];
+  sH.ryderAtkCooldown = 99;
+  const hTarget = {
+    uid: 9831, speciesId: 'pikachu', name: 'H1', stage: 1, combatClass: 'mage',
+    isBoss: false, isMiniBoss: false, x: hum.x, z: hum.z - 2.0, hp: 500, maxHp: 500,
+    atk: 0, attackInterval: 2, range: 1.2, hitRadius: 0, speed: 0.001, gold: 2, scale: 1,
+    atkCooldown: 99, faceYaw: 0, attackAnimTimer: 0, alive: true,
+  };
+  sH.enemies = [hTarget];
+  hum.atkCooldown = 0;
+  for (let i = 0; i < 15 && sH.acidPools.length === 0; i++) {
+    Rules.stepBattlePure(sH, 0.05);
+  }
+  assert.equal(sH.acidPools.length, 1, 'Humdinger must spawn 1 acid pool');
+  hum.atkCooldown = 99; // disable further direct attacks so only acid pool ticks damage hTarget
+  const dmgBeforeAcid = hum.roundDamageDealt;
+  const hpBeforeAcid = hTarget.hp;
+  for (let i = 0; i < 20; i++) Rules.stepBattlePure(sH, 0.05); // 1.0s of acid ticks
+  const acidDealt = hpBeforeAcid - hTarget.hp;
+  assert.ok(acidDealt > 0, 'Humdinger acid pool must deal damage over time');
+  assert.equal(
+    Math.round(hum.roundDamageDealt - dmgBeforeAcid),
+    Math.round(acidDealt),
+    'Humdinger acid pool DoT damage must count in roundDamageDealt'
+  );
+});
+
+test('Waves 21-40 linear +20% to +100% HP scaling requires spending gold & strategic formation', () => {
+  const w21 = Rules.getWaveDefinitionPure(21);
+  const w30 = Rules.getWaveDefinitionPure(30);
+  const w40 = Rules.getWaveDefinitionPure(40);
+  assert.equal(w21.hpMult, 1.056, 'Wave 21 hpMult must reflect +20% buff (0.88 * 1.2)');
+  assert.equal(w30.bossHpMult, 0.9474, 'Wave 30 Mega Gardevoir bossHpMult must reflect -40% HP adjustment');
+  assert.equal(w30.hpMult, 4.104, 'Wave 30 other spawns hpMult must reflect +300% (4x) HP increase');
+  assert.equal(w40.hpMult, 2.0, 'Wave 40 Mega Rayquaza hpMult must reflect +100% buff (2.0x)');
+
+  // Hoarding gold from Wave 21+ (zero spending after clearing Wave 20) must lose before beating Wave 40
+  const state = Rules.createInitialGameStatePure();
+  let failedWave = null;
+  for (let w = 1; w <= 40; w++) {
+    if (w <= 20) {
+      let guard = 0;
+      while (guard++ < 25) {
+        let acted = false;
+        const tanks = state.placements.filter((p) => Rules.DEFENDER_MAP[p.unitId]?.combatClass === 'warrior').length;
+        const healers = state.placements.filter((p) => p.unitId === 'skye').length;
+        const order = tanks < 2 + Math.floor(w / 4)
+          ? ['zuma', 'rubble']
+          : healers < 1 + Math.floor(w / 8)
+            ? ['skye']
+            : ['marshall', 'chase', 'rocky', 'skye', 'zuma'];
+        for (const uid of order) {
+          const u = Rules.DEFENDER_MAP[uid];
+          if (!u || state.gold < u.cost) continue;
+          const rows = uid === 'skye' ? [2, 3, 4, 5] : u.combatClass === 'warrior' ? [0, 1, 2] : [4, 5, 3, 2];
+          let placed = false;
+          for (const r of rows) {
+            for (const c of [2, 1, 3, 0, 4]) {
+              if (!Rules.getPlacementAtTilePure(state, c, r) && Rules.placeUnitOnGridPure(state, uid, c, r).ok) {
+                acted = true;
+                placed = true;
+                break;
+              }
+            }
+            if (placed) break;
+          }
+          if (acted) break;
+        }
+        if (!acted) break;
+      }
+    }
+    Rules.startWaveCombatPure(state);
+    simulateCombatToEnd(state, 180);
+    if (state.status !== 'playing') {
+      failedWave = w;
+      break;
+    }
+  }
+  assert.equal(state.status, 'gameover', 'Not spending gold on Waves 21-40 should result in defeat');
+  assert.ok(failedWave !== null && failedWave >= 21 && failedWave <= 40, `Expected defeat inside Waves 21-40 when hoarding gold (failedWave=${failedWave})`);
+});
+

@@ -44,6 +44,19 @@
     bossHudFill: document.getElementById('boss-hud-fill'),
     bossAlertBanner: document.getElementById('boss-alert-banner'),
     waveBanner: document.getElementById('wave-banner'),
+    roundSummaryModal: document.getElementById('round-summary-modal'),
+    roundSummaryTitle: document.getElementById('round-summary-title'),
+    roundSummaryTimer: document.getElementById('round-summary-timer'),
+    btnCloseRoundSummary: document.getElementById('btn-close-round-summary'),
+    roundDmgKickerIcon: document.getElementById('round-dmg-kicker-icon'),
+    roundDmgPortrait: document.getElementById('round-dmg-portrait'),
+    roundDmgName: document.getElementById('round-dmg-name'),
+    roundDmgVal: document.getElementById('round-dmg-val'),
+    roundBlkKickerIcon: document.getElementById('round-blk-kicker-icon'),
+    roundBlkPortrait: document.getElementById('round-blk-portrait'),
+    roundBlkName: document.getElementById('round-blk-name'),
+    roundBlkVal: document.getElementById('round-blk-val'),
+    roundSummaryProgress: document.getElementById('round-summary-progress'),
     tilePopover: document.getElementById('tile-popover'),
     tilePopName: document.getElementById('tile-pop-name'),
     tilePopSkill: document.getElementById('tile-pop-skill'),
@@ -101,10 +114,13 @@
     if (el.btnInstall) el.btnInstall.innerHTML = iconHtml('install', 'art-icon-sm');
     if (el.btnTileCancel) el.btnTileCancel.innerHTML = iconHtml('close', 'art-icon-xs');
     if (el.btnCloseTooltip) el.btnCloseTooltip.innerHTML = iconHtml('close', 'art-icon-xs');
+    if (el.btnCloseRoundSummary) el.btnCloseRoundSummary.innerHTML = iconHtml('close', 'art-icon-xs');
     if (el.playArtSlot) el.playArtSlot.innerHTML = iconHtml('play', 'art-icon-md');
     if (el.resumeArtSlot) el.resumeArtSlot.innerHTML = iconHtml('play', 'art-icon-md');
     if (el.replayArtSlot) el.replayArtSlot.innerHTML = iconHtml('replay', 'art-icon-md');
     if (el.gameoverBadge) el.gameoverBadge.innerHTML = iconHtml('crest', 'art-icon-crest');
+    if (el.roundDmgKickerIcon) el.roundDmgKickerIcon.innerHTML = iconHtml('battle', 'art-icon-xs');
+    if (el.roundBlkKickerIcon) el.roundBlkKickerIcon.innerHTML = iconHtml('crest', 'art-icon-xs');
     if (Art && typeof Art.renderCombatTriangleSvg === 'function') {
       if (el.hudTriangleWidget) {
         el.hudTriangleWidget.innerHTML = Art.renderCombatTriangleSvg({ compact: true });
@@ -140,6 +156,10 @@
   let tooltipSource = null; // 'dock' | 'map' | null
   let waveBannerTimer = 0;
   let bossAlertTimer = 0;
+  const ROUND_SUMMARY_DURATION = 6.0;
+  let roundSummaryTimer = 0;
+  let roundSummaryLastMs = 0;
+  let roundSummaryIntervalId = null;
 
   function formatUnitSkillText(unit) {
     if (!unit) return 'No special ability (basic attacks only).';
@@ -206,6 +226,69 @@
     if (el.bossAlertBanner) el.bossAlertBanner.classList.add('hidden');
   }
 
+  function hideRoundSummaryModal() {
+    roundSummaryTimer = 0;
+    roundSummaryLastMs = 0;
+    if (roundSummaryIntervalId !== null) {
+      clearInterval(roundSummaryIntervalId);
+      roundSummaryIntervalId = null;
+    }
+    if (el.roundSummaryModal) el.roundSummaryModal.classList.add('hidden');
+  }
+
+  function updateRoundSummaryClock() {
+    if (roundSummaryTimer <= 0) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const prev = roundSummaryLastMs || now;
+    roundSummaryLastMs = now;
+    if (state.status === 'playing' && state.paused) return;
+    const wallDt = Math.max(0, (now - prev) / 1000);
+    roundSummaryTimer = Math.max(0, roundSummaryTimer - wallDt);
+    if (el.roundSummaryTimer) el.roundSummaryTimer.textContent = `${roundSummaryTimer.toFixed(1)}s`;
+    if (el.roundSummaryProgress) {
+      el.roundSummaryProgress.style.width = `${Math.max(0, Math.min(100, (roundSummaryTimer / ROUND_SUMMARY_DURATION) * 100)).toFixed(1)}%`;
+    }
+    if (roundSummaryTimer <= 0) {
+      hideRoundSummaryModal();
+    }
+  }
+
+  function showRoundSummaryModal(summary) {
+    if (!el.roundSummaryModal || !summary) return;
+    const waveNum = summary.wave || state.wave;
+    if (el.roundSummaryTitle) {
+      el.roundSummaryTitle.textContent = waveNum >= Rules.MAX_STORY_WAVES
+        ? `Wave ${waveNum} Story Finale Recap!`
+        : `Round ${waveNum} Recap`;
+    }
+    const applyMvpCard = (entry, portraitEl, nameEl, valEl, unitSuffix, emptyLabel) => {
+      if (entry && entry.unitId && entry.value > 0) {
+        if (nameEl) nameEl.textContent = entry.name || entry.unitId;
+        if (valEl) valEl.textContent = `${Math.round(entry.value).toLocaleString()} ${unitSuffix}`;
+        if (portraitEl) {
+          const runtimeUrl = Models && Models.getDefenderPortrait ? Models.getDefenderPortrait(entry.unitId) : null;
+          portraitEl.src = runtimeUrl || `./assets/portraits/${entry.unitId}.png?v=25`;
+          portraitEl.classList.remove('hidden');
+        }
+      } else {
+        if (nameEl) nameEl.textContent = 'None';
+        if (valEl) valEl.textContent = emptyLabel;
+        if (portraitEl) portraitEl.classList.add('hidden');
+      }
+    };
+    applyMvpCard(summary.topDamager, el.roundDmgPortrait, el.roundDmgName, el.roundDmgVal, 'DMG', '0 DMG');
+    applyMvpCard(summary.topBlocker, el.roundBlkPortrait, el.roundBlkName, el.roundBlkVal, 'Blocked', '0 Blocked');
+    roundSummaryTimer = ROUND_SUMMARY_DURATION;
+    roundSummaryLastMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (roundSummaryIntervalId !== null) {
+      clearInterval(roundSummaryIntervalId);
+    }
+    roundSummaryIntervalId = window.setInterval(updateRoundSummaryClock, 80);
+    if (el.roundSummaryTimer) el.roundSummaryTimer.textContent = `${ROUND_SUMMARY_DURATION.toFixed(1)}s`;
+    if (el.roundSummaryProgress) el.roundSummaryProgress.style.width = '100%';
+    el.roundSummaryModal.classList.remove('hidden');
+  }
+
   function spawnPopup(worldX, worldY, worldZ, text, extraClass = '', iconName = '') {
     if (!el.popupLayer || !battleScene) return;
     const isCrowd = state.enemies && state.enemies.length >= 20;
@@ -259,7 +342,7 @@
   function applyCardPortrait(previewEl, unit) {
     if (!previewEl || !unit) return;
     const runtimeUrl = Models && Models.getDefenderPortrait ? Models.getDefenderPortrait(unit.id) : null;
-    const portraitUrl = runtimeUrl || `./assets/portraits/${unit.id}.png?v=21`;
+    const portraitUrl = runtimeUrl || `./assets/portraits/${unit.id}.png?v=22`;
     let img = previewEl.querySelector('.unit-card-portrait');
     if (!img) {
       previewEl.innerHTML = '';
@@ -549,9 +632,9 @@
 
     if (state.status === 'playing') {
       const waveDef = Rules.getWaveDefinitionPure(state.wave);
-      const isBossRound = Boolean(waveDef && waveDef.isBoss);
-      if (el.hudTop) el.hudTop.classList.toggle('boss-hud-translucent', isBossRound);
-      if (el.bossHudBar) el.bossHudBar.classList.toggle('boss-hud-translucent', isBossRound);
+      const isCombatHudTranslucent = state.phase === 'combat';
+      if (el.hudTop) el.hudTop.classList.toggle('boss-hud-translucent', isCombatHudTranslucent);
+      if (el.bossHudBar) el.bossHudBar.classList.toggle('boss-hud-translucent', isCombatHudTranslucent);
       if (lastUiWave !== state.wave) {
         lastUiWave = state.wave;
         triggerWaveModelPreload(state.wave);
@@ -734,11 +817,12 @@
     lastUiPause = null;
     movingPlacementUid = null;
     hideBossAlertBanner();
+    hideRoundSummaryModal();
     closeTilePopover();
     hideUnitTooltip();
     renderDock();
     updateUi();
-    showWaveBanner('Drag or tap Pups onto pads · 30s to Wave 1!', 2.6, 'paw');
+    showWaveBanner(`Drag or tap Pups onto pads · ${Rules.BUILD_DURATION_SEC}s to Wave 1!`, 2.6, 'paw');
   }
 
   function renderRyderPopoverContent() {
@@ -752,7 +836,7 @@
     }
     if (el.tilePopSkill) {
       const dmgPct = Math.round((dmgMult - 1) * 100);
-      el.tilePopSkill.textContent = `Active: Regen ${Math.round(regenRate * 100)}%/s · Team DMG +${dmgPct}% · Kill Gold +${killBonus}g`;
+      el.tilePopSkill.textContent = `Active: Regen ${Math.round(regenRate * 100)}%/s · Team DMG +${dmgPct}% · Ryder KO +${killBonus}g (Ryder only)`;
       el.tilePopSkill.classList.add('has-special');
     }
 
@@ -972,14 +1056,17 @@
         if (ev.interestBonus > 0) parts.push(`+${ev.interestBonus} interest`);
         if (ev.speedBonus > 0) parts.push(`+${ev.speedBonus} fast`);
         showWaveBanner(`Wave ${ev.wave} Clear! ${parts.join(' · ')}`, 3.1, 'coin');
+        if (ev.roundSummary) showRoundSummaryModal(ev.roundSummary);
       } else if (ev.type === 'endlessUnlock') {
         if (Audio) Audio.playWaveClear();
         showWaveBanner(`${Rules.MAX_STORY_WAVES} Waves Beat! Gholdengo Finale Unlocked!`, 4.0, 'crest');
+        if (ev.roundSummary) showRoundSummaryModal(ev.roundSummary);
       } else if (ev.type === 'finaleCycle') {
         if (Audio) Audio.playWaveStart();
         showWaveBanner(`Cycle ${ev.cycle}: ${ev.count}x Gholdengo (${Math.round(ev.strengthMult * 100)}%)!`, 2.4, 'flame');
       } else if (ev.type === 'gameover') {
         if (Audio) Audio.playGameOver();
+        hideRoundSummaryModal();
       }
     }
   }
@@ -993,6 +1080,7 @@
     onTapTile: handleTileTap,
     onFrame(rawDt) {
       if (state.status === 'playing' && state.paused) {
+        updateRoundSummaryClock();
         updateUi();
         lastRenderedStatus = state.status;
         return;
@@ -1009,6 +1097,7 @@
           el.bossAlertBanner.classList.add('hidden');
         }
       }
+      updateRoundSummaryClock();
       if (state.status === 'playing') {
         const prevPhase = state.phase;
         const simDt = rawDt * (state.speedMult || 1);
@@ -1168,6 +1257,9 @@
   if (el.btnCloseTooltip) {
     el.btnCloseTooltip.addEventListener('click', hideUnitTooltip);
   }
+  if (el.btnCloseRoundSummary) {
+    el.btnCloseRoundSummary.addEventListener('click', hideRoundSummaryModal);
+  }
 
   // PWA Install & Offline Service Worker
   let deferredInstallPrompt = null;
@@ -1218,7 +1310,7 @@
   if ('serviceWorker' in navigator) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker
-      .register('./sw.js?v=21', { scope: './', updateViaCache: 'none' })
+      .register('./sw.js?v=25', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         if (reg && typeof reg.update === 'function') {
           reg.update().catch(() => {});
@@ -1229,8 +1321,8 @@
       const freshOnWave1 = state.status === 'playing' && state.wave === 1 && state.placements.length === 0 && state.phase === 'build';
       if (hadController && (state.status === 'title' || freshOnWave1)) {
         try {
-          if (!sessionStorage.getItem('paw_sw_reloaded_v21')) {
-            sessionStorage.setItem('paw_sw_reloaded_v21', '1');
+          if (!sessionStorage.getItem('paw_sw_reloaded_v25')) {
+            sessionStorage.setItem('paw_sw_reloaded_v25', '1');
             window.location.reload();
           }
         } catch {}

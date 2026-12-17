@@ -26,7 +26,7 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=21" />
+    <link rel="stylesheet" href="./styles.css?v=25" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
     <!-- Reused Pokémon 3D Engine & Species from pokemon-park-3d -->
@@ -37,12 +37,12 @@
     <script defer src="../pokemon-park-3d/js/pokemonBuilder.js"></script>
     <script defer src="../pokemon-park-3d/js/pokemonModelLoader.js"></script>
     <!-- Paw Patrol vs Pokémon Core Modules -->
-    <script defer src="./js/rules.js?v=21"></script>
-    <script defer src="./js/uiArt.js?v=21"></script>
-    <script defer src="./js/audio.js?v=21"></script>
-    <script defer src="./js/unitModels.js?v=21"></script>
-    <script defer src="./js/battleScene.js?v=21"></script>
-    <script defer src="./js/app.js?v=21"></script>
+    <script defer src="./js/rules.js?v=25"></script>
+    <script defer src="./js/uiArt.js?v=25"></script>
+    <script defer src="./js/audio.js?v=25"></script>
+    <script defer src="./js/unitModels.js?v=25"></script>
+    <script defer src="./js/battleScene.js?v=25"></script>
+    <script defer src="./js/app.js?v=25"></script>
   </head>
   <body data-state="title">
     <!-- Shared SVG Crayon Stroke Filter & Clipping Definitions (applied strictly to borders/icons, never 3D canvas or text) -->
@@ -155,7 +155,7 @@
               data-testid="btn-start-wave"
             >
               <span id="start-wave-art" class="inline-art-slot" aria-hidden="true"></span>
-              <span>Battle Now! (<span id="build-timer-val" class="tabular-nums">30</span>s)</span>
+              <span>Battle Now! (<span id="build-timer-val" class="tabular-nums">60</span>s)</span>
             </button>
           </div>
 
@@ -189,6 +189,60 @@
 
         <!-- Floating Wave/Clear Toast Banner -->
         <div id="wave-banner" class="wave-banner sketch-card hidden" role="status" aria-live="polite"></div>
+      </div>
+
+      <!-- End-of-Round MVP & Tank Summary Modal (auto-dismisses after 6s, non-blocking) -->
+      <div
+        id="round-summary-modal"
+        class="round-summary-modal sketch-card hidden"
+        data-testid="round-summary-modal"
+        role="status"
+        aria-live="polite"
+      >
+        <div class="round-summary-header">
+          <span id="round-summary-title" class="round-summary-title" data-testid="round-summary-title">Round 1 Clear!</span>
+          <div class="round-summary-actions">
+            <span id="round-summary-timer" class="round-summary-timer tabular-nums" data-testid="round-summary-timer">6.0s</span>
+            <button
+              type="button"
+              id="btn-close-round-summary"
+              class="btn-round-summary-close sketch-btn"
+              data-testid="btn-close-round-summary"
+              aria-label="Close round recap"
+            ></button>
+          </div>
+        </div>
+        <div class="round-summary-grid">
+          <div class="round-mvp-card is-damage" data-testid="round-mvp-damage">
+            <div class="round-mvp-kicker">
+              <span id="round-dmg-kicker-icon" class="inline-art-slot" aria-hidden="true"></span>
+              <span>Most Damage</span>
+            </div>
+            <div class="round-mvp-unit">
+              <img id="round-dmg-portrait" class="round-mvp-portrait hidden" alt="" draggable="false" />
+              <div class="round-mvp-meta">
+                <div id="round-dmg-name" class="round-mvp-name">—</div>
+                <div id="round-dmg-val" class="round-mvp-val tabular-nums">0 DMG</div>
+              </div>
+            </div>
+          </div>
+          <div class="round-mvp-card is-block" data-testid="round-mvp-block">
+            <div class="round-mvp-kicker">
+              <span id="round-blk-kicker-icon" class="inline-art-slot" aria-hidden="true"></span>
+              <span>Most Blocked</span>
+            </div>
+            <div class="round-mvp-unit">
+              <img id="round-blk-portrait" class="round-mvp-portrait hidden" alt="" draggable="false" />
+              <div class="round-mvp-meta">
+                <div id="round-blk-name" class="round-mvp-name">—</div>
+                <div id="round-blk-val" class="round-mvp-val tabular-nums">0 Blocked</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="round-summary-progress-track">
+          <div id="round-summary-progress" class="round-summary-progress-fill"></div>
+        </div>
       </div>
 
       <!-- Occupied Tile Context Popover (Upgrade / Move / Sell with Confirmation) -->

@@ -6,7 +6,7 @@
 
   const GRID_COLS = 5;
   const GRID_ROWS = 6;
-  const BUILD_DURATION_SEC = 30;
+  const BUILD_DURATION_SEC = 60;
   const MAX_STORY_WAVES = 40;
   const ENDLESS_WAVE_NUM = 41;
   const STARTING_GOLD = 72;
@@ -614,10 +614,10 @@
     killGold: {
       key: 'killGold',
       stateField: 'killGoldTier',
-      name: 'Kill Bounty',
+      name: 'Ryder KO Coins',
       tiers: [
-        { cost: 70, value: 2, label: '+2g/Kill' },
-        { cost: 165, value: 5, label: '+5g/Kill' },
+        { cost: 70, value: 2, label: '+2g per KO (only when Ryder gets the KO)' },
+        { cost: 165, value: 5, label: '+5g per KO (only when Ryder gets the KO)' },
       ],
     },
   };
@@ -713,7 +713,7 @@
   function computeDefenderPowerScore(unit) {
     if (!unit) return 0;
     const dps = unit.atk / Math.max(0.2, unit.attackInterval);
-    const splashBonus = unit.splashRadius > 0 ? 1.24 : 1.0;
+    const splashBonus = unit.splashRadius > 0 ? 1 + Math.max(0.24, unit.splashRadius * 0.16) : 1.0;
     const rangeBonus = unit.range >= 5 ? 1.12 : 1.0;
     return unit.hp * 0.42 + dps * 14 * splashBonus * rangeBonus;
   }
@@ -730,7 +730,7 @@
     { speciesId: 'snorunt', name: 'Snorunt', stage: 1, combatClass: 'warrior', baseHp: 76, baseAtk: 6, interval: 1.15, range: 1.7, speed: 1.85, gold: 4, scale: 0.84 },
     { speciesId: 'wooper', name: 'Wooper', stage: 1, combatClass: 'warrior', baseHp: 80, baseAtk: 6, interval: 1.15, range: 1.65, speed: 1.8, gold: 4, scale: 0.82 },
     { speciesId: 'caterpie', name: 'Caterpie', stage: 1, combatClass: 'warrior', baseHp: 62, baseAtk: 5, interval: 1.15, range: 1.65, speed: 1.9, gold: 3, scale: 0.8 },
-    { speciesId: 'scyther', name: 'Scyther', stage: 1, combatClass: 'warrior', baseHp: 32, baseAtk: 7, interval: 0.34, range: 1.85, speed: 4.1, gold: 2, scale: 1.02, acidWeaknessMult: 3.0, modelUrl: '/models/pokemon/pokemon_sv_scyther.glb' },
+    { speciesId: 'scyther', name: 'Scyther', stage: 1, combatClass: 'warrior', baseHp: 8, baseAtk: 7, interval: 0.34, range: 1.85, speed: 4.1, gold: 2, scale: 1.02, acidWeaknessMult: 3.0, modelUrl: '/models/pokemon/pokemon_sv_scyther.glb' },
     { speciesId: 'onix', name: 'Onix', stage: 1, combatClass: 'warrior', baseHp: 280, baseAtk: 21, interval: 1.2, range: 1.9, speed: 1.75, gold: 9, scale: 1.25 },
 
     // --- WARRIORS (Middle Evolutions) ---
@@ -938,17 +938,17 @@
     // Round 20: Giant Mega Boss #2 — Mega Blastoise (Warrior, 1x Earthquake + ground cracks)
     { wave: 20, title: 'BOSS: Mega Blastoise', themeColor: '#2563eb', combatClass: 'warrior', isBoss: true, bossId: 'mega-blastoise', spawns: [{ id: 'mega-blastoise', count: 1 }], clearBonus: 118, fastSec: 26, hpMult: 0.94, atkMult: 0.62, bossScale: 1.24 },
 
-    // Rounds 21-30: Max Evolution Non-Legendary / Non-Pseudo Pokémon (+ Wave 25 Mini-Boss Lugia, Wave 30 Boss Mega Gardevoir + Fairy Escorts)
-    { wave: 21, title: 'Aqua Shinobi', themeColor: '#1d4ed8', combatClass: 'ranger', spawns: [{ id: 'greninja', count: 5 }, { id: 'feraligatr', count: 3 }], clearBonus: 92, fastSec: 25, hpMult: 0.88, atkMult: 0.50 },
-    { wave: 22, title: 'Jungle Guardians', themeColor: '#15803d', combatClass: 'warrior', spawns: [{ id: 'venusaur', count: 4 }, { id: 'tangrowth', count: 3 }, { id: 'vileplume', count: 3 }], clearBonus: 98, fastSec: 25, hpMult: 0.88, atkMult: 0.48 },
-    { wave: 23, title: 'Phantom Coven', themeColor: '#6366f1', combatClass: 'mage', spawns: [{ id: 'gengar', count: 4 }, { id: 'delphox', count: 3 }, { id: 'chimecho', count: 3 }], clearBonus: 105, fastSec: 26, hpMult: 0.88, atkMult: 0.48 },
-    { wave: 24, title: 'Iron & Rock Titans', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'steelix', count: 4 }, { id: 'coalossal', count: 3 }, { id: 'garganacl', count: 3 }], clearBonus: 112, fastSec: 26, hpMult: 0.90, atkMult: 0.48 },
+    // Rounds 21-30: Max Evolution Non-Legendary / Non-Pseudo Pokémon (+ Wave 25 Mini-Boss Lugia, Wave 30 Boss Mega Gardevoir + Fairy Escorts; +20% to +57.9% HP scale vs pre-buff baseline)
+    { wave: 21, title: 'Aqua Shinobi', themeColor: '#1d4ed8', combatClass: 'ranger', spawns: [{ id: 'greninja', count: 5 }, { id: 'feraligatr', count: 3 }], clearBonus: 92, fastSec: 25, hpMult: 1.056, atkMult: 0.50 },
+    { wave: 22, title: 'Jungle Guardians', themeColor: '#15803d', combatClass: 'warrior', spawns: [{ id: 'venusaur', count: 4 }, { id: 'tangrowth', count: 3 }, { id: 'vileplume', count: 3 }], clearBonus: 98, fastSec: 25, hpMult: 1.093, atkMult: 0.48 },
+    { wave: 23, title: 'Phantom Coven', themeColor: '#6366f1', combatClass: 'mage', spawns: [{ id: 'gengar', count: 4 }, { id: 'delphox', count: 3 }, { id: 'chimecho', count: 3 }], clearBonus: 105, fastSec: 26, hpMult: 1.13, atkMult: 0.48 },
+    { wave: 24, title: 'Iron & Rock Titans', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'steelix', count: 4 }, { id: 'coalossal', count: 3 }, { id: 'garganacl', count: 3 }], clearBonus: 112, fastSec: 26, hpMult: 1.194, atkMult: 0.48 },
     // Round 25: Mini-Boss #3 — Lugia ONLY on Wave 25 (Mage, 2x Ranger range) + Non-Pseudo/Non-Leg Warrior Escorts
-    { wave: 25, title: 'MINI-BOSS: Lugia', themeColor: '#38bdf8', combatClass: 'mage', isMiniBoss: true, miniBossId: 'lugia', spawns: [{ id: 'lugia', count: 1 }, { id: 'steelix', count: 3 }, { id: 'machamp', count: 3 }, { id: 'snorlax', count: 2 }], clearBonus: 138, fastSec: 28, hpMult: 0.86, atkMult: 0.45, miniBossHpMult: 1.25, miniBossAtkMult: 0.42, miniBossScale: 1.08 },
-    { wave: 26, title: 'Sky Storm Squadron', themeColor: '#3b82f6', combatClass: 'ranger', spawns: [{ id: 'noivern', count: 4 }, { id: 'toucannon', count: 3 }, { id: 'skarmory', count: 3 }], clearBonus: 124, fastSec: 27, hpMult: 0.90, atkMult: 0.48 },
-    { wave: 27, title: 'Crimson Brawler Legion', themeColor: '#0e7490', combatClass: 'warrior', spawns: [{ id: 'snorlax', count: 4 }, { id: 'annihilape', count: 3 }, { id: 'kingambit', count: 3 }], clearBonus: 132, fastSec: 27, hpMult: 0.90, atkMult: 0.48 },
-    { wave: 28, title: 'Elemental Conclave', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'blastoise', count: 3 }, { id: 'charizard', count: 3 }, { id: 'alakazam', count: 3 }, { id: 'reuniclus', count: 2 }], clearBonus: 144, fastSec: 28, hpMult: 0.90, atkMult: 0.42 },
-    { wave: 29, title: 'Blade & Aura Vanguard', themeColor: '#4f46e5', combatClass: 'ranger', spawns: [{ id: 'ceruledge', count: 4 }, { id: 'lucario', count: 4 }, { id: 'blaziken', count: 3 }], clearBonus: 158, fastSec: 28, hpMult: 0.92, atkMult: 0.46 },
+    { wave: 25, title: 'MINI-BOSS: Lugia', themeColor: '#38bdf8', combatClass: 'mage', isMiniBoss: true, miniBossId: 'lugia', spawns: [{ id: 'lugia', count: 1 }, { id: 'steelix', count: 3 }, { id: 'machamp', count: 3 }, { id: 'snorlax', count: 2 }], clearBonus: 138, fastSec: 28, hpMult: 1.177, atkMult: 0.45, miniBossHpMult: 1.711, miniBossAtkMult: 0.42, miniBossScale: 1.08 },
+    { wave: 26, title: 'Sky Storm Squadron', themeColor: '#3b82f6', combatClass: 'ranger', spawns: [{ id: 'noivern', count: 4 }, { id: 'toucannon', count: 3 }, { id: 'skarmory', count: 3 }], clearBonus: 124, fastSec: 27, hpMult: 1.269, atkMult: 0.48 },
+    { wave: 27, title: 'Crimson Brawler Legion', themeColor: '#0e7490', combatClass: 'warrior', spawns: [{ id: 'snorlax', count: 4 }, { id: 'annihilape', count: 3 }, { id: 'kingambit', count: 3 }], clearBonus: 132, fastSec: 27, hpMult: 1.307, atkMult: 0.48 },
+    { wave: 28, title: 'Elemental Conclave', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'blastoise', count: 3 }, { id: 'charizard', count: 3 }, { id: 'alakazam', count: 3 }, { id: 'reuniclus', count: 2 }], clearBonus: 144, fastSec: 28, hpMult: 1.345, atkMult: 0.42 },
+    { wave: 29, title: 'Blade & Aura Vanguard', themeColor: '#4f46e5', combatClass: 'ranger', spawns: [{ id: 'ceruledge', count: 4 }, { id: 'lucario', count: 4 }, { id: 'blaziken', count: 3 }], clearBonus: 158, fastSec: 28, hpMult: 1.414, atkMult: 0.46 },
 
     // Round 30: Boss #3 — Mega Gardevoir (Mage, old Mega Rayquaza stats + 5s Dazzling Gleam 10% heal + Fairy Escorts w/ 2x HP & 0.5x DMG)
     {
@@ -968,29 +968,29 @@
       ],
       clearBonus: 210,
       fastSec: 34,
-      hpMult: 0.65,
+      hpMult: 4.104,
       atkMult: 0.46,
-      bossHpMult: 1.0,
+      bossHpMult: 0.9474,
       bossAtkMult: 0.46,
       escortHpMult: 2.0,
       escortAtkMult: 0.5,
       bossScale: 1.26,
     },
 
-    // Rounds 31-40: Pseudo-Legendary, Legendary & Mythical Pokémon (Big rewards so players field many Mighty Pups!)
-    { wave: 31, title: 'Pseudo Strike Force', themeColor: '#16a34a', combatClass: 'warrior', spawns: [{ id: 'tyranitar', count: 5 }, { id: 'garchomp', count: 4 }, { id: 'salamence', count: 3 }], clearBonus: 180, fastSec: 28, hpMult: 1.05, atkMult: 0.54 },
-    { wave: 32, title: 'Dragon & Steel Titans', themeColor: '#38bdf8', combatClass: 'ranger', spawns: [{ id: 'metagross', count: 5 }, { id: 'salamence', count: 4 }, { id: 'dragonite', count: 4 }], clearBonus: 195, fastSec: 29, hpMult: 1.12, atkMult: 0.56 },
-    { wave: 33, title: 'Mythic Sanctuary', themeColor: '#f472b6', combatClass: 'mage', spawns: [{ id: 'mew', count: 4 }, { id: 'celebi', count: 4 }, { id: 'manaphy', count: 4 }], clearBonus: 210, fastSec: 29, hpMult: 0.78, atkMult: 0.55 },
-    { wave: 34, title: 'Winged Legend Triad', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'articuno', count: 3 }, { id: 'zapdos', count: 3 }, { id: 'moltres', count: 3 }, { id: 'ho-oh', count: 2 }], clearBonus: 230, fastSec: 30, hpMult: 0.84, atkMult: 0.56 },
+    // Rounds 31-40: Pseudo-Legendary, Legendary & Mythical Pokémon (+62.1% up to +100% HP scale at Wave 40)
+    { wave: 31, title: 'Pseudo Strike Force', themeColor: '#16a34a', combatClass: 'warrior', spawns: [{ id: 'tyranitar', count: 5 }, { id: 'garchomp', count: 4 }, { id: 'salamence', count: 3 }], clearBonus: 180, fastSec: 28, hpMult: 1.702, atkMult: 0.54 },
+    { wave: 32, title: 'Dragon & Steel Titans', themeColor: '#38bdf8', combatClass: 'ranger', spawns: [{ id: 'metagross', count: 5 }, { id: 'salamence', count: 4 }, { id: 'dragonite', count: 4 }], clearBonus: 195, fastSec: 29, hpMult: 1.863, atkMult: 0.56 },
+    { wave: 33, title: 'Mythic Sanctuary', themeColor: '#f472b6', combatClass: 'mage', spawns: [{ id: 'mew', count: 4 }, { id: 'celebi', count: 4 }, { id: 'manaphy', count: 4 }], clearBonus: 210, fastSec: 29, hpMult: 1.33, atkMult: 0.55 },
+    { wave: 34, title: 'Winged Legend Triad', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'articuno', count: 3 }, { id: 'zapdos', count: 3 }, { id: 'moltres', count: 3 }, { id: 'ho-oh', count: 2 }], clearBonus: 230, fastSec: 30, hpMult: 1.468, atkMult: 0.56 },
     // Round 35: Mini-Boss #4 — Mewtwo scaled up for Wave 35 + Pseudo/Legendary Warrior Escorts
-    { wave: 35, title: 'MINI-BOSS: Mewtwo', themeColor: '#9333ea', combatClass: 'mage', isMiniBoss: true, miniBossId: 'mewtwo', spawns: [{ id: 'mewtwo', count: 1 }, { id: 'tyranitar', count: 4 }, { id: 'melmetal', count: 3 }, { id: 'zygarde', count: 2 }], clearBonus: 270, fastSec: 32, hpMult: 0.88, atkMult: 0.56, miniBossHpMult: 2.25, miniBossAtkMult: 0.58, miniBossScale: 1.18 },
-    { wave: 36, title: 'Ruinous Treasures', themeColor: '#b91c1c', combatClass: 'ranger', spawns: [{ id: 'chien-pao', count: 3 }, { id: 'chi-yu', count: 3 }, { id: 'wo-chien', count: 3 }, { id: 'ting-lu', count: 2 }], clearBonus: 260, fastSec: 31, hpMult: 0.90, atkMult: 0.58 },
-    { wave: 37, title: 'Paradox Apex', themeColor: '#0ea5e9', combatClass: 'warrior', spawns: [{ id: 'koraidon', count: 3 }, { id: 'miraidon', count: 3 }, { id: 'melmetal', count: 3 }, { id: 'silvally', count: 3 }], clearBonus: 280, fastSec: 32, hpMult: 0.96, atkMult: 0.60 },
-    { wave: 38, title: 'Shadow & Nova Mythics', themeColor: '#6366f1', combatClass: 'ranger', spawns: [{ id: 'zeraora', count: 3 }, { id: 'marshadow', count: 3 }, { id: 'deoxys', count: 3 }, { id: 'darkrai', count: 3 }], clearBonus: 300, fastSec: 32, hpMult: 1.0, atkMult: 0.62 },
-    { wave: 39, title: 'Divine Pantheon', themeColor: '#eab308', combatClass: 'warrior', spawns: [{ id: 'zygarde', count: 3 }, { id: 'landorus', count: 3 }, { id: 'rayquaza', count: 2 }, { id: 'tapu-fini', count: 3 }], clearBonus: 325, fastSec: 34, hpMult: 1.05, atkMult: 0.64 },
+    { wave: 35, title: 'MINI-BOSS: Mewtwo', themeColor: '#9333ea', combatClass: 'mage', isMiniBoss: true, miniBossId: 'mewtwo', spawns: [{ id: 'mewtwo', count: 1 }, { id: 'tyranitar', count: 4 }, { id: 'melmetal', count: 3 }, { id: 'zygarde', count: 2 }], clearBonus: 270, fastSec: 32, hpMult: 1.575, atkMult: 0.56, miniBossHpMult: 4.026, miniBossAtkMult: 0.58, miniBossScale: 1.18 },
+    { wave: 36, title: 'Ruinous Treasures', themeColor: '#b91c1c', combatClass: 'ranger', spawns: [{ id: 'chien-pao', count: 3 }, { id: 'chi-yu', count: 3 }, { id: 'wo-chien', count: 3 }, { id: 'ting-lu', count: 2 }], clearBonus: 260, fastSec: 31, hpMult: 1.648, atkMult: 0.58 },
+    { wave: 37, title: 'Paradox Apex', themeColor: '#0ea5e9', combatClass: 'warrior', spawns: [{ id: 'koraidon', count: 3 }, { id: 'miraidon', count: 3 }, { id: 'melmetal', count: 3 }, { id: 'silvally', count: 3 }], clearBonus: 280, fastSec: 32, hpMult: 1.799, atkMult: 0.60 },
+    { wave: 38, title: 'Shadow & Nova Mythics', themeColor: '#6366f1', combatClass: 'ranger', spawns: [{ id: 'zeraora', count: 3 }, { id: 'marshadow', count: 3 }, { id: 'deoxys', count: 3 }, { id: 'darkrai', count: 3 }], clearBonus: 300, fastSec: 32, hpMult: 1.916, atkMult: 0.62 },
+    { wave: 39, title: 'Divine Pantheon', themeColor: '#eab308', combatClass: 'warrior', spawns: [{ id: 'zygarde', count: 3 }, { id: 'landorus', count: 3 }, { id: 'rayquaza', count: 2 }, { id: 'tapu-fini', count: 3 }], clearBonus: 325, fastSec: 34, hpMult: 2.056, atkMult: 0.64 },
 
     // Round 40: Grand Finale Boss #4 — Mega Rayquaza (Ranger, scaled up for Wave 40!)
-    { wave: 40, title: 'BOSS: Mega Rayquaza', themeColor: '#16a34a', combatClass: 'ranger', isBoss: true, bossId: 'mega-rayquaza', spawns: [{ id: 'mega-rayquaza', count: 1 }], clearBonus: 400, fastSec: 36, hpMult: 1.0, atkMult: 0.68, bossScale: 1.32 },
+    { wave: 40, title: 'BOSS: Mega Rayquaza', themeColor: '#16a34a', combatClass: 'ranger', isBoss: true, bossId: 'mega-rayquaza', spawns: [{ id: 'mega-rayquaza', count: 1 }], clearBonus: 400, fastSec: 36, hpMult: 2.0, atkMult: 0.68, bossScale: 1.32 },
   ];
 
   function getWaveDefinitionPure(waveNum) {
@@ -1214,7 +1214,8 @@
     const atkMult = waveDef.isEndless
       ? baseWaveAtkMult * powerScale
       : baseWaveAtkMult * Math.pow(powerScale, 0.8);
-    const maxHp = Math.max(15, Math.round(proto.baseHp * hpMult));
+    const minHpFloor = proto.baseHp <= 10 ? 1 : 15;
+    const maxHp = Math.max(minHpFloor, Math.round(proto.baseHp * hpMult));
     const atk = Math.max(3, Math.round(proto.baseAtk * atkMult));
 
     // Featured Boss/Mini-Boss & Cycle 1 Finale solo Gholdengo spawn down center; packs spread across 5 lanes
@@ -2088,12 +2089,16 @@
             state.events.push({ type: 'marshallBlast', x: liveTarget.x, z: liveTarget.z, radius: pr.splashRadius || 2.85 });
           }
         } else if (pr.splashRadius > 0) {
+          const splashMult = pr.fromUnitId === 'marshall' ? 0.78 : 1.0;
           for (const e of currentAlive) {
             if (e.alive && dist2D(e.x, e.z, pr.targetX, pr.targetZ) <= pr.splashRadius) {
               const mult = pr.combatClass === 'neutral' ? 1 : getTriangleMultiplierPure(pr.combatClass, e.combatClass);
-              applyDamageToEnemy(state, e, pr.baseAtk * mult, [], 0, pr.fromUnitId, pr.fromUid);
+              applyDamageToEnemy(state, e, pr.baseAtk * mult * splashMult, [], 0, pr.fromUnitId, pr.fromUid);
               if (pr.fromUnitId === 'katie' && e.alive) e.slowAtkRemaining = 4.0;
             }
+          }
+          if (pr.fromUnitId === 'marshall') {
+            state.events.push({ type: 'marshallBlast', x: pr.targetX, z: pr.targetZ, radius: pr.splashRadius || 2.85 });
           }
           if (pr.fromUnitId === 'humdinger') {
             spawnOrRefreshAcidPool(state, pr.targetX, pr.targetZ, pr.fromUid);
@@ -2325,7 +2330,8 @@
         if (e.atkCooldown <= 0) {
           e.atkCooldown = effAtkInterval;
           e.attackAnimTimer = e.speciesId === 'lugia' ? 0.42 : 0.25;
-          const dmg = Math.max(1, Math.round(e.atk));
+          const autoMult = e.speciesId === 'mega-blastoise' ? 0.70 : 1.0;
+          const dmg = Math.max(1, Math.round(e.atk * autoMult));
           if (e.combatClass === 'warrior' || e.isContinuousLaser) {
             state.ryderHp = Math.max(0, state.ryderHp - dmg);
             state.events.push({ type: 'ryderHit', dmg, ryderHp: state.ryderHp, x: 0, z: RYDER_Z });
@@ -2384,7 +2390,8 @@
           e.attackAnimTimer = e.speciesId === 'lugia' ? 0.42 : 0.25;
           const defSpec = DEFENDER_MAP[engageDef.unitId];
           const mult = defSpec ? getTriangleMultiplierPure(e.combatClass, defSpec.combatClass) : 1;
-          const dmg = Math.max(1, Math.round(e.atk * mult));
+          const autoMult = e.speciesId === 'mega-blastoise' ? 0.70 : 1.0;
+          const dmg = Math.max(1, Math.round(e.atk * mult * autoMult));
           if (e.combatClass === 'warrior') {
             damageDefenderPure(state, engageDef, dmg, e);
             if (e.speciesId === 'mega-blastoise') {

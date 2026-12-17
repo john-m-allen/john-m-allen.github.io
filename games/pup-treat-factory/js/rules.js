@@ -1,7 +1,7 @@
 // Pure, deterministic economy, conveyor, pup upgrades & offline rules for Pup Treat Factory
 (function (root) {
   const SAVE_KEY = 'pup_treat_factory_save_v1';
-  const MODEL_CACHE_NAME = 'paw-treat-factory-models-v1';
+  const MODEL_CACHE_NAME = 'paw-treat-factory-models-v2';
 
   const PUPS = [
     {
