@@ -11,6 +11,15 @@
   const ENDLESS_WAVE_NUM = 41;
   const STARTING_GOLD = 72;
   const INTEREST_RATE = 0.10;
+  const TARGETING_MODES = ['nearest', 'first', 'strongest', 'weakest'];
+  const TARGETING_MODE_LABELS = {
+    nearest: 'Nearest',
+    first: 'First',
+    strongest: 'Strongest',
+    weakest: 'Weakest',
+  };
+  const ENRAGE_INTERVAL_SEC = 30;
+  const ENRAGE_DPS_GROWTH = 1.10; // Exponential +10% compounding every 30s
   const SHINY_CHANCE = 0.01; // 1/100 random shiny spawn rarity per spawn
   const POKEMON_SIZE_MULT = 1.95; // +30% base boost then +50% additional boost (1.30 * 1.50)
   const ENEMY_HP_DIFFICULTY_MULT = 1.30;
@@ -368,9 +377,9 @@
         scale: 1.18,
         projectileColor: '#f472b6',
         projectileKind: 'magic',
-        skillDesc: 'Mighty Form: Huge heal aura heals nearby allies 9% HP per second!',
+        skillDesc: 'Mighty Form: Huge heal aura heals nearby allies 9% HP per second (non-stacking)!',
       },
-      skillDesc: 'Heals nearby units 5% HP per second.',
+      skillDesc: 'Heals nearby units 5% HP per second (non-stacking).',
     },
     {
       id: 'rubble',
@@ -900,17 +909,17 @@
     { wave: 5, title: 'MINI-BOSS: Charizard', themeColor: '#ef4444', combatClass: 'mage', isMiniBoss: true, miniBossId: 'charizard', spawns: [{ id: 'charizard', count: 1 }, { id: 'growlithe', count: 3 }, { id: 'nacli', count: 2 }], clearBonus: 26, fastSec: 22, hpMult: 0.65, atkMult: 0.55, miniBossHpMult: 0.95, miniBossAtkMult: 0.42, miniBossScale: 1.35 },
     { wave: 6, title: 'Salt & Mud Pack', themeColor: '#a8a29e', combatClass: 'warrior', spawns: [{ id: 'nacli', count: 4 }, { id: 'wooper', count: 3 }], clearBonus: 22, fastSec: 19, hpMult: 0.90, atkMult: 0.80 },
     { wave: 7, title: 'Scyther Swarm', themeColor: '#22c55e', combatClass: 'warrior', isSwarm: true, spawns: [{ id: 'scyther', count: 28 }], clearBonus: 26, fastSec: 19, hpMult: 0.72, atkMult: 1.0 },
-    { wave: 8, title: 'Pond Friends', themeColor: '#0ea5e9', combatClass: 'mage', spawns: [{ id: 'psyduck', count: 4 }, { id: 'mudkip', count: 4 }], clearBonus: 26, fastSec: 20, hpMult: 0.92, atkMult: 0.80 },
-    { wave: 9, title: 'Fluffy Tail Dash', themeColor: '#f59e0b', combatClass: 'ranger', spawns: [{ id: 'rattata', count: 4 }, { id: 'sentret', count: 4 }], clearBonus: 28, fastSec: 20, hpMult: 0.98, atkMult: 0.85 },
+    { wave: 8, title: 'Pond Friends', themeColor: '#0ea5e9', combatClass: 'mage', spawns: [{ id: 'psyduck', count: 4 }, { id: 'mudkip', count: 4 }], clearBonus: 31, fastSec: 20, hpMult: 0.92, atkMult: 0.80 },
+    { wave: 9, title: 'Fluffy Tail Dash', themeColor: '#f59e0b', combatClass: 'ranger', spawns: [{ id: 'rattata', count: 4 }, { id: 'sentret', count: 4 }], clearBonus: 34, fastSec: 20, hpMult: 0.98, atkMult: 0.85 },
 
     // Round 10: Giant Mega Boss #1 — Mega Raichu Y (Mage)
-    { wave: 10, title: 'BOSS: Mega Raichu Y', themeColor: '#facc15', combatClass: 'mage', isBoss: true, bossId: 'mega-raichu-y', spawns: [{ id: 'mega-raichu-y', count: 1 }], clearBonus: 58, fastSec: 22, hpMult: 0.82, atkMult: 0.72, bossScale: 1.22 },
+    { wave: 10, title: 'BOSS: Mega Raichu Y', themeColor: '#facc15', combatClass: 'mage', isBoss: true, bossId: 'mega-raichu-y', spawns: [{ id: 'mega-raichu-y', count: 1 }], clearBonus: 54, fastSec: 22, hpMult: 0.82, atkMult: 0.72, bossScale: 1.22 },
 
-    // Rounds 11-20: Middle Evolutions & First-Stage Only (Tanks in front required!)
-    { wave: 11, title: 'Rock Fortress', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'naclstack', count: 4 }, { id: 'onix', count: 3 }], clearBonus: 36, fastSec: 22, hpMult: 1.25, atkMult: 0.86 },
-    { wave: 12, title: 'Thunder Battery', themeColor: '#eab308', combatClass: 'mage', spawns: [{ id: 'electabuzz', count: 4 }, { id: 'magnemite', count: 3 }, { id: 'pikachu', count: 2 }], clearBonus: 40, fastSec: 22, hpMult: 1.12, atkMult: 0.82 },
-    { wave: 13, title: 'Steel Wing Airforce', themeColor: '#94a3b8', combatClass: 'ranger', spawns: [{ id: 'trumbeak', count: 4 }, { id: 'golbat', count: 4 }], clearBonus: 44, fastSec: 23, hpMult: 1.15, atkMult: 0.78 },
-    { wave: 14, title: 'Tidal Breakers', themeColor: '#2563eb', combatClass: 'warrior', spawns: [{ id: 'wartortle', count: 4 }, { id: 'poliwhirl', count: 4 }], clearBonus: 50, fastSec: 23, hpMult: 1.18, atkMult: 0.74 },
+    // Rounds 11-20: Middle Evolutions & First-Stage Only (Tanks in front required; +11% to +20% sliding-scale HP; includes Flankers & Swarm!)
+    { wave: 11, title: 'Rock Fortress', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'naclstack', count: 4 }, { id: 'onix', count: 3 }], clearBonus: 36, fastSec: 22, hpMult: 1.3875, atkMult: 0.86 },
+    { wave: 12, title: 'Thunder Battery', themeColor: '#eab308', combatClass: 'mage', spawns: [{ id: 'electabuzz', count: 4 }, { id: 'magnemite', count: 3 }, { id: 'pikachu', count: 2 }], clearBonus: 40, fastSec: 22, hpMult: 1.2544, atkMult: 0.82 },
+    { wave: 13, title: 'Steel Wing Flankers', themeColor: '#94a3b8', combatClass: 'ranger', spawnMode: 'flankers', speedMult: 1.22, spawns: [{ id: 'trumbeak', count: 4 }, { id: 'golbat', count: 4 }], clearBonus: 44, fastSec: 23, hpMult: 1.2995, atkMult: 0.78 },
+    { wave: 14, title: 'Tidal Breakers', themeColor: '#2563eb', combatClass: 'warrior', spawns: [{ id: 'wartortle', count: 4 }, { id: 'poliwhirl', count: 4 }], clearBonus: 50, fastSec: 23, hpMult: 1.3452, atkMult: 0.74 },
     // Round 15: Mini-Boss #2 — ONLY Tyranitar (Warrior tank + knockback) & Dragonite (Mage 0.25s continuous laser), each 1.5x normal unit scale
     {
       wave: 15,
@@ -921,34 +930,34 @@
       miniBossId: 'tyranitar',
       miniBossIds: ['tyranitar', 'dragonite'],
       spawns: [
-        { id: 'tyranitar', count: 1, hpMult: 2.8, atkMult: 0.45 },
-        { id: 'dragonite', count: 1, hpMult: 1.35, atkMult: 0.30, attackInterval: 0.25, isContinuousLaser: true },
+        { id: 'tyranitar', count: 1, hpMult: 3.22, atkMult: 0.45 },
+        { id: 'dragonite', count: 1, hpMult: 1.5525, atkMult: 0.30, attackInterval: 0.25, isContinuousLaser: true },
       ],
       clearBonus: 76,
       fastSec: 25,
-      hpMult: 1.0,
+      hpMult: 1.15,
       atkMult: 0.55,
       miniBossScale: 1.5,
     },
-    { wave: 16, title: 'Dojo Heavyweights', themeColor: '#c2410c', combatClass: 'warrior', spawns: [{ id: 'vigoroth', count: 4 }, { id: 'thwackey', count: 3 }, { id: 'ivysaur', count: 3 }], clearBonus: 62, fastSec: 24, hpMult: 1.15, atkMult: 1.05 },
-    { wave: 17, title: 'Ember & Shadow Rangers', themeColor: '#ec4899', combatClass: 'ranger', spawns: [{ id: 'raboot', count: 4 }, { id: 'drakloak', count: 3 }, { id: 'kakuna', count: 3 }], clearBonus: 68, fastSec: 24, hpMult: 1.18, atkMult: 0.92 },
-    { wave: 18, title: 'Psychic & Flame Council', themeColor: '#a855f7', combatClass: 'mage', spawns: [{ id: 'duosion', count: 4 }, { id: 'braixen', count: 3 }, { id: 'charmeleon', count: 3 }], clearBonus: 74, fastSec: 24, hpMult: 1.18, atkMult: 0.92 },
-    { wave: 19, title: 'Boulder & Claw Colossi', themeColor: '#57534e', combatClass: 'warrior', spawns: [{ id: 'naclstack', count: 4 }, { id: 'torracat', count: 4 }, { id: 'metapod', count: 3 }], clearBonus: 82, fastSec: 25, hpMult: 1.25, atkMult: 1.35 },
+    { wave: 16, title: 'Dojo Heavyweights', themeColor: '#c2410c', combatClass: 'warrior', spawns: [{ id: 'vigoroth', count: 4 }, { id: 'thwackey', count: 3 }, { id: 'ivysaur', count: 3 }], clearBonus: 62, fastSec: 24, hpMult: 1.334, atkMult: 1.05 },
+    { wave: 17, title: 'Shadow Rush Swarm', themeColor: '#ec4899', combatClass: 'ranger', isSwarm: true, spawns: [{ id: 'arrokuda', count: 12 }, { id: 'raboot', count: 4 }, { id: 'drakloak', count: 3 }], clearBonus: 84, fastSec: 24, hpMult: 1.25, atkMult: 0.90 },
+    { wave: 18, title: 'Psychic & Flame Council', themeColor: '#a855f7', combatClass: 'mage', spawns: [{ id: 'duosion', count: 4 }, { id: 'braixen', count: 3 }, { id: 'charmeleon', count: 3 }], clearBonus: 92, fastSec: 24, hpMult: 1.3924, atkMult: 0.92 },
+    { wave: 19, title: 'Boulder & Claw Colossi', themeColor: '#57534e', combatClass: 'warrior', spawns: [{ id: 'naclstack', count: 4 }, { id: 'torracat', count: 4 }, { id: 'metapod', count: 3 }], clearBonus: 102, fastSec: 25, hpMult: 1.4875, atkMult: 1.35 },
 
     // Round 20: Giant Mega Boss #2 — Mega Blastoise (Warrior, 1x Earthquake + ground cracks)
-    { wave: 20, title: 'BOSS: Mega Blastoise', themeColor: '#2563eb', combatClass: 'warrior', isBoss: true, bossId: 'mega-blastoise', spawns: [{ id: 'mega-blastoise', count: 1 }], clearBonus: 118, fastSec: 26, hpMult: 0.94, atkMult: 0.62, bossScale: 1.24 },
+    { wave: 20, title: 'BOSS: Mega Blastoise', themeColor: '#2563eb', combatClass: 'warrior', isBoss: true, bossId: 'mega-blastoise', spawns: [{ id: 'mega-blastoise', count: 1 }], clearBonus: 105, fastSec: 26, hpMult: 1.128, atkMult: 0.62, bossScale: 1.24 },
 
-    // Rounds 21-30: Max Evolution Non-Legendary / Non-Pseudo Pokémon (+ Wave 25 Mini-Boss Lugia, Wave 30 Boss Mega Gardevoir + Fairy Escorts; +20% to +57.9% HP scale vs pre-buff baseline)
-    { wave: 21, title: 'Aqua Shinobi', themeColor: '#1d4ed8', combatClass: 'ranger', spawns: [{ id: 'greninja', count: 5 }, { id: 'feraligatr', count: 3 }], clearBonus: 92, fastSec: 25, hpMult: 1.056, atkMult: 0.50 },
-    { wave: 22, title: 'Jungle Guardians', themeColor: '#15803d', combatClass: 'warrior', spawns: [{ id: 'venusaur', count: 4 }, { id: 'tangrowth', count: 3 }, { id: 'vileplume', count: 3 }], clearBonus: 98, fastSec: 25, hpMult: 1.093, atkMult: 0.48 },
-    { wave: 23, title: 'Phantom Coven', themeColor: '#6366f1', combatClass: 'mage', spawns: [{ id: 'gengar', count: 4 }, { id: 'delphox', count: 3 }, { id: 'chimecho', count: 3 }], clearBonus: 105, fastSec: 26, hpMult: 1.13, atkMult: 0.48 },
-    { wave: 24, title: 'Iron & Rock Titans', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'steelix', count: 4 }, { id: 'coalossal', count: 3 }, { id: 'garganacl', count: 3 }], clearBonus: 112, fastSec: 26, hpMult: 1.194, atkMult: 0.48 },
+    // Rounds 21-30: Max Evolution Non-Legendary / Non-Pseudo Pokémon (+ Wave 25 Mini-Boss Lugia, Wave 30 Boss Mega Gardevoir + Fairy Escorts; +21% to +30% sliding-scale HP)
+    { wave: 21, title: 'Aqua Shinobi Flankers', themeColor: '#1d4ed8', combatClass: 'ranger', spawnMode: 'flankers', speedMult: 1.20, spawns: [{ id: 'greninja', count: 5 }, { id: 'feraligatr', count: 3 }], clearBonus: 92, fastSec: 25, hpMult: 1.2778, atkMult: 0.50 },
+    { wave: 22, title: 'Jungle Guardians', themeColor: '#15803d', combatClass: 'warrior', spawns: [{ id: 'venusaur', count: 4 }, { id: 'tangrowth', count: 3 }, { id: 'vileplume', count: 3 }], clearBonus: 98, fastSec: 25, hpMult: 1.3335, atkMult: 0.48 },
+    { wave: 23, title: 'Phantom Coven', themeColor: '#6366f1', combatClass: 'mage', spawns: [{ id: 'gengar', count: 4 }, { id: 'delphox', count: 3 }, { id: 'chimecho', count: 3 }], clearBonus: 105, fastSec: 26, hpMult: 1.3899, atkMult: 0.48 },
+    { wave: 24, title: 'Iron & Rock Titans', themeColor: '#78716c', combatClass: 'warrior', spawns: [{ id: 'steelix', count: 4 }, { id: 'coalossal', count: 3 }, { id: 'garganacl', count: 3 }], clearBonus: 112, fastSec: 26, hpMult: 1.4806, atkMult: 0.48 },
     // Round 25: Mini-Boss #3 — Lugia ONLY on Wave 25 (Mage, 2x Ranger range) + Non-Pseudo/Non-Leg Warrior Escorts
-    { wave: 25, title: 'MINI-BOSS: Lugia', themeColor: '#38bdf8', combatClass: 'mage', isMiniBoss: true, miniBossId: 'lugia', spawns: [{ id: 'lugia', count: 1 }, { id: 'steelix', count: 3 }, { id: 'machamp', count: 3 }, { id: 'snorlax', count: 2 }], clearBonus: 138, fastSec: 28, hpMult: 1.177, atkMult: 0.45, miniBossHpMult: 1.711, miniBossAtkMult: 0.42, miniBossScale: 1.08 },
-    { wave: 26, title: 'Sky Storm Squadron', themeColor: '#3b82f6', combatClass: 'ranger', spawns: [{ id: 'noivern', count: 4 }, { id: 'toucannon', count: 3 }, { id: 'skarmory', count: 3 }], clearBonus: 124, fastSec: 27, hpMult: 1.269, atkMult: 0.48 },
-    { wave: 27, title: 'Crimson Brawler Legion', themeColor: '#0e7490', combatClass: 'warrior', spawns: [{ id: 'snorlax', count: 4 }, { id: 'annihilape', count: 3 }, { id: 'kingambit', count: 3 }], clearBonus: 132, fastSec: 27, hpMult: 1.307, atkMult: 0.48 },
-    { wave: 28, title: 'Elemental Conclave', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'blastoise', count: 3 }, { id: 'charizard', count: 3 }, { id: 'alakazam', count: 3 }, { id: 'reuniclus', count: 2 }], clearBonus: 144, fastSec: 28, hpMult: 1.345, atkMult: 0.42 },
-    { wave: 29, title: 'Blade & Aura Vanguard', themeColor: '#4f46e5', combatClass: 'ranger', spawns: [{ id: 'ceruledge', count: 4 }, { id: 'lucario', count: 4 }, { id: 'blaziken', count: 3 }], clearBonus: 158, fastSec: 28, hpMult: 1.414, atkMult: 0.46 },
+    { wave: 25, title: 'MINI-BOSS: Lugia', themeColor: '#38bdf8', combatClass: 'mage', isMiniBoss: true, miniBossId: 'lugia', spawns: [{ id: 'lugia', count: 1 }, { id: 'steelix', count: 3 }, { id: 'machamp', count: 3 }, { id: 'snorlax', count: 2 }], clearBonus: 138, fastSec: 28, hpMult: 1.4713, atkMult: 0.45, miniBossHpMult: 2.1388, miniBossAtkMult: 0.42, miniBossScale: 1.08 },
+    { wave: 26, title: 'Sky Storm Flankers', themeColor: '#3b82f6', combatClass: 'ranger', spawnMode: 'flankers', speedMult: 1.20, spawns: [{ id: 'noivern', count: 4 }, { id: 'toucannon', count: 3 }, { id: 'skarmory', count: 3 }], clearBonus: 124, fastSec: 27, hpMult: 1.5989, atkMult: 0.48 },
+    { wave: 27, title: 'Donphan Stampede Swarm', themeColor: '#0e7490', combatClass: 'warrior', isSwarm: true, spawns: [{ id: 'donphan', count: 10 }, { id: 'annihilape', count: 3 }, { id: 'snorlax', count: 3 }], clearBonus: 162, fastSec: 27, hpMult: 1.42, atkMult: 0.45 },
+    { wave: 28, title: 'Elemental Conclave', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'blastoise', count: 3 }, { id: 'charizard', count: 3 }, { id: 'alakazam', count: 3 }, { id: 'reuniclus', count: 2 }], clearBonus: 176, fastSec: 28, hpMult: 1.7216, atkMult: 0.42 },
+    { wave: 29, title: 'Blade & Aura Vanguard', themeColor: '#4f46e5', combatClass: 'ranger', spawns: [{ id: 'ceruledge', count: 4 }, { id: 'lucario', count: 4 }, { id: 'blaziken', count: 3 }], clearBonus: 194, fastSec: 28, hpMult: 1.8241, atkMult: 0.46 },
 
     // Round 30: Boss #3 — Mega Gardevoir (Mage, old Mega Rayquaza stats + 5s Dazzling Gleam 10% heal + Fairy Escorts w/ 2x HP & 0.5x DMG)
     {
@@ -966,31 +975,31 @@
         { id: 'clefable', count: 1 },
         { id: 'wigglytuff', count: 1 },
       ],
-      clearBonus: 210,
+      clearBonus: 185,
       fastSec: 34,
-      hpMult: 4.104,
+      hpMult: 5.3352,
       atkMult: 0.46,
-      bossHpMult: 0.9474,
+      bossHpMult: 1.2316,
       bossAtkMult: 0.46,
       escortHpMult: 2.0,
       escortAtkMult: 0.5,
       bossScale: 1.26,
     },
 
-    // Rounds 31-40: Pseudo-Legendary, Legendary & Mythical Pokémon (+62.1% up to +100% HP scale at Wave 40)
-    { wave: 31, title: 'Pseudo Strike Force', themeColor: '#16a34a', combatClass: 'warrior', spawns: [{ id: 'tyranitar', count: 5 }, { id: 'garchomp', count: 4 }, { id: 'salamence', count: 3 }], clearBonus: 180, fastSec: 28, hpMult: 1.702, atkMult: 0.54 },
-    { wave: 32, title: 'Dragon & Steel Titans', themeColor: '#38bdf8', combatClass: 'ranger', spawns: [{ id: 'metagross', count: 5 }, { id: 'salamence', count: 4 }, { id: 'dragonite', count: 4 }], clearBonus: 195, fastSec: 29, hpMult: 1.863, atkMult: 0.56 },
-    { wave: 33, title: 'Mythic Sanctuary', themeColor: '#f472b6', combatClass: 'mage', spawns: [{ id: 'mew', count: 4 }, { id: 'celebi', count: 4 }, { id: 'manaphy', count: 4 }], clearBonus: 210, fastSec: 29, hpMult: 1.33, atkMult: 0.55 },
-    { wave: 34, title: 'Winged Legend Triad', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'articuno', count: 3 }, { id: 'zapdos', count: 3 }, { id: 'moltres', count: 3 }, { id: 'ho-oh', count: 2 }], clearBonus: 230, fastSec: 30, hpMult: 1.468, atkMult: 0.56 },
+    // Rounds 31-40: Pseudo-Legendary, Legendary & Mythical Pokémon (+31% to +40% sliding-scale HP)
+    { wave: 31, title: 'Pseudo Strike Force', themeColor: '#16a34a', combatClass: 'warrior', spawns: [{ id: 'tyranitar', count: 5 }, { id: 'garchomp', count: 4 }, { id: 'salamence', count: 3 }], clearBonus: 180, fastSec: 28, hpMult: 2.2296, atkMult: 0.54 },
+    { wave: 32, title: 'Dragon & Steel Titans', themeColor: '#38bdf8', combatClass: 'ranger', spawns: [{ id: 'metagross', count: 5 }, { id: 'salamence', count: 4 }, { id: 'dragonite', count: 4 }], clearBonus: 195, fastSec: 29, hpMult: 2.4592, atkMult: 0.56 },
+    { wave: 33, title: 'Mythic Flankers', themeColor: '#f472b6', combatClass: 'mage', spawnMode: 'flankers', speedMult: 1.18, spawns: [{ id: 'mew', count: 4 }, { id: 'celebi', count: 4 }, { id: 'manaphy', count: 4 }], clearBonus: 210, fastSec: 29, hpMult: 1.7689, atkMult: 0.55 },
+    { wave: 34, title: 'Winged Legend Triad', themeColor: '#ef4444', combatClass: 'mage', spawns: [{ id: 'articuno', count: 3 }, { id: 'zapdos', count: 3 }, { id: 'moltres', count: 3 }, { id: 'ho-oh', count: 2 }], clearBonus: 230, fastSec: 30, hpMult: 1.9671, atkMult: 0.56 },
     // Round 35: Mini-Boss #4 — Mewtwo scaled up for Wave 35 + Pseudo/Legendary Warrior Escorts
-    { wave: 35, title: 'MINI-BOSS: Mewtwo', themeColor: '#9333ea', combatClass: 'mage', isMiniBoss: true, miniBossId: 'mewtwo', spawns: [{ id: 'mewtwo', count: 1 }, { id: 'tyranitar', count: 4 }, { id: 'melmetal', count: 3 }, { id: 'zygarde', count: 2 }], clearBonus: 270, fastSec: 32, hpMult: 1.575, atkMult: 0.56, miniBossHpMult: 4.026, miniBossAtkMult: 0.58, miniBossScale: 1.18 },
-    { wave: 36, title: 'Ruinous Treasures', themeColor: '#b91c1c', combatClass: 'ranger', spawns: [{ id: 'chien-pao', count: 3 }, { id: 'chi-yu', count: 3 }, { id: 'wo-chien', count: 3 }, { id: 'ting-lu', count: 2 }], clearBonus: 260, fastSec: 31, hpMult: 1.648, atkMult: 0.58 },
-    { wave: 37, title: 'Paradox Apex', themeColor: '#0ea5e9', combatClass: 'warrior', spawns: [{ id: 'koraidon', count: 3 }, { id: 'miraidon', count: 3 }, { id: 'melmetal', count: 3 }, { id: 'silvally', count: 3 }], clearBonus: 280, fastSec: 32, hpMult: 1.799, atkMult: 0.60 },
-    { wave: 38, title: 'Shadow & Nova Mythics', themeColor: '#6366f1', combatClass: 'ranger', spawns: [{ id: 'zeraora', count: 3 }, { id: 'marshadow', count: 3 }, { id: 'deoxys', count: 3 }, { id: 'darkrai', count: 3 }], clearBonus: 300, fastSec: 32, hpMult: 1.916, atkMult: 0.62 },
-    { wave: 39, title: 'Divine Pantheon', themeColor: '#eab308', combatClass: 'warrior', spawns: [{ id: 'zygarde', count: 3 }, { id: 'landorus', count: 3 }, { id: 'rayquaza', count: 2 }, { id: 'tapu-fini', count: 3 }], clearBonus: 325, fastSec: 34, hpMult: 2.056, atkMult: 0.64 },
+    { wave: 35, title: 'MINI-BOSS: Mewtwo', themeColor: '#9333ea', combatClass: 'mage', isMiniBoss: true, miniBossId: 'mewtwo', spawns: [{ id: 'mewtwo', count: 1 }, { id: 'tyranitar', count: 4 }, { id: 'melmetal', count: 3 }, { id: 'zygarde', count: 2 }], clearBonus: 270, fastSec: 32, hpMult: 2.1263, atkMult: 0.56, miniBossHpMult: 5.4351, miniBossAtkMult: 0.58, miniBossScale: 1.18 },
+    { wave: 36, title: 'Ruinous Treasures', themeColor: '#b91c1c', combatClass: 'ranger', spawns: [{ id: 'chien-pao', count: 3 }, { id: 'chi-yu', count: 3 }, { id: 'wo-chien', count: 3 }, { id: 'ting-lu', count: 2 }], clearBonus: 260, fastSec: 31, hpMult: 2.2413, atkMult: 0.58 },
+    { wave: 37, title: 'Paradox Apex', themeColor: '#0ea5e9', combatClass: 'warrior', spawns: [{ id: 'koraidon', count: 3 }, { id: 'miraidon', count: 3 }, { id: 'melmetal', count: 3 }, { id: 'silvally', count: 3 }], clearBonus: 340, fastSec: 32, hpMult: 2.4646, atkMult: 0.60 },
+    { wave: 38, title: 'Shadow Mythic Flankers', themeColor: '#6366f1', combatClass: 'ranger', spawnMode: 'flankers', speedMult: 1.18, spawns: [{ id: 'zeraora', count: 3 }, { id: 'marshadow', count: 3 }, { id: 'deoxys', count: 3 }, { id: 'darkrai', count: 3 }], clearBonus: 366, fastSec: 32, hpMult: 2.6441, atkMult: 0.62 },
+    { wave: 39, title: 'Divine Pantheon', themeColor: '#eab308', combatClass: 'warrior', spawns: [{ id: 'zygarde', count: 3 }, { id: 'landorus', count: 3 }, { id: 'rayquaza', count: 2 }, { id: 'tapu-fini', count: 3 }], clearBonus: 398, fastSec: 34, hpMult: 2.8578, atkMult: 0.64 },
 
     // Round 40: Grand Finale Boss #4 — Mega Rayquaza (Ranger, scaled up for Wave 40!)
-    { wave: 40, title: 'BOSS: Mega Rayquaza', themeColor: '#16a34a', combatClass: 'ranger', isBoss: true, bossId: 'mega-rayquaza', spawns: [{ id: 'mega-rayquaza', count: 1 }], clearBonus: 400, fastSec: 36, hpMult: 2.0, atkMult: 0.68, bossScale: 1.32 },
+    { wave: 40, title: 'BOSS: Mega Rayquaza', themeColor: '#16a34a', combatClass: 'ranger', isBoss: true, bossId: 'mega-rayquaza', spawns: [{ id: 'mega-rayquaza', count: 1 }], clearBonus: 360, fastSec: 36, hpMult: 2.8, atkMult: 0.68, bossScale: 1.32 },
   ];
 
   function getWaveDefinitionPure(waveNum) {
@@ -1051,6 +1060,7 @@
       gold: STARTING_GOLD,
       buildTimerSec: BUILD_DURATION_SEC,
       combatElapsedSec: 0,
+      enrageStacks: 0,
       ryderHp: getRyderMaxHpPure(1),
       ryderMaxHp: getRyderMaxHpPure(1),
       ryderAtk: getRyderAtkPure(1),
@@ -1077,8 +1087,11 @@
       totalKills: 0,
       endlessKills: 0,
       endlessCycle: 1,
+      endlessCycleSpawned: 0,
+      endlessNextSpawnSec: 1.0,
+      endlessTotalSpawned: 0,
       endlessWaveTimer: 0,
-      endlessSpawnRateSec: 1.5,
+      endlessSpawnRateSec: 1.0,
       endlessTier: 0,
       bestEndlessKills: hs.bestEndlessKills || 0,
       bestWave: hs.bestWave || 1,
@@ -1133,9 +1146,29 @@
       healPulseTimer: 0,
       roundDamageDealt: 0,
       roundDamageBlocked: 0,
+      targetingMode: 'nearest',
     };
     state.placements.push(placement);
     return { ok: true, placement };
+  }
+
+  function setPlacementTargetingModePure(state, uid, mode) {
+    if (!state || state.status !== 'playing') return { ok: false, reason: 'not-playing' };
+    if (!TARGETING_MODES.includes(mode)) return { ok: false, reason: 'invalid-mode' };
+    const pl = Array.isArray(state.placements) ? state.placements.find((p) => p.uid === uid) : null;
+    if (!pl) return { ok: false, reason: 'missing' };
+    pl.targetingMode = mode;
+    pl.targetUid = null;
+    return { ok: true, placement: pl, mode };
+  }
+
+  function cyclePlacementTargetingModePure(state, uid) {
+    if (!state || state.status !== 'playing') return { ok: false, reason: 'not-playing' };
+    const pl = Array.isArray(state.placements) ? state.placements.find((p) => p.uid === uid) : null;
+    if (!pl) return { ok: false, reason: 'missing' };
+    const cur = TARGETING_MODES.includes(pl.targetingMode) ? pl.targetingMode : 'nearest';
+    const nextMode = TARGETING_MODES[(TARGETING_MODES.indexOf(cur) + 1) % TARGETING_MODES.length];
+    return setPlacementTargetingModePure(state, uid, nextMode);
   }
 
   function movePlacementPure(state, uid, toCol, toRow) {
@@ -1218,13 +1251,21 @@
     const maxHp = Math.max(minHpFloor, Math.round(proto.baseHp * hpMult));
     const atk = Math.max(3, Math.round(proto.baseAtk * atkMult));
 
-    // Featured Boss/Mini-Boss & Cycle 1 Finale solo Gholdengo spawn down center; packs spread across 5 lanes
+    // Featured Boss/Mini-Boss & Cycle 1 Finale solo Gholdengo spawn down center;
+    // flanker waves spawn on outer lane edges; regular packs spread across 5 lanes
     const isCenterSolo = (isFeaturedBoss && miniBossList.length <= 1) || (waveDef.isEndless && totalCount === 1 && laneIndex === 2);
-    const colFloat = isCenterSolo
-      ? 2
-      : isFeaturedMiniBoss && miniBossList.length > 1
-        ? (specId === miniBossList[0] ? 1.4 : 2.6)
-        : ((laneIndex * 1.7 + (laneIndex % 2) * 0.6) % GRID_COLS);
+    let colFloat;
+    if (isCenterSolo) {
+      colFloat = 2;
+    } else if (isFeaturedMiniBoss && miniBossList.length > 1) {
+      colFloat = specId === miniBossList[0] ? 1.4 : 2.6;
+    } else if (waveDef.spawnMode === 'flankers') {
+      colFloat = laneIndex % 2 === 0
+        ? (0.04 + ((laneIndex * 0.13) % 0.42))
+        : (3.96 - ((laneIndex * 0.13) % 0.42));
+    } else {
+      colFloat = ((laneIndex * 1.7 + (laneIndex % 2) * 0.6) % GRID_COLS);
+    }
     const xOffset = (colFloat - (GRID_COLS - 1) * 0.5) * 2.45;
     const clampedX = Math.max(-5.8, Math.min(5.8, xOffset));
 
@@ -1276,7 +1317,8 @@
       attackInterval,
       range: enemyRange,
       hitRadius,
-      speed: proto.speed * (isBossUnit ? 0.92 : isFeaturedMiniBoss ? 0.95 : 1.0),
+      isFlanker: waveDef.spawnMode === 'flankers' && !isFeaturedBoss,
+      speed: proto.speed * (isBossUnit ? 0.92 : isFeaturedMiniBoss ? 0.95 : (waveDef.speedMult || 1.0)),
       gold: Math.max(1, Math.round(proto.gold * SPAWN_GOLD_MULT * (waveDef.isEndless ? 1 + Math.min(1.5, (powerScale - 1) * 0.3) : 1))),
       scale,
       targetWorldHeight,
@@ -1286,6 +1328,7 @@
       earthquakeAnimTimer: 0,
       slowAtkRemaining: 0,
       earthquakeTimer: 0,
+      lugiaWaveTimer: 0,
       hyperBeamCycle: 0,
       hyperBeamWarned: false,
       psychicGlareCycle: 0,
@@ -1323,6 +1366,7 @@
     if (!state || state.status !== 'playing' || state.phase !== 'build') return false;
     state.phase = 'combat';
     state.combatElapsedSec = 0;
+    state.enrageStacks = 0;
     state.enemies = [];
     state.spawnQueue = [];
     state.projectiles = [];
@@ -1359,7 +1403,10 @@
       state.endlessWaveTimer = 0;
       state.endlessCycle = 1;
       state.endlessTier = 0;
-      // Cycle 1: spawn 1x Gholdengo at normal strength (1.0x)
+      state.endlessCycleSpawned = 1;
+      state.endlessNextSpawnSec = 1.0;
+      state.endlessTotalSpawned = 1;
+      // Cycle 1: spawn 1x Gholdengo immediately at normal strength (1.0x), then 1 per second endlessly
       state.spawnQueue.push({
         delay: 0,
         speciesId: 'gholdengo',
@@ -1507,13 +1554,41 @@
     };
   }
 
+  function computeInterestBonusPure(gold) {
+    let remaining = Math.max(0, Number(gold) || 0);
+    let bracket = 0;
+    let totalInterest = 0;
+    while (remaining > 0) {
+      const chunk = Math.min(100, remaining);
+      const rate = Math.max(0.01, INTEREST_RATE - bracket * 0.01);
+      totalInterest += chunk * rate;
+      remaining -= chunk;
+      bracket += 1;
+    }
+    return Math.floor(totalInterest);
+  }
+
+  function getEnrageStacksPure(combatElapsedSec) {
+    return Math.max(0, Math.floor(Math.max(0, Number(combatElapsedSec) || 0) / ENRAGE_INTERVAL_SEC));
+  }
+
+  function getEnrageMultiplierPure(stateOrElapsed) {
+    const elapsed = typeof stateOrElapsed === 'number'
+      ? stateOrElapsed
+      : (stateOrElapsed && typeof stateOrElapsed.combatElapsedSec === 'number' ? stateOrElapsed.combatElapsedSec : 0);
+    const stacks = typeof stateOrElapsed === 'object' && stateOrElapsed && typeof stateOrElapsed.enrageStacks === 'number'
+      ? Math.max(stateOrElapsed.enrageStacks, getEnrageStacksPure(elapsed))
+      : getEnrageStacksPure(elapsed);
+    return Math.pow(ENRAGE_DPS_GROWTH, stacks);
+  }
+
   function advanceToNextWaveBuildPure(state) {
     const prevWave = state.wave;
     const waveDef = getWaveDefinitionPure(prevWave);
     const clearBonus = waveDef.clearBonus || 30;
     const isFast = state.combatElapsedSec <= (waveDef.fastSec || 20);
     const speedBonus = isFast ? Math.max(1, Math.round(clearBonus * 0.1)) : 0; // small/trivial speed bonus
-    const interestBonus = Math.floor(Math.max(0, state.gold) * INTEREST_RATE); // 10% income on unspent gold
+    const interestBonus = computeInterestBonusPure(state.gold);
     state.gold += clearBonus + speedBonus + interestBonus;
     state.lastClearBonus = clearBonus;
     state.lastSpeedBonus = speedBonus;
@@ -1682,6 +1757,20 @@
     }
 
     state.combatElapsedSec += clampedDt;
+    const nextEnrageStacks = getEnrageStacksPure(state.combatElapsedSec);
+    if (nextEnrageStacks > (state.enrageStacks || 0)) {
+      state.enrageStacks = nextEnrageStacks;
+      const enrageMult = Math.pow(ENRAGE_DPS_GROWTH, nextEnrageStacks);
+      const bonusPct = Math.round((enrageMult - 1) * 100);
+      state.events.push({ type: 'enrage', stacks: nextEnrageStacks, mult: enrageMult });
+      state.events.push({
+        type: 'bossAlert',
+        text: `Pokémon Enrage x${nextEnrageStacks}! (+${bonusPct}% DPS)`,
+        duration: 2.6,
+        icon: 'flame',
+      });
+    }
+    const enrageMult = getEnrageMultiplierPure(state);
     const waveDef = getWaveDefinitionPure(state.wave);
 
     // 1. Drain wave spawn queue
@@ -1703,9 +1792,39 @@
       }
     }
 
-    // 1b. Gholdengo Finale timer tracking (cycle advancement handled after defeated enemies are pruned)
+    // 1b. Gholdengo Finale constant drip-feed: spawn 1 Gholdengo every 1.0s & advance cycles without waiting for prior spawns to die
     if (waveDef.isEndless) {
       state.endlessWaveTimer += clampedDt;
+      while (state.ryderHp > 0 && state.combatElapsedSec >= (state.endlessNextSpawnSec ?? 1.0) - 1e-6) {
+        if ((state.endlessCycleSpawned || 0) >= (state.endlessCycle || 1)) {
+          state.endlessCycle = (state.endlessCycle || 1) + 1;
+          state.endlessTier = state.endlessCycle - 1;
+          state.endlessCycleSpawned = 0;
+          state.events.push({
+            type: 'finaleCycle',
+            cycle: state.endlessCycle,
+            count: state.endlessCycle,
+            strengthMult: Math.pow(1.3, state.endlessCycle - 1),
+          });
+        }
+        const spawnPower = Math.pow(1.3, Math.max(0, (state.endlessCycle || 1) - 1));
+        const laneIdx = state.endlessTotalSpawned || 0;
+        const scheduledSec = state.endlessNextSpawnSec ?? 1.0;
+        state.endlessCycleSpawned = (state.endlessCycleSpawned || 0) + 1;
+        state.endlessTotalSpawned = laneIdx + 1;
+        state.endlessNextSpawnSec = scheduledSec + 1.0;
+        const enemy = createEnemyFromSpec(
+          state,
+          'gholdengo',
+          waveDef,
+          laneIdx,
+          Math.max(2, state.endlessCycle || 1),
+          spawnPower,
+          rng,
+          null
+        );
+        state.enemies.push(enemy);
+      }
     }
 
     const aliveEnemies = state.enemies.filter((e) => e.alive);
@@ -1719,7 +1838,40 @@
       pl.slowAtkRemaining = Math.max(0, (pl.slowAtkRemaining || 0) - clampedDt);
     }
 
-    // 2. Step Defenders (+ Skye healing aura, Princess inspire, Chase 3x speed / Mighty skills, Mewtwo fear paralysis)
+    // Non-stacking Skye / Mighty Skye healing aura: each alive defender receives only the highest healPct in range
+    const skyeBestHealByUid = new Map();
+    for (let i = 0; i < aliveDefenders.length; i++) {
+      const pl = aliveDefenders[i];
+      if (pl.unitId !== 'skye' || (pl.fearRemaining || 0) > 0) continue;
+      const unit = getPlacementStatsPure(pl);
+      if (!unit) continue;
+      const healRadius = unit.healRadius || SKYE_HEAL_RADIUS;
+      const healPct = unit.healPct || 0.05;
+      pl.healPulseTimer = (pl.healPulseTimer || 0) + clampedDt;
+      for (let h = 0; h < aliveDefenders.length; h++) {
+        const ally = aliveDefenders[h];
+        if (!ally.alive) continue;
+        if (dist2D(pl.x, pl.z, ally.x, ally.z) <= healRadius) {
+          const prevPct = skyeBestHealByUid.get(ally.uid) || 0;
+          if (healPct > prevPct) {
+            skyeBestHealByUid.set(ally.uid, healPct);
+          }
+        }
+      }
+      if (pl.healPulseTimer >= 1.2) {
+        pl.healPulseTimer -= 1.2;
+        state.events.push({ type: 'healAura', x: pl.x, z: pl.z, radius: healRadius });
+      }
+    }
+    for (let h = 0; h < aliveDefenders.length; h++) {
+      const ally = aliveDefenders[h];
+      const bestHealPct = skyeBestHealByUid.get(ally.uid) || 0;
+      if (bestHealPct > 0 && ally.hp < ally.maxHp) {
+        ally.hp = Math.min(ally.maxHp, ally.hp + ally.maxHp * bestHealPct * clampedDt);
+      }
+    }
+
+    // 2. Step Defenders (+ Princess inspire, Chase 3x speed / Mighty skills, Mewtwo fear paralysis)
     for (let i = 0; i < aliveDefenders.length; i++) {
       const pl = aliveDefenders[i];
       const unit = getPlacementStatsPure(pl);
@@ -1732,26 +1884,6 @@
         pl.animState = 'idle';
         pl.attackAnimTimer = 0;
         continue;
-      }
-
-      // Skye / Mighty Skye skill: heals nearby alive units % max HP/sec
-      if (pl.unitId === 'skye') {
-        const healRadius = unit.healRadius || SKYE_HEAL_RADIUS;
-        const healPct = unit.healPct || 0.05;
-        pl.healPulseTimer = (pl.healPulseTimer || 0) + clampedDt;
-        for (let h = 0; h < aliveDefenders.length; h++) {
-          const ally = aliveDefenders[h];
-          if (!ally.alive) continue;
-          if (dist2D(pl.x, pl.z, ally.x, ally.z) <= healRadius) {
-            if (ally.hp < ally.maxHp) {
-              ally.hp = Math.min(ally.maxHp, ally.hp + ally.maxHp * healPct * clampedDt);
-            }
-          }
-        }
-        if (pl.healPulseTimer >= 1.2) {
-          pl.healPulseTimer -= 1.2;
-          state.events.push({ type: 'healAura', x: pl.x, z: pl.z, radius: healRadius });
-        }
       }
 
       // Princess skill: every 5s inspires the most expensive unbuffed alive ally (+30% atk speed for 5s)
@@ -1787,26 +1919,71 @@
         }
       }
 
-      // Maintain target lock while target is alive, or acquire/switch cleanly to closest enemy
+      // Acquire target honoring unit's selected targetingMode ('nearest' | 'first' | 'strongest' | 'weakest')
+      const mode = TARGETING_MODES.includes(pl.targetingMode) ? pl.targetingMode : 'nearest';
       const closest = findClosestTarget(pl.x, pl.z, aliveEnemies);
       let target = null;
       let dist = Infinity;
-      if (pl.targetUid) {
-        const locked = aliveEnemies.find((e) => e.uid === pl.targetUid);
-        if (locked) {
-          const lockedDist = dist2D(pl.x, pl.z, locked.x, locked.z);
-          if (closest.target && closest.dist + 0.55 < lockedDist) {
-            target = closest.target;
-            dist = closest.dist;
-          } else {
-            target = locked;
-            dist = lockedDist;
+      if (mode === 'nearest') {
+        if (pl.targetUid) {
+          const locked = aliveEnemies.find((e) => e.uid === pl.targetUid);
+          if (locked) {
+            const lockedDist = dist2D(pl.x, pl.z, locked.x, locked.z);
+            if (closest.target && closest.dist + 0.55 < lockedDist) {
+              target = closest.target;
+              dist = closest.dist;
+            } else {
+              target = locked;
+              dist = lockedDist;
+            }
           }
         }
-      }
-      if (!target) {
-        target = closest.target;
-        dist = closest.dist;
+        if (!target) {
+          target = closest.target;
+          dist = closest.dist;
+        }
+      } else {
+        let bestInRange = null;
+        let bestInRangeDist = Infinity;
+        let firstFallback = null;
+        let firstFallbackDist = Infinity;
+        for (let ei = 0; ei < aliveEnemies.length; ei++) {
+          const e = aliveEnemies[ei];
+          const d = dist2D(pl.x, pl.z, e.x, e.z);
+          if (!firstFallback || e.z > firstFallback.z + 1e-6 || (Math.abs(e.z - firstFallback.z) <= 1e-6 && d < firstFallbackDist)) {
+            firstFallback = e;
+            firstFallbackDist = d;
+          }
+          const edgeD = Math.max(0, d - (e.hitRadius || 0));
+          if (edgeD > unit.range) continue;
+          if (!bestInRange) {
+            bestInRange = e;
+            bestInRangeDist = d;
+            continue;
+          }
+          let wins = false;
+          if (mode === 'first') {
+            wins = e.z > bestInRange.z + 1e-6 || (Math.abs(e.z - bestInRange.z) <= 1e-6 && d < bestInRangeDist);
+          } else if (mode === 'strongest') {
+            wins = e.hp > bestInRange.hp + 1e-6 || (Math.abs(e.hp - bestInRange.hp) <= 1e-6 && (e.maxHp > bestInRange.maxHp || (e.maxHp === bestInRange.maxHp && d < bestInRangeDist)));
+          } else if (mode === 'weakest') {
+            wins = e.hp < bestInRange.hp - 1e-6 || (Math.abs(e.hp - bestInRange.hp) <= 1e-6 && d < bestInRangeDist);
+          }
+          if (wins) {
+            bestInRange = e;
+            bestInRangeDist = d;
+          }
+        }
+        if (bestInRange) {
+          target = bestInRange;
+          dist = bestInRangeDist;
+        } else if (mode === 'first' && firstFallback) {
+          target = firstFallback;
+          dist = firstFallbackDist;
+        } else {
+          target = closest.target;
+          dist = closest.dist;
+        }
       }
       pl.targetUid = target ? target.uid : null;
 
@@ -2152,14 +2329,14 @@
       const atkIntervalMult = (e.slowAtkRemaining || 0) > 0 ? 1 / 0.70 : 1.0; // Katie 30% attack-speed slow
       const effAtkInterval = e.attackInterval * atkIntervalMult;
 
-      // Mega Blastoise AOE Earthquake every 5s (+50% radius = 4.41, equal to 1x normal auto-attack damage)
+      // Mega Blastoise AOE Earthquake every 5s (+50% radius = 4.41, equal to 1x normal auto-attack damage * enrage)
       if (e.speciesId === 'mega-blastoise' && e.z >= -12.0) {
         e.earthquakeTimer = (e.earthquakeTimer || 0) + clampedDt;
         if (e.earthquakeTimer >= 5.0) {
           e.earthquakeTimer -= 5.0;
           e.earthquakeAnimTimer = 0.85;
           const eqRadius = MEGA_BLASTOISE_EQ_RADIUS;
-          const eqDmg = Math.max(1, Math.round(e.atk));
+          const eqDmg = Math.max(1, Math.round(e.atk * enrageMult));
           for (const def of state.placements) {
             if (!def.alive) continue;
             if (dist2D(e.x, e.z, def.x, def.z) <= eqRadius) {
@@ -2171,6 +2348,28 @@
         }
       }
 
+      // Lugia Mini-Boss Skill: every 7s sends a top-to-bottom tidal wave dealing 25 damage (* enrage) to all alive Paw Patrol units
+      if (e.speciesId === 'lugia') {
+        e.lugiaWaveTimer = (e.lugiaWaveTimer || 0) + clampedDt;
+        if (e.lugiaWaveTimer >= 7.0) {
+          e.lugiaWaveTimer -= 7.0;
+          e.attackAnimTimer = 0.55;
+          const waveDmg = Math.max(1, Math.round(25 * enrageMult));
+          for (const def of state.placements) {
+            if (!def.alive) continue;
+            damageDefenderPure(state, def, waveDmg, e);
+          }
+          // Ryder is immune to special abilities (cannot be damaged by Lugia's tidal wave)
+          state.events.push({ type: 'lugiaWave', x: e.x, z: e.z, dmg: waveDmg });
+          state.events.push({
+            type: 'bossAlert',
+            text: `Lugia unleashes a Tidal Wave! (-${waveDmg} HP)`,
+            duration: 2.2,
+            icon: 'battle',
+          });
+        }
+      }
+
       // Mega Gardevoir Skill: Dazzling Gleam every 5s heals all alive Pokémon +10% max HP & deals small AoE damage
       if (e.speciesId === 'mega-gardevoir' && e.z >= -12.0) {
         e.dazzlingGleamTimer = (e.dazzlingGleamTimer || 0) + clampedDt;
@@ -2179,25 +2378,40 @@
           e.attackAnimTimer = 0.45;
           const gleamRadius = 5.0;
           let healedCount = 0;
+          const healedTargets = [];
           for (const ally of state.enemies) {
             if (!ally.alive) continue;
             const prevHp = ally.hp;
             ally.hp = Math.min(ally.maxHp, Math.round(ally.hp + ally.maxHp * 0.10));
             if (ally.hp > prevHp) healedCount += 1;
+            healedTargets.push({ x: ally.x, z: ally.z, radius: ally.isBoss ? 2.6 : 1.55 });
           }
-          const gleamDmg = Math.max(1, Math.round(e.atk * 0.35));
+          const gleamDmg = Math.max(1, Math.round(e.atk * 0.35 * enrageMult));
           for (const def of state.placements) {
             if (!def.alive) continue;
             if (dist2D(e.x, e.z, def.x, def.z) <= gleamRadius) {
               damageDefenderPure(state, def, gleamDmg, e);
             }
           }
-          state.events.push({ type: 'dazzlingGleam', x: e.x, z: e.z, radius: gleamRadius, healedCount });
-          state.events.push({ type: 'bossAlert', text: 'Mega Gardevoir uses Dazzling Gleam!', duration: 2.0, icon: 'mage' });
+          state.events.push({
+            type: 'dazzlingGleam',
+            x: e.x,
+            z: e.z,
+            radius: gleamRadius,
+            healedCount,
+            healedTargets,
+          });
+          state.events.push({
+            type: 'bossAlert',
+            text: 'Mega Gardevoir is healing her team! (+10% HP)',
+            duration: 2.4,
+            icon: 'mage',
+            variant: 'heal',
+          });
         }
       }
 
-      // Mewtwo Mini-Boss Skill: Psychic Glare every 5s paralyzes 3 random Paw Patrol units for 5s
+      // Mewtwo Mini-Boss Skill: Psychic Glare every 5s paralyzes 1/3 of alive Paw Patrol units for 5s
       if (e.speciesId === 'mewtwo') {
         const glarePeriod = 5.0;
         const warnAt = 4.0; // 1s before attack
@@ -2238,7 +2452,8 @@
               pool[k] = pool[swapIdx];
               pool[swapIdx] = tmp;
             }
-            const chosen = pool.slice(0, Math.min(3, pool.length));
+            const targetCount = Math.max(1, Math.round(pool.length / 3));
+            const chosen = pool.slice(0, targetCount);
             for (const targetDef of chosen) {
               targetDef.fearRemaining = 5.0;
               targetDef.animState = 'idle';
@@ -2331,7 +2546,7 @@
           e.atkCooldown = effAtkInterval;
           e.attackAnimTimer = e.speciesId === 'lugia' ? 0.42 : 0.25;
           const autoMult = e.speciesId === 'mega-blastoise' ? 0.70 : 1.0;
-          const dmg = Math.max(1, Math.round(e.atk * autoMult));
+          const dmg = Math.max(1, Math.round(e.atk * autoMult * enrageMult));
           if (e.combatClass === 'warrior' || e.isContinuousLaser) {
             state.ryderHp = Math.max(0, state.ryderHp - dmg);
             state.events.push({ type: 'ryderHit', dmg, ryderHp: state.ryderHp, x: 0, z: RYDER_Z });
@@ -2391,7 +2606,7 @@
           const defSpec = DEFENDER_MAP[engageDef.unitId];
           const mult = defSpec ? getTriangleMultiplierPure(e.combatClass, defSpec.combatClass) : 1;
           const autoMult = e.speciesId === 'mega-blastoise' ? 0.70 : 1.0;
-          const dmg = Math.max(1, Math.round(e.atk * mult * autoMult));
+          const dmg = Math.max(1, Math.round(e.atk * mult * autoMult * enrageMult));
           if (e.combatClass === 'warrior') {
             damageDefenderPure(state, engageDef, dmg, e);
             if (e.speciesId === 'mega-blastoise') {
@@ -2458,8 +2673,8 @@
           }
         }
       } else {
-        // March toward blocking frontline defender or straight toward Ryder
-        let targetX = 0;
+        // March toward blocking frontline defender, outer flank lane (for flankers), or straight toward Ryder
+        let targetX = e.isFlanker && e.z < 2.2 ? e.x * 0.92 : 0;
         let targetZ = RYDER_Z;
         if (engageDef && engageDist <= 4.6 && canHoldAndShoot) {
           targetX = engageDef.x;
@@ -2595,29 +2810,8 @@
     // Prune dead enemies cleanly
     state.enemies = state.enemies.filter((e) => e.alive);
 
-    // 6. Check Gholdengo Finale cycle progression or standard Wave Clear
-    if (waveDef.isEndless) {
-      if (state.spawnQueue.length === 0 && state.enemies.length === 0 && state.ryderHp > 0) {
-        state.endlessCycle = (state.endlessCycle || 1) + 1;
-        state.endlessTier = state.endlessCycle - 1;
-        const nextCount = state.endlessCycle;
-        const nextStrength = Math.pow(1.3, state.endlessCycle - 1);
-        for (let i = 0; i < nextCount; i++) {
-          state.spawnQueue.push({
-            delay: state.combatElapsedSec + i * 0.32,
-            speciesId: 'gholdengo',
-            powerScale: nextStrength,
-            laneIdx: i,
-          });
-        }
-        state.events.push({
-          type: 'finaleCycle',
-          cycle: state.endlessCycle,
-          count: nextCount,
-          strengthMult: nextStrength,
-        });
-      }
-    } else if (state.spawnQueue.length === 0 && state.enemies.length === 0 && state.ryderHp > 0) {
+    // 6. Standard Wave Clear check (Gholdengo Finale runs continuously via 1b drip feed)
+    if (!waveDef.isEndless && state.spawnQueue.length === 0 && state.enemies.length === 0 && state.ryderHp > 0) {
       advanceToNextWaveBuildPure(state);
     }
   }
@@ -2683,6 +2877,10 @@
     ENDLESS_WAVE_NUM,
     STARTING_GOLD,
     INTEREST_RATE,
+    TARGETING_MODES,
+    TARGETING_MODE_LABELS,
+    ENRAGE_INTERVAL_SEC,
+    ENRAGE_DPS_GROWTH,
     SHINY_CHANCE,
     POKEMON_SIZE_MULT,
     ENEMY_HP_DIFFICULTY_MULT,
@@ -2702,6 +2900,11 @@
     getPlacementStatsPure,
     canUpgradeMightyPure,
     upgradePlacementToMightyPure,
+    setPlacementTargetingModePure,
+    cyclePlacementTargetingModePure,
+    computeInterestBonusPure,
+    getEnrageStacksPure,
+    getEnrageMultiplierPure,
     RYDER_KING_CONFIG,
     RYDER_UPGRADES,
     getRyderRegenRatePure,

@@ -2024,14 +2024,77 @@
       });
     }
 
-    function spawnHealAuraEffect(x, z, radius = Rules.SKYE_HEAL_RADIUS || 2.94) {
-      const mat = new THREE.MeshBasicMaterial({ color: '#f472b6', transparent: true, opacity: 0.55, side: THREE.DoubleSide });
-      const ring = new THREE.Mesh(new THREE.RingGeometry(radius * 0.88, radius, 28), mat);
+    function spawnLugiaWaveEffect() {
+      const g = new THREE.Group();
+      const waveWidth = 16.4;
+      const wallMat = new THREE.MeshBasicMaterial({
+        color: '#0284c7',
+        transparent: true,
+        opacity: 0.68,
+        depthWrite: false,
+      });
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(waveWidth, 1.85, 1.45), wallMat);
+      wall.position.set(0, 0.94, 0);
+
+      const crestMat = new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      const crest = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, waveWidth, 12), crestMat);
+      crest.rotation.z = Math.PI / 2;
+      crest.position.set(0, 1.82, 0.35);
+
+      const wakeMat = new THREE.MeshBasicMaterial({
+        color: '#0ea5e9',
+        transparent: true,
+        opacity: 0.48,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const wake = new THREE.Mesh(new THREE.PlaneGeometry(waveWidth, 4.8), wakeMat);
+      wake.rotation.x = -Math.PI / 2;
+      wake.position.set(0, 0.14, -2.2);
+
+      const foams = [];
+      const foamMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe', transparent: true, opacity: 0.95, depthWrite: false });
+      for (let i = 0; i < 13; i++) {
+        const xOff = -7.2 + (i / 12) * 14.4;
+        const foam = new THREE.Mesh(sharedGeo.projSphere, foamMat);
+        foam.scale.setScalar(0.88 + (i % 3) * 0.24);
+        foam.position.set(xOff, 1.95, 0.6);
+        g.add(foam);
+        foams.push({ mesh: foam, phase: i * 0.7 });
+      }
+
+      g.add(wake, wall, crest);
+      g.position.set(0, 0, -14.5);
+      pushTempFx(g, 1.55, (u) => {
+        const fade = u < 0.82 ? 1 : Math.max(0, (1 - u) / 0.18);
+        g.position.z = -14.5 + u * 27.0;
+        const surge = 0.92 + Math.sin(u * Math.PI) * 0.36;
+        wall.scale.y = surge;
+        wall.position.y = 0.94 * surge;
+        crest.position.y = 1.82 * surge;
+        wallMat.opacity = 0.68 * fade;
+        crestMat.opacity = 0.9 * fade;
+        wakeMat.opacity = 0.48 * fade;
+        foamMat.opacity = 0.95 * fade;
+        foams.forEach((f) => {
+          f.mesh.position.y = 1.9 * surge + Math.sin(u * 14 + f.phase) * 0.26;
+        });
+      });
+    }
+
+    function spawnHealAuraEffect(x, z, radius = Rules.SKYE_HEAL_RADIUS || 2.94, color = '#f472b6', baseOpacity = 0.55) {
+      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: baseOpacity, side: THREE.DoubleSide, depthWrite: false });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(radius * 0.82, radius, 28), mat);
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(x, 0.1, z);
-      pushTempFx(ring, 0.48, (u) => {
-        ring.scale.setScalar(0.75 + u * 0.3);
-        mat.opacity = Math.max(0, 0.55 * (1 - u));
+      ring.position.set(x, 0.12, z);
+      pushTempFx(ring, 0.54, (u) => {
+        ring.scale.setScalar(0.75 + u * 0.34);
+        mat.opacity = Math.max(0, baseOpacity * (1 - u));
       });
     }
 
@@ -2105,27 +2168,28 @@
       });
     }
 
-    function spawnDazzlingGleamEffect(x, z, radius = 5.0) {
+    function spawnDazzlingGleamEffect(x, z, radius = 5.0, healedTargets = []) {
       const g = new THREE.Group();
       g.position.set(x, 0.16, z);
       const visRadius = Math.max(6.2, radius * 1.25);
+      // Dark pink healing aura (distinctly deeper magenta/rose than Skye's light pink)
       const domeMat = new THREE.MeshBasicMaterial({
-        color: '#f472b6',
+        color: '#9d174d',
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.48,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       const dome = new THREE.Mesh(new THREE.SphereGeometry(1.0, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), domeMat);
-      const ring1Mat = new THREE.MeshBasicMaterial({ color: '#ec4899', transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false });
+      const ring1Mat = new THREE.MeshBasicMaterial({ color: '#be185d', transparent: true, opacity: 0.96, side: THREE.DoubleSide, depthWrite: false });
       const ring1 = new THREE.Mesh(new THREE.RingGeometry(0.72, 1.0, 28), ring1Mat);
       ring1.rotation.x = -Math.PI / 2;
-      const ring2Mat = new THREE.MeshBasicMaterial({ color: '#fde047', transparent: true, opacity: 0.94, side: THREE.DoubleSide, depthWrite: false });
+      const ring2Mat = new THREE.MeshBasicMaterial({ color: '#831843', transparent: true, opacity: 0.94, side: THREE.DoubleSide, depthWrite: false });
       const ring2 = new THREE.Mesh(new THREE.RingGeometry(0.50, 0.78, 24), ring2Mat);
       ring2.rotation.x = -Math.PI / 2;
       ring2.position.y = 0.05;
       const sparkles = [];
-      const sparkMat = new THREE.MeshBasicMaterial({ color: '#fef08a', transparent: true, opacity: 0.96, depthWrite: false });
+      const sparkMat = new THREE.MeshBasicMaterial({ color: '#db2777', transparent: true, opacity: 0.96, depthWrite: false });
       const sparkGeo = new THREE.OctahedronGeometry(0.32, 0);
       for (let i = 0; i < 8; i++) {
         const sp = new THREE.Mesh(sparkGeo, sparkMat);
@@ -2138,8 +2202,8 @@
         dome.scale.setScalar(1.8 + u * (visRadius * 0.78));
         ring1.scale.setScalar(2.0 + u * (visRadius - 1.5));
         ring2.scale.setScalar(1.6 + u * (visRadius * 0.85 - 1.2));
-        domeMat.opacity = 0.42 * fade;
-        ring1Mat.opacity = 0.95 * fade;
+        domeMat.opacity = 0.48 * fade;
+        ring1Mat.opacity = 0.96 * fade;
         ring2Mat.opacity = 0.94 * fade;
         sparkMat.opacity = 0.96 * fade;
         sparkles.forEach((s) => {
@@ -2148,6 +2212,13 @@
           s.mesh.rotation.y += 0.2;
         });
       });
+
+      // Spawn dark pink heal aura rings on every Pokémon ally healed by Mega Gardevoir
+      if (Array.isArray(healedTargets)) {
+        for (const ht of healedTargets) {
+          spawnHealAuraEffect(ht.x, ht.z, ht.radius || 1.65, '#be185d', 0.82);
+        }
+      }
     }
 
     function spawnKnockbackEffect(fromX, fromZ, targets = []) {
@@ -2603,6 +2674,7 @@
       spawnEarthquakeEffect,
       spawnHyperBeamEffect,
       spawnWaterSplashEffect,
+      spawnLugiaWaveEffect,
       spawnHealAuraEffect,
       spawnLaserEffect,
       spawnInspireEffect,

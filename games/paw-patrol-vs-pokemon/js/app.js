@@ -60,6 +60,8 @@
     tilePopover: document.getElementById('tile-popover'),
     tilePopName: document.getElementById('tile-pop-name'),
     tilePopSkill: document.getElementById('tile-pop-skill'),
+    tileTargetRow: document.getElementById('tile-target-row'),
+    btnTileTarget: document.getElementById('btn-tile-target'),
     tilePopActions: document.getElementById('tile-pop-actions'),
     btnTileMighty: document.getElementById('btn-tile-mighty'),
     btnTileMove: document.getElementById('btn-tile-move'),
@@ -205,9 +207,10 @@
     waveBannerTimer = dur;
   }
 
-  function showBossAlertBanner(msg, dur = 3.0, iconName = 'flame') {
+  function showBossAlertBanner(msg, dur = 3.0, iconName = 'flame', variant = '') {
     if (!el.bossAlertBanner) return;
     el.bossAlertBanner.innerHTML = '';
+    el.bossAlertBanner.classList.toggle('is-heal-modal', variant === 'heal');
     if (iconName) {
       const sp = document.createElement('span');
       sp.className = 'inline-art-slot';
@@ -223,7 +226,10 @@
 
   function hideBossAlertBanner() {
     bossAlertTimer = 0;
-    if (el.bossAlertBanner) el.bossAlertBanner.classList.add('hidden');
+    if (el.bossAlertBanner) {
+      el.bossAlertBanner.classList.remove('is-heal-modal');
+      el.bossAlertBanner.classList.add('hidden');
+    }
   }
 
   function hideRoundSummaryModal() {
@@ -319,9 +325,27 @@
     }, 820);
   }
 
+  function syncTileTargetButton(placement) {
+    if (!el.tileTargetRow || !el.btnTileTarget) return;
+    if (!placement) {
+      el.tileTargetRow.classList.add('hidden');
+      return;
+    }
+    const mode = Rules.TARGETING_MODES && Rules.TARGETING_MODES.includes(placement.targetingMode)
+      ? placement.targetingMode
+      : 'nearest';
+    const label = (Rules.TARGETING_MODE_LABELS && Rules.TARGETING_MODE_LABELS[mode]) || 'Nearest';
+    el.btnTileTarget.textContent = `Target: ${label}`;
+    el.btnTileTarget.dataset.targetMode = mode;
+    el.btnTileTarget.classList.remove('mode-nearest', 'mode-first', 'mode-strongest', 'mode-weakest');
+    el.btnTileTarget.classList.add(`mode-${mode}`);
+    el.tileTargetRow.classList.remove('hidden');
+  }
+
   function setSellConfirmMode(showConfirm, specName = 'hero', refund = 0) {
     pendingSellConfirm = Boolean(showConfirm);
     if (el.tilePopActions) el.tilePopActions.classList.toggle('hidden', pendingSellConfirm);
+    if (el.tileTargetRow && pendingSellConfirm) el.tileTargetRow.classList.add('hidden');
     if (el.tileSellConfirm) el.tileSellConfirm.classList.toggle('hidden', !pendingSellConfirm);
     if (pendingSellConfirm && el.tileSellConfirmText) {
       el.tileSellConfirmText.textContent = `Sell ${specName} for +${refund} Gold?`;
@@ -332,6 +356,7 @@
     inspectedPlacementUid = null;
     inspectedRyder = false;
     setSellConfirmMode(false);
+    if (el.tileTargetRow) el.tileTargetRow.classList.add('hidden');
     if (el.tileRyderUpgrades) el.tileRyderUpgrades.classList.add('hidden');
     if (el.tilePopover) el.tilePopover.classList.add('hidden');
     if (tooltipSource === 'map') {
@@ -611,6 +636,11 @@
       if (!isPlaying) {
         state.paused = false;
         if (el.hudTop) el.hudTop.classList.remove('boss-hud-translucent');
+        if (el.unitDockWrap) el.unitDockWrap.classList.remove('boss-hud-translucent');
+        if (el.hudTriangleWidget) el.hudTriangleWidget.classList.remove('boss-hud-translucent');
+        if (el.unitTooltip) el.unitTooltip.classList.remove('boss-hud-translucent');
+        if (el.bossAlertBanner) el.bossAlertBanner.classList.remove('boss-hud-translucent');
+        if (el.waveBanner) el.waveBanner.classList.remove('boss-hud-translucent');
         if (el.bossHudBar) {
           el.bossHudBar.classList.remove('boss-hud-translucent');
           el.bossHudBar.classList.add('hidden');
@@ -635,6 +665,11 @@
       const isCombatHudTranslucent = state.phase === 'combat';
       if (el.hudTop) el.hudTop.classList.toggle('boss-hud-translucent', isCombatHudTranslucent);
       if (el.bossHudBar) el.bossHudBar.classList.toggle('boss-hud-translucent', isCombatHudTranslucent);
+      if (el.bossAlertBanner) el.bossAlertBanner.classList.toggle('boss-hud-translucent', isCombatHudTranslucent);
+      if (el.waveBanner) el.waveBanner.classList.toggle('boss-hud-translucent', isCombatHudTranslucent);
+      if (el.unitDockWrap) el.unitDockWrap.classList.toggle('boss-hud-translucent', isCombatHudTranslucent);
+      if (el.hudTriangleWidget) el.hudTriangleWidget.classList.toggle('boss-hud-translucent', isCombatHudTranslucent);
+      if (el.unitTooltip) el.unitTooltip.classList.toggle('boss-hud-translucent', isCombatHudTranslucent);
       if (lastUiWave !== state.wave) {
         lastUiWave = state.wave;
         triggerWaveModelPreload(state.wave);
@@ -866,6 +901,7 @@
     bindTrackBtn(el.btnRyderDmg, 'dmg');
     bindTrackBtn(el.btnRyderKillGold, 'killGold');
 
+    if (el.tileTargetRow) el.tileTargetRow.classList.add('hidden');
     if (el.tilePopActions) el.tilePopActions.classList.add('hidden');
     if (el.tileSellConfirm) el.tileSellConfirm.classList.add('hidden');
     el.tileRyderUpgrades.classList.remove('hidden');
@@ -934,6 +970,7 @@
         el.tilePopSkill.textContent = formatUnitSkillText(spec);
         el.tilePopSkill.classList.toggle('has-special', Boolean(spec && spec.skillDesc));
       }
+      syncTileTargetButton(existing);
       if (el.btnTileMighty) {
         const baseSpec = Rules.DEFENDER_MAP[existing.unitId];
         if (baseSpec && baseSpec.tier === 'pup' && baseSpec.mighty) {
@@ -991,7 +1028,7 @@
         showWaveBanner(`${ev.title}!`, 3.4, ev.isMiniBoss ? 'flame' : 'battle');
       } else if (ev.type === 'bossAlert') {
         if (Audio) Audio.playBossWarning();
-        showBossAlertBanner(ev.text, ev.duration || 2.5, ev.icon || 'flame');
+        showBossAlertBanner(ev.text, ev.duration || 2.5, ev.icon || 'flame', ev.variant || '');
       } else if (ev.type === 'chainLightning') {
         if (battleScene.spawnChainLightningEffect) {
           battleScene.spawnChainLightningEffect(ev.points, ev.color || '#facc15');
@@ -1026,7 +1063,11 @@
         showWaveBanner('Mega Blastoise Earthquake!', 1.6, 'battle');
       } else if (ev.type === 'dazzlingGleam') {
         if (battleScene.spawnDazzlingGleamEffect) {
-          battleScene.spawnDazzlingGleamEffect(ev.x, ev.z, ev.radius || 5.0);
+          battleScene.spawnDazzlingGleamEffect(ev.x, ev.z, ev.radius || 5.0, ev.healedTargets || []);
+        }
+      } else if (ev.type === 'lugiaWave') {
+        if (battleScene.spawnLugiaWaveEffect) {
+          battleScene.spawnLugiaWaveEffect();
         }
       } else if (ev.type === 'tyranitarKnockback') {
         if (battleScene.spawnKnockbackEffect) {
@@ -1224,10 +1265,26 @@
     });
   }
 
+  if (el.btnTileTarget) {
+    el.btnTileTarget.addEventListener('click', () => {
+      if (isPopoverFreshClick() || !inspectedPlacementUid || !Rules.cyclePlacementTargetingModePure) return;
+      const res = Rules.cyclePlacementTargetingModePure(state, inspectedPlacementUid);
+      if (res.ok && res.placement) {
+        if (Audio) Audio.playPlace();
+        syncTileTargetButton(res.placement);
+        updateUi();
+      }
+    });
+  }
+
   if (el.btnTileSellBack) {
     el.btnTileSellBack.addEventListener('click', () => {
       if (isPopoverFreshClick()) return;
       setSellConfirmMode(false);
+      if (inspectedPlacementUid) {
+        const pl = state.placements.find((p) => p.uid === inspectedPlacementUid);
+        if (pl) syncTileTargetButton(pl);
+      }
     });
   }
 
@@ -1310,7 +1367,7 @@
   if ('serviceWorker' in navigator) {
     const hadController = Boolean(navigator.serviceWorker.controller);
     navigator.serviceWorker
-      .register('./sw.js?v=25', { scope: './', updateViaCache: 'none' })
+      .register('./sw.js?v=28', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         if (reg && typeof reg.update === 'function') {
           reg.update().catch(() => {});
@@ -1321,8 +1378,8 @@
       const freshOnWave1 = state.status === 'playing' && state.wave === 1 && state.placements.length === 0 && state.phase === 'build';
       if (hadController && (state.status === 'title' || freshOnWave1)) {
         try {
-          if (!sessionStorage.getItem('paw_sw_reloaded_v25')) {
-            sessionStorage.setItem('paw_sw_reloaded_v25', '1');
+          if (!sessionStorage.getItem('paw_sw_reloaded_v28')) {
+            sessionStorage.setItem('paw_sw_reloaded_v28', '1');
             window.location.reload();
           }
         } catch {}

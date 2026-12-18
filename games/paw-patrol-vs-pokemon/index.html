@@ -26,7 +26,7 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=25" />
+    <link rel="stylesheet" href="./styles.css?v=28" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
     <!-- Reused Pokémon 3D Engine & Species from pokemon-park-3d -->
@@ -37,12 +37,12 @@
     <script defer src="../pokemon-park-3d/js/pokemonBuilder.js"></script>
     <script defer src="../pokemon-park-3d/js/pokemonModelLoader.js"></script>
     <!-- Paw Patrol vs Pokémon Core Modules -->
-    <script defer src="./js/rules.js?v=25"></script>
-    <script defer src="./js/uiArt.js?v=25"></script>
-    <script defer src="./js/audio.js?v=25"></script>
-    <script defer src="./js/unitModels.js?v=25"></script>
-    <script defer src="./js/battleScene.js?v=25"></script>
-    <script defer src="./js/app.js?v=25"></script>
+    <script defer src="./js/rules.js?v=28"></script>
+    <script defer src="./js/uiArt.js?v=28"></script>
+    <script defer src="./js/audio.js?v=28"></script>
+    <script defer src="./js/unitModels.js?v=28"></script>
+    <script defer src="./js/battleScene.js?v=28"></script>
+    <script defer src="./js/app.js?v=28"></script>
   </head>
   <body data-state="title">
     <!-- Shared SVG Crayon Stroke Filter & Clipping Definitions (applied strictly to borders/icons, never 3D canvas or text) -->
@@ -249,6 +249,17 @@
       <div id="tile-popover" class="tile-popover sketch-card hidden" data-testid="tile-popover">
         <div id="tile-pop-name" class="tile-pop-name">Unit</div>
         <div id="tile-pop-skill" class="tile-pop-skill" data-testid="tile-pop-skill"></div>
+        <div id="tile-target-row" class="tile-target-row hidden">
+          <button
+            type="button"
+            id="btn-tile-target"
+            class="btn-tile-target sketch-btn"
+            data-testid="btn-tile-target"
+            aria-label="Cycle unit targeting priority"
+          >
+            Target: Nearest
+          </button>
+        </div>
         <div id="tile-pop-actions" class="tile-pop-actions">
           <button type="button" id="btn-tile-mighty" class="btn-tile-mighty sketch-btn hidden" data-testid="btn-tile-mighty">⚡ Mighty</button>
           <button type="button" id="btn-tile-move" class="btn-tile-move sketch-btn" data-testid="btn-tile-move">Move</button>

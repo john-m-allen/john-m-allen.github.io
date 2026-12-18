@@ -259,14 +259,64 @@ body {
 
 .hud-top.boss-hud-translucent .sketch-card,
 .hud-top.boss-hud-translucent .hud-btn,
-.boss-hud-bar.boss-hud-translucent {
+.boss-hud-bar.boss-hud-translucent,
+.boss-alert-banner.boss-hud-translucent,
+.wave-banner.boss-hud-translucent,
+.hud-triangle-card.boss-hud-translucent,
+.unit-tooltip.boss-hud-translucent,
+.unit-dock-wrap.boss-hud-translucent .hud-triangle-card,
+.unit-dock-wrap.boss-hud-translucent .unit-tooltip,
+.unit-dock-wrap.boss-hud-translucent .dock-hint,
+.unit-dock-wrap.boss-hud-translucent .unit-dock {
   opacity: 0.62;
   transition: opacity 0.2s ease;
 }
 
 .hud-top.boss-hud-translucent .sketch-card,
-.boss-hud-bar.boss-hud-translucent {
+.boss-hud-bar.boss-hud-translucent,
+.hud-triangle-card.boss-hud-translucent,
+.unit-dock-wrap.boss-hud-translucent .hud-triangle-card,
+.unit-dock-wrap.boss-hud-translucent .dock-hint {
   background-color: rgba(249, 242, 227, 0.46);
+}
+
+.unit-tooltip.boss-hud-translucent,
+.unit-dock-wrap.boss-hud-translucent .unit-tooltip {
+  background: rgba(255, 253, 244, 0.46);
+}
+
+.boss-alert-banner.boss-hud-translucent {
+  background: rgba(254, 240, 138, 0.56);
+}
+
+.boss-alert-banner.is-heal-modal.boss-hud-translucent {
+  background: linear-gradient(180deg, rgba(190, 24, 93, 0.56) 0%, rgba(157, 23, 77, 0.56) 100%);
+}
+
+.wave-banner.boss-hud-translucent {
+  background: rgba(244, 234, 213, 0.52);
+}
+
+.unit-dock-wrap.boss-hud-translucent .unit-card {
+  background: rgba(255, 253, 244, 0.46);
+}
+
+.unit-dock-wrap.boss-hud-translucent .unit-card.tier-pup {
+  background: rgba(254, 246, 216, 0.48);
+}
+
+.unit-dock-wrap.boss-hud-translucent .unit-card.selected {
+  background: rgba(199, 242, 214, 0.62);
+}
+
+.unit-dock-wrap.boss-hud-translucent {
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 21px,
+      rgba(139, 177, 208, 0.22) 21px 22.5px
+    ),
+    linear-gradient(180deg, rgba(249, 242, 227, 0) 0%, rgba(249, 242, 227, 0) 34%, rgba(249, 242, 227, 0.42) 52%, rgba(223, 213, 196, 0.48) 100%);
 }
 
 .hud-top.boss-hud-translucent .hud-btn:hover,
@@ -531,6 +581,17 @@ body {
   animation: bossAlertPulse 0.85s ease-in-out infinite alternate;
 }
 
+.boss-alert-banner.is-heal-modal {
+  background: linear-gradient(180deg, #be185d 0%, #9d174d 100%);
+  color: #fffdf4;
+  text-shadow: 0 1px 0 rgba(43, 38, 35, 0.72);
+  box-shadow: 0 6px 20px rgba(157, 23, 77, 0.45), 0 4px 0 rgba(43, 38, 35, 0.85);
+}
+
+.boss-alert-banner.is-heal-modal::after {
+  border-color: rgba(255, 253, 244, 0.48);
+}
+
 @keyframes bossAlertPulse {
   0% {
     transform: scale(0.98);
@@ -594,6 +655,43 @@ body {
 
 .tile-pop-skill.has-special {
   color: #7e22ce;
+}
+
+.tile-target-row {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.btn-tile-target {
+  padding: 7px 14px;
+  font-weight: 900;
+  font-size: 0.82rem;
+  cursor: pointer;
+  min-height: 40px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: #e0f2fe;
+  color: #0c4a6e;
+  letter-spacing: 0.01em;
+}
+
+.btn-tile-target.mode-first {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.btn-tile-target.mode-strongest {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.btn-tile-target.mode-weakest {
+  background: #dcfce7;
+  color: #166534;
 }
 
 .tile-pop-actions {
@@ -768,6 +866,7 @@ body {
   padding: 5px 5px 2px;
   background-color: rgba(249, 242, 227, 0.96);
   pointer-events: none;
+  transition: opacity 0.2s ease;
 }
 
 .combat-tri-svg {
@@ -877,6 +976,7 @@ body {
   border-radius: 10px;
   border: 2px solid var(--ink);
   pointer-events: none;
+  transition: opacity 0.2s ease;
 }
 
 .unit-dock {
@@ -889,6 +989,7 @@ body {
   scroll-snap-type: x proximity;
   touch-action: pan-x;
   pointer-events: auto;
+  transition: opacity 0.2s ease;
 }
 
 .unit-dock::-webkit-scrollbar {

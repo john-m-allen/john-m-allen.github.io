@@ -479,48 +479,74 @@ test('Full 40-wave campaign balance -> affords >= 5 Mighty Pups -> defeats Wave 
     assert.equal(state.wave, w);
     const waveDef = Rules.getWaveDefinitionPure(w);
     const counterClass = Rules.TRIANGLE[waveDef.combatClass]?.weakTo || 'mage';
-    const tankCount = state.placements.filter((p) => Rules.DEFENDER_MAP[p.unitId]?.combatClass === 'warrior').length;
-    const healerCount = state.placements.filter((p) => p.unitId === 'skye').length;
-    const preferredOrder =
-      tankCount < Math.min(5, Math.floor(w / 5) + 2)
-        ? ['zuma', 'rubble', 'captain_turbot', 'marshall', 'skye', 'chase']
-        : healerCount < Math.min(3, Math.floor(w / 10) + 1)
-          ? ['skye', 'marshall', 'chase', 'rocky', 'zuma', 'rubble']
-          : counterClass === 'mage'
-            ? ['marshall', 'skye', 'humdinger', 'katie', 'rubble', 'zuma', 'captain_turbot']
-            : counterClass === 'ranger'
-              ? ['chase', 'rocky', 'princess', 'carlos', 'rubble', 'zuma', 'captain_turbot']
-              : ['rubble', 'zuma', 'captain_turbot', 'marshall', 'chase'];
 
-    // Upgrade by selling early low-tier helpers once board is filling up in late game
-    if (w >= 18 && state.placements.length >= 16) {
+    // Upgrade by selling early low-tier helpers once Pups/Mighty upgrades are online in late game
+    if (w >= 18) {
       const cheapHelpers = state.placements.filter((p) => {
         const u = Rules.DEFENDER_MAP[p.unitId];
         return u && u.tier === 'helper';
       });
-      for (const h of cheapHelpers.slice(0, 2)) {
-        Rules.sellPlacementPure(state, h.uid);
+      for (const h of cheapHelpers.slice(0, w >= 24 ? 4 : 2)) {
+        if (state.placements.length > 8) {
+          Rules.sellPlacementPure(state, h.uid);
+        }
       }
     }
 
-    if (w >= 20) {
+    if (w >= 21) {
+      for (const uid of ['rubble', 'zuma', 'marshall', 'chase', 'rocky', 'skye']) {
+        for (const pl of state.placements) {
+          if (pl.unitId === uid && Rules.canUpgradeMightyPure(state, pl.uid).ok) {
+            Rules.upgradePlacementToMightyPure(state, pl.uid);
+          }
+        }
+      }
+    }
+
+    if (w >= 24) {
       while (Rules.canUpgradeRyderPure(state, 'dmg').ok) Rules.upgradeRyderPure(state, 'dmg');
-      while (Rules.canUpgradeRyderPure(state, 'regen').ok) Rules.upgradeRyderPure(state, 'regen');
+      if (w >= 31) {
+        while (Rules.canUpgradeRyderPure(state, 'regen').ok) Rules.upgradeRyderPure(state, 'regen');
+      }
     }
 
     // Buy units greedily respecting front/healer/DPS grid zones and upgrade Pups to Mighty from Wave 21+
     let guard = 0;
     while (guard++ < 25) {
       let placedAny = false;
-      if (w >= 21 && state.placements.length >= 12) {
-        for (const pl of state.placements) {
-          if (Rules.canUpgradeMightyPure(state, pl.uid).ok) {
+      const tankCount = state.placements.filter((p) => Rules.DEFENDER_MAP[p.unitId]?.combatClass === 'warrior').length;
+      const healerCount = state.placements.filter((p) => p.unitId === 'skye').length;
+      const rockyCount = state.placements.filter((p) => p.unitId === 'rocky').length;
+      const chaseCount = state.placements.filter((p) => p.unitId === 'chase').length;
+      const marshallCount = state.placements.filter((p) => p.unitId === 'marshall').length;
+      let preferredOrder;
+      if (tankCount < Math.min(4, Math.floor(w / 5) + 2)) {
+        preferredOrder = w >= 10 ? ['rubble', 'zuma'] : ['zuma', 'rubble', 'captain_turbot'];
+      } else if (healerCount < Math.min(2, Math.floor(w / 10) + 1)) {
+        preferredOrder = ['skye'];
+      } else if (w >= 14 && marshallCount < 2) {
+        preferredOrder = ['marshall'];
+      } else if (w >= 14 && chaseCount < 2) {
+        preferredOrder = ['chase'];
+      } else if (counterClass === 'mage') {
+        preferredOrder = ['marshall', 'chase', 'rocky', 'humdinger', 'katie'];
+      } else if (counterClass === 'ranger') {
+        preferredOrder = rockyCount < 2 ? ['chase', 'rocky', 'marshall', 'princess', 'carlos'] : ['chase', 'marshall', 'rocky'];
+      } else {
+        preferredOrder = ['rubble', 'zuma', 'marshall', 'chase'];
+      }
+      if (w >= 21 && state.placements.length >= 10) {
+        for (const uid of ['rubble', 'zuma', 'marshall', 'chase', 'rocky', 'skye']) {
+          const pl = state.placements.find((p) => p.unitId === uid && Rules.canUpgradeMightyPure(state, p.uid).ok);
+          if (pl) {
             Rules.upgradePlacementToMightyPure(state, pl.uid);
             placedAny = true;
             break;
           }
         }
         if (placedAny) continue;
+        const unmightyPups = state.placements.filter((p) => Rules.DEFENDER_MAP[p.unitId]?.tier === 'pup' && !p.isMighty);
+        if (state.placements.length >= (w >= 33 ? 14 : 11) && unmightyPups.length >= 2) break;
       }
       for (const unitId of preferredOrder) {
         const u = Rules.DEFENDER_MAP[unitId];
@@ -680,7 +706,7 @@ test('Map-wide aggression radius: backline Rangers advance across the lane to en
   assert.equal(sawRangerShot, true, 'Carlos should enter firing range and launch projectiles instead of idling');
 });
 
-test('Income mechanic: clearing a wave awards 10% interest on unspent currency', () => {
+test('Income mechanic: progressive linear bracket interest (10% first 100g, stepping down 1% per 100g to 1% floor)', () => {
   function clearWaveWithGold(unspentGold) {
     const s = Rules.createInitialGameStatePure();
     s.gold = unspentGold;
@@ -694,17 +720,28 @@ test('Income mechanic: clearing a wave awards 10% interest on unspent currency',
     return { s, goldBeforeClear, clearEv };
   }
 
-  const rich = clearWaveWithGold(200);
-  const broke = clearWaveWithGold(0);
+  assert.equal(Rules.computeInterestBonusPure(0), 0);
+  assert.equal(Rules.computeInterestBonusPure(100), 10);
+  assert.equal(Rules.computeInterestBonusPure(200), 19);
+  assert.equal(Rules.computeInterestBonusPure(300), 27);
+  assert.equal(Rules.computeInterestBonusPure(1200), 57);
 
-  assert.equal(rich.s.lastInterestBonus, 20);
+  const broke = clearWaveWithGold(0);
+  const b100 = clearWaveWithGold(100);
+  const b200 = clearWaveWithGold(200);
+  const b300 = clearWaveWithGold(300);
+  const b1200 = clearWaveWithGold(1200);
+
   assert.equal(broke.s.lastInterestBonus, 0);
-  assert.equal(rich.clearEv.interestBonus, 20);
-  assert.equal(broke.clearEv.interestBonus, 0);
+  assert.equal(b100.s.lastInterestBonus, 10);
+  assert.equal(b200.s.lastInterestBonus, 19);
+  assert.equal(b300.s.lastInterestBonus, 27);
+  assert.equal(b1200.s.lastInterestBonus, 57);
+  assert.equal(b200.clearEv.interestBonus, 19);
   assert.equal(
-    rich.s.gold - rich.goldBeforeClear,
-    broke.s.gold - broke.goldBeforeClear + 20,
-    'Wave clear should award exact 10% saved-gold interest delta'
+    b200.s.gold - b200.goldBeforeClear,
+    broke.s.gold - broke.goldBeforeClear + 19,
+    'Wave clear at 200g must award exact 10% (10g) + 9% (9g) = 19g interest'
   );
 });
 
@@ -944,7 +981,7 @@ test('3rd evolution (+100%), Legendary (+200%), Mega Blastoise, Mega Gardevoir (
   }
 });
 
-test('Gholdengo Finale spawns 1x -> 2x -> 3x Gholdengo cycles, each +1 count and +30% stats after elimination', () => {
+test('Gholdengo Finale spawns 1 Gholdengo every 1s continuously, advancing cycles (1x -> 2x -> 3x at +30% stats) even while previous Gholdengo live', () => {
   const s = Rules.createInitialGameStatePure();
   s.gold = 9999;
   s.wave = Rules.ENDLESS_WAVE_NUM;
@@ -953,83 +990,55 @@ test('Gholdengo Finale spawns 1x -> 2x -> 3x Gholdengo cycles, each +1 count and
   Rules.placeUnitOnGridPure(s, 'rubble', 2, 0);
   Rules.placeUnitOnGridPure(s, 'zuma', 1, 0);
   Rules.placeUnitOnGridPure(s, 'zuma', 3, 0);
-  Rules.placeUnitOnGridPure(s, 'chase', 2, 3);
-  Rules.placeUnitOnGridPure(s, 'marshall', 1, 3);
 
   Rules.startWaveCombatPure(s);
   assert.equal(s.endlessCycle, 1);
 
-  // Step 1: Cycle 1 spawns exactly 1 Gholdengo at 1.0x normal strength
+  // Step to t=0.05s: Cycle 1 spawns exactly 1 Gholdengo at 1.0x normal strength
   Rules.stepBattlePure(s, 0.05);
   assert.equal(s.enemies.length, 1);
   assert.equal(s.spawnQueue.length, 0);
   const c1Enemy = s.enemies[0];
+  c1Enemy.hp = 999999;
+  c1Enemy.maxHp = 999999;
+  c1Enemy.atk = 0;
   assert.equal(c1Enemy.speciesId, 'gholdengo');
-  const c1Hp = c1Enemy.maxHp;
+  const expectedC1Hp = Math.round(Rules.POKEMON_MAP.gholdengo.baseHp * Rules.ENEMY_HP_DIFFICULTY_MULT);
   const c1Atk = c1Enemy.atk;
-  assert.equal(c1Hp, Math.round(Rules.POKEMON_MAP.gholdengo.baseHp * Rules.ENEMY_HP_DIFFICULTY_MULT));
-  assert.equal(c1Atk, Rules.POKEMON_MAP.gholdengo.baseAtk);
 
-  // Verify Cycle 2 does NOT spawn until Cycle 1 Gholdengo is eliminated
-  Rules.stepBattlePure(s, 0.05);
+  // Before t=1.0s, still Cycle 1 and still only 1 Gholdengo
+  for (let i = 0; i < 18; i++) Rules.stepBattlePure(s, 0.05); // t = 0.95s
   assert.equal(s.endlessCycle, 1);
+  assert.equal(s.enemies.length, 1);
 
-  // Eliminate Cycle 1 and step to trigger Cycle 2
-  c1Enemy.hp = 0;
-  c1Enemy.alive = false;
-  Rules.stepBattlePure(s, 0.05);
-  assert.equal(s.endlessCycle, 2, 'Cycle 2 should begin once Cycle 1 Gholdengo is eliminated');
+  // At t=1.0s: Cycle 2 starts IMMEDIATELY (1x/s) even though Cycle 1 Gholdengo is still alive!
+  Rules.stepBattlePure(s, 0.05); // t = 1.00s
+  assert.equal(s.endlessCycle, 2, 'Cycle 2 should begin at t=1.0s even while Cycle 1 Gholdengo is alive');
+  assert.equal(s.enemies.length, 2, 'At t=1.0s there must be 2 alive Gholdengos (Cycle 1 + 1st of Cycle 2)');
+  const c2First = s.enemies[1];
+  const c2ExpectedAtk = c2First.atk;
+  assert.equal(c2First.maxHp, Math.round(expectedC1Hp * 1.3));
+  assert.equal(c2ExpectedAtk, Math.round(Rules.POKEMON_MAP.gholdengo.baseAtk * 1.3));
+  c2First.hp = 999999;
+  c2First.atk = 0;
 
-  // Drain Cycle 2 spawn queue (staggered 0.32s) without advancing to Cycle 3 yet
-  const cycle2Enemies = [];
-  const seenUids = new Set();
-  for (let i = 0; i < 20 && (s.spawnQueue.length > 0 || cycle2Enemies.length < 2); i++) {
-    Rules.stepBattlePure(s, 0.05);
-    for (const e of s.enemies) {
-      if (!seenUids.has(e.uid)) {
-        seenUids.add(e.uid);
-        cycle2Enemies.push(e);
-        // Freeze its combat movement/damage while draining queue so Cycle 2 completes cleanly
-        e.hp = e.maxHp * 10;
-      }
-    }
-  }
-  assert.equal(cycle2Enemies.length, 2, 'Cycle 2 must spawn 2 Gholdengo');
-  assert.equal(s.endlessCycle, 2, 'Cycle 3 must wait until all Cycle 2 Gholdengo are eliminated');
-  for (const e of cycle2Enemies) {
-    assert.equal(e.speciesId, 'gholdengo');
-    assert.equal(e.maxHp, Math.round(Rules.POKEMON_MAP.gholdengo.baseHp * Rules.ENEMY_HP_DIFFICULTY_MULT * 1.3));
-    assert.equal(e.atk, Math.round(Rules.POKEMON_MAP.gholdengo.baseAtk * 1.3));
-    assert.ok(Math.abs(e.maxHp / c1Hp - 1.3) < 0.02, `Cycle 2 HP ratio ${e.maxHp / c1Hp} should be ~1.3x`);
-    assert.ok(Math.abs(e.atk / c1Atk - 1.3) < 0.03, `Cycle 2 ATK ratio ${e.atk / c1Atk} should be ~1.3x`);
-  }
+  // At t=2.0s: 2nd Gholdengo of Cycle 2 spawns (still Cycle 2)
+  for (let i = 0; i < 20; i++) Rules.stepBattlePure(s, 0.05); // t = 2.00s
+  assert.equal(s.endlessCycle, 2, 'Still Cycle 2 while spawning its 2nd Gholdengo at t=2.0s');
+  assert.equal(s.enemies.length, 3, 'At t=2.0s there must be 3 alive Gholdengos');
+  const c2Second = s.enemies[2];
+  assert.equal(c2Second.maxHp, c2First.maxHp);
+  c2Second.hp = 999999;
+  c2Second.atk = 0;
 
-  // Eliminate all Cycle 2 Gholdengos -> triggers Cycle 3 (3x at 1.69x strength)
-  for (const e of s.enemies) {
-    e.hp = 0;
-    e.alive = false;
-  }
-  Rules.stepBattlePure(s, 0.05);
-  assert.equal(s.endlessCycle, 3, 'Cycle 3 should begin once Cycle 2 Gholdengos are eliminated');
-
-  const cycle3Enemies = [];
-  for (let i = 0; i < 30 && (s.spawnQueue.length > 0 || cycle3Enemies.length < 3); i++) {
-    Rules.stepBattlePure(s, 0.05);
-    for (const e of s.enemies) {
-      if (!seenUids.has(e.uid)) {
-        seenUids.add(e.uid);
-        cycle3Enemies.push(e);
-      }
-    }
-  }
-  assert.equal(cycle3Enemies.length, 3, 'Cycle 3 must spawn 3 Gholdengo');
-  const c2Hp = cycle2Enemies[0].maxHp;
-  const c2Atk = cycle2Enemies[0].atk;
-  for (const e of cycle3Enemies) {
-    assert.equal(e.speciesId, 'gholdengo');
-    assert.ok(Math.abs(e.maxHp / c2Hp - 1.3) < 0.02, `Cycle 3 HP ratio ${e.maxHp / c2Hp} should be ~1.3x Cycle 2`);
-    assert.ok(Math.abs(e.atk / c2Atk - 1.3) < 0.03, `Cycle 3 ATK ratio ${e.atk / c2Atk} should be ~1.3x Cycle 2`);
-  }
+  // At t=3.0s: Cycle 3 begins immediately while Cycle 1 & 2 Gholdengos remain alive!
+  for (let i = 0; i < 20; i++) Rules.stepBattlePure(s, 0.05); // t = 3.00s
+  assert.equal(s.endlessCycle, 3, 'Cycle 3 must start at t=3.0s without waiting for prior cycles to die');
+  assert.equal(s.enemies.length, 4, 'At t=3.0s there must be 4 alive Gholdengos (1/sec drip feed)');
+  const c3First = s.enemies[3];
+  assert.ok(Math.abs(c3First.maxHp / c2First.maxHp - 1.3) < 0.02, `Cycle 3 HP ratio ${c3First.maxHp / c2First.maxHp} should be ~1.3x Cycle 2`);
+  assert.ok(Math.abs(c3First.atk / c2ExpectedAtk - 1.3) < 0.03, `Cycle 3 ATK ratio ${c3First.atk / c2ExpectedAtk} should be ~1.3x Cycle 2`);
+  assert.ok(c1Atk === 0);
 });
 
 test('Ryder attacks weakest Pokémon by HP first within range', () => {
@@ -1327,7 +1336,7 @@ test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blas
   const eqEv = sEq.events.find((ev) => ev.type === 'earthquake');
   assert.ok(eqEv && Math.abs(eqEv.radius - Rules.MEGA_BLASTOISE_EQ_RADIUS) < 0.01, 'Earthquake event radius must match MEGA_BLASTOISE_EQ_RADIUS');
 
-  // 4. Mewtwo Psychic Glare (Wave 35): warns 1s before (4.0s), freezes 3 random units 5s (5.0s), warns 1s after (6.0s)
+  // 4. Mewtwo Psychic Glare (Wave 35): warns 1s before (4.0s), freezes 1/3 of alive units 5s (5.0s), warns 1s after (6.0s)
   const sMew = Rules.createInitialGameStatePure();
   sMew.gold = 9999;
   sMew.wave = 35;
@@ -1337,6 +1346,7 @@ test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blas
     Rules.placeUnitOnGridPure(sMew, 'skye', 2, 3).placement,
     Rules.placeUnitOnGridPure(sMew, 'chase', 1, 4).placement,
     Rules.placeUnitOnGridPure(sMew, 'katie', 3, 4).placement,
+    Rules.placeUnitOnGridPure(sMew, 'marshall', 2, 4).placement,
   ];
   Rules.startWaveCombatPure(sMew);
   sMew.spawnQueue = [];
@@ -1353,10 +1363,10 @@ test('Skye -30% heal radius, Princess targets costliest unbuffed ally, Mega Blas
   );
   assert.equal(defs.filter((d) => (d.fearRemaining || 0) > 0).length, 0);
 
-  // Step to 5.1s -> 3 random defenders frozen in fear; confirm frozen defenders neither move nor attack
+  // Step to 5.1s -> 1/3 of 6 alive defenders (2 units) frozen in fear; confirm frozen defenders neither move nor attack
   for (let i = 0; i < 20; i++) Rules.stepBattlePure(sMew, 0.05);
   const frozenDefs = defs.filter((d) => (d.fearRemaining || 0) > 0);
-  assert.equal(frozenDefs.length, 3, 'Mewtwo Psychic Glare must paralyze exactly 3 random Paw Patrol units');
+  assert.equal(frozenDefs.length, 2, 'Mewtwo Psychic Glare must paralyze 1/3 of 6 alive units (2)');
   assert.ok(sMew.events.some((ev) => ev.type === 'psychicGlare'), 'Must emit psychicGlare visual event');
   const posSnapshot = frozenDefs.map((d) => ({ uid: d.uid, x: d.x, z: d.z, cd: d.atkCooldown }));
 
@@ -2043,16 +2053,77 @@ test('Special damage sources count toward round damage calculation (Zuma reflect
   );
 });
 
-test('Waves 21-40 linear +20% to +100% HP scaling requires spending gold & strategic formation', () => {
-  const w21 = Rules.getWaveDefinitionPure(21);
-  const w30 = Rules.getWaveDefinitionPure(30);
-  const w40 = Rules.getWaveDefinitionPure(40);
-  assert.equal(w21.hpMult, 1.056, 'Wave 21 hpMult must reflect +20% buff (0.88 * 1.2)');
-  assert.equal(w30.bossHpMult, 0.9474, 'Wave 30 Mega Gardevoir bossHpMult must reflect -40% HP adjustment');
-  assert.equal(w30.hpMult, 4.104, 'Wave 30 other spawns hpMult must reflect +300% (4x) HP increase');
-  assert.equal(w40.hpMult, 2.0, 'Wave 40 Mega Rayquaza hpMult must reflect +100% buff (2.0x)');
+test('Waves 11-40 sliding-scale HP (+11% to +40%, Waves 1-10 untouched), Lugia 7s 25-dmg wave, Skye non-stacking heal, Mewtwo 1/3 scaling, and Gardevoir team heal alert', () => {
+  // 1. Waves 1-10 remain unchanged and Waves 11-40 apply sliding scale (+11% -> +40%)
+  assert.equal(Rules.getWaveDefinitionPure(1).hpMult, 0.70, 'Wave 1 hpMult untouched');
+  assert.equal(Rules.getWaveDefinitionPure(10).hpMult, 0.82, 'Wave 10 hpMult untouched');
+  assert.equal(Rules.getWaveDefinitionPure(11).hpMult, 1.3875, 'Wave 11 hpMult reflects +11% buff (1.25 * 1.11)');
+  assert.equal(Rules.getWaveDefinitionPure(21).hpMult, 1.2778, 'Wave 21 hpMult reflects +21% buff');
+  assert.equal(Rules.getWaveDefinitionPure(30).bossHpMult, 1.2316, 'Wave 30 Mega Gardevoir bossHpMult reflects +30% sliding buff');
+  assert.equal(Rules.getWaveDefinitionPure(30).hpMult, 5.3352, 'Wave 30 Fairy escorts hpMult reflects +30% sliding buff');
+  assert.equal(Rules.getWaveDefinitionPure(40).hpMult, 2.8, 'Wave 40 Mega Rayquaza hpMult reflects +40% sliding buff (2.0 * 1.4)');
 
-  // Hoarding gold from Wave 21+ (zero spending after clearing Wave 20) must lose before beating Wave 40
+  // 2. Skye + Mighty Skye healing does NOT stack — only takes the greater (9%/sec, not 5% + 9% = 14%/sec)
+  const sSkye = Rules.createInitialGameStatePure();
+  sSkye.gold = 9999;
+  const tank = Rules.placeUnitOnGridPure(sSkye, 'rubble', 2, 1).placement;
+  Rules.placeUnitOnGridPure(sSkye, 'skye', 1, 2); // 5%/sec regular Skye
+  const mightySkye = Rules.placeUnitOnGridPure(sSkye, 'skye', 3, 2).placement;
+  Rules.upgradePlacementToMightyPure(sSkye, mightySkye.uid); // 9%/sec Mighty Skye
+  Rules.startWaveCombatPure(sSkye);
+  sSkye.spawnQueue = [];
+  const dummy = Rules.createEnemyFromSpec(sSkye, 'pikachu', Rules.getWaveDefinitionPure(1), 2, 1, 1.0);
+  dummy.hp = 99999;
+  dummy.atk = 0;
+  dummy.speed = 0;
+  dummy.z = -9.0;
+  sSkye.enemies = [dummy];
+  tank.hp = 100;
+  for (let i = 0; i < 20; i++) Rules.stepBattlePure(sSkye, 0.05); // 1.0s
+  const healedAmt = tank.hp - 100;
+  const expectedMightyOnly = tank.maxHp * 0.09; // 9% = 54.72 HP/s, NOT 14% = 85.12 HP/s
+  assert.ok(
+    Math.abs(healedAmt - expectedMightyOnly) < 1.0,
+    `Overlapping Skye (5%) + Mighty Skye (9%) must heal at max rate (${expectedMightyOnly.toFixed(2)}), got ${healedAmt.toFixed(2)}`
+  );
+
+  // 3. Lugia 7s Tidal Wave deals 25 damage to every alive Paw Patrol unit (Ryder immune) and emits lugiaWave
+  const sLug = Rules.createInitialGameStatePure();
+  sLug.gold = 9999;
+  sLug.wave = 25;
+  const u1 = Rules.placeUnitOnGridPure(sLug, 'chase', 1, 4).placement;
+  const u2 = Rules.placeUnitOnGridPure(sLug, 'katie', 3, 4).placement;
+  Rules.startWaveCombatPure(sLug);
+  sLug.spawnQueue = [];
+  const lugia = Rules.createEnemyFromSpec(sLug, 'lugia', Rules.getWaveDefinitionPure(25), 2, 1, 1.0);
+  lugia.atk = 0;
+  lugia.atkCooldown = 999; // isolate tidal wave 25 dmg
+  lugia.z = -10.0;
+  sLug.enemies = [lugia];
+  const ryderBefore = sLug.ryderHp;
+  for (let i = 0; i < 141; i++) Rules.stepBattlePure(sLug, 0.05); // 7.05s
+  assert.ok(sLug.events.some((ev) => ev.type === 'lugiaWave' && ev.dmg === 25), 'Lugia must emit lugiaWave every 7s');
+  assert.equal(u1.maxHp - u1.hp, 25, 'Lugia tidal wave must deal 25 damage to Chase');
+  assert.equal(u2.maxHp - u2.hp, 25, 'Lugia tidal wave must deal 25 damage to Katie');
+  assert.equal(sLug.ryderHp, ryderBefore, 'Ryder must remain immune to Lugia tidal wave');
+
+  // 4. Mewtwo Psychic Glare scales 1/3 with 9 alive units -> freezes 3
+  const sMew9 = Rules.createInitialGameStatePure();
+  sMew9.gold = 9999;
+  sMew9.wave = 35;
+  for (let i = 0; i < 9; i++) {
+    Rules.placeUnitOnGridPure(sMew9, 'chase', i % 5, 3 + Math.floor(i / 5));
+  }
+  Rules.startWaveCombatPure(sMew9);
+  sMew9.spawnQueue = [];
+  const mew9 = Rules.createEnemyFromSpec(sMew9, 'mewtwo', Rules.getWaveDefinitionPure(35), 2, 1, 1.0);
+  mew9.atk = 0;
+  mew9.z = -10.0;
+  sMew9.enemies = [mew9];
+  for (let i = 0; i < 101; i++) Rules.stepBattlePure(sMew9, 0.05);
+  assert.equal(sMew9.placements.filter((p) => (p.fearRemaining || 0) > 0).length, 3, 'Mewtwo must freeze 1/3 of 9 alive units (3)');
+
+  // 5. Hoarding gold from Wave 21+ (zero spending after clearing Wave 20) must lose before beating Wave 40
   const state = Rules.createInitialGameStatePure();
   let failedWave = null;
   for (let w = 1; w <= 40; w++) {
@@ -2062,11 +2133,11 @@ test('Waves 21-40 linear +20% to +100% HP scaling requires spending gold & strat
         let acted = false;
         const tanks = state.placements.filter((p) => Rules.DEFENDER_MAP[p.unitId]?.combatClass === 'warrior').length;
         const healers = state.placements.filter((p) => p.unitId === 'skye').length;
-        const order = tanks < 2 + Math.floor(w / 4)
-          ? ['zuma', 'rubble']
-          : healers < 1 + Math.floor(w / 8)
-            ? ['skye']
-            : ['marshall', 'chase', 'rocky', 'skye', 'zuma'];
+        const order = tanks < 2 + Math.floor(w / 5)
+          ? ['zuma', 'rubble', 'captain_turbot']
+          : healers < 1 + Math.floor(w / 10)
+            ? ['skye', 'humdinger', 'katie']
+            : ['marshall', 'chase', 'rocky', 'skye', 'zuma', 'humdinger'];
         for (const uid of order) {
           const u = Rules.DEFENDER_MAP[uid];
           if (!u || state.gold < u.cost) continue;
@@ -2097,4 +2168,159 @@ test('Waves 21-40 linear +20% to +100% HP scaling requires spending gold & strat
   assert.equal(state.status, 'gameover', 'Not spending gold on Waves 21-40 should result in defeat');
   assert.ok(failedWave !== null && failedWave >= 21 && failedWave <= 40, `Expected defeat inside Waves 21-40 when hoarding gold (failedWave=${failedWave})`);
 });
+
+test('Unit targeting modes (Nearest -> First -> Strongest -> Weakest) change target selection in combat', () => {
+  const s = Rules.createInitialGameStatePure();
+  s.gold = 9999;
+  const carlos = Rules.placeUnitOnGridPure(s, 'carlos', 2, 4).placement; // range 9.8, z = 3.2
+  assert.equal(carlos.targetingMode, 'nearest', 'New placements default to nearest targeting');
+
+  const c1 = Rules.cyclePlacementTargetingModePure(s, carlos.uid);
+  assert.equal(c1.ok, true);
+  assert.equal(c1.mode, 'first');
+  assert.equal(carlos.targetingMode, 'first');
+  assert.equal(Rules.cyclePlacementTargetingModePure(s, carlos.uid).mode, 'strongest');
+  assert.equal(Rules.cyclePlacementTargetingModePure(s, carlos.uid).mode, 'weakest');
+  assert.equal(Rules.cyclePlacementTargetingModePure(s, carlos.uid).mode, 'nearest');
+
+  function makeDummyEnemy(uid, z, hp) {
+    return {
+      uid,
+      speciesId: 'snorunt',
+      name: `Dummy ${uid}`,
+      stage: 1,
+      combatClass: 'warrior',
+      isBoss: false,
+      isMiniBoss: false,
+      isLegendary: false,
+      isShiny: false,
+      x: 0,
+      z,
+      hp,
+      maxHp: Math.max(hp, 500),
+      atk: 0,
+      attackInterval: 2,
+      range: 1.0,
+      hitRadius: 0,
+      speed: 0.001,
+      gold: 2,
+      scale: 1,
+      atkCooldown: 99,
+      faceYaw: 0,
+      attackAnimTimer: 0,
+      alive: true,
+    };
+  }
+
+  function shootWithMode(mode) {
+    const sim = Rules.createInitialGameStatePure();
+    sim.gold = 9999;
+    const unit = Rules.placeUnitOnGridPure(sim, 'carlos', 2, 4).placement;
+    Rules.setPlacementTargetingModePure(sim, unit.uid, mode);
+    Rules.startWaveCombatPure(sim);
+    sim.spawnQueue = [];
+    sim.ryderAtkCooldown = 99;
+    unit.atkCooldown = 0;
+    sim.enemies = [
+      makeDummyEnemy(9901, 1.8, 250),  // nearest to carlos (dist ~1.4), medium z, mid HP
+      makeDummyEnemy(9902, 6.2, 300),  // first (highest z toward Ryder, dist ~3.0)
+      makeDummyEnemy(9903, -1.0, 900), // strongest HP (dist ~4.2)
+      makeDummyEnemy(9904, -2.0, 45),  // weakest HP (dist ~5.2)
+    ];
+    Rules.stepBattlePure(sim, 0.05);
+    const proj = sim.projectiles.find((pr) => pr.fromUnitId === 'carlos');
+    return proj ? proj.targetUid : null;
+  }
+
+  assert.equal(shootWithMode('nearest'), 9901, 'Nearest mode targets closest enemy');
+  assert.equal(shootWithMode('first'), 9902, 'First mode targets enemy closest to Ryder (highest z)');
+  assert.equal(shootWithMode('strongest'), 9903, 'Strongest mode targets highest current HP enemy');
+  assert.equal(shootWithMode('weakest'), 9904, 'Weakest mode targets lowest current HP enemy');
+});
+
+test('Pokemon Enrage compounds +10% DPS every 30s and increases enemy damage', () => {
+  assert.equal(Rules.getEnrageStacksPure(29.9), 0);
+  assert.equal(Rules.getEnrageStacksPure(30), 1);
+  assert.equal(Rules.getEnrageStacksPure(60), 2);
+  assert.equal(Rules.getEnrageStacksPure(90), 3);
+  assert.ok(Math.abs(Rules.getEnrageMultiplierPure(0) - 1.0) < 1e-6);
+  assert.ok(Math.abs(Rules.getEnrageMultiplierPure(30) - 1.1) < 1e-6);
+  assert.ok(Math.abs(Rules.getEnrageMultiplierPure(60) - 1.21) < 1e-6);
+  assert.ok(Math.abs(Rules.getEnrageMultiplierPure(90) - 1.331) < 1e-6);
+
+  const s = Rules.createInitialGameStatePure();
+  s.gold = 9999;
+  const tank = Rules.placeUnitOnGridPure(s, 'zuma', 2, 1).placement; // warrior vs warrior = 1.0x
+  Rules.startWaveCombatPure(s);
+  s.spawnQueue = [];
+  s.ryderAtkCooldown = 99;
+  tank.atkCooldown = 99;
+  const e = {
+    uid: 9910,
+    speciesId: 'snorunt',
+    name: 'Tester',
+    stage: 1,
+    combatClass: 'warrior',
+    isBoss: false,
+    isMiniBoss: false,
+    isLegendary: false,
+    isShiny: false,
+    x: tank.x,
+    z: tank.z - 0.9,
+    hp: 9999,
+    maxHp: 9999,
+    atk: 100,
+    attackInterval: 5,
+    range: 2.0,
+    hitRadius: 0,
+    speed: 0.001,
+    gold: 2,
+    scale: 1,
+    atkCooldown: 99,
+    faceYaw: 0,
+    attackAnimTimer: 0,
+    alive: true,
+  };
+  s.enemies = [e];
+
+  // Trigger 60s -> 2 stacks (+21% DPS -> 100 * 1.21 = 121 dmg)
+  s.combatElapsedSec = 59.96;
+  e.atkCooldown = 0;
+  Rules.stepBattlePure(s, 0.05);
+  assert.equal(s.enrageStacks, 2);
+  assert.equal(tank.maxHp - tank.hp, 121, 'At 60s (2 enrage stacks), enemy 100 ATK hit deals 121 damage');
+  assert.ok(s.events.some((ev) => ev.type === 'enrage' && ev.stacks === 2), 'Must emit enrage event');
+  assert.ok(s.events.some((ev) => ev.type === 'bossAlert' && /Enrage/i.test(ev.text)), 'Must emit Enrage alert banner');
+});
+
+test('Waves 11+ add Flanker & Swarm variety matching wave classes and pre-boss waves front-load clearBonus', () => {
+  // Verify flanker waves (13, 21, 26, 33, 38) spawn on outer lane edges and maintain wave class
+  for (const wNum of [13, 21, 26, 33, 38]) {
+    const def = Rules.getWaveDefinitionPure(wNum);
+    assert.equal(def.spawnMode, 'flankers', `Wave ${wNum} should use flankers spawnMode`);
+    const s = Rules.createInitialGameStatePure();
+    const outerEnemy = Rules.createEnemyFromSpec(s, def.spawns[0].id, def, 0, 8, 1.0);
+    const outerRight = Rules.createEnemyFromSpec(s, def.spawns[0].id, def, 1, 8, 1.0);
+    assert.ok(outerEnemy.x <= -4.0, `Flanker even lane on Wave ${wNum} should spawn on left edge (got x=${outerEnemy.x})`);
+    assert.ok(outerRight.x >= 1.5, `Flanker odd lane on Wave ${wNum} should spawn on right edge (got x=${outerRight.x})`);
+    assert.equal(outerEnemy.isFlanker, true);
+  }
+
+  // Verify Swarm waves (17, 27) and Wave 27 Donphan replacement (no centipede/falinks)
+  assert.equal(Rules.getWaveDefinitionPure(17).isSwarm, true);
+  const w27 = Rules.getWaveDefinitionPure(27);
+  assert.equal(w27.isSwarm, true);
+  assert.ok(w27.spawns.some((sp) => sp.id === 'donphan'), 'Wave 27 should spawn Donphan instead of Falinks');
+  assert.ok(!Rules.WAVES.some((w) => w.spawns.some((sp) => sp.id === 'falinks')), 'No wave should spawn Falinks centipede');
+
+  // Verify pre-boss clearBonus economy front-loading (9 vs 10, 19 vs 20, 29 vs 30, 39 vs 40)
+  assert.ok(Rules.getWaveDefinitionPure(9).clearBonus >= 34);
+  assert.ok(Rules.getWaveDefinitionPure(19).clearBonus >= 100);
+  assert.ok(Rules.getWaveDefinitionPure(29).clearBonus >= 190);
+  assert.ok(Rules.getWaveDefinitionPure(39).clearBonus >= 390);
+  assert.ok(Rules.getWaveDefinitionPure(19).clearBonus / Rules.getWaveDefinitionPure(20).clearBonus >= 0.90);
+  assert.ok(Rules.getWaveDefinitionPure(29).clearBonus / Rules.getWaveDefinitionPure(30).clearBonus >= 0.95);
+  assert.ok(Rules.getWaveDefinitionPure(39).clearBonus > Rules.getWaveDefinitionPure(40).clearBonus);
+});
+
 

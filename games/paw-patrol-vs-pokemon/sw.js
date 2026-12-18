@@ -1,5 +1,5 @@
 // Paw Patrol vs Pokémon - Offline Service Worker (Precaches UI, Vendor libs, Pokémon scripts, and all 15 Paw Patrol & Helper GLBs)
-const CACHE_NAME = 'paw-vs-pokemon-v26';
+const CACHE_NAME = 'paw-vs-pokemon-v29';
 const MODEL_CACHE_NAME = 'paw-vs-pokemon-models-v1';
 const POKEMON_API_CACHE = 'pokepark-models-v1';
 const APP_SCOPE = self.registration.scope;
@@ -7,7 +7,7 @@ const APP_SCOPE = self.registration.scope;
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=25',
+  'styles.css?v=28',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -34,12 +34,12 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/rules.js?v=25',
-  'js/uiArt.js?v=25',
-  'js/audio.js?v=25',
-  'js/unitModels.js?v=25',
-  'js/battleScene.js?v=25',
-  'js/app.js?v=25',
+  'js/rules.js?v=28',
+  'js/uiArt.js?v=28',
+  'js/audio.js?v=28',
+  'js/unitModels.js?v=28',
+  'js/battleScene.js?v=28',
+  'js/app.js?v=28',
   '../pokemon-park-3d/js/species.js',
   '../pokemon-park-3d/js/rules.js',
   '../pokemon-park-3d/js/textures.js',
