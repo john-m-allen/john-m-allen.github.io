@@ -1,7 +1,7 @@
 {
   "id": "./",
   "name": "Sonic Gauntlet",
-  "short_name": "Sonic Quest",
+  "short_name": "Sonic Gauntlet",
   "description": "Pick your favorite Sonic hero, swipe to dash & auto-battle Badniks, collect chests & Chaos upgrades, and defeat Eggman across 4 Sonic zones!",
   "start_url": "./",
   "scope": "./",

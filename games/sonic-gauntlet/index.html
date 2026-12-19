@@ -9,31 +9,31 @@
     <title>Sonic Gauntlet</title>
     <meta
       name="description"
-      content="Pick your favorite Sonic hero, swipe to dash and auto-battle Badniks, collect chests and Chaos upgrades, and defeat Eggman across 4 Sonic zones!"
+      content="Pick your favorite Sonic hero, swipe to dash and auto-battle Badniks, collect Chaos upgrades, and defeat Eggman across 4 Sonic zones!"
     />
     <meta property="og:title" content="Sonic Gauntlet" />
     <meta
       property="og:description"
-      content="Kid-friendly 3D Sonic dungeon roguelike with persistent hero leveling, unique powers, treasure chests, and mobile touch controls."
+      content="Kid-friendly 3D Sonic dungeon roguelike with persistent hero leveling, unique powers, and mobile touch controls."
     />
     <meta property="og:type" content="website" />
     <meta name="theme-color" content="#1d4ed8" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Sonic Quest" />
+    <meta name="apple-mobile-web-app-title" content="Sonic Gauntlet" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=6" />
+    <link rel="stylesheet" href="./styles.css?v=10" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
-    <script defer src="./js/rules.js?v=8"></script>
-    <script defer src="./js/audio.js?v=2"></script>
-    <script defer src="./js/sonicModels.js?v=6"></script>
-    <script defer src="./js/dungeonScene.js?v=9"></script>
-    <script defer src="./js/app.js?v=7"></script>
+    <script defer src="./js/rules.js?v=11"></script>
+    <script defer src="./js/audio.js?v=3"></script>
+    <script defer src="./js/sonicModels.js?v=11"></script>
+    <script defer src="./js/dungeonScene.js?v=13"></script>
+    <script defer src="./js/app.js?v=11"></script>
   </head>
   <body data-state="title">
     <main class="gauntlet-shell">
@@ -59,7 +59,7 @@
         <div class="hud-hero-card" data-testid="hud-hero-card">
           <div class="hud-hero-top">
             <strong id="hud-hero-name" data-testid="hud-hero-name">Sonic</strong>
-            <span class="hud-sep" aria-hidden="true">·</span>
+            <span class="hud-sep" aria-hidden="true">|</span>
             <span id="hud-hero-level" class="hud-level tabular-nums" data-testid="hud-hero-level">Lv. 1</span>
           </div>
           <div class="hp-bar-track" aria-label="Hero health">
@@ -80,8 +80,8 @@
         <div class="hud-center-stack">
           <div class="hud-zone-card" data-testid="hud-zone-card">
             <span id="hud-zone-name" class="hud-zone-name">Green Hill Ruins</span>
-            <span class="hud-sep" aria-hidden="true">·</span>
-            <span id="hud-floor-label" class="tabular-nums" data-testid="hud-floor-label">Floor 1/2</span>
+            <span class="hud-sep" aria-hidden="true">|</span>
+            <span id="hud-floor-label" class="tabular-nums" data-testid="hud-floor-label">Boss 1/5</span>
           </div>
           <div id="boss-hud" class="boss-hud hidden" data-testid="boss-hud" role="status">
             <div class="boss-hud-row">
@@ -93,15 +93,22 @@
             </div>
           </div>
           <div id="portal-hint" class="portal-hint hidden" role="status">
-            🟡 →
+            <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="#facc15" stroke-width="3.5"/></svg>
+            <span>Portal Open</span>
           </div>
           <div class="hud-status-row">
             <div id="enrage-badge" class="enrage-badge hidden tabular-nums" data-testid="enrage-badge" role="status">
-              😡 +10%
+              ENRAGED +10%
             </div>
             <div id="slow-badge" class="slow-badge hidden tabular-nums" data-testid="slow-badge" role="status">
-              ❄️
+              SLOW
             </div>
+          </div>
+          <div id="ult-banner" class="ult-banner hidden" data-testid="ult-banner" role="status" aria-live="polite">
+            <svg viewBox="0 0 24 24" class="ult-banner-icon" aria-hidden="true">
+              <polygon points="12,1 14.8,8.5 23,9.2 16.8,14.3 18.8,22.5 12,17.8 5.2,22.5 7.2,14.3 1,9.2 9.2,8.5" fill="#facc15" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/>
+            </svg>
+            <span id="ult-banner-text">Ultimate Attack!</span>
           </div>
         </div>
 
@@ -118,7 +125,20 @@
           <svg viewBox="0 0 40 40" class="portal-arrow-svg">
             <polygon points="37,20 7,5 13,20 7,35" fill="#34d399" stroke="#facc15" stroke-width="3.2" stroke-linejoin="round" />
           </svg>
-          <span id="portal-arrow-dist" class="portal-arrow-dist tabular-nums">🟡</span>
+          <span id="portal-arrow-dist" class="portal-arrow-dist tabular-nums">EXIT</span>
+        </div>
+
+        <!-- Tikal Chao Guardian Floating Help Badge (semi-transparent, positioned under Tikal) -->
+        <div id="chao-help-modal" class="chao-help-modal hidden" data-testid="chao-help-modal" role="status" aria-live="polite">
+          <svg viewBox="0 0 24 24" class="chao-help-svg" aria-hidden="true">
+            <circle cx="12" cy="13" r="7" fill="#7dd3fc" stroke="#0c4a6e" stroke-width="1.6"/>
+            <ellipse cx="12" cy="19" rx="4.5" ry="2.5" fill="#e0f2fe"/>
+            <circle cx="9.6" cy="12.6" r="1.1" fill="#0f172a"/>
+            <circle cx="14.4" cy="12.6" r="1.1" fill="#0f172a"/>
+            <line x1="12" y1="6" x2="12" y2="3.2" stroke="#facc15" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="12" cy="2.6" r="2.1" fill="#facc15" stroke="#92400e" stroke-width="1"/>
+          </svg>
+          <span>chao is helping</span>
         </div>
 
         <!-- Top-Right: Rings + Compact Utility Buttons -->
@@ -147,18 +167,18 @@
         <!-- Bottom-Left: Active Upgrades & Potions Strip -->
         <div id="hud-buffs" class="hud-buffs" aria-label="Active upgrades"></div>
 
-        <!-- Bottom-Right: Big Kid-Friendly Heal Button (60s base cooldown) -->
+        <!-- Bottom-Right: Ultimate Attack Button (replaces Heal button) -->
         <button
           type="button"
-          id="btn-heal"
-          class="btn-heal-skill"
-          data-testid="btn-heal"
-          aria-label="Heal hero"
+          id="btn-ultimate"
+          class="btn-heal-skill btn-ultimate-skill"
+          data-testid="btn-ultimate"
+          aria-label="Activate Ultimate Attack"
         >
           <svg viewBox="0 0 24 24" class="heal-svg" aria-hidden="true">
-            <path fill="#ffffff" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+            <polygon points="12,1 14.8,8.4 23,9.2 16.8,14.2 18.8,22.5 12,17.8 5.2,22.5 7.2,14.2 1,9.2 9.2,8.4" fill="#fef08a" stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round"/>
           </svg>
-          <span id="heal-btn-label" class="heal-btn-label tabular-nums"></span>
+          <span id="ult-btn-label" class="heal-btn-label tabular-nums">ULT</span>
           <span class="heal-key-hint hidden">Space</span>
         </button>
       </div>
@@ -178,8 +198,14 @@
               </div>
             </div>
             <div class="title-top-actions">
-              <a href="../../" class="btn-back-menu">🏠</a>
-              <button type="button" id="btn-install-title" class="btn-install-title hidden">⬇</button>
+              <a href="../../" class="btn-back-menu">
+                <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><path fill="currentColor" d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z"/></svg>
+                <span>Menu</span>
+              </a>
+              <button type="button" id="btn-install-title" class="btn-install-title hidden">
+                <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><path fill="currentColor" d="M5 20h14v-2H5v2zm7-18v10.17l3.59-3.58L17 10l-5 5-5-5 1.41-1.41L11 12.17V2h1z"/></svg>
+                <span>Install</span>
+              </button>
             </div>
           </header>
 
@@ -188,7 +214,7 @@
             <div class="showcase-panel">
               <div class="showcase-stage">
                 <canvas id="preview-canvas" class="preview-canvas" data-testid="preview-canvas"></canvas>
-                <div id="showcase-level" class="showcase-level-badge tabular-nums" data-testid="showcase-level">⭐ 1</div>
+                <div id="showcase-level" class="showcase-level-badge tabular-nums" data-testid="showcase-level">Lv. 1</div>
               </div>
               <div class="showcase-details">
                 <div class="showcase-head">
@@ -197,22 +223,61 @@
                 </div>
                 <p id="showcase-perk" class="showcase-perk hidden"></p>
                 <div class="stat-grid">
-                  <div class="stat-item"><span>⚡</span><div class="stat-track"><div id="stat-speed" class="stat-bar"></div></div></div>
-                  <div class="stat-item"><span>💪</span><div class="stat-track"><div id="stat-power" class="stat-bar"></div></div></div>
-                  <div class="stat-item"><span>🎯</span><div class="stat-track"><div id="stat-range" class="stat-bar"></div></div></div>
-                  <div class="stat-item"><span>🛡️</span><div class="stat-track"><div id="stat-tough" class="stat-bar"></div></div></div>
+                  <div class="stat-item">
+                    <span class="stat-label">
+                      <svg viewBox="0 0 24 24" class="stat-icon" aria-hidden="true"><polygon points="13,2 4,14 11,14 10,22 20,10 13,10" fill="#38bdf8"/></svg>
+                      Speed
+                    </span>
+                    <div class="stat-track"><div id="stat-speed" class="stat-bar stat-bar-speed"></div></div>
+                  </div>
+                  <div class="stat-item">
+                    <span class="stat-label">
+                      <svg viewBox="0 0 24 24" class="stat-icon" aria-hidden="true"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9" fill="#f97316"/></svg>
+                      Power
+                    </span>
+                    <div class="stat-track"><div id="stat-power" class="stat-bar stat-bar-power"></div></div>
+                  </div>
+                  <div class="stat-item">
+                    <span class="stat-label">
+                      <svg viewBox="0 0 24 24" class="stat-icon" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="#a855f7" stroke-width="2.5"/><circle cx="12" cy="12" r="3" fill="#e9d5ff"/></svg>
+                      Range
+                    </span>
+                    <div class="stat-track"><div id="stat-range" class="stat-bar stat-bar-range"></div></div>
+                  </div>
+                  <div class="stat-item">
+                    <span class="stat-label">
+                      <svg viewBox="0 0 24 24" class="stat-icon" aria-hidden="true"><path d="M12 2L4 6v6c0 5 3.5 9.2 8 10.5 4.5-1.3 8-5.5 8-10.5V6l-8-4z" fill="#4ade80"/></svg>
+                      Armor
+                    </span>
+                    <div class="stat-track"><div id="stat-tough" class="stat-bar stat-bar-tough"></div></div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <!-- Right: Hero Roster + Boss Checkpoint Zone Picker + Play CTA -->
+            <!-- Right: Visually Separated Hero Select + Level Select + Play CTA -->
             <div class="picker-panel">
-              <div id="hero-grid" class="hero-grid" data-testid="hero-grid" role="radiogroup" aria-label="Sonic Heroes"></div>
+              <div class="picker-section">
+                <div class="picker-section-title">
+                  <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="#facc15"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7" fill="#38bdf8"/></svg>
+                  <span>Choose Hero</span>
+                </div>
+                <div id="hero-grid" class="hero-grid" data-testid="hero-grid" role="radiogroup" aria-label="Sonic Heroes"></div>
+              </div>
 
-              <div id="zone-grid" class="zone-grid" data-testid="zone-grid" role="radiogroup" aria-label="Starting Zone"></div>
+              <div class="picker-divider" aria-hidden="true"></div>
+
+              <div class="picker-section">
+                <div class="picker-section-title picker-section-title-zone">
+                  <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linejoin="round"/></svg>
+                  <span>Choose Level</span>
+                </div>
+                <div id="zone-grid" class="zone-grid" data-testid="zone-grid" role="radiogroup" aria-label="Starting Level"></div>
+              </div>
 
               <button type="button" id="btn-start" class="btn-start-primary" data-start="true" data-testid="btn-start">
-                GO! ▶
+                <span>PLAY</span>
+                <svg viewBox="0 0 24 24" class="ui-svg-btn" aria-hidden="true"><polygon points="6,4 20,12 6,20" fill="currentColor"/></svg>
               </button>
             </div>
           </div>
@@ -222,8 +287,12 @@
       <!-- 3-Card Rare Boss Upgrade Modal -->
       <div id="upgrade-modal" class="modal-overlay hidden" data-testid="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
         <div class="upgrade-sheet">
-          <div class="upgrade-banner-burst" aria-hidden="true">★ ★ ★</div>
-          <h2 id="upgrade-title" class="modal-heading">⭐</h2>
+          <div class="upgrade-banner-burst" aria-hidden="true">
+            <svg viewBox="0 0 24 24" class="ui-svg-sm"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9" fill="#fde047"/></svg>
+            <svg viewBox="0 0 24 24" class="ui-svg-sm"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9" fill="#facc15"/></svg>
+            <svg viewBox="0 0 24 24" class="ui-svg-sm"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9" fill="#fde047"/></svg>
+          </div>
+          <h2 id="upgrade-title" class="modal-heading">Pick an Upgrade</h2>
           <div id="upgrade-cards" class="upgrade-cards" data-testid="upgrade-cards"></div>
         </div>
       </div>
@@ -231,11 +300,20 @@
       <!-- Pause Modal -->
       <div id="pause-modal" class="modal-overlay hidden" data-testid="pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="modal-card">
-          <h2 id="pause-title" class="modal-heading">⏸</h2>
+          <h2 id="pause-title" class="modal-heading">Paused</h2>
           <div class="modal-actions">
-            <button type="button" id="btn-resume" class="btn-start-primary" data-testid="btn-resume">▶</button>
-            <button type="button" id="btn-restart" class="btn-secondary" data-testid="btn-restart">↻</button>
-            <button type="button" id="btn-to-menu" class="btn-secondary" data-testid="btn-to-menu">🏠</button>
+            <button type="button" id="btn-resume" class="btn-start-primary" data-testid="btn-resume">
+              <svg viewBox="0 0 24 24" class="ui-svg-btn" aria-hidden="true"><polygon points="6,4 20,12 6,20" fill="currentColor"/></svg>
+              <span>Resume</span>
+            </button>
+            <button type="button" id="btn-restart" class="btn-secondary" data-testid="btn-restart">
+              <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A8 8 0 1019.73 14h-2.08a6 6 0 11-1.42-6.23L13 11h7V4l-2.35 2.35z"/></svg>
+              <span>Restart</span>
+            </button>
+            <button type="button" id="btn-to-menu" class="btn-secondary" data-testid="btn-to-menu">
+              <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><path fill="currentColor" d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z"/></svg>
+              <span>Menu</span>
+            </button>
           </div>
         </div>
       </div>
@@ -243,24 +321,39 @@
       <!-- Game Over Summary Modal -->
       <div id="gameover-modal" class="modal-overlay hidden" data-testid="gameover-modal" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
         <div class="modal-card">
-          <h2 id="gameover-title" class="modal-heading">⭐</h2>
+          <h2 id="gameover-title" class="modal-heading">Round Summary</h2>
           <div class="summary-stats">
             <div class="sum-tile">
-              <span>🗺️</span>
+              <span class="sum-label">
+                <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linejoin="round"/></svg>
+                Level
+              </span>
               <strong id="sum-floor" class="tabular-nums" data-testid="sum-floor">1</strong>
             </div>
             <div class="sum-tile">
-              <span>🪙</span>
+              <span class="sum-label">
+                <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="#facc15" stroke-width="3.5"/></svg>
+                Rings
+              </span>
               <strong id="sum-rings" class="tabular-nums" data-testid="sum-rings">0</strong>
             </div>
             <div class="sum-tile">
-              <span>⭐</span>
+              <span class="sum-label">
+                <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9" fill="#38bdf8"/></svg>
+                Hero Lv
+              </span>
               <strong id="sum-level" class="tabular-nums" data-testid="sum-level">1</strong>
             </div>
           </div>
           <div class="modal-actions">
-            <button type="button" id="btn-play-again" class="btn-start-primary" data-start="true" data-testid="btn-play-again">▶</button>
-            <button type="button" id="btn-gameover-menu" class="btn-secondary" data-testid="btn-gameover-menu">🏠</button>
+            <button type="button" id="btn-play-again" class="btn-start-primary" data-start="true" data-testid="btn-play-again">
+              <svg viewBox="0 0 24 24" class="ui-svg-btn" aria-hidden="true"><polygon points="6,4 20,12 6,20" fill="currentColor"/></svg>
+              <span>Play Again</span>
+            </button>
+            <button type="button" id="btn-gameover-menu" class="btn-secondary" data-testid="btn-gameover-menu">
+              <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><path fill="currentColor" d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z"/></svg>
+              <span>Menu</span>
+            </button>
           </div>
         </div>
       </div>
@@ -271,7 +364,7 @@
           <img src="./public/pwa-192x192.png" alt="Sonic Gauntlet app icon" class="install-preview-icon" />
           <h2 id="install-title" class="modal-heading">Play Fullscreen Offline</h2>
           <p class="modal-sub">
-            1. Open your browser menu (<strong>⋮</strong> in Chrome or <strong>Share</strong> in Safari).<br />
+            1. Open your browser menu (<strong>More</strong> in Chrome or <strong>Share</strong> in Safari).<br />
             2. Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.<br />
             3. Launch Sonic Gauntlet anytime, even without Wi-Fi!
           </p>

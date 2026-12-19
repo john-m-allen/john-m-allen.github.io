@@ -278,11 +278,22 @@ test('Follower Chao & Big upgrades spawn companions, Heal Mastery works, diverse
   assert.ok(targetB.hp < 800);
   assert.ok(targetA.burnTimer > 0);
 
-  // Heal mastery reduces Amy's heal cooldown (60 * 0.92 - 15 = 40.2)
+  // Vital Recovery reduces Amy's Ultimate cooldown (45 * 0.92 - 8 = 33.4) and boosts ring heal!
   run.player.hp = 10;
-  const healRes = Rules.triggerHealSkillPure(run);
-  assert.equal(healRes.ok, true);
-  assert.equal(healRes.cooldown, 40.2);
+  const ultRes = Rules.triggerUltimatePure(run);
+  assert.equal(ultRes.ok, true);
+  assert.equal(ultRes.name, 'Hammer Spin');
+  assert.equal(Number(ultRes.cooldown.toFixed(1)), 33.4);
+  // Advance past 4s ultimate so enemy projectile testing proceeds unfrozen
+  for (let i = 0; i < 85; i++) {
+    run.player.hp = run.player.maxHp;
+    run.player.contactDamageCooldown = 1;
+    Rules.stepGauntletPure(run, 0.05, {});
+  }
+  run.player.hp = run.player.maxHp;
+  run.enemyProjectiles = [];
+  run.layout.enemies = run.layout.enemies.filter((e) => !e.isBoss);
+  run.bossSpawned = false;
 
   // Zone 4 finale boss (5/5 Dr. Eggman) bullet-hell barrage spawns diverse styles (laser, missile/rocket, frost)
   run.zoneBossesDefeated = 4;
@@ -295,6 +306,8 @@ test('Follower Chao & Big upgrades spawn companions, Heal Mastery works, diverse
   eggman.z = run.player.z;
   eggman.slamTimer = 0;
   eggman.atkCooldown = 0;
+  run.player.maxHp = 500;
+  run.player.hp = 500;
   for (let i = 0; i < 60; i++) {
     run.player.hp = run.player.maxHp;
     run.player.contactDamageCooldown = 1;
@@ -378,7 +391,10 @@ test('Guaranteed upgrade after every boss 1-5; portal unlocks on boss 5; advanci
     Rules.stepGauntletPure(run, 0.05, {});
     assert.equal(boss.alive, false);
     assert.equal(run.zoneBossesDefeated, b + 1);
-    assert.equal(run.layout.portalUnlocked, b === 4, 'Portal must unlock strictly after Boss 5/5');
+    assert.equal(run.layout.portalUnlocked, false, 'Portal waits 5s before spawning after Boss 5/5');
+    if (b === 4) {
+      assert.ok(run.portalSpawnTimer > 4.5, 'Boss 5/5 must start 5s Exit Ring countdown');
+    }
 
     // Wait for guaranteed upgrade modal after every single boss
     let opened = false;
@@ -394,6 +410,23 @@ test('Guaranteed upgrade after every boss 1-5; portal unlocks on boss 5; advanci
     Rules.applyUpgradeChoicePure(run, pick);
     assert.equal(run.status, 'playing');
   }
+
+  // Wait remaining ~4s of the 5s Exit Ring delay and verify it spawns close but just off screen!
+  const bounds = { minDx: -18, maxDx: 18, minDz: -14, maxDz: 12 };
+  for (let t = 0; t < 110; t++) {
+    run.player.hp = run.player.maxHp;
+    run.player.contactDamageCooldown = 1;
+    Rules.stepGauntletPure(run, 0.05, { projBounds: bounds });
+    if (run.layout.portalUnlocked) break;
+  }
+  assert.equal(run.layout.portalUnlocked, true, 'Exit Ring must unlock after 5s delay');
+  const pdx = Rules.wrapDelta(run.layout.portalPos.x, run.player.x, Rules.ARENA_HALF_SIZE);
+  const pdz = Rules.wrapDelta(run.layout.portalPos.z, run.player.z, Rules.ARENA_HALF_SIZE);
+  assert.ok(
+    Math.abs(pdx) > bounds.maxDx || Math.abs(pdz) > Math.abs(bounds.minDz),
+    `Exit Ring (${pdx.toFixed(1)}, ${pdz.toFixed(1)}) must spawn just off screen`
+  );
+  assert.ok(Math.hypot(pdx, pdz) < 30, 'Exit Ring must stay very close to the player');
 
   // Add extra follower & potion buffs, then enter Exit Goal Ring -> ALL upgrades reset!
   Rules.applyUpgradeChoicePure(run, { upgradeId: 'follower_big', rarityMult: 1.0, name: 'Big' });
@@ -603,5 +636,361 @@ test('25 kills required between every boss and off-screen projectiles are perman
   run.player.x = 25;
   Rules.stepGauntletPure(run, 0.05, { projBounds: { minDx: -18, maxDx: 18, minDz: -14, maxDz: 12 } });
   assert.equal(run.enemyProjectiles.some((p) => p.uid === 70001), false);
+});
+
+test('Bosses have +50% HP and unique active movement patterns', () => {
+  const validPatterns = new Set(['retreat_dash', 'orbit_loop', 'charge_lunge', 'strafe_hop', 'relentless_march']);
+  const bossEntries = Object.values(Rules.ENEMY_TYPES).filter((d) => d.isBoss);
+  assert.ok(bossEntries.length >= 20);
+  const usedPatterns = new Set();
+  for (const b of bossEntries) {
+    assert.ok(validPatterns.has(b.movePattern), `${b.id} must have a valid movePattern (got ${b.movePattern})`);
+    usedPatterns.add(b.movePattern);
+  }
+  assert.equal(usedPatterns.size, 5, 'All 5 boss movement patterns must be used');
+  assert.equal(Rules.ENEMY_TYPES.boss_gh_mototank.baseHp, 465);
+  assert.equal(Rules.ENEMY_TYPES.boss_gh_spina.baseHp, 765);
+  assert.equal(Rules.ENEMY_TYPES.boss_rusty_rose.baseHp, 930);
+  assert.equal(Rules.ENEMY_TYPES.boss_eggman.baseHp, 2250);
+
+  // Verify retreat_dash actually pulls away then triggers dash back toward player
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', 1, 444);
+  run.layout.enemies = [];
+  run.zoneBossesDefeated = 4; // Rusty Rose (retreat_dash)
+  run.nextBossKillThreshold = 125;
+  run.zoneKills = 125;
+  Rules.stepGauntletPure(run, 0.05, {});
+  const boss = run.layout.enemies.find((e) => e.alive && e.isBoss);
+  assert.ok(boss && boss.movePattern === 'retreat_dash');
+  boss.slamTimer = 99;
+  boss.x = run.player.x + 5;
+  boss.z = run.player.z;
+  boss.patternPhase = 'retreat';
+  boss.patternTimer = 0.5;
+  const distStart = Rules.wrapDistance(boss.x, boss.z, run.player.x, run.player.z);
+  for (let i = 0; i < 6; i++) {
+    run.player.hp = run.player.maxHp;
+    Rules.stepGauntletPure(run, 0.05, {});
+  }
+  const distRetreat = Rules.wrapDistance(boss.x, boss.z, run.player.x, run.player.z);
+  assert.ok(distRetreat > distStart, `retreat_dash boss must pull back (${distRetreat.toFixed(2)} > ${distStart.toFixed(2)})`);
+  let sawDash = false;
+  for (let i = 0; i < 12; i++) {
+    run.player.hp = run.player.maxHp;
+    Rules.stepGauntletPure(run, 0.05, {});
+    if (boss.dashTimer > 0) sawDash = true;
+  }
+  assert.equal(sawDash, true, 'retreat_dash boss must dash back toward player after retreating');
+});
+
+test('Ring pickup heals 5% of max HP and Ultimate Attack freezes enemies/projectiles, defers KO, and resumes trajectory', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', 1, 777);
+  run.player.hp = Math.floor(run.player.maxHp * 0.5);
+  const beforeHp = run.player.hp;
+  run.layout.pickups.push({
+    uid: 888001,
+    kind: 'ring',
+    x: run.player.x,
+    z: run.player.z,
+    value: 1,
+    collected: false,
+  });
+  Rules.stepGauntletPure(run, 0.05, {});
+  const expectedGain = Math.max(1, Math.round(run.player.maxHp * 0.05));
+  assert.equal(run.player.hp - beforeHp, expectedGain, 'Ring pickup must heal 5% of maxHp');
+
+  const e1 = run.layout.enemies[0];
+  const e2 = run.layout.enemies[1];
+  run.layout.enemies = [e1, e2];
+  e1.x = run.player.x + 2.0; e1.z = run.player.z; e1.hp = 5; e1.maxHp = 5; e1.alive = true;
+  e2.x = run.player.x - 2.0; e2.z = run.player.z; e2.hp = 5000; e2.maxHp = 5000; e2.alive = true;
+  const e2StartX = e2.x;
+  const ep = {
+    uid: 999111,
+    x: run.player.x + 5.0,
+    z: run.player.z,
+    vx: -4.0,
+    vz: 1.5,
+    dmg: 25,
+    life: 6.0,
+    maxLife: 6.0,
+    radius: 0.35,
+    color: '#ef4444',
+    style: 'orb',
+    hasTrail: false,
+    trail: [],
+  };
+  run.enemyProjectiles = [ep];
+  const epStartX = ep.x;
+  const epStartZ = ep.z;
+
+  const startX = run.player.x;
+  const startZ = run.player.z;
+  const trig = Rules.triggerUltimatePure(run);
+  assert.equal(trig.ok, true);
+  assert.equal(trig.name, 'Spin Attack');
+  assert.equal(trig.duration, 4.0);
+
+  for (let i = 0; i < 40; i++) {
+    Rules.stepGauntletPure(run, 0.05, { moveX: 1, moveZ: 1 });
+  }
+  assert.ok(run.ultimate && run.ultimate.timer > 0);
+  assert.equal(e2.x, e2StartX, 'Enemy movement must freeze during ultimate');
+  assert.equal(ep.x, epStartX, 'Enemy projectile X must freeze during ultimate');
+  assert.equal(ep.z, epStartZ, 'Enemy projectile Z must freeze during ultimate');
+  assert.ok(e1.hp <= 0, 'Enemy hit to <= 0 HP must hold deferred HP');
+  assert.equal(e1.alive, true, 'Enemy must remain alive until ultimate ends');
+
+  for (let i = 0; i < 45; i++) {
+    Rules.stepGauntletPure(run, 0.05, {});
+  }
+  assert.equal(run.ultimate, null);
+  assert.equal(run.player.x, startX, 'Sonic returns to pre-ultimate origin');
+  assert.equal(run.player.z, startZ, 'Sonic returns to pre-ultimate origin');
+  assert.equal(e1.alive, false, 'Deferred KO enemy must die immediately upon unfreezing');
+  assert.ok(ep.x < epStartX, 'Unfrozen projectile must resume exact negative X velocity');
+  assert.ok(ep.z > epStartZ, 'Unfrozen projectile must resume exact positive Z velocity');
+});
+
+test('All 8 playable heroes trigger their unique 4s Ultimate Attack cleanly with new Silver/Mighty/Tikal specs', () => {
+  const expected = {
+    sonic: { name: 'Spin Attack', minHits: 20, dealsDirectDmg: true },
+    shadow: { name: 'Dual Pistols', minHits: 20, dealsDirectDmg: true },
+    knuckles: { name: 'Knuckles Punch', minHits: 1, dealsDirectDmg: true },
+    tails: { name: 'Flying Tornado', minHits: 30, dealsDirectDmg: true },
+    amy: { name: 'Hammer Spin', minHits: 15, dealsDirectDmg: true },
+    silver: { name: 'Psychic Storm', minHits: 12, dealsDirectDmg: false },
+    mighty: { name: 'Earth Fissure', minHits: 1, dealsDirectDmg: true },
+    tikal: { name: 'Chao Guardian', minHits: 1, dealsDirectDmg: false },
+  };
+  for (const [heroId, spec] of Object.entries(expected)) {
+    const meta = Rules.createDefaultMetaSave();
+    const run = Rules.createRunStatePure(meta, heroId, 1, 555);
+    const enemy = run.layout.enemies[0];
+    enemy.x = run.player.x + 1.5;
+    enemy.z = run.player.z;
+    enemy.hp = 50000;
+    enemy.maxHp = 50000;
+    run.layout.enemies = [enemy];
+    const startHp = enemy.hp;
+
+    const res = Rules.triggerUltimatePure(run);
+    assert.equal(res.ok, true, `${heroId} ultimate must trigger`);
+    assert.equal(res.name, spec.name);
+    let maxHitsSeen = 0;
+    for (let i = 0; i < 85; i++) {
+      if (!spec.dealsDirectDmg) {
+        run.player.atkCooldown = 99;
+        run.player.contactDamageCooldown = 1;
+        run.ringScatterTimer = 0.5;
+      }
+      Rules.stepGauntletPure(run, 0.05, {});
+      if (run.ultimate && run.ultimate.hitsDone > maxHitsSeen) {
+        maxHitsSeen = run.ultimate.hitsDone;
+      }
+    }
+    assert.equal(run.ultimate, null, `${heroId} ultimate must finish after 4s`);
+    assert.ok(maxHitsSeen >= spec.minHits, `${heroId} expected >= ${spec.minHits} hits, got ${maxHitsSeen}`);
+    if (spec.dealsDirectDmg) {
+      assert.ok(enemy.hp < startHp, `${heroId} ultimate must deal damage`);
+    } else if (heroId === 'silver') {
+      assert.equal(enemy.hp, startHp, 'Silver ult must NOT deal direct damage');
+      assert.equal(enemy.weaknessDebuff, true, 'Silver ult must apply indefinite weaknessDebuff');
+    } else if (heroId === 'tikal') {
+      assert.ok(run.tikalChaoGuardian && run.tikalChaoGuardian.active, 'Tikal ult must summon Chao Guardian');
+      assert.equal(run.companions.filter((c) => c.isTikalGuardian).length, 1, 'Tikal max 1 guardian Chao');
+    }
+  }
+});
+
+test('Silver Psychic Storm weakness debuff 1-shots non-bosses and deals +20% to bosses indefinitely', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'silver', 1, 303);
+  const grunt = { ...run.layout.enemies[0], uid: 9001, isBoss: false, x: run.player.x + 2, z: run.player.z, hp: 9999, maxHp: 9999, alive: true, weaknessDebuff: false };
+  const boss = { ...run.layout.enemies[0], uid: 9002, isBoss: true, x: run.player.x + 3, z: run.player.z, hp: 5000, maxHp: 5000, alive: true, weaknessDebuff: false };
+  run.layout.enemies = [grunt, boss];
+
+  Rules.triggerUltimatePure(run);
+  for (let i = 0; i < 85; i++) {
+    run.player.atkCooldown = 99;
+    Rules.stepGauntletPure(run, 0.05, {});
+  }
+  assert.equal(grunt.weaknessDebuff, true);
+  assert.equal(boss.weaknessDebuff, true);
+  assert.equal(grunt.hp, 9999, 'Psychic Storm deals 0 direct dmg to non-boss');
+  assert.equal(boss.hp, 5000, 'Psychic Storm deals 0 direct dmg to boss');
+
+  // Next non-ultimate attack 1-shots the non-boss enemy!
+  run.player.atkCooldown = 0;
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(grunt.alive, false, 'Weakened non-boss enemy must be 1-shot on next attack');
+
+  // Boss takes +20% amplified damage indefinitely (step multiple ticks so Silver's ranged shot connects)
+  const bossHpBefore = boss.hp;
+  const runCtrl = Rules.createRunStatePure(meta, 'silver', 1, 303);
+  const bossCtrl = { ...boss, uid: 9003, weaknessDebuff: false, hp: 5000, maxHp: 5000, alive: true, x: runCtrl.player.x + 3, z: runCtrl.player.z };
+  runCtrl.layout.enemies = [bossCtrl];
+  runCtrl.projectiles = [];
+  for (let i = 0; i < 12; i++) {
+    runCtrl.player.hp = runCtrl.player.maxHp;
+    runCtrl.player.contactDamageCooldown = 1;
+    runCtrl.player.atkCooldown = i === 0 ? 0 : 99;
+    Rules.stepGauntletPure(runCtrl, 0.05, {});
+  }
+  const normalHitDmg = 5000 - bossCtrl.hp;
+
+  run.status = 'playing';
+  run.hitstopTimer = 0;
+  run.layout.enemies = [boss];
+  run.projectiles = [];
+  boss.hp = 5000;
+  boss.alive = true;
+  boss.x = run.player.x + 3;
+  boss.z = run.player.z;
+  for (let i = 0; i < 12; i++) {
+    run.player.hp = run.player.maxHp;
+    run.player.contactDamageCooldown = 1;
+    run.player.atkCooldown = i === 0 ? 0 : 99;
+    Rules.stepGauntletPure(run, 0.05, {});
+  }
+  const weakBossDmg = 5000 - boss.hp;
+  assert.ok(normalHitDmg > 0, `Normal Silver hit must connect (got ${normalHitDmg})`);
+  assert.ok(weakBossDmg > normalHitDmg * 1.15, `Weakened boss must take +20% dmg (${weakBossDmg} vs ${normalHitDmg})`);
+  assert.equal(boss.weaknessDebuff, true, 'Weakness debuff on boss persists indefinitely');
+  assert.ok(bossHpBefore > 0);
+});
+
+test('Mighty Earth Fissure erupts straight off screen through closest enemy for 10x damage', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'mighty', 1, 404);
+  const stats = Rules.getHeroEffectiveStatsPure('mighty', 1, run);
+  const closeEnemy = { ...run.layout.enemies[0], uid: 9101, x: run.player.x + 4, z: run.player.z, hp: 5000, maxHp: 5000, alive: true, radius: 0.65 };
+  const farOnLine = { ...run.layout.enemies[0], uid: 9102, x: run.player.x + 28, z: run.player.z, hp: 5000, maxHp: 5000, alive: true, radius: 0.65 };
+  const offLine = { ...run.layout.enemies[0], uid: 9103, x: run.player.x + 12, z: run.player.z + 12, hp: 5000, maxHp: 5000, alive: true, radius: 0.65 };
+  run.layout.enemies = [closeEnemy, farOnLine, offLine];
+
+  const trig = Rules.triggerUltimatePure(run);
+  assert.equal(trig.name, 'Earth Fissure');
+  assert.ok(run.aoeEffects.some((f) => f.kind === 'ult_fissure_telegraph'));
+
+  let sawFissure = false;
+  for (let i = 0; i < 85; i++) {
+    run.player.atkCooldown = 99;
+    Rules.stepGauntletPure(run, 0.05, {});
+    if (run.events.some((ev) => ev.type === 'ultimateFissure')) sawFissure = true;
+  }
+  assert.ok(closeEnemy.hp < 5000, 'Closest enemy on fissure line must be hit');
+  assert.ok(farOnLine.hp < 5000, 'Far off-screen enemy along straight fissure line must be hit');
+  assert.equal(offLine.hp, 5000, 'Enemy far off the fissure line must NOT be hit');
+  const dealt = 5000 - closeEnemy.hp;
+  assert.ok(dealt >= stats.atkDmg * 8.5, `Earth Fissure must deal ~10x damage (got ${dealt} vs base ${stats.atkDmg})`);
+  assert.equal(sawFissure, true, 'ultimateFissure event must fire on eruption');
+});
+
+test('Tikal Chao Guardian caps at 1, clears enemy projectiles every 7s with 2s popup, and is lost on hit', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'tikal', 1, 505);
+  run.layout.enemies = [];
+
+  Rules.triggerUltimatePure(run);
+  for (let i = 0; i < 85; i++) Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(run.companions.filter((c) => c.isTikalGuardian).length, 1);
+
+  // Triggering a second time still caps at max 1 guardian Chao
+  run.ultCooldownRemaining = 0;
+  Rules.triggerUltimatePure(run);
+  for (let i = 0; i < 85; i++) Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(run.companions.filter((c) => c.isTikalGuardian).length, 1, 'Tikal must never have > 1 Chao Guardian');
+
+  // Spawn enemy projectile and advance until 7s help pulse fires
+  run.enemyProjectiles.push({
+    uid: 92001,
+    x: run.player.x + 8,
+    z: run.player.z,
+    vx: 0,
+    vz: 0,
+    dmg: 5,
+    life: 20,
+    maxLife: 20,
+    radius: 0.3,
+    color: '#ef4444',
+    style: 'orb',
+  });
+  let sawChaoHelp = false;
+  for (let i = 0; i < 160; i++) {
+    run.player.hp = run.player.maxHp;
+    run.player.contactDamageCooldown = 1;
+    run.ringScatterTimer = 0.5;
+    Rules.stepGauntletPure(run, 0.05, {});
+    if (run.events.some((ev) => ev.type === 'chaoHelp')) {
+      sawChaoHelp = true;
+      break;
+    }
+  }
+  assert.equal(sawChaoHelp, true, 'Chao Guardian must trigger help event every 7s');
+  assert.equal(run.enemyProjectiles.length, 0, 'Chao Guardian must remove all enemy projectiles');
+  assert.ok(run.tikalChaoGuardian && run.tikalChaoGuardian.popupTimer >= 1.8 && run.tikalChaoGuardian.popupTimer <= 2.05, 'chao is helping popup lasts 2s');
+
+  // Getting hit (even with rings!) dismisses Tikal's Chao Guardian
+  run.ringScatterTimer = 0;
+  run.ringsHeld = 5;
+  run.enemyProjectiles.push({
+    uid: 92002,
+    x: run.player.x,
+    z: run.player.z,
+    vx: 0,
+    vz: 0,
+    dmg: 5,
+    life: 5,
+    maxLife: 5,
+    radius: 0.5,
+    color: '#ef4444',
+    style: 'orb',
+  });
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(run.tikalChaoGuardian, null, 'Chao Guardian must be lost when Tikal gets hit');
+  assert.equal(run.companions.filter((c) => c.isTikalGuardian).length, 0);
+  assert.ok(run.events.some((ev) => ev.type === 'chaoGuardianLost'));
+});
+
+test('Running out of HP plays 2s dying animation before gameover summary transition', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', 1, 606);
+  run.ringsHeld = 0;
+  run.ringScatterTimer = 0;
+  run.player.hp = 5;
+  run.layout.enemies = [];
+  run.enemyProjectiles.push({
+    uid: 93001,
+    x: run.player.x,
+    z: run.player.z,
+    vx: 0,
+    vz: 0,
+    dmg: 50,
+    life: 5,
+    maxLife: 5,
+    radius: 0.5,
+    color: '#ef4444',
+    style: 'orb',
+  });
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(run.status, 'dying', 'Must enter dying status before gameover');
+  assert.ok(run.deathTimer > 1.9 && run.deathTimer <= 2.0, 'Must run 2s death animation');
+  assert.ok(run.events.some((ev) => ev.type === 'playerDying'));
+
+  // After 1s still dying
+  for (let i = 0; i < 20; i++) Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(run.status, 'dying', 'Must remain in dying state halfway through 2s animation');
+
+  // After full 2s transitions cleanly to gameover
+  let sawGameover = false;
+  for (let i = 0; i < 25; i++) {
+    Rules.stepGauntletPure(run, 0.05, {});
+    if (run.events.some((ev) => ev.type === 'gameover')) sawGameover = true;
+  }
+  assert.equal(run.status, 'gameover', 'Must transition to gameover after 2s death animation');
+  assert.equal(sawGameover, true, 'gameover event must emit when 2s death animation ends');
 });
 

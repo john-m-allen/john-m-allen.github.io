@@ -120,6 +120,23 @@
     notes.forEach((n, idx) => tone(n, n * 1.03, 0.24, 'sawtooth', 0.09, idx * 0.065));
   }
 
+  function playUltimate(heroId) {
+    // Crisp time-stop whoosh + dramatic power chord
+    tone(140, 52, 0.34, 'sawtooth', 0.14, 0);
+    tone(880, 220, 0.28, 'sine', 0.11, 0.02);
+    const notes = heroId === 'shadow' ? [293.66, 369.99, 440, 587.33]
+      : heroId === 'tails' ? [392, 493.88, 587.33, 783.99]
+      : heroId === 'knuckles' ? [196, 246.94, 293.66, 392]
+      : heroId === 'amy' ? [523.25, 659.25, 783.99, 1046.5]
+      : [440, 554.37, 659.25, 880];
+    notes.forEach((n, idx) => tone(n, n * 1.04, 0.22, 'triangle', 0.11, 0.05 + idx * 0.05));
+  }
+
+  function playUltimateExplosion() {
+    tone(125, 38, 0.42, 'sawtooth', 0.16, 0);
+    tone(220, 62, 0.30, 'triangle', 0.12, 0.04);
+  }
+
   function setMuted(next) {
     muted = Boolean(next);
   }
@@ -136,6 +153,8 @@
     playRingScatter,
     playEmerald,
     playSuperSonic,
+    playUltimate,
+    playUltimateExplosion,
     playAttack,
     playHit,
     playLightning,

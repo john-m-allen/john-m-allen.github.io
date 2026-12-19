@@ -1,12 +1,12 @@
 // Sonic Gauntlet - Offline Service Worker
-const CACHE_NAME = 'sonic-gauntlet-v10';
+const CACHE_NAME = 'sonic-gauntlet-v16';
 const MODEL_CACHE_NAME = 'sonic-gauntlet-models-v2';
 const APP_SCOPE = self.registration.scope;
 
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=6',
+  'styles.css?v=10',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -18,11 +18,11 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/rules.js?v=8',
-  'js/audio.js?v=2',
-  'js/sonicModels.js?v=6',
-  'js/dungeonScene.js?v=9',
-  'js/app.js?v=7',
+  'js/rules.js?v=11',
+  'js/audio.js?v=3',
+  'js/sonicModels.js?v=11',
+  'js/dungeonScene.js?v=13',
+  'js/app.js?v=11',
   '/models/sonic-the-hedgehog/sonic-hd.glb',
   '/models/sonic-the-hedgehog/tails_sonic_the_hedgehog.glb',
   '/models/sonic-the-hedgehog/knuckles_sonic_the_hedgehog.glb',

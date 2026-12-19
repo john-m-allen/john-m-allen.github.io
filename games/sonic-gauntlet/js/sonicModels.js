@@ -198,10 +198,16 @@
     return job;
   }
 
-  function cloneSceneNormalized(gltf, targetHeight) {
+  function cloneSceneNormalized(gltf, targetHeight, rotOffset = null) {
     const raw = SkeletonUtils && SkeletonUtils.clone ? SkeletonUtils.clone(gltf.scene) : gltf.scene.clone(true);
     const pivot = new THREE.Group();
     pivot.add(raw);
+
+    if (rotOffset) {
+      if (rotOffset.x) raw.rotation.x += rotOffset.x;
+      if (rotOffset.y) raw.rotation.y += rotOffset.y;
+      if (rotOffset.z) raw.rotation.z += rotOffset.z;
+    }
 
     raw.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(raw);
@@ -406,25 +412,39 @@
       modelAxes: new Map(),
       hips: null,
       spine: null,
+      spine1: null,
+      neck: null,
       head: null,
+      leftShoulder: null,
+      rightShoulder: null,
       leftUpperArm: null,
       rightUpperArm: null,
       leftForeArm: null,
       rightForeArm: null,
+      leftHand: null,
+      rightHand: null,
       leftThigh: null,
       rightThigh: null,
       leftCalf: null,
       rightCalf: null,
+      leftFoot: null,
+      rightFoot: null,
       leftArmDropZ: 0,
       rightArmDropZ: 0,
       leftElbowBend: 0,
       rightElbowBend: 0,
       tails: [],
+      tailChainL: [],
+      tailChainR: [],
+      skirts: [],
+      ponytails: [],
       wings: [],
       hammerPivot: null,
       eggPod: null,
       knuckleFistL: null,
       knuckleFistR: null,
+      pistolL: null,
+      pistolR: null,
       heroId: heroOrBossId,
     };
 
@@ -451,52 +471,126 @@
       });
     }
 
+    const isEmptyLeafElbowOrKnee = (b) => {
+      const nm = (b.name || '').toLowerCase();
+      return (/(elbow|knee)/.test(nm)) && (!b.children || b.children.length === 0);
+    };
+
     const isJunkBone = (nm) =>
-      /finger|thumb|index|middle|pinky|ring|toe|dummy|shadow|end|nub|ik|bend|sock|eye|brow|lip|mouth|teeth|lid|hair|needle|whisker|ear|jaw/i.test(nm);
+      /finger|thumb|index|middle|pinky|ring|toe|dummy|end|nub|ik|bend|sock|eye|brow|lip|mouth|teeth|lid|hair|needle|whisker|jaw|(\bear\b|ear_[lr]|_[lr]_ear|^ear)/i.test(
+        nm.replace(/^(shadow_bip|bip001|snc_bip)[_\s]+/i, '')
+      );
+
+    // Explicit Knuckles mojibake suffix mapping (verified from knuckles_sonic_the_hedgehog.glb)
+    if (heroOrBossId === 'knuckles') {
+      const findBySuffix = (sfx) => bones.find((b) => (b.name || '').endsWith(sfx)) || null;
+      rig.hips = findBySuffix('_40') || findBySuffix('_17');
+      rig.spine = findBySuffix('_83');
+      rig.spine1 = findBySuffix('_84') || findBySuffix('_45');
+      rig.head = findBySuffix('_82');
+      rig.leftShoulder = findBySuffix('_102');
+      rig.rightShoulder = findBySuffix('_121');
+      rig.leftUpperArm = findBySuffix('_101');
+      rig.rightUpperArm = findBySuffix('_120');
+      rig.leftForeArm = findBySuffix('_99');
+      rig.rightForeArm = findBySuffix('_118');
+      rig.leftHand = findBySuffix('_95');
+      rig.rightHand = findBySuffix('_114');
+      rig.leftThigh = findBySuffix('_26');
+      rig.rightThigh = findBySuffix('_36');
+      rig.leftCalf = findBySuffix('_23');
+      rig.rightCalf = findBySuffix('_33');
+      rig.leftFoot = findBySuffix('_20');
+      rig.rightFoot = findBySuffix('_30');
+      for (const sfx of ['_39', '_38', '_37']) {
+        const tb = findBySuffix(sfx);
+        if (tb) rig.tails.push(tb);
+      }
+    }
 
     for (const b of bones) {
-      const nm = (b.name || '').toLowerCase();
+      const rawNm = (b.name || '').toLowerCase();
+      const nm = rawNm.replace(/^(shadow_bip|bip001|snc_bip)[_\s]+/i, '');
+      if (isEmptyLeafElbowOrKnee(b)) continue;
+
+      // Capture skirts/clothes & ponytails before junk filtering
+      if (/skirt|clothes_/.test(nm)) {
+        rig.skirts.push(b);
+        continue;
+      }
+      if (/ponytail/.test(nm)) {
+        rig.ponytails.push(b);
+        continue;
+      }
       if (isJunkBone(nm)) continue;
 
       const bPos = boneModelPos.get(b);
-      const isLeftName = /(_l\b|\.l\b|\bleft|\bl_|_l_|bip001 l|snc_bip l|shadow_bip l|^l_)/i.test(nm) || nm.includes('.l');
-      const isRightName = /(_r\b|\.r\b|\bright|\br_|_r_|bip001 r|snc_bip r|shadow_bip r|^r_)/i.test(nm) || nm.includes('.r');
+      const isLeftName = /(_l\b|_l_\d+|\.l\b|\bleft|\bl_|_l_|^l[\s_])/i.test(nm) || nm.includes('.l');
+      const isRightName = /(_r\b|_r_\d+|\.r\b|\bright|\br_|_r_|^r[\s_])/i.test(nm) || nm.includes('.r');
       const isLeft = isLeftName || (!isRightName && bPos && bPos.x > 0.04 * height);
       const isRight = isRightName || (!isLeftName && bPos && bPos.x < -0.04 * height);
 
       if (!rig.hips && /pelvis|hips/.test(nm) && !/translation/.test(nm)) rig.hips = b;
-      if (!rig.spine && /spine1|spine_b|torso 2|spine/.test(nm)) rig.spine = b;
-      if (!rig.head && /^.*head/.test(nm)) rig.head = b;
+      if (!rig.spine && (/^spine(_0\d+)?$|^spine_a/.test(nm) || (/spine/.test(nm) && !/spine1|spine_b|spine_c/.test(nm)))) rig.spine = b;
+      if (!rig.spine1 && /spine1|spine_b|spine_c|torso 2/.test(nm)) rig.spine1 = b;
+      if (!rig.neck && /neck/.test(nm)) rig.neck = b;
+      if (!rig.head && /^.*head/.test(nm) && !/headband|headphone/.test(nm)) rig.head = b;
+
+      if (/shoulder|clavicle/.test(nm)) {
+        if (isLeft && !rig.leftShoulder) rig.leftShoulder = b;
+        if (isRight && !rig.rightShoulder) rig.rightShoulder = b;
+      }
 
       if (/upperarm|arm_a|\bleft arm\b|\bright arm\b/.test(nm) && !/forearm|elbow|hand|wrist|arm_b/.test(nm)) {
         if (isLeft && !rig.leftUpperArm) rig.leftUpperArm = b;
         if (isRight && !rig.rightUpperArm) rig.rightUpperArm = b;
       }
-      if (/forearm|elbow|arm_b/.test(nm)) {
+      if (/forearm|arm_b/.test(nm) || (/elbow/.test(nm) && b.children && b.children.length > 0)) {
         if (isLeft && !rig.leftForeArm) rig.leftForeArm = b;
         if (isRight && !rig.rightForeArm) rig.rightForeArm = b;
       }
-      if (/thigh|\bleft leg\b|\bright leg\b/.test(nm) && !/knee|calf|foot/.test(nm)) {
+      if (/\bhand\b|hand_[lr]|_hand_/.test(nm)) {
+        if (isLeft && !rig.leftHand) rig.leftHand = b;
+        if (isRight && !rig.rightHand) rig.rightHand = b;
+      }
+      if (/thigh|leg_a|\bleft leg\b|\bright leg\b/.test(nm) && !/knee|calf|foot|leg_b/.test(nm)) {
         if (isLeft && !rig.leftThigh) rig.leftThigh = b;
         if (isRight && !rig.rightThigh) rig.rightThigh = b;
       }
-      if (/calf|knee/.test(nm)) {
+      if (/calf|leg_b/.test(nm) || (/knee/.test(nm) && b.children && b.children.length > 0)) {
         if (isLeft && !rig.leftCalf) rig.leftCalf = b;
         if (isRight && !rig.rightCalf) rig.rightCalf = b;
       }
+      if (/foot/.test(nm) && !/toe/.test(nm)) {
+        if (isLeft && !rig.leftFoot) rig.leftFoot = b;
+        if (isRight && !rig.rightFoot) rig.rightFoot = b;
+      }
+
       if (/tail/.test(nm) && !/ponytail/.test(nm)) {
-        rig.tails.push(b);
+        if (heroOrBossId === 'tails') {
+          if (isLeftName) rig.tailChainL.push(b);
+          else if (isRightName) rig.tailChainR.push(b);
+          else rig.tails.push(b);
+        } else {
+          if (!rig.tails.includes(b)) rig.tails.push(b);
+        }
       }
       if (/wing/.test(nm)) {
         rig.wings.push(b);
       }
     }
 
-    // Geometric fallback for rigs with non-ASCII / Japanese bone names (e.g., Knuckles, Rouge)
+    // Sort Tails' twin tail chains cleanly 1->5
+    const sortTailChain = (arr) => arr.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    sortTailChain(rig.tailChainL);
+    sortTailChain(rig.tailChainR);
+    rig.tails.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+
+    // Geometric fallback for any remaining non-ASCII rigs (e.g. Rouge)
     const findChildBone = (parentBone) => {
       if (!parentBone || !parentBone.children) return null;
       for (const ch of parentBone.children) {
-        if (bones.includes(ch) && !isJunkBone((ch.name || '').toLowerCase())) return ch;
+        if (bones.includes(ch) && !isJunkBone((ch.name || '').toLowerCase()) && !isEmptyLeafElbowOrKnee(ch)) return ch;
       }
       return null;
     };
@@ -527,7 +621,6 @@
         const isL = nm.includes('.l') || p.x > 0.03 * height;
         const isR = nm.includes('.r') || p.x < -0.03 * height;
 
-        // Arm chain (either leads to Elbow/Hand or sits in upper torso pointing outward)
         const leadsToElbow = hasSubtreeMatch(b, /elbow/i, 0);
         if ((leadsToElbow || (p.y > 0.43 * height && p.y < 0.72 * height && Math.abs(dx) > 0.04 * height)) && !/leg|thigh|calf|sock/.test(nm)) {
           const grandChild = findChildBone(ch);
@@ -541,7 +634,6 @@
           }
         }
 
-        // Leg chain (pelvis height pointing downward)
         if (p.y > 0.24 * height && p.y < 0.50 * height && dy < -0.04 * height && Math.abs(p.x) > 0.03 * height) {
           const grandChild = findChildBone(ch);
           if (isL && !rig.leftThigh && grandChild) {
@@ -556,7 +648,8 @@
       }
     }
 
-    // Measure arm rest orientation: if arms stick out horizontally (T-pose), drop them naturally to sides!
+    // Measure exact arm angle from straight down so T-pose / A-pose arms drop cleanly to a natural relaxed stance
+    // with ~16° clearance outside the hips/gloves (never squeezed together into the torso!).
     const measureArmDrop = (upperArm, foreArm) => {
       if (!upperArm) return { dropZ: 0, elbowBend: 0 };
       const target = foreArm || findChildBone(upperArm);
@@ -566,12 +659,13 @@
       const dir = _cp.sub(_wp);
       if (dir.lengthSq() < 1e-6) return { dropZ: 0, elbowBend: 0 };
       dir.normalize();
-      // Horizontal T-pose if |dir.x| > 0.45 and not already hanging steeply downward (dir.y > -0.72)
-      if (Math.abs(dir.x) > 0.45 && dir.y > -0.72) {
-        const sign = dir.x > 0 ? -1 : 1; // +X arm rotates negative around +Z to drop; -X arm rotates positive
-        return { dropZ: sign * 1.08, elbowBend: -0.38 };
+      const angleFromDown = Math.acos(Math.max(-1, Math.min(1, -dir.y)));
+      const targetClearance = 0.28; // ~16 deg natural clearance
+      if (Math.abs(dir.x) > 0.30 && angleFromDown > targetClearance + 0.10) {
+        const sign = dir.x > 0 ? -1 : 1;
+        return { dropZ: sign * (angleFromDown - targetClearance), elbowBend: -0.10 };
       }
-      return { dropZ: 0, elbowBend: -0.22 };
+      return { dropZ: 0, elbowBend: -0.06 };
     };
 
     const lDrop = measureArmDrop(rig.leftUpperArm, rig.leftForeArm);
@@ -581,7 +675,17 @@
     rig.leftElbowBend = lDrop.elbowBend;
     rig.rightElbowBend = rDrop.elbowBend;
 
-    // Attach Eggman's articulated Egg-Mobile hover pod, Knuckles spiky punch gloves, or Amy/Rusty Rose's Piko Hammer!
+    // Auto-skin static GLB heroes that shipped with full skeletons but stripped JOINTS_0/WEIGHTS_0
+    // (sonic-hd.glb and tails_sonic_the_hedgehog.glb) onto their REAL existing bones!
+    let hasSkinned = false;
+    rootObj.traverse((o) => {
+      if (o.isSkinnedMesh) hasSkinned = true;
+    });
+    if (!hasSkinned && rig.hips && rig.leftUpperArm && rig.rightUpperArm && rig.leftThigh && rig.rightThigh) {
+      autoSkinStaticHeroToRig(rootObj, rig, boneModelPos, height, rootInv);
+    }
+
+    // Attach Eggman's articulated Egg-Mobile hover pod, Knuckles spiky punch gloves, Amy's Piko Hammer, or Shadow's Dual Pistols!
     if (heroOrBossId === 'eggman' || heroOrBossId === 'boss_eggman') {
       const pod = buildEggMobileAttachment();
       rootObj.add(pod);
@@ -605,36 +709,269 @@
       hammerPivot.add(hammer);
       rootObj.add(hammerPivot);
       rig.hammerPivot = hammerPivot;
+    } else if (heroOrBossId === 'shadow') {
+      const buildPistol = () => {
+        const g = new THREE.Group();
+        const dark = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.3, metalness: 0.82 });
+        const red = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.85 });
+        const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.56), dark);
+        barrel.position.set(0, 0.08, 0.22);
+        g.add(barrel);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.035, 0.42), red);
+        strip.position.set(0, 0.12, 0.24);
+        g.add(strip);
+        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.24, 0.12), dark);
+        grip.position.set(0, -0.06, 0);
+        grip.rotation.x = 0.25;
+        g.add(grip);
+        const muzzle = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 8, 8),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        muzzle.position.set(0, 0.09, 0.54);
+        muzzle.name = 'muzzleFlash';
+        muzzle.visible = false;
+        g.add(muzzle);
+        return g;
+      };
+      const pistolL = buildPistol();
+      const pistolR = buildPistol();
+      pistolL.position.set(0.46, 0.88, 0.34);
+      pistolR.position.set(-0.46, 0.88, 0.34);
+      pistolL.visible = false;
+      pistolR.visible = false;
+      rootObj.add(pistolL, pistolR);
+      rig.pistolL = pistolL;
+      rig.pistolR = pistolR;
     }
 
     return rig;
   }
 
+  // Bind unskinned static meshes (Sonic HD, Tails) to their existing GLB skeleton bones via segment distance weights.
+  function autoSkinStaticHeroToRig(rootObj, rig, boneModelPos, height, rootInv) {
+    const getPos = (b) => (b ? boneModelPos.get(b) : null);
+    const segs = [];
+    const addSeg = (bone, childBone, zone, side, extraEnd = null) => {
+      const a = getPos(bone);
+      if (!bone || !a) return;
+      let b = childBone ? getPos(childBone) : null;
+      if (!b && extraEnd) b = a.clone().add(extraEnd);
+      if (!b) b = a.clone();
+      segs.push({ bone, a, b, zone, side });
+    };
+
+    addSeg(rig.hips, rig.spine, 'torso', 'C');
+    addSeg(rig.spine, rig.spine1 || rig.head, 'torso', 'C');
+    addSeg(rig.spine1, rig.head, 'torso', 'C');
+    addSeg(rig.head, null, 'head', 'C', new THREE.Vector3(0, height * 0.24, 0));
+
+    addSeg(rig.leftUpperArm, rig.leftForeArm, 'arm', 'L');
+    addSeg(rig.leftForeArm, rig.leftHand, 'arm', 'L');
+    addSeg(rig.leftHand, null, 'hand', 'L', new THREE.Vector3(height * 0.05, -height * 0.04, 0));
+
+    addSeg(rig.rightUpperArm, rig.rightForeArm, 'arm', 'R');
+    addSeg(rig.rightForeArm, rig.rightHand, 'arm', 'R');
+    addSeg(rig.rightHand, null, 'hand', 'R', new THREE.Vector3(-height * 0.05, -height * 0.04, 0));
+
+    addSeg(rig.leftThigh, rig.leftCalf, 'leg', 'L');
+    addSeg(rig.leftCalf, rig.leftFoot, 'leg', 'L');
+    addSeg(rig.leftFoot, null, 'foot', 'L', new THREE.Vector3(0, -height * 0.04, height * 0.14));
+
+    addSeg(rig.rightThigh, rig.rightCalf, 'leg', 'R');
+    addSeg(rig.rightCalf, rig.rightFoot, 'leg', 'R');
+    addSeg(rig.rightFoot, null, 'foot', 'R', new THREE.Vector3(0, -height * 0.04, height * 0.14));
+
+    const addChain = (chain, side) => {
+      for (let i = 0; i < chain.length; i++) {
+        addSeg(chain[i], chain[i + 1] || null, 'tail', side, i === chain.length - 1 ? new THREE.Vector3(0, 0, -height * 0.10) : null);
+      }
+    };
+    addChain(rig.tailChainL, 'L');
+    addChain(rig.tailChainR, 'R');
+    if (rig.tailChainL.length === 0 && rig.tails.length > 0) {
+      addChain(rig.tails.slice(0, 3), 'C');
+    }
+
+    if (segs.length < 6) return;
+    const boneList = [];
+    const boneIdxMap = new Map();
+    for (const s of segs) {
+      if (!boneIdxMap.has(s.bone)) {
+        boneIdxMap.set(s.bone, boneList.length);
+        boneList.push(s.bone);
+      }
+      s.boneIdx = boneIdxMap.get(s.bone);
+    }
+
+    const distToSegSq = (px, py, pz, a, b) => {
+      const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+      const apx = px - a.x, apy = py - a.y, apz = pz - a.z;
+      const abLenSq = abx * abx + aby * aby + abz * abz;
+      const t = abLenSq > 1e-8 ? Math.max(0, Math.min(1, (apx * abx + apy * aby + apz * abz) / abLenSq)) : 0;
+      const cx = a.x + abx * t - px;
+      const cy = a.y + aby * t - py;
+      const cz = a.z + abz * t - pz;
+      return cx * cx + cy * cy + cz * cz;
+    };
+
+    const headPos = getPos(rig.head) || new THREE.Vector3(0, height * 0.65, 0);
+    const hipPos = getPos(rig.hips) || new THREE.Vector3(0, height * 0.38, 0);
+    const shoulderY = Math.max(
+      (getPos(rig.leftUpperArm) || hipPos).y,
+      (getPos(rig.rightUpperArm) || hipPos).y
+    );
+    const headBaseY = (headPos.y + shoulderY) * 0.52;
+    const hipCutY = hipPos.y + height * 0.035;
+    const tailZThreshold = hipPos.z - height * 0.06;
+    const torsoHalfX = Math.max(
+      height * 0.055,
+      Math.min(
+        Math.abs((getPos(rig.leftUpperArm) || new THREE.Vector3(0.15 * height, 0, 0)).x),
+        Math.abs((getPos(rig.rightUpperArm) || new THREE.Vector3(-0.15 * height, 0, 0)).x)
+      ) * 0.78
+    );
+
+    const staticMeshes = [];
+    rootObj.traverse((o) => {
+      if (o.isMesh && !o.isSkinnedMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position) {
+        staticMeshes.push(o);
+      }
+    });
+
+    rootObj.updateMatrixWorld(true);
+    const headIdx = boneIdxMap.get(rig.head);
+    const _v = new THREE.Vector3();
+    const _toModel = new THREE.Matrix4();
+
+    for (const mesh of staticMeshes) {
+      const mName = (mesh.name || '').toLowerCase();
+      const isEyeOrFace = /eye|lid|brow|mouth|teeth|nose/.test(mName);
+      const isHandsCloth = /hand/.test(mName);
+      const geo = mesh.geometry.clone();
+      const posAttr = geo.attributes.position;
+      const count = posAttr.count;
+      const si = new Uint16Array(count * 4);
+      const sw = new Float32Array(count * 4);
+
+      _toModel.copy(rootInv).multiply(mesh.matrixWorld);
+
+      for (let i = 0; i < count; i++) {
+        if (isEyeOrFace && headIdx !== undefined) {
+          si[i * 4] = headIdx;
+          sw[i * 4] = 1.0;
+          continue;
+        }
+        _v.fromBufferAttribute(posAttr, i).applyMatrix4(_toModel);
+        const px = _v.x, py = _v.y, pz = _v.z;
+
+        // Rigidly keep head, ears, muzzle, and quills together so faces never warp!
+        if (!isHandsCloth && headIdx !== undefined && py >= headBaseY && pz >= tailZThreshold - height * 0.14) {
+          si[i * 4] = headIdx;
+          sw[i * 4] = 1.0;
+          continue;
+        }
+
+        let b1 = 0, d1 = Infinity, b2 = 0, d2 = Infinity;
+        for (const s of segs) {
+          if (isHandsCloth && s.zone !== 'arm' && s.zone !== 'hand') continue;
+          // Enforce clean left/right separation on limbs and twin tails
+          if ((s.zone === 'arm' || s.zone === 'hand') && !isHandsCloth) {
+            if (Math.abs(px) < torsoHalfX * 0.65 || py < hipCutY - height * 0.08 || py > headBaseY + height * 0.02) continue;
+            if ((s.side === 'L' && px < 0) || (s.side === 'R' && px > 0)) continue;
+          }
+          if (s.zone === 'arm' || s.zone === 'hand') {
+            if (isHandsCloth && ((s.side === 'L' && px < 0) || (s.side === 'R' && px > 0))) continue;
+          }
+          if (s.zone === 'leg' || s.zone === 'foot') {
+            if (py > hipCutY + height * 0.04) continue;
+            if ((s.side === 'L' && px < -height * 0.015) || (s.side === 'R' && px > height * 0.015)) continue;
+          }
+          if (s.zone === 'tail') {
+            if (pz > tailZThreshold) continue;
+            if (s.side === 'L' && px < -height * 0.03) continue;
+            if (s.side === 'R' && px > height * 0.03) continue;
+          }
+          const dSq = distToSegSq(px, py, pz, s.a, s.b);
+          if (dSq < d1) {
+            if (s.boneIdx !== b1) { d2 = d1; b2 = b1; }
+            d1 = dSq; b1 = s.boneIdx;
+          } else if (dSq < d2 && s.boneIdx !== b1) {
+            d2 = dSq; b2 = s.boneIdx;
+          }
+        }
+
+        if (d1 === Infinity) {
+          si[i * 4] = boneIdxMap.get(rig.hips) || 0;
+          sw[i * 4] = 1.0;
+        } else if (d2 === Infinity || Math.sqrt(d2) > Math.sqrt(d1) * 2.2 + 0.08 * height) {
+          si[i * 4] = b1;
+          sw[i * 4] = 1.0;
+        } else {
+          const w1Raw = 1.0 / Math.pow(Math.sqrt(d1) + 0.025 * height, 3.2);
+          const w2Raw = 1.0 / Math.pow(Math.sqrt(d2) + 0.025 * height, 3.2);
+          const sum = w1Raw + w2Raw;
+          si[i * 4] = b1;
+          si[i * 4 + 1] = b2;
+          sw[i * 4] = w1Raw / sum;
+          sw[i * 4 + 1] = w2Raw / sum;
+        }
+      }
+
+      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+
+      const skMesh = new THREE.SkinnedMesh(geo, mesh.material);
+      skMesh.name = mesh.name;
+      skMesh.position.copy(mesh.position);
+      skMesh.quaternion.copy(mesh.quaternion);
+      skMesh.scale.copy(mesh.scale);
+      skMesh.castShadow = mesh.castShadow;
+      skMesh.receiveShadow = mesh.receiveShadow;
+      skMesh.frustumCulled = false;
+
+      const parent = mesh.parent;
+      if (parent) {
+        parent.add(skMesh);
+        parent.remove(mesh);
+        rootObj.updateMatrixWorld(true);
+        const boneInverses = boneList.map((b) => {
+          b.updateMatrixWorld(true);
+          return b.matrixWorld.clone().invert();
+        });
+        const skeleton = new THREE.Skeleton(boneList, boneInverses);
+        skMesh.bind(skeleton, skMesh.matrixWorld.clone());
+      }
+    }
+  }
+
   const _qTmp = new THREE.Quaternion();
   const _qAcc = new THREE.Quaternion();
 
+  // Order: base * Rx * Ry * Rz
+  // Applying Rz FIRST drops T-pose arms down to the sides; THEN Ry twists; THEN Rx swings cleanly forward/back!
   function applyModelRot(rig, bone, rxModel, ryModel, rzModel) {
     if (!bone) return;
     const base = rig.restQuats.get(bone);
     const axes = rig.modelAxes.get(bone);
     if (!base || !axes) return;
     _qAcc.copy(base);
-    if (Math.abs(rzModel) > 1e-4) {
-      _qTmp.setFromAxisAngle(axes.z, rzModel);
+    if (Math.abs(rxModel) > 1e-4) {
+      _qTmp.setFromAxisAngle(axes.x, rxModel);
       _qAcc.multiply(_qTmp);
     }
     if (Math.abs(ryModel) > 1e-4) {
       _qTmp.setFromAxisAngle(axes.y, ryModel);
       _qAcc.multiply(_qTmp);
     }
-    if (Math.abs(rxModel) > 1e-4) {
-      _qTmp.setFromAxisAngle(axes.x, rxModel);
+    if (Math.abs(rzModel) > 1e-4) {
+      _qTmp.setFromAxisAngle(axes.z, rzModel);
       _qAcc.multiply(_qTmp);
     }
     bone.quaternion.copy(_qAcc);
   }
 
-  // Distance-synced walk cycle + Attack windup/strike/recovery animation
+  // High-fidelity independent full-limb Idle, Run, 6 Martial-Arts Attacks & 8 Unique Ultimate Poses
   function animateCharacterRig(rig, opts) {
     if (!rig || !rig.rootObj) return;
     const {
@@ -642,24 +979,48 @@
       walkDist = 0,
       isMoving = false,
       attackAnimTimer = 0,
+      attackHitCount = 0,
       attackStyle = 'melee_spin',
       isFlying = false,
       isBoss = false,
+      ultimate = null,
+      deathProgress = 0,
     } = opts || {};
 
-    // Restore rest poses cleanly on tracked bones
+    // Special upright hovering spinner animation for Spina Blade (Spinner.glb)
+    if (rig.heroId === 'boss_gh_spina') {
+      const atkP = Math.max(0, Math.min(1, attackAnimTimer / 0.30));
+      rig.rootObj.position.y = 0.28 + Math.sin(time * 5.2) * 0.14;
+      rig.rootObj.rotation.y += 0.14 + atkP * 0.28;
+      return;
+    }
+
+    // Restore rest poses cleanly on ALL tracked bones
     const tracked = [
       rig.hips,
       rig.spine,
+      rig.spine1,
+      rig.neck,
       rig.head,
+      rig.leftShoulder,
+      rig.rightShoulder,
       rig.leftUpperArm,
       rig.rightUpperArm,
       rig.leftForeArm,
       rig.rightForeArm,
+      rig.leftHand,
+      rig.rightHand,
       rig.leftThigh,
       rig.rightThigh,
       rig.leftCalf,
       rig.rightCalf,
+      rig.leftFoot,
+      rig.rightFoot,
+      ...rig.tails,
+      ...rig.tailChainL,
+      ...rig.tailChainR,
+      ...rig.skirts,
+      ...rig.ponytails,
     ];
     for (const b of tracked) {
       if (b && rig.restQuats.has(b)) {
@@ -667,47 +1028,460 @@
       }
     }
 
+    if (rig.pistolL && rig.pistolR) {
+      rig.pistolL.visible = false;
+      rig.pistolR.visible = false;
+    }
+
+    const ultActive = Boolean(ultimate && ultimate.timer > 0);
+    const dying = deathProgress > 0;
     const stridePhase = walkDist * 2.85;
     const strideSin = isMoving ? Math.sin(stridePhase) : 0;
     const strideCos = isMoving ? Math.cos(stridePhase) : 0;
-    const idleBob = Math.sin(time * 2.8) * 0.032;
-    const walkBob = isMoving ? Math.abs(Math.sin(stridePhase)) * 0.135 : 0;
+    const breath = Math.sin(time * 2.4);
+    const idleBob = breath * 0.018;
+    const walkBob = isMoving ? Math.abs(Math.sin(stridePhase)) * 0.095 : 0;
 
-    // Attack progress 1 -> 0 over ~0.30s
-    const atkProg = Math.max(0, Math.min(1, attackAnimTimer / 0.30));
+    // Attack progress 1 -> 0 over ~0.30s; smooth snappy strike curve
+    const atkProg = !ultActive && !dying ? Math.max(0, Math.min(1, attackAnimTimer / 0.30)) : 0;
     const strikeCurve = atkProg > 0 ? Math.sin(atkProg * Math.PI) : 0;
-    const windupCurve = atkProg > 0.6 ? (atkProg - 0.6) / 0.4 : 0;
+    const snapCurve = atkProg > 0 ? Math.sin(Math.min(1, (1 - atkProg) * 1.45) * Math.PI) : 0;
+    const windupCurve = atkProg > 0.65 ? (atkProg - 0.65) / 0.35 : 0;
+    const maMove = isBoss ? 0 : Math.abs(Math.floor(attackHitCount)) % 6;
 
-    let modelY = (isFlying ? 0.22 + Math.sin(time * 4.2) * 0.1 : idleBob) + walkBob;
+    let modelY = (isFlying ? 0.16 + Math.sin(time * 3.8) * 0.07 : idleBob) + walkBob;
     let modelLungeZ = 0;
-    let modelTwistY = isMoving ? strideSin * 0.12 : 0;
-    let modelLeanX = isMoving ? 0.22 : 0;
-    let modelRollZ = isMoving ? strideCos * 0.075 : 0;
+    let modelTwistY = isMoving ? strideSin * 0.08 : Math.sin(time * 1.1) * 0.025;
+    let modelLeanX = isMoving ? 0.10 : 0;
+    let modelRollZ = isMoving ? strideCos * 0.032 : Math.sin(time * 1.3) * 0.012;
 
-    if (atkProg > 0) {
-      if (rig.heroId === 'sonic' || attackStyle === 'melee_spin') {
-        // Realistic Sonic homing-dash lunge + twisting one-two punch/kick combo!
-        modelLungeZ = strikeCurve * 0.68 - windupCurve * 0.18;
-        modelTwistY = Math.sin(atkProg * Math.PI * 2) * 0.62;
-        modelLeanX = 0.38 * strikeCurve;
-        modelY += 0.16 * strikeCurve;
-      } else if (attackStyle === 'melee_smash' || attackStyle === 'hammer_cleave') {
-        modelLungeZ = strikeCurve * 0.48 - windupCurve * 0.22;
-        modelLeanX = 0.34 * strikeCurve - windupCurve * 0.25;
-        modelTwistY = Math.sin(atkProg * Math.PI) * 0.36;
-        modelY += 0.14 * strikeCurve;
-      } else if (attackStyle === 'psychic_wave' || attackStyle === 'light_orb') {
-        // Floating telekinetic / mystic push!
-        modelY += 0.24 * strikeCurve;
-        modelLungeZ = strikeCurve * 0.26;
-        modelLeanX = 0.16 * strikeCurve;
-      } else if (attackStyle === 'chaos_spear' || attackStyle === 'twin_bolt') {
-        modelLungeZ = strikeCurve * 0.32 - windupCurve * 0.14;
-        modelTwistY = rig.heroId === 'shadow' ? -0.45 * strikeCurve : 0;
-        modelLeanX = 0.20 * strikeCurve;
+    // Natural upright human-like IDLE & WALK posture (no excessive hunch, no hyper-bent knees!)
+    let hipsTwistY = isMoving ? -strideSin * 0.12 : Math.sin(time * 1.1) * 0.025;
+    let hipsRollZ = isMoving ? strideCos * 0.045 : Math.sin(time * 1.3) * 0.022;
+    let spineX = isMoving ? 0.06 : breath * 0.022;
+    let spineY = isMoving ? strideSin * 0.16 : -Math.sin(time * 1.1) * 0.025;
+    let spine1X = isMoving ? 0.03 : -breath * 0.016;
+    let spine1Y = isMoving ? strideSin * 0.10 : 0;
+    let neckX = isMoving ? -0.05 : -breath * 0.01;
+    let headX = isMoving ? -0.06 + Math.abs(strideCos) * 0.03 : Math.sin(time * 1.6) * 0.03;
+    let headY = isMoving ? -strideSin * 0.06 : Math.sin(time * 0.9) * 0.11;
+    let headZ = isMoving ? -strideCos * 0.025 : Math.sin(time * 1.1) * 0.022;
+
+    let lShoulderY = isMoving ? -strideSin * 0.08 : 0;
+    let rShoulderY = isMoving ? strideSin * 0.08 : 0;
+    let lShoulderZ = isMoving ? 0 : 0.02 * breath;
+    let rShoulderZ = isMoving ? 0 : -0.02 * breath;
+
+    // Correctly signed alternating legs: negative Rx swings thigh FORWARD (+Z); positive Rx bends calf BACKWARD (-Z)!
+    let lThighX = isMoving ? -strideSin * 0.62 : -0.03 + Math.sin(time * 1.3) * 0.018;
+    let rThighX = isMoving ? strideSin * 0.62 : 0.03 - Math.sin(time * 1.3) * 0.018;
+    let lThighZ = isMoving ? 0.02 : 0.02;
+    let rThighZ = isMoving ? -0.02 : -0.02;
+    // Knee bends gently on lead leg (~0.18-0.30) and more during rear push-off/recovery (~0.45-0.78)
+    let lCalfX = isMoving
+      ? Math.max(0.08, 0.22 + Math.max(0, -strideSin) * 0.56 + Math.max(0, strideCos) * 0.16)
+      : 0.08;
+    let rCalfX = isMoving
+      ? Math.max(0.08, 0.22 + Math.max(0, strideSin) * 0.56 + Math.max(0, -strideCos) * 0.16)
+      : 0.08;
+    let lFootX = isMoving ? strideSin * 0.22 : -0.02;
+    let rFootX = isMoving ? -strideSin * 0.22 : -0.02;
+
+    // Opposite arm swing matches real human walking/running (left arm back when left leg forward!)
+    let lArmX = isMoving ? strideSin * 0.62 : Math.sin(time * 2.2) * 0.045;
+    let rArmX = isMoving ? -strideSin * 0.62 : -Math.sin(time * 2.2) * 0.045;
+    let lArmZ = rig.leftArmDropZ;
+    let rArmZ = rig.rightArmDropZ;
+    let lForeX = isMoving
+      ? rig.leftElbowBend - (0.38 + Math.max(0, -strideSin) * 0.30)
+      : rig.leftElbowBend - (0.08 + Math.max(0, breath) * 0.04);
+    let rForeX = isMoving
+      ? rig.rightElbowBend - (0.38 + Math.max(0, strideSin) * 0.30)
+      : rig.rightElbowBend - (0.08 + Math.max(0, -breath) * 0.04);
+    let lHandX = isMoving ? -0.10 * strideSin : 0.02;
+    let rHandX = isMoving ? 0.10 * strideSin : 0.02;
+
+    // Tails-specific charming light hover-jog lean & relaxed elbow opening (tails.glb has bent rest elbows!)
+    if (rig.heroId === 'tails' && !ultActive && !dying) {
+      if (isMoving) {
+        modelLeanX = 0.14;
+        modelY += 0.05 + Math.sin(time * 9) * 0.03;
+        lArmX = strideSin * 0.45 + 0.18;
+        rArmX = -strideSin * 0.45 + 0.18;
+        lForeX = 0.35 + Math.max(0, -strideSin) * 0.18;
+        rForeX = 0.35 + Math.max(0, strideSin) * 0.18;
       } else {
-        modelLungeZ = strikeCurve * 0.35;
+        lArmX = 0.22 + Math.sin(time * 2.2) * 0.04;
+        rArmX = 0.22 - Math.sin(time * 2.2) * 0.04;
+        lForeX = 0.45;
+        rForeX = 0.45;
+      }
+    }
+    if (rig.heroId === 'silver' && !ultActive && !dying && !isMoving) {
+      lForeX = 0.22;
+      rForeX = 0.22;
+    }
+
+    // 6 Distinct Martial Arts Attacks (keep other 7 heroes intact; upgrade Sonic's own dynamic combo!)
+    if (atkProg > 0) {
+      if (rig.heroId === 'sonic') {
+        if (maMove === 0) {
+          // Sonic 0: Blazing Speed Jab
+          modelLungeZ = snapCurve * 0.68;
+          modelTwistY = -0.52 * snapCurve;
+          modelLeanX = 0.24 * snapCurve;
+          modelY += 0.08 * snapCurve;
+          spineY = -0.42 * snapCurve;
+          lArmX = -1.72 * snapCurve;
+          lArmZ = rig.leftArmDropZ * 0.08;
+          lForeX = -0.12;
+          rArmX = 0.55 * snapCurve;
+          rForeX = -1.15 * snapCurve;
+          lThighX = -0.52 * snapCurve;
+          rThighX = 0.65 * snapCurve;
+          lCalfX = 0.20;
+          rCalfX = 0.45 * snapCurve;
+        } else if (maMove === 1) {
+          // Sonic 1: Spring Uppercut
+          modelLungeZ = strikeCurve * 0.48;
+          modelTwistY = 0.55 * strikeCurve;
+          modelLeanX = -0.16 * strikeCurve + windupCurve * 0.28;
+          modelY += strikeCurve * 0.48;
+          rArmX = -2.35 * strikeCurve + 0.5 * windupCurve;
+          rArmZ = rig.rightArmDropZ * 0.08;
+          rForeX = -0.95 * strikeCurve;
+          lArmX = 0.62 * strikeCurve;
+          rThighX = -0.82 * strikeCurve;
+          rCalfX = 0.95 * strikeCurve;
+          lThighX = 0.42 * strikeCurve;
+        } else if (maMove === 2) {
+          // Sonic 2: Axe Kick Slam
+          modelLungeZ = strikeCurve * 0.60;
+          modelLeanX = -0.25 * windupCurve + 0.36 * strikeCurve;
+          modelY += 0.34 * strikeCurve;
+          rThighX = -2.15 * windupCurve - 1.05 * strikeCurve;
+          rCalfX = 0.14;
+          lThighX = 0.35 * strikeCurve;
+          lArmX = -0.95 * strikeCurve;
+          rArmX = 0.72 * strikeCurve;
+        } else if (maMove === 3) {
+          // Sonic 3: Cyclone Elbow Dash
+          modelLungeZ = strikeCurve * 0.64;
+          modelTwistY = 0.92 * strikeCurve;
+          modelLeanX = 0.28 * strikeCurve;
+          spineY = 0.52 * strikeCurve;
+          rArmX = -1.42 * strikeCurve;
+          rArmZ = rig.rightArmDropZ * 0.06 + 0.55 * strikeCurve;
+          rForeX = -1.55 * strikeCurve;
+          lArmX = 0.68 * strikeCurve;
+          lThighX = 0.48 * strikeCurve;
+          rThighX = -0.58 * strikeCurve;
+        } else if (maMove === 4) {
+          // Sonic 4: High Flying Roundhouse Kick
+          modelLungeZ = strikeCurve * 0.58;
+          modelTwistY = 0.98 * strikeCurve;
+          modelLeanX = -0.30 * strikeCurve;
+          modelRollZ = 0.36 * strikeCurve;
+          modelY += 0.38 * strikeCurve;
+          rThighX = -1.78 * strikeCurve;
+          rThighZ = -0.45 * strikeCurve;
+          rCalfX = 0.10;
+          lThighX = 0.28 * strikeCurve;
+          lCalfX = 0.58 * strikeCurve;
+          lArmX = -1.05 * strikeCurve;
+          rArmX = 0.62 * strikeCurve;
+        } else {
+          // Sonic 5: Signature Homing Spin Kick (360° tucked flip-kick!)
+          modelLungeZ = strikeCurve * 0.72;
+          modelTwistY = (1 - atkProg) * Math.PI * 2;
+          modelLeanX = 0.48 * strikeCurve;
+          modelY += 0.42 * strikeCurve;
+          lThighX = -1.45 * strikeCurve;
+          lCalfX = 0.35 * strikeCurve;
+          rThighX = -0.95 * strikeCurve;
+          rCalfX = 1.15 * strikeCurve;
+          lArmX = 0.55 * strikeCurve;
+          rArmX = 0.55 * strikeCurve;
+          lForeX = -1.1;
+          rForeX = -1.1;
+        }
+      } else if (isBoss) {
+        modelLungeZ = strikeCurve * 0.38 - windupCurve * 0.16;
+        modelLeanX = 0.28 * strikeCurve;
+        modelTwistY = strikeCurve * 0.34;
+        modelY += 0.12 * strikeCurve;
+        rArmX = -1.75 * strikeCurve + 0.32;
+        lArmX = -1.35 * strikeCurve;
+        rArmZ = rig.rightArmDropZ * 0.35;
+        lArmZ = rig.leftArmDropZ * 0.35;
+      } else if (maMove === 0) {
+        // 0: Crisp Jab (left straight punch, right guard, hip torque, head eyes target)
+        modelLungeZ = snapCurve * 0.56 - windupCurve * 0.14;
+        modelTwistY = -0.48 * snapCurve;
+        modelLeanX = 0.28 * snapCurve;
+        modelY += 0.06 * snapCurve;
+        hipsTwistY = 0.35 * snapCurve;
+        spineY = -0.52 * snapCurve;
+        lShoulderY = 0.42 * snapCurve;
+        lArmX = -1.78 * snapCurve;
+        lArmZ = rig.leftArmDropZ * 0.12;
+        lForeX = rig.leftElbowBend * 0.12;
+        rArmX = -0.88 * snapCurve;
+        rForeX = rig.rightElbowBend - 1.35 * snapCurve;
+        lThighX = -0.48 * snapCurve;
+        rThighX = 0.52 * snapCurve;
+        lCalfX = 0.22 * snapCurve;
+        rCalfX = 0.28 * snapCurve;
+        headY = 0.32 * snapCurve;
+      } else if (maMove === 1) {
+        // 1: Rising Uppercut
+        modelLungeZ = strikeCurve * 0.48;
+        modelTwistY = 0.58 * strikeCurve;
+        modelLeanX = -0.18 * strikeCurve + windupCurve * 0.32;
+        modelY += strikeCurve * 0.34 - windupCurve * 0.12;
+        rShoulderY = -0.45 * strikeCurve;
+        rArmX = -2.35 * strikeCurve + 0.65 * windupCurve;
+        rArmZ = rig.rightArmDropZ * 0.10;
+        rForeX = rig.rightElbowBend - 1.25 * strikeCurve;
+        lArmX = 0.48 * strikeCurve;
+        lForeX = rig.leftElbowBend - 1.1;
+        rThighX = -0.35 * strikeCurve;
+        lThighX = 0.52 * strikeCurve;
+        headX = -0.25 * strikeCurve;
+      } else if (maMove === 2) {
+        // 2: Overhead Karate Chop
+        modelLungeZ = strikeCurve * 0.44;
+        modelTwistY = -0.42 * strikeCurve;
+        modelLeanX = 0.42 * strikeCurve - windupCurve * 0.26;
+        modelY += 0.12 * windupCurve;
+        rArmX = -2.65 * windupCurve - 1.05 * strikeCurve;
+        rArmZ = rig.rightArmDropZ * 0.25 + 0.48 * strikeCurve;
+        rForeX = rig.rightElbowBend * 0.18;
+        lArmX = 0.42 * strikeCurve;
+        lForeX = rig.leftElbowBend - 0.85;
+      } else if (maMove === 3) {
+        // 3: Elbow Strike
+        modelLungeZ = strikeCurve * 0.52;
+        modelTwistY = 0.85 * strikeCurve;
         modelLeanX = 0.24 * strikeCurve;
+        modelRollZ = -0.16 * strikeCurve;
+        spineY = 0.65 * strikeCurve;
+        rArmX = -1.48 * strikeCurve;
+        rArmZ = rig.rightArmDropZ * 0.08 + 0.72 * strikeCurve;
+        rForeX = rig.rightElbowBend - 1.65 * strikeCurve;
+        lArmX = 0.55 * strikeCurve;
+        lForeX = rig.leftElbowBend - 0.9;
+      } else if (maMove === 4) {
+        // 4: High Roundhouse Kick
+        modelLungeZ = strikeCurve * 0.42;
+        modelTwistY = 0.95 * strikeCurve;
+        modelLeanX = -0.32 * strikeCurve;
+        modelRollZ = 0.34 * strikeCurve;
+        modelY += 0.22 * strikeCurve;
+        rThighX = -1.68 * strikeCurve;
+        rThighZ = -0.58 * strikeCurve;
+        rCalfX = 0.12;
+        rFootX = -0.4 * strikeCurve;
+        lThighX = 0.25 * strikeCurve;
+        lCalfX = 0.24 * strikeCurve;
+        rArmX = -0.75 * strikeCurve;
+        lArmX = -1.05 * strikeCurve;
+        rForeX = rig.rightElbowBend - 1.2;
+        lForeX = rig.leftElbowBend - 1.2;
+      } else {
+        // 5: Spinning Back Kick
+        lThighX = -1.78 * strikeCurve;
+        lThighZ = 0.28 * strikeCurve;
+        lCalfX = 0.18 * windupCurve;
+        lFootX = 0.45 * strikeCurve;
+        rThighX = 0.32 * strikeCurve;
+        rCalfX = 0.22 * strikeCurve;
+        rArmX = 0.65 * strikeCurve;
+        lArmX = -0.85 * strikeCurve;
+        rForeX = rig.rightElbowBend - 0.95;
+        lForeX = rig.leftElbowBend - 1.1;
+        modelLungeZ = strikeCurve * 0.58;
+        modelTwistY = (1 - atkProg) * Math.PI * 2;
+        modelLeanX = -0.22 * strikeCurve;
+        modelRollZ = -0.22 * strikeCurve;
+        modelY += 0.24 * strikeCurve;
+      }
+      if (attackStyle === 'psychic_wave' || attackStyle === 'light_orb') {
+        modelY += 0.14 * strikeCurve;
+      }
+    }
+
+    // 8 Unique Signature Ultimate Poses!
+    if (ultActive) {
+      const ue = ultimate.elapsed || 0;
+      if (rig.heroId === 'sonic') {
+        // Curled tight spin ball whirling rapidly!
+        modelY = 0.58 + Math.sin(ue * 18) * 0.12;
+        modelLeanX = ue * 26.0;
+        modelTwistY = 0;
+        modelRollZ = 0.15 * Math.sin(ue * 14);
+        lThighX = -1.45;
+        rThighX = -1.45;
+        lCalfX = 1.65;
+        rCalfX = 1.65;
+        lArmX = -1.2;
+        rArmX = -1.2;
+        lForeX = rig.leftElbowBend - 1.3;
+        rForeX = rig.rightElbowBend - 1.3;
+        spineX = 0.65;
+        headX = 0.55;
+      } else if (rig.heroId === 'shadow') {
+        // Dual Pistols rapid alternating recoil stance!
+        const recoilL = Math.max(0, Math.sin(ue * 28));
+        const recoilR = Math.max(0, -Math.sin(ue * 28));
+        modelLeanX = 0.08;
+        modelTwistY = Math.sin(ue * 14) * 0.14;
+        lArmX = -1.48 - recoilL * 0.28;
+        rArmX = -1.48 - recoilR * 0.28;
+        lArmZ = rig.leftArmDropZ * 0.08;
+        rArmZ = rig.rightArmDropZ * 0.08;
+        lForeX = rig.leftElbowBend * 0.15 - recoilL * 0.25;
+        rForeX = rig.rightElbowBend * 0.15 - recoilR * 0.25;
+        lThighX = -0.32;
+        rThighX = 0.34;
+        lCalfX = 0.22;
+        rCalfX = 0.18;
+        if (rig.pistolL && rig.pistolR) {
+          rig.pistolL.visible = true;
+          rig.pistolR.visible = true;
+          rig.pistolL.position.set(0.42, 0.88 + recoilL * 0.04, 0.36 - recoilL * 0.12);
+          rig.pistolR.position.set(-0.42, 0.88 + recoilR * 0.04, 0.36 - recoilR * 0.12);
+          const ml = rig.pistolL.getObjectByName('muzzleFlash');
+          const mr = rig.pistolR.getObjectByName('muzzleFlash');
+          if (ml) ml.visible = recoilL > 0.72;
+          if (mr) mr.visible = recoilR > 0.72;
+        }
+      } else if (rig.heroId === 'knuckles') {
+        // Huge dramatic windup -> EXPLOSIVE mega-punch lunge!
+        const fired = Boolean(ultimate.punchFired);
+        if (!fired) {
+          const charge = Math.min(1, ue / 1.55);
+          modelTwistY = -0.95 * charge;
+          modelLeanX = -0.22 * charge;
+          modelY = Math.abs(Math.sin(ue * 18)) * 0.04;
+          rArmX = 0.65 * charge;
+          rArmZ = rig.rightArmDropZ * 0.2 - 0.35 * charge;
+          rForeX = rig.rightElbowBend - 1.2 * charge;
+          lArmX = -1.25 * charge;
+          lForeX = rig.leftElbowBend - 0.85 * charge;
+          lThighX = -0.45 * charge;
+          rThighX = 0.55 * charge;
+        } else {
+          const slamT = Math.max(0, Math.min(1, (ue - 1.55) * 2.2));
+          modelLungeZ = 0.95 * Math.sin(Math.min(1, slamT) * Math.PI * 0.5);
+          modelTwistY = 0.75;
+          modelLeanX = 0.42;
+          rArmX = -1.78;
+          rArmZ = rig.rightArmDropZ * 0.05;
+          rForeX = 0;
+          lArmX = 0.65;
+        }
+      } else if (rig.heroId === 'tails') {
+        // Calling in the Tornado biplane!
+        modelY = 0.35 + Math.sin(ue * 6) * 0.14;
+        modelLeanX = -0.08;
+        rArmX = -2.25 + Math.sin(ue * 8) * 0.15;
+        rArmZ = rig.rightArmDropZ * 0.15;
+        rForeX = -0.18;
+        lArmX = -0.85;
+        lForeX = rig.leftElbowBend - 0.9;
+      } else if (rig.heroId === 'amy') {
+        // 360° Hammer Spin vortex!
+        modelTwistY = ue * 22.0;
+        modelLeanX = 0.14;
+        modelY = 0.14 + Math.sin(ue * 16) * 0.06;
+        lArmX = -1.35;
+        rArmX = -1.35;
+        lArmZ = rig.leftArmDropZ * 0.1;
+        rArmZ = rig.rightArmDropZ * 0.1;
+        lForeX = -0.2;
+        rForeX = -0.2;
+      } else if (rig.heroId === 'silver') {
+        // Levitating telekinetic storm stance!
+        modelY = 0.58 + Math.sin(ue * 5) * 0.18;
+        modelLeanX = -0.14;
+        lArmX = -1.65 + Math.sin(ue * 10) * 0.2;
+        rArmX = -1.65 + Math.cos(ue * 10) * 0.2;
+        lArmZ = rig.leftArmDropZ * 0.25 + 0.35;
+        rArmZ = rig.rightArmDropZ * 0.25 - 0.35;
+        lForeX = -0.35;
+        rForeX = -0.35;
+        lThighX = 0.22;
+        rThighX = -0.18;
+        lCalfX = 0.45;
+        rCalfX = 0.65;
+      } else if (rig.heroId === 'mighty') {
+        // Repeated seismic shellquake leaps!
+        const hop = Math.abs(Math.sin(ue * 4.2));
+        modelY = hop * 0.95;
+        modelLeanX = hop > 0.5 ? -0.12 : 0.35;
+        lArmX = hop > 0.5 ? -2.2 : -0.95;
+        rArmX = hop > 0.5 ? -2.2 : -0.95;
+        lThighX = hop > 0.5 ? -0.75 : -0.25;
+        rThighX = hop > 0.5 ? -0.75 : 0.25;
+        lCalfX = hop > 0.5 ? 1.1 : 0.4;
+        rCalfX = hop > 0.5 ? 1.1 : 0.4;
+      } else if (rig.heroId === 'tikal') {
+        // Floating emerald spirit sanctuary!
+        modelY = 0.62 + Math.sin(ue * 4.5) * 0.16;
+        lArmX = -2.1 + Math.sin(ue * 4) * 0.16;
+        rArmX = -2.1 + Math.sin(ue * 4) * 0.16;
+        lArmZ = rig.leftArmDropZ * 0.3 + 0.35;
+        rArmZ = rig.rightArmDropZ * 0.3 - 0.35;
+        lForeX = -0.25;
+        rForeX = -0.25;
+        lThighX = 0.15;
+        rThighX = -0.22;
+        lCalfX = 0.55;
+        rCalfX = 0.35;
+      }
+    }
+
+    // 2-Second Dramatic Knockout / Death Animation for ALL 8 Playable Heroes!
+    if (dying) {
+      const p = Math.max(0, Math.min(1, deathProgress));
+      if (p < 0.24) {
+        // Phase 1: Recoil jolt — throw arms up, arch back, slight hop!
+        const t1 = p / 0.24;
+        const s1 = Math.sin(t1 * Math.PI * 0.5);
+        modelY = Math.sin(t1 * Math.PI) * 0.42;
+        modelLeanX = -0.45 * s1;
+        modelTwistY = 0.22 * s1;
+        headX = -0.38 * s1;
+        lArmX = -1.65 * s1;
+        rArmX = -1.85 * s1;
+        lArmZ = rig.leftArmDropZ * 0.35 + 0.55 * s1;
+        rArmZ = rig.rightArmDropZ * 0.35 - 0.55 * s1;
+        lThighX = -0.35 * s1;
+        rThighX = 0.22 * s1;
+        lCalfX = 0.45 * s1;
+        rCalfX = 0.35 * s1;
+      } else {
+        // Phase 2: Knees buckle, tip backward flat onto ground, subtle bounce settle!
+        const t2 = Math.min(1, (p - 0.24) / 0.56);
+        const ease = 1 - Math.pow(1 - t2, 3);
+        const bounce = p > 0.80 ? Math.sin(((p - 0.80) / 0.20) * Math.PI) * 0.14 : 0;
+        modelY = 0.18 + bounce;
+        modelLeanX = -0.45 - 1.12 * ease;
+        modelRollZ = 0.18 * ease;
+        modelTwistY = 0.22 + 0.14 * ease;
+        headX = -0.38 + 0.28 * ease;
+        headY = 0.42 * ease;
+        lArmX = -1.65 + 1.55 * ease;
+        rArmX = -1.85 + 1.75 * ease;
+        lArmZ = rig.leftArmDropZ * 0.25 + 0.72 * ease;
+        rArmZ = rig.rightArmDropZ * 0.25 - 0.72 * ease;
+        lForeX = -0.18;
+        rForeX = -0.22;
+        lThighX = -0.35 * (1 - ease * 0.65);
+        rThighX = 0.22 * (1 - ease * 0.65);
+        lCalfX = 0.45 * (1 - ease * 0.6);
+        rCalfX = 0.35 * (1 - ease * 0.6);
       }
     }
 
@@ -717,7 +1491,6 @@
         rig.rootObj.position.y = 0.24 + Math.sin(time * 4.2) * 0.14;
         rig.rootObj.rotation.x = modelLeanX * 0.65 + (atkProg > 0 ? -0.18 * strikeCurve : 0);
         rig.rootObj.rotation.z = Math.sin(time * 2.1) * 0.08 + modelRollZ * 0.5;
-        // Full articulated Egg-Mobile mech arms, claws, beacon & flame animation!
         const armL = rig.eggPod.getObjectByName('eggArmL');
         const armR = rig.eggPod.getObjectByName('eggArmR');
         const foreL = rig.eggPod.getObjectByName('eggForeL');
@@ -757,111 +1530,245 @@
         innerModel.rotation.z = modelRollZ;
         innerModel.position.y = Math.max(0, modelY);
         innerModel.position.z = modelLungeZ;
-        const stretch = 1 + strikeCurve * 0.11;
+        const stretch = 1 + strikeCurve * 0.09;
         if (!innerModel.userData.baseScaleY) innerModel.userData.baseScaleY = innerModel.scale.y;
         innerModel.scale.y = innerModel.userData.baseScaleY * stretch;
       }
     }
 
-    // Leg Stride in model-space (energetic run cycle for every hero!)
-    const legAmp = isMoving ? 0.88 : 0;
-    const atkLegKick = atkProg > 0 && rig.heroId === 'sonic' ? strikeCurve * 0.95 : 0;
-    applyModelRot(rig, rig.leftThigh, strideSin * legAmp - atkLegKick * 0.5, 0, 0);
-    applyModelRot(rig, rig.rightThigh, -strideSin * legAmp + atkLegKick * 0.85, 0, 0);
-    applyModelRot(rig, rig.leftCalf, Math.max(0, -strideSin) * 0.88, 0, 0);
-    applyModelRot(rig, rig.rightCalf, Math.max(0, strideSin) * 0.88 + atkLegKick * 0.35, 0, 0);
+    // Apply all independent joint rotations!
+    applyModelRot(rig, rig.hips, 0, hipsTwistY, hipsRollZ);
+    applyModelRot(rig, rig.spine, spineX, spineY, modelRollZ * 0.32);
+    applyModelRot(rig, rig.spine1, spine1X, spine1Y, 0);
+    applyModelRot(rig, rig.neck, neckX, 0, 0);
+    applyModelRot(rig, rig.head, headX, headY, headZ);
 
-    // Arm Pose + Stride Swing + Distinct Attack Reach/Punch/Cast per Hero!
-    const armSwing = isMoving ? -strideSin * 0.78 : Math.sin(time * 2.8) * 0.10;
-    let rArmX = armSwing - 0.14;
-    let lArmX = -armSwing - 0.14;
-    let rArmZ = rig.rightArmDropZ;
-    let lArmZ = rig.leftArmDropZ;
+    applyModelRot(rig, rig.leftShoulder, 0, lShoulderY, lShoulderZ);
+    applyModelRot(rig, rig.rightShoulder, 0, rShoulderY, rShoulderZ);
 
-    if (atkProg > 0) {
-      if (rig.heroId === 'knuckles') {
-        // Alternating explosive punch barrage for Knuckles!
-        const alt = Math.sin(time * 18) >= 0;
-        rArmX = alt ? -1.92 * strikeCurve : 0.45 * strikeCurve;
-        lArmX = alt ? 0.45 * strikeCurve : -1.92 * strikeCurve;
-      } else if (rig.heroId === 'sonic') {
-        // One-two snappy fist strike + outstretched balance arm!
-        const alt = Math.sin(atkProg * Math.PI * 2) >= 0;
-        rArmX = alt ? -1.85 * strikeCurve : 0.52 * strikeCurve;
-        lArmX = alt ? 0.42 * strikeCurve : -1.75 * strikeCurve;
-        rArmZ = rig.rightArmDropZ * 0.45;
-        lArmZ = rig.leftArmDropZ * 0.45;
-      } else if (rig.heroId === 'tails' || rig.heroId === 'silver') {
-        // Dual outstretched palms firing bolts / psychic push!
-        rArmX = -1.62 * strikeCurve;
-        lArmX = -1.62 * strikeCurve;
-        rArmZ = rig.rightArmDropZ * 0.35;
-        lArmZ = rig.leftArmDropZ * 0.35;
-      } else if (rig.heroId === 'shadow') {
-        // Dramatic single-arm Chaos Spear throw!
-        rArmX = -1.85 * strikeCurve;
-        lArmX = 0.55 * strikeCurve;
-        rArmZ = rig.rightArmDropZ * 0.28;
-      } else if (rig.heroId === 'tikal') {
-        // Graceful mystic blessing wave forward!
-        rArmX = -1.45 * strikeCurve;
-        lArmX = -0.95 * strikeCurve;
-        rArmZ = rig.rightArmDropZ * 0.25;
-      } else if (attackStyle === 'melee_smash' || attackStyle === 'hammer_cleave' || isBoss) {
-        rArmX = -1.75 * strikeCurve + 0.32;
-        lArmX = -1.35 * strikeCurve;
-        rArmZ = rig.rightArmDropZ * 0.35;
-      } else {
-        rArmX = -1.55 * strikeCurve;
-        lArmX = -1.15 * strikeCurve;
-      }
-    }
+    applyModelRot(rig, rig.leftThigh, lThighX, 0, lThighZ);
+    applyModelRot(rig, rig.rightThigh, rThighX, 0, rThighZ);
+    applyModelRot(rig, rig.leftCalf, lCalfX, 0, 0);
+    applyModelRot(rig, rig.rightCalf, rCalfX, 0, 0);
+    applyModelRot(rig, rig.leftFoot, lFootX, 0, 0);
+    applyModelRot(rig, rig.rightFoot, rFootX, 0, 0);
+
     applyModelRot(rig, rig.rightUpperArm, rArmX, 0, rArmZ);
     applyModelRot(rig, rig.leftUpperArm, lArmX, 0, lArmZ);
-    applyModelRot(rig, rig.rightForeArm, rig.rightElbowBend - strikeCurve * 0.55, 0, 0);
-    applyModelRot(rig, rig.leftForeArm, rig.leftElbowBend - strikeCurve * 0.45, 0, 0);
-    applyModelRot(rig, rig.spine, modelLeanX * 0.48, modelTwistY * 0.5 + strikeCurve * 0.32, modelRollZ * 0.4);
+    applyModelRot(rig, rig.rightForeArm, rForeX, 0, 0);
+    applyModelRot(rig, rig.leftForeArm, lForeX, 0, 0);
+    applyModelRot(rig, rig.rightHand, rHandX, 0, 0);
+    applyModelRot(rig, rig.leftHand, lHandX, 0, 0);
 
-    // Knuckles oversized animated spiky red fists punch forward!
+    // Knuckles oversized animated spiky red fists (active on normal punch OR Knuckles Punch ultimate!)
     if (rig.knuckleFistL && rig.knuckleFistR) {
-      const punchOn = atkProg > 0;
-      rig.knuckleFistL.visible = punchOn;
+      const ultKnux = ultActive && rig.heroId === 'knuckles';
+      const punchOn = atkProg > 0 || ultKnux;
+      rig.knuckleFistL.visible = punchOn && !ultKnux;
       rig.knuckleFistR.visible = punchOn;
-      if (punchOn) {
-        const alt = Math.floor((time * 8) % 2) === 0;
-        const thrustL = alt ? 0.25 + strikeCurve * 1.15 : 0.1 + strikeCurve * 0.4;
-        const thrustR = !alt ? 0.25 + strikeCurve * 1.15 : 0.1 + strikeCurve * 0.4;
-        rig.knuckleFistL.position.set(0.42, 0.72 + strikeCurve * 0.08, thrustL);
-        rig.knuckleFistR.position.set(-0.42, 0.72 + strikeCurve * 0.08, thrustR);
-        rig.knuckleFistL.scale.setScalar(1.0 + (alt ? strikeCurve * 0.55 : 0.15));
-        rig.knuckleFistR.scale.setScalar(1.0 + (!alt ? strikeCurve * 0.55 : 0.15));
+      if (ultKnux) {
+        const fired = Boolean(ultimate.punchFired);
+        const charge = Math.min(1, (ultimate.elapsed || 0) / 1.55);
+        rig.knuckleFistR.position.set(fired ? -0.1 : -0.65, fired ? 0.92 : 0.72 + charge * 0.25, fired ? 2.15 : -0.35 * charge);
+        rig.knuckleFistR.scale.setScalar(fired ? 3.2 : 1.2 + charge * 1.4);
+      } else if (punchOn) {
+        const useLeft = maMove === 0 || maMove === 5;
+        const thrustL = useLeft ? 0.28 + strikeCurve * 1.25 : 0.12 + strikeCurve * 0.42;
+        const thrustR = !useLeft ? 0.28 + strikeCurve * 1.25 : 0.12 + strikeCurve * 0.42;
+        const liftY = maMove === 1 ? strikeCurve * 0.65 : maMove === 2 ? -strikeCurve * 0.22 : 0.08 * strikeCurve;
+        rig.knuckleFistL.position.set(0.42, 0.72 + (useLeft ? liftY : 0), thrustL);
+        rig.knuckleFistR.position.set(-0.42, 0.72 + (!useLeft ? liftY : 0), thrustR);
+        rig.knuckleFistL.scale.setScalar(1.0 + (useLeft ? strikeCurve * 0.58 : 0.15));
+        rig.knuckleFistR.scale.setScalar(1.0 + (!useLeft ? strikeCurve * 0.58 : 0.15));
       }
     }
 
     // Hammer pivot swing for Amy Rose / Rusty Rose
     if (rig.hammerPivot) {
-      if (atkProg > 0) {
+      if (dying) {
+        const dp = Math.max(0, Math.min(1, deathProgress));
+        rig.hammerPivot.position.set(-0.42 - dp * 0.65, 0.82 * (1 - dp * 0.80), 0.22 + dp * 0.35);
+        rig.hammerPivot.rotation.x = 0.25 + dp * 1.32;
+        rig.hammerPivot.rotation.y = dp * 0.65;
+      } else if (ultActive && rig.heroId === 'amy') {
+        rig.hammerPivot.position.set(-0.42, 0.88, 0.85);
+        rig.hammerPivot.rotation.x = Math.PI * 0.45;
+        rig.hammerPivot.rotation.y = (ultimate.elapsed || 0) * 22.0;
+      } else if (atkProg > 0) {
+        rig.hammerPivot.position.set(-0.42, 0.82, 0.22);
         rig.hammerPivot.rotation.x = -0.4 + Math.sin(atkProg * Math.PI * 1.15) * 1.85;
         rig.hammerPivot.rotation.y = Math.cos(atkProg * Math.PI) * 0.9;
       } else {
+        rig.hammerPivot.position.set(-0.42, 0.82, 0.22);
         rig.hammerPivot.rotation.x = 0.25 + Math.sin(time * 3.0) * 0.08;
         rig.hammerPivot.rotation.y = 0;
       }
     }
 
-    // Tails spinning twin tails / Rouge bat wings
+    // Tails' twin 5-bone tail chains — silky smooth travelling S-wave!
+    if (rig.tailChainL.length > 0 || rig.tailChainR.length > 0) {
+      const freq = ultActive ? 14.0 : isMoving ? 9.2 : 3.0;
+      const amp = ultActive ? 0.42 : isMoving ? 0.34 : 0.16;
+      const animateChain = (chain, sideSign) => {
+        chain.forEach((tb, idx) => {
+          const wave = Math.sin(time * freq - idx * 0.72 + (sideSign > 0 ? 0 : Math.PI * 0.35));
+          const pitch = idx === 0 ? (isMoving ? -0.24 : 0.06) : Math.cos(time * freq - idx * 0.65) * (amp * 0.32);
+          const yaw = idx === 0 ? sideSign * 0.26 + wave * amp * 0.9 : wave * (amp * 0.48);
+          const roll = idx === 0 ? sideSign * 0.12 : wave * 0.12;
+          applyModelRot(rig, tb, pitch, yaw, roll);
+        });
+      };
+      if (rig.tailChainL.length > 0) animateChain(rig.tailChainL, 1);
+      if (rig.tailChainR.length > 0) animateChain(rig.tailChainR, -1);
+    }
+
+    // Smooth swaying single tails for all other characters
     if (rig.tails.length > 0) {
-      const spinSpeed = isMoving ? 18 : 10;
+      const wagFreq = isMoving ? 9.5 : 3.2;
+      const wagAmp = isMoving ? 0.42 : 0.20;
       rig.tails.forEach((tb, idx) => {
-        applyModelRot(rig, tb, 0.22, Math.sin(time * spinSpeed + idx * Math.PI) * 0.8, Math.cos(time * spinSpeed + idx * Math.PI) * 0.3);
+        const phase = idx * 0.55;
+        applyModelRot(
+          rig,
+          tb,
+          Math.sin(time * wagFreq * 0.5 + phase) * 0.12 + (isMoving ? -0.16 : 0),
+          Math.sin(time * wagFreq + phase) * wagAmp,
+          Math.cos(time * wagFreq + phase) * (wagAmp * 0.35)
+        );
       });
     }
+
+    // Dynamic flowing skirts / clothes (Amy, Tikal)
+    if (rig.skirts.length > 0) {
+      const swayFreq = isMoving ? 10.5 : 2.8;
+      const swayAmp = isMoving ? 0.24 : 0.06;
+      rig.skirts.forEach((sb, idx) => {
+        applyModelRot(
+          rig,
+          sb,
+          (isMoving ? 0.16 : 0.02) + Math.sin(time * swayFreq + idx * 0.9) * swayAmp,
+          0,
+          Math.cos(time * swayFreq + idx * 1.1) * (swayAmp * 0.45)
+        );
+      });
+    }
+
+    // Flowing quills / ponytails (Shadow)
+    if (rig.ponytails.length > 0) {
+      rig.ponytails.forEach((pb, idx) => {
+        applyModelRot(
+          rig,
+          pb,
+          Math.sin(time * (isMoving ? 10 : 3.2) + idx * 0.7) * (isMoving ? 0.18 : 0.06),
+          Math.cos(time * (isMoving ? 7 : 2.4) + idx * 0.5) * 0.08,
+          0
+        );
+      });
+    }
+
     if (rig.wings.length > 0) {
       const flap = Math.sin(time * (isMoving ? 14 : 8)) * 0.65;
       rig.wings.forEach((wb, idx) => {
         applyModelRot(rig, wb, 0, idx % 2 === 0 ? flap : -flap, 0);
       });
     }
+  }
+
+  // Classic 3D Red "Tornado" Biplane for Tails' Ultimate Attack!
+  function buildTornadoPlane() {
+    const grp = new THREE.Group();
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3, metalness: 0.35 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.18 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.65 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.75 });
+    const blueStripe = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.35 });
+
+    // Fuselage pointing forward along +Z
+    const fuselage = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.78, 3.85), redMat);
+    fuselage.position.set(0, 0, 0);
+    grp.add(fuselage);
+
+    const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.85, 12), whiteMat);
+    nose.rotation.x = Math.PI / 2;
+    nose.position.set(0, 0.02, 2.25);
+    grp.add(nose);
+
+    // Spinning propeller group
+    const prop = new THREE.Group();
+    prop.name = 'tornadoProp';
+    prop.position.set(0, 0.02, 2.74);
+    const hub = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.38, 10), goldMat);
+    hub.rotation.x = Math.PI / 2;
+    hub.position.z = 0.14;
+    prop.add(hub);
+    const blade1 = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.18, 0.06), darkMat);
+    const blade2 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.15, 0.06), darkMat);
+    prop.add(blade1, blade2);
+    grp.add(prop);
+
+    // Upper & Lower Biplane Wings
+    const upperWing = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.14, 1.32), redMat);
+    upperWing.position.set(0, 0.95, 0.55);
+    grp.add(upperWing);
+
+    const lowerWing = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.14, 1.18), redMat);
+    lowerWing.position.set(0, -0.32, 0.42);
+    grp.add(lowerWing);
+
+    // White wing stripes + roundels
+    for (const s of [-1, 1]) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 1.34), whiteMat);
+      stripe.position.set(s * 2.1, 0.95, 0.55);
+      grp.add(stripe);
+      const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.18, 14), blueStripe);
+      badge.position.set(s * 2.1, 0.95, 0.55);
+      grp.add(badge);
+      for (const sx of [1.25, 2.55]) {
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.32, 6), darkMat);
+        strut.position.set(s * sx, 0.32, 0.48);
+        grp.add(strut);
+      }
+      // Landing gear wheels
+      const strutLeg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.65, 0.14), darkMat);
+      strutLeg.position.set(s * 0.68, -0.64, 0.95);
+      grp.add(strutLeg);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.22, 12), darkMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(s * 0.68, -0.95, 0.95);
+      grp.add(wheel);
+    }
+
+    // Cockpit windshield & pilot seat
+    const cockpit = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.44, 0.85), darkMat);
+    cockpit.position.set(0, 0.42, -0.25);
+    grp.add(cockpit);
+    const glass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 0.32, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.72, roughness: 0.1 })
+    );
+    glass.position.set(0, 0.64, 0.14);
+    glass.rotation.x = -0.35;
+    grp.add(glass);
+
+    // Tail fin & horizontal stabilizers
+    const tailStab = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.12, 0.82), whiteMat);
+    tailStab.position.set(0, 0.18, -1.78);
+    grp.add(tailStab);
+    const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.25, 0.92), redMat);
+    tailFin.position.set(0, 0.68, -1.78);
+    grp.add(tailFin);
+
+    // Engine glow trail cone behind tail
+    const glow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.35, 1.6, 10),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.55 })
+    );
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.set(0, 0, -2.6);
+    grp.add(glow);
+
+    grp.scale.setScalar(0.95);
+    return grp;
   }
 
   // Fallback hero silhouette if GLB is still loading
@@ -1541,15 +2448,195 @@
       );
       ball.position.y = 1.28;
       grp.add(ball);
-    } else {
-      const body = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.46, 0.72, 6, 12),
-        new THREE.MeshStandardMaterial({ color: 0x9333ea, roughness: 0.45 })
-      );
-      body.position.y = 0.82;
-      grp.add(body);
+      return grp;
     }
+
+    // Fully Articulated 3D Big the Cat (animated walk, tail sway, floppy ears, fishing rod smash!)
+    const purpleMat = new THREE.MeshStandardMaterial({ color: 0x9333ea, roughness: 0.46, metalness: 0.06 });
+    const darkPurpleMat = new THREE.MeshStandardMaterial({ color: 0x581c87, roughness: 0.52 });
+    const bellyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    const gloveMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.42 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    const beltMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.35 });
+
+    const bodyPivot = new THREE.Group();
+    bodyPivot.name = 'bigBody';
+    grp.add(bodyPivot);
+
+    // Chunky round torso + white tummy + belt
+    const torso = new THREE.Mesh(new THREE.SphereGeometry(0.56, 14, 12), purpleMat);
+    torso.scale.set(1.06, 1.12, 0.96);
+    torso.position.y = 0.94;
+    bodyPivot.add(torso);
+
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), bellyMat);
+    belly.scale.set(0.95, 1.0, 0.56);
+    belly.position.set(0, 0.86, 0.34);
+    bodyPivot.add(belly);
+
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.065, 8, 20), beltMat);
+    belt.rotation.x = Math.PI / 2;
+    belt.position.y = 0.66;
+    bodyPivot.add(belt);
+
+    // Big friendly cat head + ears + yellow eyes + nose + smile
+    const headPivot = new THREE.Group();
+    headPivot.name = 'bigHead';
+    headPivot.position.set(0, 1.56, 0.05);
+    bodyPivot.add(headPivot);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), purpleMat);
+    head.scale.set(1.08, 0.96, 1.02);
+    headPivot.add(head);
+
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), bellyMat);
+    muzzle.scale.set(1.25, 0.68, 0.8);
+    muzzle.position.set(0, -0.1, 0.3);
+    headPivot.add(muzzle);
+
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), darkPurpleMat);
+    nose.position.set(0, -0.02, 0.45);
+    headPivot.add(nose);
+
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.38, 6), purpleMat);
+      ear.position.set(side * 0.3, 0.36, -0.04);
+      ear.rotation.z = -side * 0.36;
+      headPivot.add(ear);
+
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), eyeMat);
+      eye.position.set(side * 0.16, 0.08, 0.35);
+      headPivot.add(eye);
+
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), pupilMat);
+      pupil.position.set(side * 0.16, 0.08, 0.42);
+      headPivot.add(pupil);
+    }
+
+    // Articulated Arms + White Gloves + Fishing Rod + Bobber Lure
+    const armL = new THREE.Group();
+    armL.name = 'bigArmL';
+    armL.position.set(0.56, 1.18, 0);
+    const armMeshL = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.42, 6, 8), purpleMat);
+    armMeshL.position.y = -0.26;
+    armL.add(armMeshL);
+    const gloveL = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), gloveMat);
+    gloveL.position.y = -0.54;
+    armL.add(gloveL);
+    bodyPivot.add(armL);
+
+    const armR = new THREE.Group();
+    armR.name = 'bigArmR';
+    armR.position.set(-0.56, 1.18, 0);
+    const armMeshR = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.42, 6, 8), purpleMat);
+    armMeshR.position.y = -0.26;
+    armR.add(armMeshR);
+    const gloveR = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), gloveMat);
+    gloveR.position.y = -0.54;
+    armR.add(gloveR);
+
+    // Fishing rod held in Big's right hand (swings overhead during smash!)
+    const rodGroup = new THREE.Group();
+    rodGroup.name = 'bigRod';
+    rodGroup.position.set(0, -0.52, 0.14);
+    rodGroup.rotation.x = 0.72;
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.025, 0.048, 1.65, 8),
+      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.5 })
+    );
+    pole.position.y = 0.75;
+    rodGroup.add(pole);
+    const bobber = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 10, 8),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.35 })
+    );
+    bobber.position.set(0, 1.6, 0.18);
+    rodGroup.add(bobber);
+    const bobberStripe = new THREE.Mesh(
+      new THREE.TorusGeometry(0.16, 0.032, 6, 12),
+      gloveMat
+    );
+    bobberStripe.position.set(0, 1.6, 0.18);
+    bobberStripe.rotation.x = Math.PI / 2;
+    rodGroup.add(bobberStripe);
+    armR.add(rodGroup);
+    bodyPivot.add(armR);
+
+    // Articulated Legs + Sturdy Feet
+    for (const [name, side] of [['bigLegL', 1], ['bigLegR', -1]]) {
+      const leg = new THREE.Group();
+      leg.name = name;
+      leg.position.set(side * 0.25, 0.52, 0);
+      const legMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.26, 6, 8), purpleMat);
+      legMesh.position.y = -0.22;
+      leg.add(legMesh);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.44), shoeMat);
+      foot.position.set(0, -0.44, 0.08);
+      leg.add(foot);
+      grp.add(leg);
+    }
+
+    // Articulated Swaying Purple Cat Tail!
+    const tail = new THREE.Group();
+    tail.name = 'bigTail';
+    tail.position.set(0, 0.64, -0.46);
+    const tailSeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.68, 6, 8), darkPurpleMat);
+    tailSeg.position.set(0, 0.22, -0.28);
+    tailSeg.rotation.x = -0.95;
+    tail.add(tailSeg);
+    bodyPivot.add(tail);
+
     return grp;
+  }
+
+  function animateBigCompanion(grp, opts) {
+    if (!grp) return;
+    const { time = 0, attackAnimTimer = 0, isMoving = true, uid = 0 } = opts || {};
+    const body = grp.getObjectByName('bigBody');
+    const head = grp.getObjectByName('bigHead');
+    const armL = grp.getObjectByName('bigArmL');
+    const armR = grp.getObjectByName('bigArmR');
+    const legL = grp.getObjectByName('bigLegL');
+    const legR = grp.getObjectByName('bigLegR');
+    const tail = grp.getObjectByName('bigTail');
+
+    const atkProg = Math.max(0, Math.min(1, attackAnimTimer / 0.30));
+    const strike = atkProg > 0 ? Math.sin(atkProg * Math.PI) : 0;
+    const windup = atkProg > 0.65 ? (atkProg - 0.65) / 0.35 : 0;
+
+    const phase = time * (isMoving ? 9.5 : 3.2) + uid * 0.7;
+    const stride = isMoving ? Math.sin(phase) : 0;
+
+    if (body) {
+      body.position.y = (isMoving ? Math.abs(stride) * 0.14 : Math.sin(time * 2.5) * 0.03) + strike * 0.12;
+      body.rotation.x = (isMoving ? 0.14 : 0) + strike * 0.32 - windup * 0.2;
+      body.rotation.y = isMoving ? stride * 0.14 : 0;
+      if (atkProg > 0) body.rotation.y += strike * 0.55;
+    }
+    if (head) {
+      head.rotation.y = Math.sin(time * 2.2 + uid) * 0.12;
+      head.rotation.x = -strike * 0.2;
+    }
+    if (legL && legR) {
+      legL.rotation.x = stride * 0.78;
+      legR.rotation.x = -stride * 0.78;
+    }
+    if (armL && armR) {
+      if (atkProg > 0) {
+        // Big overhead fishing-rod smash + offhand uppercut!
+        armR.rotation.x = -2.45 * windup - 1.35 * strike;
+        armL.rotation.x = -1.75 * strike;
+      } else {
+        armL.rotation.x = -stride * 0.72;
+        armR.rotation.x = stride * 0.52 - 0.32;
+      }
+    }
+    if (tail) {
+      tail.rotation.y = Math.sin(time * (isMoving ? 10.5 : 4.0) + uid) * (isMoving ? 0.65 : 0.32);
+      tail.rotation.x = Math.cos(time * 4.5 + uid) * 0.16;
+    }
   }
 
   root.SonicGauntletModels = {
@@ -1558,11 +2645,13 @@
     stripBakedGroundPlane,
     bindCharacterRig,
     animateCharacterRig,
+    animateBigCompanion,
     buildHeroPlaceholder,
     buildCompanionPlaceholder,
     buildBadnikMesh,
     buildChestMesh,
     buildPickupMesh,
     buildEmeraldMesh,
+    buildTornadoPlane,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

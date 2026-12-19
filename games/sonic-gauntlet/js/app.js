@@ -33,6 +33,7 @@
     enemyArrowDist: document.getElementById('enemy-arrow-dist'),
     portalArrow: document.getElementById('portal-arrow'),
     portalArrowDist: document.getElementById('portal-arrow-dist'),
+    chaoHelpModal: document.getElementById('chao-help-modal'),
     hudRingsVal: document.getElementById('hud-rings-val'),
     hudRingDmg: document.getElementById('hud-ring-dmg'),
     hudEmeraldStrip: document.getElementById('hud-emerald-strip'),
@@ -42,8 +43,10 @@
     btnMute: document.getElementById('btn-mute'),
     btnPause: document.getElementById('btn-pause'),
     btnInstallHud: document.getElementById('btn-install-hud'),
-    btnHeal: document.getElementById('btn-heal'),
-    healBtnLabel: document.getElementById('heal-btn-label'),
+    btnUltimate: document.getElementById('btn-ultimate'),
+    ultBtnLabel: document.getElementById('ult-btn-label'),
+    ultBanner: document.getElementById('ult-banner'),
+    ultBannerText: document.getElementById('ult-banner-text'),
     titleScreen: document.getElementById('title-screen'),
     previewCanvas: document.getElementById('preview-canvas'),
     showcaseLevel: document.getElementById('showcase-level'),
@@ -78,7 +81,7 @@
   let selectedHeroId = metaSave.selectedHeroId || 'sonic';
   let selectedStartZone = 1;
   let runState = null;
-  let screenState = 'title'; // 'title' | 'playing' | 'upgrade' | 'paused' | 'gameover'
+  let screenState = 'title'; // 'title' | 'playing' | 'dying' | 'upgrade' | 'paused' | 'gameover'
 
   const showcase = SceneApi.createHeroShowcase(el.previewCanvas);
   const dungeonScene = SceneApi.createDungeonScene(el.dungeonCanvas, el.popupLayer);
@@ -275,6 +278,25 @@
     }
   }
 
+  function getUiIconSvg(name, size = 14) {
+    switch (name) {
+      case 'star':
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" class="ui-svg-inline" aria-hidden="true"><polygon points="12,2 15,9 22,9 16,14 18,21 12,17 6,21 8,14 2,9 9,9" fill="#facc15"/></svg>`;
+      case 'crown':
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" class="ui-svg-inline" aria-hidden="true"><path d="M3 18l-1-9 5.5 4L12 5l4.5 8L22 9l-1 9H3z" fill="#facc15" stroke="#92400e" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+      case 'lock':
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" class="ui-svg-inline" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" fill="#94a3b8"/><path d="M8 10V7a4 4 0 018 0v3" fill="none" stroke="#cbd5e1" stroke-width="2.2"/></svg>`;
+      case 'flame':
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" class="ui-svg-inline" aria-hidden="true"><path d="M12 2c2 4 6 6 6 11a6 6 0 11-12 0c0-3 2-5 3-7 0 2 1 3 2 3-1-2 0-5 1-7z" fill="#f97316"/><path d="M12 10c1 2 3 3 3 5.5a3 3 0 11-6 0c0-1.5 1-2.5 3-5.5z" fill="#fde047"/></svg>`;
+      case 'ring':
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" class="ui-svg-inline" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="#facc15" stroke-width="3.6"/></svg>`;
+      case 'snow':
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" class="ui-svg-inline" aria-hidden="true"><line x1="12" y1="2" x2="12" y2="22" stroke="#38bdf8" stroke-width="2.2"/><line x1="2" y1="12" x2="22" y2="12" stroke="#38bdf8" stroke-width="2.2"/><line x1="5" y1="5" x2="19" y2="19" stroke="#bae6fd" stroke-width="1.8"/><line x1="19" y1="5" x2="5" y2="19" stroke="#bae6fd" stroke-width="1.8"/></svg>`;
+      default:
+        return '';
+    }
+  }
+
   function clearInputs() {
     keysHeld.clear();
     dragStick.active = false;
@@ -304,7 +326,7 @@
       btn.innerHTML = `
         <div class="hero-tile-top">
           <span class="hero-swatch" style="background:${h.color}"></span>
-          <span class="hero-tile-lv tabular-nums">⭐${saved.level}</span>
+          <span class="hero-tile-lv tabular-nums">Lv. ${saved.level}</span>
         </div>
         <span class="hero-tile-name">${h.name}</span>
       `;
@@ -323,14 +345,14 @@
     el.showcaseName.textContent = hero.name;
     el.showcaseRole.textContent = '';
     el.showcasePerk.textContent = '';
-    el.showcaseLevel.textContent = `⭐ ${heroMeta.level}`;
+    el.showcaseLevel.innerHTML = `${getUiIconSvg('star', 14)} <span>Lv. ${heroMeta.level}</span>`;
     el.statSpeed.style.width = `${hero.speedRating * 20}%`;
     el.statPower.style.width = `${hero.powerRating * 20}%`;
     el.statRange.style.width = `${hero.rangeRating * 20}%`;
     el.statTough.style.width = `${hero.toughRating * 20}%`;
     showcase.setHero(hero.id);
 
-    // Starting Zone Checkpoint Picker (Zones 1..maxZone + next locked preview)
+    // Starting Zone Checkpoint Picker with Level Names & Custom SVGs
     el.zoneGrid.innerHTML = '';
     const displayCount = Math.max(4, Math.min(8, maxZone + 1));
     for (let zNum = 1; zNum <= displayCount; zNum++) {
@@ -338,15 +360,19 @@
       const locked = zNum > maxZone;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'zone-btn' + (zNum === selectedStartZone ? ' is-selected' : '');
+      btn.className = 'zone-btn' + (zNum === selectedStartZone ? ' is-selected' : '') + (info.chaosTier > 0 ? ' is-hard' : '');
       btn.disabled = locked;
       btn.setAttribute('data-zone-num', String(zNum));
       btn.setAttribute('data-testid', `zone-btn-${zNum}`);
-      const tierTxt = info.chaosTier > 0 ? ` 🔥` : '';
+      const zoneName = (info.zone && info.zone.name) || `Zone ${zNum}`;
+      const hardTag = info.chaosTier > 0 ? `<span class="zone-hard-badge">${getUiIconSvg('flame', 11)} HARD</span>` : '';
       const recLv = info.recommendedLevel || 1;
       btn.innerHTML = `
-        <strong>${zNum}${tierTxt}</strong>
-        <span>${locked ? `🔒 ⭐${recLv}` : `⭐${recLv} · 👑5`}</span>
+        <div class="zone-btn-top">
+          <strong>${zNum}. ${zoneName}</strong>
+          ${hardTag}
+        </div>
+        <span class="zone-btn-meta">${locked ? `${getUiIconSvg('lock', 12)} Rec Lv. ${recLv}` : `Rec Lv. ${recLv} | ${getUiIconSvg('crown', 12)} 5 Bosses`}</span>
       `;
       btn.addEventListener('click', () => {
         if (!locked) {
@@ -397,8 +423,9 @@
       btn.innerHTML = `
         <div class="upgrade-icon-wrap" style="background:${ch.color}28;border-color:${ch.color}">${getUpgradeIconSvg(ch.icon, 68)}</div>
         <div class="upgrade-card-copy">
-          <div class="upgrade-rarity" style="color:${ch.rarityColor}">x${ch.currentStacks + 1}</div>
+          <div class="upgrade-rarity" style="color:${ch.rarityColor}">${ch.rarityLabel || 'Upgrade'} · Rank ${ch.currentStacks + 1}</div>
           <strong>${ch.name}</strong>
+          <p class="upgrade-desc">${ch.desc || ''}</p>
         </div>
       `;
       btn.addEventListener('click', () => {
@@ -416,7 +443,7 @@
     if (!runState) return;
     const hero = Rules.getHeroById(runState.heroId);
     el.hudHeroName.textContent = hero.name;
-    el.hudHeroLevel.textContent = `⭐${runState.heroLevel}`;
+    el.hudHeroLevel.textContent = `Lv. ${runState.heroLevel}`;
 
     const hpPct = Math.max(0, Math.min(100, (runState.player.hp / runState.player.maxHp) * 100));
     el.hudHpFill.style.width = `${hpPct.toFixed(1)}%`;
@@ -426,20 +453,23 @@
     const xpPct = Math.max(0, Math.min(100, (runState.heroXp / Math.max(1, runState.heroXpToNext)) * 100));
     el.hudXpFill.style.width = `${xpPct.toFixed(1)}%`;
 
-    const tierSuffix = runState.layout.chaosTier > 0 ? ' 🔥' : '';
-    el.hudZoneName.textContent = `${runState.globalZoneNum || 1}${tierSuffix}`;
+    const zoneName = (runState.layout.zone && runState.layout.zone.name) || `Level ${runState.globalZoneNum || 1}`;
+    const tierSuffix = runState.layout.chaosTier > 0 ? ' (HARD)' : '';
+    el.hudZoneName.textContent = `${runState.globalZoneNum || 1}. ${zoneName}${tierSuffix}`;
 
     const activeBoss = runState.layout.enemies.find((e) => e.alive && e.isBoss);
     const bossesTotal = runState.bossesPerZone || 5;
     const bossesDefeated = runState.zoneBossesDefeated || 0;
     if (runState.layout.portalUnlocked) {
-      el.hudFloorLabel.textContent = '🟡 →';
+      el.hudFloorLabel.innerHTML = `${getUiIconSvg('ring', 13)} Portal Open`;
+    } else if ((runState.portalSpawnTimer || 0) > 0.05) {
+      el.hudFloorLabel.innerHTML = `${getUiIconSvg('ring', 13)} Exit in ${Math.ceil(runState.portalSpawnTimer)}s`;
     } else if (activeBoss) {
-      el.hudFloorLabel.textContent = `👑 ${Math.min(bossesTotal, bossesDefeated + 1)}/${bossesTotal}`;
+      el.hudFloorLabel.innerHTML = `${getUiIconSvg('crown', 13)} Boss ${Math.min(bossesTotal, bossesDefeated + 1)}/${bossesTotal}`;
     } else {
       const targetKills = runState.nextBossKillThreshold || runState.layout.bossKillsTarget || 25;
       const rem = Math.max(0, targetKills - (runState.zoneKills || 0));
-      el.hudFloorLabel.textContent = `👑 ${Math.min(bossesTotal, bossesDefeated + 1)}/${bossesTotal} · ${rem}`;
+      el.hudFloorLabel.innerHTML = `${getUiIconSvg('crown', 13)} Boss ${Math.min(bossesTotal, bossesDefeated + 1)}/${bossesTotal} · ${rem} left`;
     }
 
     const held = Math.max(0, Math.floor(runState.ringsHeld || 0));
@@ -457,7 +487,7 @@
         if (superActive) {
           el.hudEmeraldPips.classList.add('hidden');
           el.hudSuperBadge.classList.remove('hidden');
-          el.hudSuperBadge.textContent = `★ ${Math.ceil(runState.superSonicTimer)}s`;
+          el.hudSuperBadge.textContent = `SUPER ${Math.ceil(runState.superSonicTimer)}s`;
         } else {
           el.hudEmeraldPips.classList.remove('hidden');
           el.hudSuperBadge.classList.add('hidden');
@@ -487,7 +517,7 @@
       el.enrageBadge.classList.toggle('hidden', stacks <= 0);
       if (stacks > 0) {
         const bonusPct = Math.round(((runState.enrageMult || 1) - 1) * 100);
-        el.enrageBadge.textContent = `😡 +${bonusPct}%`;
+        el.enrageBadge.innerHTML = `${getUiIconSvg('flame', 12)} ENRAGED +${bonusPct}%`;
       }
     }
 
@@ -495,21 +525,37 @@
       const slowT = runState.player.slowTimer || 0;
       el.slowBadge.classList.toggle('hidden', slowT <= 0.05);
       if (slowT > 0.05) {
-        el.slowBadge.textContent = `❄️ ${Math.ceil(slowT)}s`;
+        el.slowBadge.innerHTML = `${getUiIconSvg('snow', 12)} SLOW ${Math.ceil(slowT)}s`;
       }
     }
 
     updateEnemyArrow();
     updatePortalArrow();
 
-    // Heal Button Cooldown
-    const cd = runState.healCooldownRemaining;
-    if (cd > 0.05) {
-      el.btnHeal.classList.add('is-cooldown');
-      el.healBtnLabel.textContent = `${Math.ceil(cd)}s`;
-    } else {
-      el.btnHeal.classList.remove('is-cooldown');
-      el.healBtnLabel.textContent = '';
+    // Ultimate Attack Button Cooldown & Active Banner
+    const ultActive = Boolean(runState.ultimate && runState.ultimate.timer > 0);
+    if (el.ultBanner && el.ultBannerText) {
+      el.ultBanner.classList.toggle('hidden', !ultActive);
+      if (ultActive) {
+        el.ultBannerText.textContent = `Ultimate Attack: ${runState.ultimate.name}!`;
+      }
+    }
+    if (el.btnUltimate && el.ultBtnLabel) {
+      if (ultActive) {
+        el.btnUltimate.classList.remove('is-cooldown');
+        el.btnUltimate.classList.add('is-active');
+        el.ultBtnLabel.textContent = `${Math.ceil(runState.ultimate.timer)}s`;
+      } else {
+        el.btnUltimate.classList.remove('is-active');
+        const cd = runState.ultCooldownRemaining || 0;
+        if (cd > 0.05) {
+          el.btnUltimate.classList.add('is-cooldown');
+          el.ultBtnLabel.textContent = `${Math.ceil(cd)}s`;
+        } else {
+          el.btnUltimate.classList.remove('is-cooldown');
+          el.ultBtnLabel.textContent = 'ULT';
+        }
+      }
     }
 
     // Active Upgrades Strip (Icons ONLY with compact stack/timer badges)
@@ -555,6 +601,14 @@
         Audio.playSuperSonic();
       } else if (ev.type === 'bossSpawned' && Audio) {
         Audio.playBossAlert();
+      } else if (ev.type === 'ultimateStart' && Audio && Audio.playUltimate) {
+        Audio.playUltimate(ev.heroId);
+      } else if (ev.type === 'ultimateExplosion' && Audio && Audio.playUltimateExplosion) {
+        Audio.playUltimateExplosion();
+      } else if (ev.type === 'ultimateWave' && Audio && Audio.playHit) {
+        Audio.playHit(true);
+      } else if (ev.type === 'portalCountdown' && Audio) {
+        Audio.playLevelUp();
       } else if (ev.type === 'heal' && Audio) Audio.playHeal();
       else if (ev.type === 'levelUp') {
         shouldSaveMeta = true;
@@ -575,11 +629,23 @@
       else if (ev.type === 'bossDash' && Audio) Audio.playBossAlert();
       else if (ev.type === 'upgradesReset' && Audio) Audio.playHeal();
       else if (ev.type === 'enrageTick' && Audio) Audio.playBossAlert();
-      else if (ev.type === 'gameover') {
+      else if (ev.type === 'ultimateFissure' && Audio && Audio.playUltimateExplosion) Audio.playUltimateExplosion();
+      else if (ev.type === 'weaknessApplied' && Audio && Audio.playHit) Audio.playHit(false);
+      else if (ev.type === 'chaoGuardianSummoned' && Audio && Audio.playHeal) Audio.playHeal();
+      else if (ev.type === 'chaoGuardianLost' && Audio && Audio.playHurt) Audio.playHurt();
+      else if (ev.type === 'chaoHelp' && Audio && Audio.playRing) Audio.playRing();
+      else if (ev.type === 'playerDying') {
+        clearInputs();
+        if (Audio) Audio.playHurt();
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          try { navigator.vibrate([120, 60, 180]); } catch {}
+        }
+        syncBodyState('dying');
+      } else if (ev.type === 'gameover') {
         shouldSaveMeta = true;
         el.sumFloor.textContent = String(runState.floorTotal);
         el.sumRings.textContent = String(Math.round(runState.ringsCollected));
-        el.sumLevel.textContent = `Lv. ${runState.heroLevel}`;
+        el.sumLevel.textContent = String(runState.heroLevel);
         syncBodyState('gameover');
       }
     }
@@ -654,7 +720,22 @@
     el.portalArrow.style.transform = `translate(calc(-50% + ${ox.toFixed(1)}px), calc(-50% + ${oy.toFixed(1)}px))`;
     const svg = el.portalArrow.querySelector('svg');
     if (svg) svg.style.transform = `rotate(${deg.toFixed(1)}deg)`;
-    el.portalArrowDist.textContent = `🟡 ${arrow.dist}m`;
+    el.portalArrowDist.innerHTML = `${getUiIconSvg('ring', 12)} EXIT ${arrow.dist}m`;
+  }
+
+  function updateChaoHelpModal() {
+    if (!el.chaoHelpModal || !dungeonScene.getChaoHelpScreen) return;
+    if (screenState !== 'playing') {
+      el.chaoHelpModal.classList.add('hidden');
+      return;
+    }
+    const pos = dungeonScene.getChaoHelpScreen();
+    if (!pos || !pos.visible) {
+      el.chaoHelpModal.classList.add('hidden');
+      return;
+    }
+    el.chaoHelpModal.classList.remove('hidden');
+    el.chaoHelpModal.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0) translate(-50%, 0)`;
   }
 
   function mainTick(now) {
@@ -662,8 +743,8 @@
     const rawDt = Math.min(0.05, Math.max(0.004, (t - lastFrameTime) / 1000));
     lastFrameTime = t;
 
-    if (runState && screenState === 'playing') {
-      const inputVec = computeInputVector();
+    if (runState && (screenState === 'playing' || screenState === 'dying')) {
+      const inputVec = screenState === 'playing' ? computeInputVector() : { moveX: 0, moveZ: 0 };
       if (dungeonScene.getProjectileCullBounds) {
         inputVec.projBounds = dungeonScene.getProjectileCullBounds(runState.player.x, runState.player.z);
       }
@@ -673,6 +754,7 @@
       dungeonScene.renderFrame();
       updateEnemyArrow();
       updatePortalArrow();
+      updateChaoHelpModal();
       if (t - lastHudSyncTime > 95) {
         lastHudSyncTime = t;
         updateHud();
@@ -682,6 +764,7 @@
       dungeonScene.renderFrame();
       if (el.enemyArrow) el.enemyArrow.classList.add('hidden');
       if (el.portalArrow) el.portalArrow.classList.add('hidden');
+      if (el.chaoHelpModal) el.chaoHelpModal.classList.add('hidden');
     }
 
     dungeonScene.scheduleNext(() => mainTick(performance.now()));
@@ -752,7 +835,7 @@
     }
     if (screenState === 'playing' && (e.code === 'Space' || e.code === 'KeyE' || e.code === 'KeyQ')) {
       e.preventDefault();
-      const res = Rules.triggerHealSkillPure(runState);
+      const res = Rules.triggerUltimatePure(runState);
       if (res.ok) {
         handleRunEvents();
         updateHud();
@@ -774,16 +857,18 @@
   // Button Handlers
   el.btnStart.addEventListener('click', () => startRun());
   el.btnPlayAgain.addEventListener('click', () => startRun());
-  el.btnHeal.addEventListener('click', (e) => {
-    e.currentTarget.blur();
-    if (runState && screenState === 'playing') {
-      const res = Rules.triggerHealSkillPure(runState);
-      if (res.ok) {
-        handleRunEvents();
-        updateHud();
+  if (el.btnUltimate) {
+    el.btnUltimate.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (runState && screenState === 'playing') {
+        const res = Rules.triggerUltimatePure(runState);
+        if (res.ok) {
+          handleRunEvents();
+          updateHud();
+        }
       }
-    }
-  });
+    });
+  }
   el.btnMute.addEventListener('click', (e) => {
     e.currentTarget.blur();
     if (Audio) {
@@ -887,7 +972,7 @@
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker
-      .register('./sw.js?v=10', { scope: './', updateViaCache: 'none' })
+      .register('./sw.js?v=14', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
       })
@@ -946,7 +1031,17 @@
         bossShieldActive: Boolean(boss && boss.shieldTimer > 0),
         bossJumping: Boolean(boss && boss.jumpTimer > 0),
         portalUnlocked: runState.layout.portalUnlocked,
-        healCooldown: Number(runState.healCooldownRemaining.toFixed(2)),
+        portalSpawnTimer: Number((runState.portalSpawnTimer || 0).toFixed(2)),
+        portalPos: runState.layout.portalPos ? { x: Number(runState.layout.portalPos.x.toFixed(2)), z: Number(runState.layout.portalPos.z.toFixed(2)) } : null,
+        ultCooldown: Number((runState.ultCooldownRemaining || 0).toFixed(2)),
+        ultimateActive: Boolean(runState.ultimate && runState.ultimate.timer > 0),
+        ultimateName: runState.ultimate ? runState.ultimate.name : null,
+        deathTimer: Number((runState.deathTimer || 0).toFixed(2)),
+        hasChaoGuardian: Boolean(runState.tikalChaoGuardian && runState.tikalChaoGuardian.active),
+        chaoHelpPopupTimer: Number(((runState.tikalChaoGuardian && runState.tikalChaoGuardian.popupTimer) || 0).toFixed(2)),
+        weakEnemiesCount: runState.layout.enemies.filter((e) => e.alive && e.weaknessDebuff).length,
+        cameraPos: dungeonScene.getCameraPos ? dungeonScene.getCameraPos() : null,
+        healCooldown: Number((runState.ultCooldownRemaining || 0).toFixed(2)),
         upgrades: Object.assign({}, runState.upgrades),
         highestZoneCleared: runState.meta ? runState.meta.highestZoneCleared : 0,
       };
