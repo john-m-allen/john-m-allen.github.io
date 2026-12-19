@@ -736,6 +736,7 @@
     const fxGroup = new THREE.Group();
     scene.add(envGroup, actorsGroup, fxGroup);
     let lastEnemyArrow = { visible: false, angleRad: 0, dist: 0 };
+    let lastPortalArrow = { visible: false, angleRad: 0, dist: 0 };
 
     // Pre-allocated Particle Ring Buffer (bigger colorful explosions & confetti for kids!)
     const PARTICLE_CAP = 260;
@@ -932,31 +933,84 @@
 
     async function createEnemyVisual(enemy) {
       const group = new THREE.Group();
-      addContactShadow(group, enemy.isBoss ? 2.1 : 1.05 * (enemy.scale || 1));
+      const shadowMesh = addContactShadow(group, enemy.isBoss ? 2.25 : 1.05 * (enemy.scale || 1));
 
+      // Body sub-group lifts cleanly during Hard Mode boss jumps while aura/shadow stay pinned on the ground!
+      const bodyGroup = new THREE.Group();
+      group.add(bodyGroup);
+
+      let hardAuraRing = null;
+      let hardAuraShell = null;
+      let shieldBubble = null;
+      const eScale = enemy.scale || 1;
       if (enemy.isBoss || enemy.isElite) {
+        const auraColor = enemy.isHardMode ? 0xdc2626 : enemy.isBoss ? 0xef4444 : 0xfacc15;
         const aura = new THREE.Mesh(
-          new THREE.RingGeometry(0.75 * enemy.scale, 0.95 * enemy.scale, 24),
+          new THREE.RingGeometry(0.68 * eScale, (enemy.isHardMode ? 1.24 : 0.96) * eScale, 28),
           new THREE.MeshBasicMaterial({
-            color: enemy.isBoss ? 0xef4444 : 0xfacc15,
+            color: auraColor,
             side: THREE.DoubleSide,
             transparent: true,
-            opacity: 0.75,
+            opacity: enemy.isHardMode ? 0.94 : 0.78,
+            depthWrite: false,
           })
         );
         aura.rotation.x = -Math.PI / 2;
-        aura.position.y = 0.03;
+        aura.position.y = 0.04;
         group.add(aura);
+        if (enemy.isHardMode) {
+          hardAuraRing = aura;
+          hardAuraShell = new THREE.Mesh(
+            new THREE.CylinderGeometry(enemy.radius * 1.18, enemy.radius * 1.54, 3.8, 20, 1, true),
+            new THREE.MeshBasicMaterial({
+              color: 0xdc2626,
+              transparent: true,
+              opacity: 0.36,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            })
+          );
+          hardAuraShell.position.y = 1.9;
+          group.add(hardAuraShell);
+        }
       }
 
-      // Telegraph danger indicator (shown only when enemy telegraphs!)
+      if (enemy.isBoss) {
+        shieldBubble = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(Math.max(1.8, enemy.radius * 1.55), 1),
+          new THREE.MeshBasicMaterial({
+            color: 0xe879f9,
+            transparent: true,
+            opacity: 0.34,
+            wireframe: false,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        const wireRim = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(Math.max(1.84, enemy.radius * 1.58), 1),
+          new THREE.MeshBasicMaterial({
+            color: 0xf0abfc,
+            transparent: true,
+            opacity: 0.72,
+            wireframe: true,
+            depthWrite: false,
+          })
+        );
+        shieldBubble.add(wireRim);
+        shieldBubble.position.y = 1.45;
+        shieldBubble.visible = false;
+        bodyGroup.add(shieldBubble);
+      }
+
+      // Telegraph danger indicator (shown only when enemy telegraphs or boss is airborne!)
       const teleRing = new THREE.Mesh(
         new THREE.RingGeometry(0.3, 1.0, 28),
         new THREE.MeshBasicMaterial({
           color: 0xef4444,
           side: THREE.DoubleSide,
           transparent: true,
-          opacity: 0.48,
+          opacity: 0.52,
         })
       );
       teleRing.rotation.x = -Math.PI / 2;
@@ -964,22 +1018,42 @@
       teleRing.visible = false;
       fxGroup.add(teleRing);
 
+      // Dash lane telegraph bar for Hard Mode boss dashes
+      const dashLine = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.6, 8.5),
+        new THREE.MeshBasicMaterial({
+          color: 0xdc2626,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.45,
+          depthWrite: false,
+        })
+      );
+      dashLine.rotation.x = -Math.PI / 2;
+      dashLine.position.y = 0.06;
+      dashLine.visible = false;
+      fxGroup.add(dashLine);
+
       const mesh = Models.buildBadnikMesh(enemy.typeId, enemy.isElite);
       mesh.scale.setScalar(enemy.scale || 1);
-      group.add(mesh);
+      bodyGroup.add(mesh);
       actorsGroup.add(group);
 
-      const rec = { group, mesh, rig: null, teleRing };
+      const rec = { group, bodyGroup, shadowMesh, mesh, rig: null, teleRing, dashLine, hardAuraRing, hardAuraShell, shieldBubble };
       enemyVisuals.set(enemy.uid, rec);
 
       const def = Rules.ENEMY_TYPES[enemy.typeId];
       if (def && def.modelUrl) {
         const gltf = await Models.loadGlbAsset(def.modelUrl);
         if (gltf && enemyVisuals.has(enemy.uid)) {
-          group.remove(rec.mesh);
-          const bossRoot = Models.cloneSceneNormalized(gltf, 1.55 * (enemy.scale || 1));
+          bodyGroup.remove(rec.mesh);
+          const targetH = 1.55 * (enemy.scale || 1);
+          const bossRoot = Models.cloneSceneNormalized(gltf, targetH);
+          if (def.stripGround) {
+            Models.stripBakedGroundPlane(bossRoot, targetH, true);
+          }
           const rig = Models.bindCharacterRig(bossRoot, enemy.typeId);
-          group.add(bossRoot);
+          bodyGroup.add(bossRoot);
           rec.mesh = bossRoot;
           rec.rig = rig;
         }
@@ -1030,7 +1104,8 @@
       // Clear transient visual maps on floor transition
       for (const rec of enemyVisuals.values()) {
         actorsGroup.remove(rec.group);
-        fxGroup.remove(rec.teleRing);
+        if (rec.teleRing) fxGroup.remove(rec.teleRing);
+        if (rec.dashLine) fxGroup.remove(rec.dashLine);
       }
       enemyVisuals.clear();
       for (const rec of companionVisuals.values()) actorsGroup.remove(rec.group);
@@ -1042,7 +1117,11 @@
       for (const m of scatteredRingPool) m.visible = false;
       for (const m of projVisuals.values()) fxGroup.remove(m);
       projVisuals.clear();
-      for (const m of eProjVisuals.values()) fxGroup.remove(m);
+      for (const rec of eProjVisuals.values()) {
+        if (rec.grp) fxGroup.remove(rec.grp);
+        else fxGroup.remove(rec);
+        if (rec.trailLine) fxGroup.remove(rec.trailLine);
+      }
       eProjVisuals.clear();
       while (explosions.length > 0) {
         const ex = explosions.pop();
@@ -1200,11 +1279,38 @@
 
         rec.group.position.set(toRelX(e.x), 0, toRelZ(e.z));
         rec.group.rotation.y = e.faceYaw;
+        const jumpY = e.jumpY || 0;
+        if (rec.bodyGroup) {
+          rec.bodyGroup.position.y = jumpY;
+        }
+        if (rec.shadowMesh) {
+          const baseSh = e.isBoss ? 2.25 : 1.05 * (e.scale || 1);
+          rec.shadowMesh.scale.setScalar(baseSh * Math.max(0.45, 1 - jumpY * 0.08));
+        }
+
+        if (rec.hardAuraRing) {
+          const p = 1.0 + Math.sin(state.elapsedSec * 9.5 + e.uid) * 0.14;
+          rec.hardAuraRing.scale.setScalar(p);
+          rec.hardAuraRing.material.opacity = 0.72 + Math.sin(state.elapsedSec * 12) * 0.2;
+        }
+        if (rec.hardAuraShell) {
+          rec.hardAuraShell.rotation.y += dtRender * 2.2;
+          rec.hardAuraShell.material.opacity = 0.18 + Math.sin(state.elapsedSec * 10 + e.uid) * 0.09;
+        }
+        if (rec.shieldBubble) {
+          const shOn = (e.shieldTimer || 0) > 0;
+          rec.shieldBubble.visible = shOn;
+          if (shOn) {
+            rec.shieldBubble.rotation.y += dtRender * 2.4;
+            rec.shieldBubble.scale.setScalar(1.0 + Math.sin(state.elapsedSec * 14) * 0.05);
+          }
+        }
 
         if (!e.alive) {
           const koRatio = Math.max(0, e.koTimer / 0.35);
           rec.group.scale.set(1 + (1 - koRatio) * 0.85, Math.max(0.05, koRatio * 1.15), 1 + (1 - koRatio) * 0.85);
           rec.teleRing.visible = false;
+          if (rec.dashLine) rec.dashLine.visible = false;
           continue;
         }
 
@@ -1220,23 +1326,27 @@
           });
         } else if (rec.mesh) {
           const spinPart = rec.mesh.getObjectByName('spinPart');
-          if (spinPart) spinPart.rotation.x += dtRender * 12;
+          if (spinPart) {
+            if (e.typeId === 'boss_ss_galesentinel' || e.typeId === 'boss_ef_dreadwalker') spinPart.rotation.y += dtRender * 6;
+            else spinPart.rotation.x += dtRender * 12;
+          }
           const hoverPart = rec.mesh.getObjectByName('hoverPart');
-          if (hoverPart) hoverPart.position.y = 0.88 + Math.sin(state.elapsedSec * 5.2 + e.uid) * 0.14;
+          if (hoverPart) hoverPart.position.y = 0.92 + Math.sin(state.elapsedSec * 5.2 + e.uid) * 0.14;
           const wL = rec.mesh.getObjectByName('wingL');
           const wR = rec.mesh.getObjectByName('wingR');
           if (wL && wR) {
-            const fl = Math.sin(state.elapsedSec * 28 + e.uid) * 0.55;
-            wL.rotation.z = 0.35 + fl;
-            wR.rotation.z = -0.35 - fl;
+            const fl = Math.sin(state.elapsedSec * 28 + e.uid) * 0.45;
+            wL.rotation.z = 0.3 + fl;
+            wR.rotation.z = -0.3 - fl;
           }
-          // Full Badnik limb animation (claws, legs, lance!)
+          // Full Badnik & custom mini-boss limb animation (claws, piston fists, legs, lance!)
           const limbL = rec.mesh.getObjectByName('limbL');
           const limbR = rec.mesh.getObjectByName('limbR');
           if (limbL && limbR) {
-            const sw = Math.sin(state.elapsedSec * 8.5 + e.uid) * 0.42;
-            limbL.rotation.x = sw;
-            limbR.rotation.x = -sw;
+            const atkSwing = e.attackAnimTimer > 0 ? Math.sin(e.attackAnimTimer * 18) * 0.65 : 0;
+            const sw = Math.sin(state.elapsedSec * 8.5 + e.uid) * 0.38;
+            limbL.rotation.x = sw + atkSwing;
+            limbR.rotation.x = -sw - atkSwing;
           }
           const legL0 = rec.mesh.getObjectByName('legL0');
           const legR0 = rec.mesh.getObjectByName('legR0');
@@ -1247,26 +1357,52 @@
           }
           const lance = rec.mesh.getObjectByName('lancePart');
           if (lance) {
-            lance.position.z = 0.55 + (e.attackAnimTimer > 0 ? 0.35 : Math.sin(state.elapsedSec * 6 + e.uid) * 0.08);
+            lance.position.z = 0.58 + (e.attackAnimTimer > 0 ? 0.38 : Math.sin(state.elapsedSec * 6 + e.uid) * 0.08);
           }
         }
 
-        // High-contrast pulsing telegraph danger ring
-        if (e.telegraphTimer > 0 && e.telegraphKind === 'boss_slam') {
+        // High-contrast pulsing telegraph danger ring & dash lane
+        if (rec.dashLine) {
+          if (e.telegraphTimer > 0 && e.telegraphKind === 'boss_dash') {
+            rec.dashLine.visible = true;
+            rec.dashLine.position.set(toRelX(e.x) + e.dashDirX * 4.2, 0.06, toRelZ(e.z) + e.dashDirZ * 4.2);
+            rec.dashLine.rotation.z = -Math.atan2(e.dashDirX, e.dashDirZ) + Math.PI;
+            rec.dashLine.material.opacity = 0.35 + Math.sin(state.elapsedSec * 28) * 0.2;
+          } else {
+            rec.dashLine.visible = false;
+          }
+        }
+        if ((e.jumpTimer || 0) > 0) {
           const def = Rules.ENEMY_TYPES[e.typeId] || {};
-          const rad = def.slamRadius || 4.0;
+          const rad = (def.slamRadius || 4.2) + 0.85;
+          rec.teleRing.visible = true;
+          rec.teleRing.position.set(toRelX(e.jumpTargetX), 0.08, toRelZ(e.jumpTargetZ));
+          const progress = 1 - e.jumpTimer / (e.jumpDuration || 0.72);
+          rec.teleRing.scale.setScalar(rad * (0.55 + progress * 0.45));
+          rec.teleRing.material.color.set('#dc2626');
+        } else if (e.telegraphTimer > 0 && (e.telegraphKind === 'boss_slam' || e.telegraphKind === 'boss_jump')) {
+          const def = Rules.ENEMY_TYPES[e.typeId] || {};
+          const rad = (def.slamRadius || 4.0) + (e.telegraphKind === 'boss_jump' ? 0.85 : 0);
           rec.teleRing.visible = true;
           rec.teleRing.position.set(toRelX(e.telegraphTargetX), 0.08, toRelZ(e.telegraphTargetZ));
           const pulse = 0.92 + Math.sin(state.elapsedSec * 24) * 0.1;
           rec.teleRing.scale.setScalar(rad * pulse);
+          rec.teleRing.material.color.set(e.telegraphKind === 'boss_jump' ? '#dc2626' : '#ef4444');
         } else if (e.telegraphTimer > 0 && e.telegraphKind === 'charge') {
           rec.teleRing.visible = true;
           rec.teleRing.position.set(toRelX(e.x) + e.chargeDirX * 2.4, 0.08, toRelZ(e.z) + e.chargeDirZ * 2.4);
           rec.teleRing.scale.setScalar(1.5);
+          rec.teleRing.material.color.set('#ef4444');
+        } else if (e.telegraphTimer > 0 && e.telegraphKind === 'boss_shield') {
+          rec.teleRing.visible = true;
+          rec.teleRing.position.set(toRelX(e.x), 0.08, toRelZ(e.z));
+          rec.teleRing.scale.setScalar(e.radius * 1.9);
+          rec.teleRing.material.color.set('#e879f9');
         } else if (e.telegraphTimer > 0 && (e.telegraphKind === 'boss_barrage' || e.telegraphKind === 'ranged_shot')) {
           rec.teleRing.visible = true;
           rec.teleRing.position.set(toRelX(e.x), 0.08, toRelZ(e.z));
           rec.teleRing.scale.setScalar(e.isBoss ? 2.6 : 1.35);
+          rec.teleRing.material.color.set('#ef4444');
         } else {
           rec.teleRing.visible = false;
         }
@@ -1275,6 +1411,7 @@
         if (!activeEnemyUids.has(uid)) {
           if (rec.group) actorsGroup.remove(rec.group);
           if (rec.teleRing) fxGroup.remove(rec.teleRing);
+          if (rec.dashLine) fxGroup.remove(rec.dashLine);
           enemyVisuals.delete(uid);
         }
       }
@@ -1340,9 +1477,16 @@
         }
       }
 
-      // Player Projectiles (color-matched to each hero!)
+      // Player Projectiles (color-matched to each hero, immediately removed if leaving screen!)
       const activeProj = new Set();
       for (const pr of state.projectiles) {
+        const px = toRelX(pr.x);
+        const pz = toRelZ(pr.z);
+        _v3.set(px, 0.9, pz).project(camera);
+        if (pr.exitedScreen || _v3.z < -1 || _v3.z > 1 || Math.abs(_v3.x) > 1.05 || Math.abs(_v3.y) > 1.05) {
+          pr.exitedScreen = true;
+          continue;
+        }
         activeProj.add(pr.uid);
         let mesh = projVisuals.get(pr.uid);
         if (!mesh) {
@@ -1364,7 +1508,7 @@
           fxGroup.add(mesh);
           projVisuals.set(pr.uid, mesh);
         }
-        mesh.position.set(toRelX(pr.x), 0.9, toRelZ(pr.z));
+        mesh.position.set(px, 0.9, pz);
         mesh.rotation.y = Math.atan2(pr.vx, pr.vz);
       }
       for (const [uid, mesh] of projVisuals.entries()) {
@@ -1374,9 +1518,16 @@
         }
       }
 
-      // Diverse Animated Bullet-Hell Enemy Projectiles (Rockets, Lasers, Frost Crystals, Heart Blades + Trails!)
+      // Diverse Animated Bullet-Hell Enemy Projectiles (culled permanently once off-screen!)
       const activeEProj = new Set();
       for (const ep of state.enemyProjectiles) {
+        const erx = toRelX(ep.x);
+        const erz = toRelZ(ep.z);
+        _v3.set(erx, 0.88, erz).project(camera);
+        if (ep.exitedScreen || _v3.z < -1 || _v3.z > 1 || Math.abs(_v3.x) > 1.05 || Math.abs(_v3.y) > 1.05) {
+          ep.exitedScreen = true;
+          continue;
+        }
         activeEProj.add(ep.uid);
         let rec = eProjVisuals.get(ep.uid);
         if (!rec) {
@@ -1488,9 +1639,8 @@
         }
       }
 
-      // Process Simulation Events for Juice (Explosions + Particles + Fun Popups!)
+      // Process Simulation Events for Juice (Explosions + Particles + Minimal Icon/Number Popups for little kids!)
       if (state.events && state.events.length > 0) {
-        const funWords = ['BOOM!', 'POP!', 'POW!', 'BAM!', 'ZAP!'];
         for (const ev of state.events) {
           if (ev.type === 'damageEnemy') {
             const rx = toRelX(ev.x);
@@ -1500,7 +1650,7 @@
               rx,
               1.5,
               rz,
-              ev.isSuperKo ? 'SUPER KO!' : `-${ev.dmg}`,
+              ev.isSuperKo ? '★!' : `-${ev.dmg}`,
               ev.isSuperKo ? '#fde047' : ev.isChain ? '#38bdf8' : '#fef08a',
               ev.isBoss || ev.isSuperKo
             );
@@ -1508,50 +1658,53 @@
             const rx = toRelX(ev.x);
             const rz = toRelZ(ev.z);
             spawnExplosionFx(rx, rz, ev.isBoss, ev.isElite);
-            if (ev.isBoss) {
-              spawnPopup(rx, 2.5, rz, `${ev.name} BOOM!`, '#fde047', true);
-            } else {
-              const word = funWords[Math.floor(Math.random() * funWords.length)];
-              spawnPopup(rx, 1.85, rz, word, '#fb923c', true);
-            }
+            spawnPopup(rx, ev.isBoss ? 2.5 : 1.85, rz, ev.isBoss ? '👑!' : '💥', ev.isBoss ? '#fde047' : '#fb923c', true);
           } else if (ev.type === 'heal') {
             const rx = toRelX(ev.x);
             const rz = toRelZ(ev.z);
             spawnParticles(rx, 0.8, rz, 0x4ade80, 14, 3.6);
-            spawnPopup(rx, 1.7, rz, `+${ev.amount} HP`, '#4ade80', true);
+            spawnPopup(rx, 1.7, rz, `❤️+${ev.amount}`, '#4ade80', true);
           } else if (ev.type === 'levelUp') {
             const rx = toRelX(ev.x);
             const rz = toRelZ(ev.z);
             spawnExplosionFx(rx, rz, false, true);
-            spawnPopup(rx, 2.3, rz, `LEVEL ${ev.level}!`, '#facc15', true);
+            spawnPopup(rx, 2.3, rz, `⭐${ev.level}`, '#facc15', true);
           } else if (ev.type === 'pickupRing') {
-            spawnPopup(toRelX(ev.x), 1.3, toRelZ(ev.z), '+1 Ring', '#facc15', false);
+            spawnPopup(toRelX(ev.x), 1.3, toRelZ(ev.z), '🪙+1', '#facc15', false);
           } else if (ev.type === 'ringScatter') {
             const rx = toRelX(ev.x);
             const rz = toRelZ(ev.z);
             spawnParticles(rx, 1.1, rz, 0xfacc15, 24, 7.5);
-            spawnPopup(rx, 2.2, rz, `WHOA! -${ev.lostCount}!`, '#fde047', true);
+            spawnPopup(rx, 2.2, rz, `-${ev.lostCount}`, '#fde047', true);
           } else if (ev.type === 'emeraldPickup') {
             const rx = toRelX(ev.x);
             const rz = toRelZ(ev.z);
             spawnExplosionFx(rx, rz, false, true);
-            spawnPopup(rx, 2.1, rz, `Emerald ${ev.count}/7!`, ev.colorHex, true);
+            spawnPopup(rx, 2.1, rz, `💎${ev.count}/7`, ev.colorHex, true);
           } else if (ev.type === 'superSonicStart') {
             spawnExplosionFx(toRelX(ev.x), toRelZ(ev.z), true, true);
-            spawnPopup(toRelX(ev.x), 2.6, toRelZ(ev.z), 'SUPER SONIC! 15s!', '#fde047', true);
-          } else if (ev.type === 'superSonicEnd') {
-            spawnPopup(toRelX(ev.x), 2.2, toRelZ(ev.z), 'Emeralds Scattered!', '#38bdf8', true);
+            spawnPopup(toRelX(ev.x), 2.6, toRelZ(ev.z), '⚡★!', '#fde047', true);
           } else if (ev.type === 'bossSpawned') {
             spawnExplosionFx(toRelX(ev.x), toRelZ(ev.z), true, true);
-            spawnPopup(toRelX(ev.x), 2.6, toRelZ(ev.z), `BOSS: ${ev.name}!`, '#f87171', true);
+            spawnPopup(toRelX(ev.x), 2.7, toRelZ(ev.z), `👑 ${ev.orderIndex || 1}/${ev.total || 5}`, '#f87171', true);
+          } else if (ev.type === 'bossShield') {
+            spawnPopup(toRelX(ev.x), 2.6, toRelZ(ev.z), '🛡️', '#e879f9', true);
+          } else if (ev.type === 'bossShieldBlock') {
+            spawnPopup(toRelX(ev.x), 2.2, toRelZ(ev.z), '🛡️', '#f0abfc', false);
+          } else if (ev.type === 'projectileReflected') {
+            spawnPopup(toRelX(ev.x), 2.0, toRelZ(ev.z), '↩️', '#e879f9', true);
+          } else if (ev.type === 'bossJump') {
+            spawnPopup(toRelX(ev.x), 2.6, toRelZ(ev.z), '⬆️!', '#ef4444', true);
+          } else if (ev.type === 'bossDash') {
+            spawnPopup(toRelX(ev.x), 2.5, toRelZ(ev.z), '💨!', '#f87171', true);
           } else if (ev.type === 'pickupHeart') {
-            spawnPopup(toRelX(ev.x), 1.3, toRelZ(ev.z), `+${ev.value} HP`, '#fb7185', false);
+            spawnPopup(toRelX(ev.x), 1.3, toRelZ(ev.z), `❤️+${ev.value}`, '#fb7185', false);
           } else if (ev.type === 'pickupPotion') {
-            spawnPopup(toRelX(ev.x), 1.6, toRelZ(ev.z), ev.kind === 'frenzy' ? 'HYPER SPEED!' : 'CHAOS POWER!', '#38bdf8', true);
+            spawnPopup(toRelX(ev.x), 1.6, toRelZ(ev.z), ev.kind === 'frenzy' ? '⚡!' : '🔥!', '#38bdf8', true);
           } else if (ev.type === 'enrageTick') {
-            spawnPopup(state.player.x, 2.7, state.player.z, `ENRAGED +${ev.multPct}%!`, '#ef4444', true);
+            spawnPopup(state.player.x, 2.7, state.player.z, `😡+${ev.multPct}%`, '#ef4444', true);
           } else if (ev.type === 'playerSlowed') {
-            spawnPopup(state.player.x, 2.1, state.player.z, 'SLOWED!', '#38bdf8', true);
+            spawnPopup(state.player.x, 2.1, state.player.z, '❄️', '#38bdf8', true);
           }
         }
       }
@@ -1632,7 +1785,7 @@
         }
       });
 
-      // Update Color-Matched Attack Waves (Knuckles red crescent + every hero's color-coded reach wave!)
+      // Exact Attack Hitbox Visuals: directional cone wedge ONLY for melee attacks (NO full 360° circle!)
       while (aoeVisuals.length > state.aoeEffects.length) {
         const grp = aoeVisuals.pop();
         fxGroup.remove(grp);
@@ -1643,42 +1796,91 @@
           grp = new THREE.Group();
           const disc = new THREE.Mesh(
             new THREE.RingGeometry(0.42, 1.0, 28),
-            new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
+            new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
           );
           disc.rotation.x = -Math.PI / 2;
           disc.name = 'waveRing';
           grp.add(disc);
-          // Bold directional crescent wave showing exact forward attack reach!
-          const arc = new THREE.Mesh(
-            new THREE.RingGeometry(0.32, 1.08, 20, 1, -Math.PI * 0.44, Math.PI * 0.88),
-            new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.88 })
+
+          // Exact directional sector group oriented around local +Z
+          const sectorGrp = new THREE.Group();
+          sectorGrp.name = 'sectorGrp';
+          const fillGeo = new THREE.CircleGeometry(1, 24, -0.95, 1.9);
+          const wedgeFill = new THREE.Mesh(
+            fillGeo,
+            new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.36, depthWrite: false })
           );
-          arc.rotation.x = -Math.PI / 2;
-          arc.position.y = 0.05;
-          arc.name = 'waveArc';
-          grp.add(arc);
+          wedgeFill.rotation.set(-Math.PI / 2, 0, -Math.PI / 2);
+          wedgeFill.position.y = 0.03;
+          wedgeFill.name = 'wedgeFill';
+          sectorGrp.add(wedgeFill);
+
+          const rimGeo = new THREE.RingGeometry(0.84, 1.0, 24, 1, -0.95, 1.9);
+          const wedgeRim = new THREE.Mesh(
+            rimGeo,
+            new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.94, depthWrite: false })
+          );
+          wedgeRim.rotation.set(-Math.PI / 2, 0, -Math.PI / 2);
+          wedgeRim.position.y = 0.06;
+          wedgeRim.name = 'wedgeRim';
+          sectorGrp.add(wedgeRim);
+
+          grp.add(sectorGrp);
+          grp.userData.halfAngleKey = 95;
           fxGroup.add(grp);
           aoeVisuals.push(grp);
         }
         const waveRing = grp.getObjectByName('waveRing');
-        const waveArc = grp.getObjectByName('waveArc');
+        const sectorGrp = grp.getObjectByName('sectorGrp');
+        const wedgeFill = grp.getObjectByName('wedgeFill');
+        const wedgeRim = grp.getObjectByName('wedgeRim');
         const maxT = fx.maxTimer || 0.28;
         const prog = 1 - Math.max(0, fx.timer / maxT);
         const rx = toRelX(fx.x);
         const rz = toRelZ(fx.z);
-        grp.position.set(rx, 0.12, rz);
-        const scaleNow = fx.radius * (0.62 + prog * 0.48);
-        grp.scale.setScalar(scaleNow);
-        const isDir = fx.kind === 'punch_wave' || fx.kind === 'attack_wave' || fx.kind === 'enemy_melee';
-        if (waveArc) {
-          waveArc.visible = isDir;
-          waveArc.rotation.z = -(fx.angle || 0) + Math.PI / 2;
-          waveArc.material.color.set(fx.color || '#facc15');
-          waveArc.material.opacity = Math.max(0, (1 - prog) * 0.92);
-        }
-        if (waveRing) {
-          waveRing.material.color.set(fx.color || '#facc15');
-          waveRing.material.opacity = Math.max(0, (1 - prog) * (isDir ? 0.45 : 0.78));
+        grp.position.set(rx, 0.14, rz);
+        const isCone =
+          fx.kind === 'melee_cone' ||
+          fx.kind === 'punch_wave' ||
+          fx.kind === 'attack_wave' ||
+          fx.kind === 'enemy_melee';
+
+        if (isCone) {
+          const ha = Math.max(0.25, Math.min(Math.PI, fx.halfAngle || 0.95));
+          const haKey = Math.round(ha * 100);
+          if (grp.userData.halfAngleKey !== haKey && wedgeFill && wedgeRim) {
+            wedgeFill.geometry.dispose();
+            wedgeRim.geometry.dispose();
+            wedgeFill.geometry = new THREE.CircleGeometry(1, 24, -ha, ha * 2);
+            wedgeRim.geometry = new THREE.RingGeometry(0.84, 1.0, 24, 1, -ha, ha * 2);
+            grp.userData.halfAngleKey = haKey;
+          }
+          // Scale precisely to exact physical hit radius (slight snap-out pop without exceeding real reach)
+          const scaleNow = fx.radius * (0.76 + Math.min(1, prog * 2.2) * 0.24);
+          grp.scale.setScalar(scaleNow);
+          if (waveRing) waveRing.visible = false;
+          if (sectorGrp) {
+            sectorGrp.visible = true;
+            sectorGrp.rotation.y = fx.angle || 0;
+          }
+          if (wedgeFill) {
+            wedgeFill.material.color.set(fx.color || '#facc15');
+            wedgeFill.material.opacity = Math.max(0, (1 - prog) * 0.42);
+          }
+          if (wedgeRim) {
+            wedgeRim.material.color.set(fx.color || '#facc15');
+            wedgeRim.material.opacity = Math.max(0, (1 - prog) * 0.96);
+          }
+        } else {
+          // True 360° AoE (boss_slam, big_slam, explosion)
+          const scaleNow = fx.radius * (0.62 + prog * 0.48);
+          grp.scale.setScalar(scaleNow);
+          if (sectorGrp) sectorGrp.visible = false;
+          if (waveRing) {
+            waveRing.visible = true;
+            waveRing.material.color.set(fx.color || '#facc15');
+            waveRing.material.opacity = Math.max(0, (1 - prog) * 0.8);
+          }
         }
       });
 
@@ -1732,6 +1934,31 @@
         };
       } else {
         lastEnemyArrow = { visible: false, angleRad: 0, dist: 0 };
+      }
+
+      // Compute Exit Goal Ring off-screen directional arrow when unlocked and NOT visible in camera viewport!
+      if (layout.portalUnlocked && layout.portalPos) {
+        const pdx = Rules.wrapDelta(layout.portalPos.x, state.player.x, half);
+        const pdz = Rules.wrapDelta(layout.portalPos.z, state.player.z, half);
+        const pDist = Math.hypot(pdx, pdz);
+        _v3.set(state.player.x + pdx, 2.0, state.player.z + pdz).project(camera);
+        const portalVisible =
+          _v3.z >= -1 && _v3.z <= 1 && Math.abs(_v3.x) <= 0.94 && Math.abs(_v3.y) <= 0.94;
+        if (!portalVisible) {
+          _v3.set(state.player.x + pdx * 0.1, 1.5, state.player.z + pdz * 0.1).project(camera);
+          const pCenter = new THREE.Vector3(state.player.x, 1.5, state.player.z).project(camera);
+          const sdx = _v3.x - pCenter.x;
+          const sdy = -(_v3.y - pCenter.y);
+          lastPortalArrow = {
+            visible: true,
+            angleRad: Math.hypot(sdx, sdy) > 1e-4 ? Math.atan2(sdy, sdx) : Math.atan2(pdz, pdx),
+            dist: Math.round(pDist),
+          };
+        } else {
+          lastPortalArrow = { visible: false, angleRad: 0, dist: 0 };
+        }
+      } else {
+        lastPortalArrow = { visible: false, angleRad: 0, dist: 0 };
       }
 
       // Keep directional keyLight centered on player for crisp shadows everywhere in the 120x120 world
@@ -1803,13 +2030,53 @@
       ro.observe(canvasEl);
     }
 
+    function getProjectileCullBounds(playerX, playerZ) {
+      const planeY = 0.88;
+      let minDx = Infinity;
+      let maxDx = -Infinity;
+      let minDz = Infinity;
+      let maxDz = -Infinity;
+      const ndcCorners = [
+        [-1.05, -1.05],
+        [1.05, -1.05],
+        [-1.05, 1.05],
+        [1.05, 1.05],
+      ];
+      const rayDir = new THREE.Vector3();
+      for (const [nx, ny] of ndcCorners) {
+        rayDir.set(nx, ny, 0.5).unproject(camera).sub(camera.position).normalize();
+        if (Math.abs(rayDir.y) > 1e-4) {
+          const t = (planeY - camera.position.y) / rayDir.y;
+          if (t > 0 && t < 160) {
+            const hx = camera.position.x + rayDir.x * t - playerX;
+            const hz = camera.position.z + rayDir.z * t - playerZ;
+            if (hx < minDx) minDx = hx;
+            if (hx > maxDx) maxDx = hx;
+            if (hz < minDz) minDz = hz;
+            if (hz > maxDz) maxDz = hz;
+          }
+        }
+      }
+      if (!Number.isFinite(minDx) || !Number.isFinite(maxDx)) {
+        return { minDx: -20, maxDx: 20, minDz: -16, maxDz: 13 };
+      }
+      return {
+        minDx: Math.max(-42, minDx),
+        maxDx: Math.min(42, maxDx),
+        minDz: Math.max(-42, minDz),
+        maxDz: Math.min(42, maxDz),
+      };
+    }
+
     return {
       isSoftwareGl,
       sync,
       renderFrame,
       scheduleNext,
       resize,
+      getProjectileCullBounds,
       getEnemyArrow: () => lastEnemyArrow,
+      getPortalArrow: () => lastPortalArrow,
     };
   }
 

@@ -31,6 +31,8 @@
     slowBadge: document.getElementById('slow-badge'),
     enemyArrow: document.getElementById('enemy-arrow'),
     enemyArrowDist: document.getElementById('enemy-arrow-dist'),
+    portalArrow: document.getElementById('portal-arrow'),
+    portalArrowDist: document.getElementById('portal-arrow-dist'),
     hudRingsVal: document.getElementById('hud-rings-val'),
     hudRingDmg: document.getElementById('hud-ring-dmg'),
     hudEmeraldStrip: document.getElementById('hud-emerald-strip'),
@@ -302,7 +304,7 @@
       btn.innerHTML = `
         <div class="hero-tile-top">
           <span class="hero-swatch" style="background:${h.color}"></span>
-          <span class="hero-tile-lv tabular-nums">Lv. ${saved.level}</span>
+          <span class="hero-tile-lv tabular-nums">⭐${saved.level}</span>
         </div>
         <span class="hero-tile-name">${h.name}</span>
       `;
@@ -319,9 +321,9 @@
     const hero = Rules.getHeroById(selectedHeroId);
     const heroMeta = metaSave.heroes[hero.id] || { level: 1 };
     el.showcaseName.textContent = hero.name;
-    el.showcaseRole.textContent = hero.role;
-    el.showcasePerk.textContent = hero.perkDesc;
-    el.showcaseLevel.textContent = `Lv. ${heroMeta.level}`;
+    el.showcaseRole.textContent = '';
+    el.showcasePerk.textContent = '';
+    el.showcaseLevel.textContent = `⭐ ${heroMeta.level}`;
     el.statSpeed.style.width = `${hero.speedRating * 20}%`;
     el.statPower.style.width = `${hero.powerRating * 20}%`;
     el.statRange.style.width = `${hero.rangeRating * 20}%`;
@@ -340,11 +342,11 @@
       btn.disabled = locked;
       btn.setAttribute('data-zone-num', String(zNum));
       btn.setAttribute('data-testid', `zone-btn-${zNum}`);
-      const tierTxt = info.chaosTier > 0 ? ` (Chaos +${info.chaosTier})` : '';
+      const tierTxt = info.chaosTier > 0 ? ` 🔥` : '';
       const recLv = info.recommendedLevel || 1;
       btn.innerHTML = `
-        <strong>${zNum}. ${info.zone.name}${tierTxt}</strong>
-        <span>${locked ? `Rec. Lv. ${recLv} · Beat prev Boss` : `Rec. Lv. ${recLv} · ${info.zone.bossName}`}</span>
+        <strong>${zNum}${tierTxt}</strong>
+        <span>${locked ? `🔒 ⭐${recLv}` : `⭐${recLv} · 👑5`}</span>
       `;
       btn.addEventListener('click', () => {
         if (!locked) {
@@ -393,11 +395,10 @@
       btn.style.animationDelay = `${runState.pendingUpgradeChoices.indexOf(ch) * 90}ms`;
       btn.setAttribute('data-testid', `upgrade-card-${ch.upgradeId}`);
       btn.innerHTML = `
-        <div class="upgrade-icon-wrap" style="background:${ch.color}28;border-color:${ch.color}">${getUpgradeIconSvg(ch.icon, 56)}</div>
+        <div class="upgrade-icon-wrap" style="background:${ch.color}28;border-color:${ch.color}">${getUpgradeIconSvg(ch.icon, 68)}</div>
         <div class="upgrade-card-copy">
-          <div class="upgrade-rarity" style="color:${ch.rarityColor}">${ch.rarityLabel} · Rank ${ch.currentStacks + 1}</div>
+          <div class="upgrade-rarity" style="color:${ch.rarityColor}">x${ch.currentStacks + 1}</div>
           <strong>${ch.name}</strong>
-          <p>${ch.desc}</p>
         </div>
       `;
       btn.addEventListener('click', () => {
@@ -415,35 +416,36 @@
     if (!runState) return;
     const hero = Rules.getHeroById(runState.heroId);
     el.hudHeroName.textContent = hero.name;
-    el.hudHeroLevel.textContent = `Lv. ${runState.heroLevel}`;
+    el.hudHeroLevel.textContent = `⭐${runState.heroLevel}`;
 
     const hpPct = Math.max(0, Math.min(100, (runState.player.hp / runState.player.maxHp) * 100));
     el.hudHpFill.style.width = `${hpPct.toFixed(1)}%`;
     el.hudHpGhost.style.width = `${hpPct.toFixed(1)}%`;
-    el.hudHpText.textContent = `${Math.round(runState.player.hp)} / ${Math.round(runState.player.maxHp)}`;
+    el.hudHpText.textContent = `${Math.round(runState.player.hp)}/${Math.round(runState.player.maxHp)}`;
 
     const xpPct = Math.max(0, Math.min(100, (runState.heroXp / Math.max(1, runState.heroXpToNext)) * 100));
     el.hudXpFill.style.width = `${xpPct.toFixed(1)}%`;
 
-    const zone = runState.layout.zone;
-    const tierSuffix = runState.layout.chaosTier > 0 ? ` +${runState.layout.chaosTier}` : '';
-    const recLv = runState.layout.recommendedLevel || 1;
-    el.hudZoneName.textContent = `${zone.name}${tierSuffix} (Rec. Lv. ${recLv})`;
+    const tierSuffix = runState.layout.chaosTier > 0 ? ' 🔥' : '';
+    el.hudZoneName.textContent = `${runState.globalZoneNum || 1}${tierSuffix}`;
 
     const activeBoss = runState.layout.enemies.find((e) => e.alive && e.isBoss);
+    const bossesTotal = runState.bossesPerZone || 5;
+    const bossesDefeated = runState.zoneBossesDefeated || 0;
     if (runState.layout.portalUnlocked) {
-      el.hudFloorLabel.textContent = 'Portal Ready!';
+      el.hudFloorLabel.textContent = '🟡 →';
     } else if (activeBoss) {
-      el.hudFloorLabel.textContent = 'BOSS FIGHT!';
+      el.hudFloorLabel.textContent = `👑 ${Math.min(bossesTotal, bossesDefeated + 1)}/${bossesTotal}`;
     } else {
-      const rem = Math.max(0, (runState.layout.bossKillsTarget || 18) - (runState.zoneKills || 0));
-      el.hudFloorLabel.textContent = `Boss in ${rem}`;
+      const targetKills = runState.nextBossKillThreshold || runState.layout.bossKillsTarget || 25;
+      const rem = Math.max(0, targetKills - (runState.zoneKills || 0));
+      el.hudFloorLabel.textContent = `👑 ${Math.min(bossesTotal, bossesDefeated + 1)}/${bossesTotal} · ${rem}`;
     }
 
     const held = Math.max(0, Math.floor(runState.ringsHeld || 0));
     el.hudRingsVal.textContent = String(held);
     if (el.hudRingDmg) {
-      el.hudRingDmg.textContent = `+${held}% DMG`;
+      el.hudRingDmg.textContent = `+${held}%`;
     }
 
     // Sonic-only 7 Chaos Emerald pips + Super Sonic timer
@@ -455,7 +457,7 @@
         if (superActive) {
           el.hudEmeraldPips.classList.add('hidden');
           el.hudSuperBadge.classList.remove('hidden');
-          el.hudSuperBadge.textContent = `SUPER SONIC ${Math.ceil(runState.superSonicTimer)}s`;
+          el.hudSuperBadge.textContent = `★ ${Math.ceil(runState.superSonicTimer)}s`;
         } else {
           el.hudEmeraldPips.classList.remove('hidden');
           el.hudSuperBadge.classList.add('hidden');
@@ -485,7 +487,7 @@
       el.enrageBadge.classList.toggle('hidden', stacks <= 0);
       if (stacks > 0) {
         const bonusPct = Math.round(((runState.enrageMult || 1) - 1) * 100);
-        el.enrageBadge.textContent = `ENRAGED +${bonusPct}%`;
+        el.enrageBadge.textContent = `😡 +${bonusPct}%`;
       }
     }
 
@@ -493,11 +495,12 @@
       const slowT = runState.player.slowTimer || 0;
       el.slowBadge.classList.toggle('hidden', slowT <= 0.05);
       if (slowT > 0.05) {
-        el.slowBadge.textContent = `SLOWED ${Math.ceil(slowT)}s`;
+        el.slowBadge.textContent = `❄️ ${Math.ceil(slowT)}s`;
       }
     }
 
     updateEnemyArrow();
+    updatePortalArrow();
 
     // Heal Button Cooldown
     const cd = runState.healCooldownRemaining;
@@ -506,7 +509,7 @@
       el.healBtnLabel.textContent = `${Math.ceil(cd)}s`;
     } else {
       el.btnHeal.classList.remove('is-cooldown');
-      el.healBtnLabel.textContent = 'HEAL';
+      el.healBtnLabel.textContent = '';
     }
 
     // Active Upgrades Strip (Icons ONLY with compact stack/timer badges)
@@ -566,6 +569,11 @@
           try { navigator.vibrate(90); } catch {}
         }
       } else if (ev.type === 'bossTelegraph' && Audio) Audio.playBossAlert();
+      else if (ev.type === 'bossShield' && Audio) Audio.playBossAlert();
+      else if (ev.type === 'projectileReflected' && Audio) Audio.playHit(true);
+      else if (ev.type === 'bossJump' && Audio) Audio.playBossAlert();
+      else if (ev.type === 'bossDash' && Audio) Audio.playBossAlert();
+      else if (ev.type === 'upgradesReset' && Audio) Audio.playHeal();
       else if (ev.type === 'enrageTick' && Audio) Audio.playBossAlert();
       else if (ev.type === 'gameover') {
         shouldSaveMeta = true;
@@ -624,17 +632,47 @@
     el.enemyArrowDist.textContent = `${arrow.dist}m`;
   }
 
+  function updatePortalArrow() {
+    if (!el.portalArrow || !el.portalArrowDist || !dungeonScene.getPortalArrow) return;
+    if (screenState !== 'playing') {
+      el.portalArrow.classList.add('hidden');
+      return;
+    }
+    const arrow = dungeonScene.getPortalArrow();
+    if (!arrow || !arrow.visible) {
+      el.portalArrow.classList.add('hidden');
+      return;
+    }
+    el.portalArrow.classList.remove('hidden');
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const rx = Math.max(100, vw * 0.37);
+    const ry = Math.max(100, vh * 0.34);
+    const ox = Math.cos(arrow.angleRad) * rx;
+    const oy = Math.sin(arrow.angleRad) * ry;
+    const deg = (arrow.angleRad * 180) / Math.PI;
+    el.portalArrow.style.transform = `translate(calc(-50% + ${ox.toFixed(1)}px), calc(-50% + ${oy.toFixed(1)}px))`;
+    const svg = el.portalArrow.querySelector('svg');
+    if (svg) svg.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    el.portalArrowDist.textContent = `🟡 ${arrow.dist}m`;
+  }
+
   function mainTick(now) {
     const t = now || performance.now();
     const rawDt = Math.min(0.05, Math.max(0.004, (t - lastFrameTime) / 1000));
     lastFrameTime = t;
 
     if (runState && screenState === 'playing') {
-      Rules.stepGauntletPure(runState, rawDt, computeInputVector());
+      const inputVec = computeInputVector();
+      if (dungeonScene.getProjectileCullBounds) {
+        inputVec.projBounds = dungeonScene.getProjectileCullBounds(runState.player.x, runState.player.z);
+      }
+      Rules.stepGauntletPure(runState, rawDt, inputVec);
       handleRunEvents();
       dungeonScene.sync(runState, rawDt);
       dungeonScene.renderFrame();
       updateEnemyArrow();
+      updatePortalArrow();
       if (t - lastHudSyncTime > 95) {
         lastHudSyncTime = t;
         updateHud();
@@ -643,6 +681,7 @@
       dungeonScene.sync(runState, 0.001);
       dungeonScene.renderFrame();
       if (el.enemyArrow) el.enemyArrow.classList.add('hidden');
+      if (el.portalArrow) el.portalArrow.classList.add('hidden');
     }
 
     dungeonScene.scheduleNext(() => mainTick(performance.now()));
@@ -848,7 +887,7 @@
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker
-      .register('./sw.js?v=7', { scope: './', updateViaCache: 'none' })
+      .register('./sw.js?v=10', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
       })
@@ -882,7 +921,10 @@
         chaosEmeraldsCollected: runState.chaosEmeraldsCollected || 0,
         superSonicTimer: Number((runState.superSonicTimer || 0).toFixed(2)),
         zoneKills: runState.zoneKills || 0,
-        bossKillsTarget: runState.layout.bossKillsTarget || 18,
+        zoneBossesDefeated: runState.zoneBossesDefeated || 0,
+        bossesPerZone: runState.bossesPerZone || 5,
+        nextBossKillThreshold: runState.nextBossKillThreshold || runState.layout.bossKillsTarget || 25,
+        bossKillsTarget: runState.layout.bossKillsTarget || 25,
         bossSpawned: Boolean(runState.bossSpawned),
         killsCount: runState.killsCount,
         enemiesAlive: runState.layout.enemies.filter((e) => e.alive).length,
@@ -895,9 +937,14 @@
         enrageMult: Number((runState.enrageMult || 1).toFixed(3)),
         slowTimer: Number((runState.player.slowTimer || 0).toFixed(2)),
         enemyArrowVisible: Boolean(dungeonScene.getEnemyArrow && dungeonScene.getEnemyArrow().visible),
+        portalArrowVisible: Boolean(dungeonScene.getPortalArrow && dungeonScene.getPortalArrow().visible),
         bossAlive: Boolean(boss),
         bossName: boss ? boss.name : null,
+        bossTypeId: boss ? boss.typeId : null,
         bossHp: boss ? Math.round(boss.hp) : 0,
+        isHardModeBoss: Boolean(boss && boss.isHardMode),
+        bossShieldActive: Boolean(boss && boss.shieldTimer > 0),
+        bossJumping: Boolean(boss && boss.jumpTimer > 0),
         portalUnlocked: runState.layout.portalUnlocked,
         healCooldown: Number(runState.healCooldownRemaining.toFixed(2)),
         upgrades: Object.assign({}, runState.upgrades),

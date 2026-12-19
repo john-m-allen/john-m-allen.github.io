@@ -73,11 +73,11 @@ test('Half-size seamless wrap-around arena (120x120m), zero chests/statues, rare
   assert.ok(run.zoneKills < run.layout.bossKillsTarget);
   assert.equal(run.bossSpawned, false, 'Boss must NEVER spawn from a timer fallback');
 
-  // Reaching bossKillsTarget spawns the Zone Boss
+  // Reaching bossKillsTarget spawns Boss 1/5 (Mega Moto-Tank)
   run.zoneKills = run.layout.bossKillsTarget;
   Rules.stepGauntletPure(run, 0.05, {});
   assert.equal(run.bossSpawned, true);
-  assert.ok(run.layout.enemies.some((e) => e.alive && e.isBoss && e.typeId === 'boss_rusty_rose'));
+  assert.ok(run.layout.enemies.some((e) => e.alive && e.isBoss && e.typeId === 'boss_gh_mototank'));
 
   // While boss is alive, regular enemy spawning MUST pause
   const aliveBefore = run.layout.enemies.filter((e) => e.alive && !e.isBoss).length;
@@ -222,17 +222,18 @@ test('Super Sonic blocks boss spawn; Chaos Emeralds despawn during active boss; 
   assert.equal(run.bossSpawned, true, 'Once Super Sonic ends, ready boss spawns');
   assert.equal(run.chaosEmeraldPickups.length, 0, 'Chaos Emeralds must despawn while boss is alive');
 
-  const rouge = run.layout.enemies.find((e) => e.typeId === 'boss_rouge');
-  assert.ok(rouge, 'Zone 2 boss Rouge the Bat should spawn');
-  rouge.hp = 1;
-  rouge.x = run.player.x + 0.5;
-  rouge.z = run.player.z;
+  const firstBoss = run.layout.enemies.find((e) => e.typeId === 'boss_cp_crabtitan');
+  assert.ok(firstBoss, 'Zone 2 Boss 1/5 Toxic Crab-Titan should spawn');
+  firstBoss.hp = 1;
+  firstBoss.x = run.player.x + 0.5;
+  firstBoss.z = run.player.z;
   run.player.atkCooldown = 0;
   Rules.stepGauntletPure(run, 0.05, {});
-  assert.equal(rouge.alive, false);
-  assert.equal(run.layout.portalUnlocked, true, 'Defeating boss unlocks Goal Ring portal');
+  assert.equal(firstBoss.alive, false);
+  assert.equal(run.layout.portalUnlocked, false, 'Portal stays locked after Boss 1/5 (unlocks after Boss 5/5!)');
+  assert.equal(run.zoneBossesDefeated, 1);
 
-  // After short explosion celebration delay, boss rare upgrade modal triggers!
+  // After short explosion celebration delay, guaranteed boss rare upgrade modal triggers!
   let sawUpgrade = false;
   for (let i = 0; i < 30; i++) {
     Rules.stepGauntletPure(run, 0.05, {});
@@ -241,7 +242,7 @@ test('Super Sonic blocks boss spawn; Chaos Emeralds despawn during active boss; 
       break;
     }
   }
-  assert.equal(sawUpgrade, true, 'Defeating Zone Boss must open rare upgrade modal');
+  assert.equal(sawUpgrade, true, 'Defeating Boss 1/5 must open rare upgrade modal');
   assert.equal(run.pendingUpgradeChoices.length, 3);
   assert.equal(run.events.some((ev) => ev.type === 'bossUpgradeReady'), true);
 });
@@ -283,11 +284,13 @@ test('Follower Chao & Big upgrades spawn companions, Heal Mastery works, diverse
   assert.equal(healRes.ok, true);
   assert.equal(healRes.cooldown, 40.2);
 
-  // Zone 4 Eggman Fortress bullet-hell barrage spawns diverse styles (laser, missile/rocket, frost)
-  run.zoneKills = run.layout.bossKillsTarget;
+  // Zone 4 finale boss (5/5 Dr. Eggman) bullet-hell barrage spawns diverse styles (laser, missile/rocket, frost)
+  run.zoneBossesDefeated = 4;
+  run.nextBossKillThreshold = Rules.getBossKillThresholdPure(run.layout.zone, 4);
+  run.zoneKills = run.nextBossKillThreshold;
   Rules.stepGauntletPure(run, 0.05, {});
   const eggman = run.layout.enemies.find((e) => e.typeId === 'boss_eggman');
-  assert.ok(eggman, 'Dr. Eggman boss should spawn in Zone 4');
+  assert.ok(eggman, 'Dr. Eggman boss (5/5) should spawn in Zone 4');
   eggman.x = run.player.x + 8;
   eggman.z = run.player.z;
   eggman.slamTimer = 0;
@@ -333,3 +336,272 @@ test('Follower Chao & Big upgrades spawn companions, Heal Mastery works, diverse
   const speedSlowed = Rules.getHeroEffectiveStatsPure('amy', 1, run).walkSpeed;
   assert.ok(speedSlowed < speedNormal * 0.7, `Slowed player walkSpeed (${speedSlowed}) must be significantly reduced from ${speedNormal}`);
 });
+
+test('20 unique bosses across Levels 1-4: custom mini-bosses (1-2) and valid GLBs (3-5)', () => {
+  assert.equal(Rules.BOSSES_PER_ZONE, 5);
+  const seen = new Set();
+  for (let zi = 0; zi < 4; zi++) {
+    const zone = Rules.ZONES[zi];
+    assert.equal(zone.bossIds.length, 5, `${zone.name} must have 5 bosses`);
+    zone.bossIds.forEach((bId, bi) => {
+      assert.equal(seen.has(bId), false, `Duplicate boss id across Levels 1-4: ${bId}`);
+      seen.add(bId);
+      const def = Rules.ENEMY_TYPES[bId];
+      assert.ok(def && def.isBoss, `Missing boss definition: ${bId}`);
+      if (bi < 2) {
+        assert.ok(!def.modelUrl, `Boss ${bi + 1}/5 (${bId}) should use custom built 3D mini-boss`);
+      } else {
+        assert.ok(def.modelUrl, `Boss ${bi + 1}/5 (${bId}) should use a GLB model`);
+        const rel = decodeURI(def.modelUrl.replace(/^\/+/, ''));
+        const abs = path.resolve(process.cwd(), rel);
+        assert.ok(fs.existsSync(abs), `Missing GLB file for ${bId}: ${abs}`);
+      }
+    });
+  }
+  assert.equal(seen.size, 20, 'All 20 bosses across Levels 1-4 must be unique');
+});
+
+test('Guaranteed upgrade after every boss 1-5; portal unlocks on boss 5; advancing resets upgrades', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'knuckles', 1, 2025);
+
+  for (let b = 0; b < 5; b++) {
+    run.zoneKills = run.nextBossKillThreshold;
+    Rules.stepGauntletPure(run, 0.05, {});
+    const boss = run.layout.enemies.find((e) => e.alive && e.isBoss);
+    assert.ok(boss, `Boss ${b + 1}/5 should spawn`);
+    assert.equal(boss.typeId, Rules.ZONES[0].bossIds[b]);
+    boss.hp = 1;
+    boss.x = run.player.x;
+    boss.z = run.player.z - 1.2;
+    run.player.atkCooldown = 0;
+    Rules.stepGauntletPure(run, 0.05, {});
+    assert.equal(boss.alive, false);
+    assert.equal(run.zoneBossesDefeated, b + 1);
+    assert.equal(run.layout.portalUnlocked, b === 4, 'Portal must unlock strictly after Boss 5/5');
+
+    // Wait for guaranteed upgrade modal after every single boss
+    let opened = false;
+    for (let t = 0; t < 30; t++) {
+      Rules.stepGauntletPure(run, 0.05, {});
+      if (run.status === 'upgrade') {
+        opened = true;
+        break;
+      }
+    }
+    assert.equal(opened, true, `Boss ${b + 1}/5 must guarantee an upgrade choice`);
+    const pick = run.pendingUpgradeChoices[0];
+    Rules.applyUpgradeChoicePure(run, pick);
+    assert.equal(run.status, 'playing');
+  }
+
+  // Add extra follower & potion buffs, then enter Exit Goal Ring -> ALL upgrades reset!
+  Rules.applyUpgradeChoicePure(run, { upgradeId: 'follower_big', rarityMult: 1.0, name: 'Big' });
+  run.frenzyTimer = 8;
+  run.powerPotionTimer = 8;
+  assert.ok(Object.keys(run.upgrades).length >= 1);
+  assert.ok(run.companions.length >= 1);
+
+  Rules.advanceToNextFloorPure(run);
+  assert.equal(run.globalZoneNum, 2);
+  assert.equal(run.zoneBossesDefeated, 0);
+  assert.equal(Object.keys(run.upgrades).length, 0, 'Upgrades must reset on advancing to next level');
+  assert.equal(run.upgradeRarityPower, 0);
+  assert.equal(run.companions.length, 0, 'Companions must reset on advancing to next level');
+  assert.equal(run.frenzyTimer, 0);
+  assert.equal(run.powerPotionTimer, 0);
+});
+
+test('Hard Mode (Zone 5+) reuses Zone 1 bosses with red aura flag, reflective shield, jump, and dash', () => {
+  const meta = Rules.createDefaultMetaSave();
+  meta.highestZoneCleared = 7;
+  meta.heroes.tails.level = 40;
+  const run = Rules.createRunStatePure(meta, 'tails', 5, 888);
+  run.layout.enemies = []; // isolate boss test
+  run.zoneKills = run.nextBossKillThreshold;
+  Rules.stepGauntletPure(run, 0.05, {});
+  const boss = run.layout.enemies.find((e) => e.alive && e.isBoss);
+  assert.ok(boss);
+  assert.equal(boss.typeId, Rules.ZONES[0].bossIds[0], 'Zone 5 (Hard Mode) must reuse Zone 1 bosses');
+  assert.equal(boss.isHardMode, true, 'Zone 5+ boss must have isHardMode=true');
+
+  // Test Reflective Shield bounces player projectile back into enemyProjectiles
+  boss.shieldTimer = 2.5;
+  boss.x = run.player.x;
+  boss.z = run.player.z - 6;
+  run.projectiles.push({
+    uid: 77777,
+    style: 'twin_bolt',
+    color: '#f59e0b',
+    x: boss.x,
+    z: boss.z,
+    vx: 0,
+    vz: -10,
+    dmg: 25,
+    aoeRadius: 0,
+    pierceLeft: 1,
+    hitUids: new Set(),
+    life: 1.0,
+  });
+  const eProjBefore = run.enemyProjectiles.length;
+  const bossHpBefore = boss.hp;
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(boss.hp, bossHpBefore, 'Shielded boss must reflect projectile without taking damage');
+  assert.ok(run.enemyProjectiles.length > eProjBefore, 'Reflected projectile must become an enemy projectile');
+  assert.equal(run.events.some((ev) => ev.type === 'projectileReflected'), true);
+
+  // Test Hard Mode Boss Jump lifts jumpY > 0 and lands cleanly
+  boss.shieldTimer = 0;
+  boss.jumpStartX = boss.x;
+  boss.jumpStartZ = boss.z;
+  boss.jumpTargetX = run.player.x;
+  boss.jumpTargetZ = run.player.z;
+  boss.jumpDuration = 0.5;
+  boss.jumpTimer = 0.5;
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.ok(boss.jumpY > 0.5, `Jumping boss must elevate jumpY > 0.5, got ${boss.jumpY}`);
+  for (let i = 0; i < 15; i++) {
+    run.player.hp = run.player.maxHp;
+    Rules.stepGauntletPure(run, 0.05, {});
+  }
+  assert.equal(boss.jumpY, 0, 'Boss must land back at jumpY=0');
+
+  // Test Hard Mode Boss Dash lunges rapidly
+  boss.dashDirX = 1;
+  boss.dashDirZ = 0;
+  boss.dashTimer = 0.2;
+  const preDashX = boss.x;
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.ok(Math.abs(Rules.wrapDelta(boss.x, preDashX)) > 0.5, 'Dashing boss must lunge rapidly');
+});
+
+test('Exact directional melee cone hitbox does NOT hit enemies behind Knuckles', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'knuckles', 1, 321);
+  run.layout.enemies = [];
+  const front = {
+    uid: 1001,
+    typeId: 'motobug',
+    name: 'Front Bug',
+    policy: 'chaser',
+    tags: ['ground'],
+    isArmored: false,
+    isBoss: false,
+    isElite: false,
+    x: 0,
+    z: -1.6,
+    vx: 0,
+    vz: 0,
+    faceYaw: 0,
+    hp: 500,
+    maxHp: 500,
+    baseDmgZone: 5,
+    dmg: 5,
+    baseSpeed: 0,
+    speed: 0,
+    range: 1.0,
+    attackInterval: 99,
+    atkCooldown: 99,
+    radius: 0.65,
+    scale: 1,
+    xpValue: 10,
+    alive: true,
+  };
+  const back = { ...front, uid: 1002, name: 'Back Bug', x: 0, z: 1.8 };
+  run.layout.enemies.push(front, back);
+  run.player.x = 0;
+  run.player.z = 0;
+  run.player.atkCooldown = 0;
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.ok(front.hp < 500, 'Enemy in front of Knuckles must be hit');
+  assert.equal(back.hp, 500, 'Enemy directly behind Knuckles must NOT be hit by directional melee cone');
+  const coneFx = run.aoeEffects.find((f) => f.kind === 'melee_cone');
+  assert.ok(coneFx, 'Melee attack must emit melee_cone visual effect');
+  assert.ok(coneFx.halfAngle < Math.PI / 2, 'Knuckles melee cone must be strictly directional (< 180°)');
+});
+
+test('Projectile speed scales linearly from 40% (Lv 1) to 100% (Lv 8)', () => {
+  assert.ok(Math.abs(Rules.getProjectileSpeedMultForZone(1) - 0.4) < 1e-6);
+  assert.ok(Math.abs(Rules.getProjectileSpeedMultForZone(8) - 1.0) < 1e-6);
+  assert.ok(Math.abs(Rules.getProjectileSpeedMultForZone(99) - 1.0) < 1e-6);
+  const step = 0.6 / 7;
+  for (let z = 1; z <= 8; z++) {
+    const expected = 0.4 + (z - 1) * step;
+    assert.ok(
+      Math.abs(Rules.getProjectileSpeedMultForZone(z) - expected) < 1e-6,
+      `Zone ${z} projectile speed mult should be ${expected}`
+    );
+  }
+
+  // Verify actual spawned reflected laser velocity reflects Level 1 (0.4x) vs Level 8 (1.0x)
+  const makeShieldTest = (zoneNum) => {
+    const meta = Rules.createDefaultMetaSave();
+    meta.highestZoneCleared = 7;
+    const run = Rules.createRunStatePure(meta, 'tails', zoneNum, 555);
+    run.layout.enemies = [];
+    run.zoneKills = run.nextBossKillThreshold;
+    Rules.stepGauntletPure(run, 0.05, {});
+    const boss = run.layout.enemies.find((e) => e.alive && e.isBoss);
+    boss.shieldTimer = 3.0;
+    boss.x = run.player.x;
+    boss.z = run.player.z - 6;
+    run.projectiles.push({
+      uid: 88888,
+      style: 'twin_bolt',
+      color: '#f59e0b',
+      x: boss.x,
+      z: boss.z,
+      vx: 0,
+      vz: -10,
+      dmg: 25,
+      aoeRadius: 0,
+      pierceLeft: 1,
+      hitUids: new Set(),
+      life: 1.0,
+    });
+    Rules.stepGauntletPure(run, 0.05, {});
+    const ep = run.enemyProjectiles[0];
+    assert.ok(ep, `Zone ${zoneNum} reflected projectile must spawn`);
+    return Math.hypot(ep.vx, ep.vz);
+  };
+  const spd1 = makeShieldTest(1);
+  const spd8 = makeShieldTest(8);
+  assert.ok(Math.abs(spd1 / spd8 - 0.4) < 0.02, `Expected Lv1/Lv8 speed ratio ~0.40, got ${(spd1 / spd8).toFixed(3)}`);
+});
+
+test('25 kills required between every boss and off-screen projectiles are permanently despawned', () => {
+  assert.equal(Rules.KILLS_BETWEEN_BOSSES, 25);
+  for (let b = 0; b < 5; b++) {
+    assert.equal(Rules.getBossKillThresholdPure(Rules.ZONES[0], b), (b + 1) * 25);
+    assert.equal(Rules.getBossKillThresholdPure(Rules.ZONES[3], b), (b + 1) * 25);
+  }
+
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', 1, 909);
+  assert.equal(run.nextBossKillThreshold, 25);
+  run.zoneKills = 24;
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(run.layout.enemies.some((e) => e.alive && e.isBoss), false, 'Boss must NOT spawn at 24 kills');
+  run.zoneKills = 25;
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(run.layout.enemies.some((e) => e.alive && e.isBoss), true, 'Boss must spawn at 25 kills');
+
+  // Off-screen projectile despawn: once outside projBounds (or exitedScreen=true), removed forever
+  run.enemyProjectiles.push(
+    { uid: 70001, x: 25, z: 0, vx: 2, vz: 0, dmg: 5, life: 9, maxLife: 9, color: '#ef4444', style: 'orb', radius: 0.36 },
+    { uid: 70002, x: 4, z: 0, vx: 1, vz: 0, dmg: 5, life: 9, maxLife: 9, color: '#ef4444', style: 'orb', radius: 0.36, exitedScreen: true }
+  );
+  run.projectiles.push(
+    { uid: 70003, style: 'twin_bolt', color: '#38bdf8', x: -30, z: 0, vx: -5, vz: 0, dmg: 10, aoeRadius: 0, pierceLeft: 1, hitUids: new Set(), life: 5 }
+  );
+  Rules.stepGauntletPure(run, 0.05, { projBounds: { minDx: -18, maxDx: 18, minDz: -14, maxDz: 12 } });
+  assert.equal(run.enemyProjectiles.some((p) => p.uid === 70001), false, 'Off-screen enemy projectile must despawn');
+  assert.equal(run.enemyProjectiles.some((p) => p.uid === 70002), false, 'exitedScreen enemy projectile must despawn');
+  assert.equal(run.projectiles.some((p) => p.uid === 70003), false, 'Off-screen player projectile must despawn');
+
+  // Walking over the old coordinates must never resurrect those projectiles
+  run.player.x = 25;
+  Rules.stepGauntletPure(run, 0.05, { projBounds: { minDx: -18, maxDx: 18, minDz: -14, maxDz: 12 } });
+  assert.equal(run.enemyProjectiles.some((p) => p.uid === 70001), false);
+});
+

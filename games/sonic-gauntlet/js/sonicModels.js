@@ -1025,6 +1025,298 @@
       lance.position.set(0.58, 0.85, 0.55);
       lance.name = 'lancePart';
       grp.add(lance);
+    } else if (typeId === 'boss_gh_mototank') {
+      const crimson = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3, metalness: 0.55 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.72 });
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.52, 1.48), crimson);
+      chassis.position.y = 0.56;
+      grp.add(chassis);
+      const wheelGrp = new THREE.Group();
+      wheelGrp.position.y = 0.34;
+      wheelGrp.name = 'spinPart';
+      for (const s of [-1, 1]) {
+        const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.3, 14), darkMetal);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.x = s * 0.64;
+        wheelGrp.add(wheel);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.34, 8), gold);
+        hub.rotation.z = Math.PI / 2;
+        hub.position.x = s * 0.64;
+        wheelGrp.add(hub);
+      }
+      grp.add(wheelGrp);
+      const turret = new THREE.Mesh(new THREE.SphereGeometry(0.54, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), crimson);
+      turret.position.set(0, 0.78, -0.05);
+      grp.add(turret);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.16, 0.22), eyeGlow);
+      visor.position.set(0, 0.94, 0.44);
+      grp.add(visor);
+      const plow = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.28, 0.34), gold);
+      plow.rotation.x = 0.45;
+      plow.position.set(0, 0.36, 0.86);
+      grp.add(plow);
+      for (const s of [-1, 1]) {
+        const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.92, 10), chrome);
+        cannon.rotation.x = Math.PI / 2;
+        cannon.position.set(s * 0.36, 0.96, 0.68);
+        grp.add(cannon);
+        const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.56, 8), darkMetal);
+        stack.rotation.x = -0.35;
+        stack.position.set(s * 0.42, 1.15, -0.62);
+        grp.add(stack);
+      }
+    } else if (typeId === 'boss_gh_buzzqueen') {
+      const hoverRoot = new THREE.Group();
+      hoverRoot.position.y = 0.98;
+      hoverRoot.name = 'hoverPart';
+      grp.add(hoverRoot);
+      const royalBlue = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.28, metalness: 0.58 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.24, metalness: 0.7 });
+      const thorax = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 12), royalBlue);
+      hoverRoot.add(thorax);
+      const abd = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.18, 12), gold);
+      abd.rotation.x = -Math.PI * 0.56;
+      abd.position.set(0, -0.1, -0.68);
+      hoverRoot.add(abd);
+      const stinger = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.46, 8), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 1.2 }));
+      stinger.rotation.x = -Math.PI * 0.56;
+      stinger.position.set(0, -0.22, -1.24);
+      hoverRoot.add(stinger);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), darkMetal);
+      head.position.set(0, 0.16, 0.48);
+      hoverRoot.add(head);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.42, 5), gold);
+      crown.position.set(0, 0.56, 0.42);
+      hoverRoot.add(crown);
+      for (const s of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), eyeGlow);
+        eye.position.set(s * 0.18, 0.2, 0.7);
+        hoverRoot.add(eye);
+        const wing = new THREE.Group();
+        wing.position.set(s * 0.32, 0.42, -0.08);
+        wing.name = s < 0 ? 'wingL' : 'wingR';
+        const wMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.4, transparent: true, opacity: 0.75, side: THREE.DoubleSide });
+        const mainW = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.42), wMat);
+        mainW.position.set(s * 0.58, 0.08, 0);
+        wing.add(mainW);
+        const subW = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.28), wMat);
+        subW.position.set(s * 0.44, -0.14, -0.24);
+        wing.add(subW);
+        hoverRoot.add(wing);
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.56, 8), chrome);
+        pod.rotation.x = Math.PI / 2;
+        pod.position.set(s * 0.48, -0.05, 0.36);
+        pod.name = s < 0 ? 'limbL' : 'limbR';
+        hoverRoot.add(pod);
+      }
+    } else if (typeId === 'boss_cp_crabtitan') {
+      const cyan = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.28, metalness: 0.52 });
+      const purple = new THREE.MeshStandardMaterial({ color: 0x7e22ce, roughness: 0.32, metalness: 0.45 });
+      const toxic = new THREE.MeshStandardMaterial({ color: 0x4ade80, emissive: 0x22c55e, emissiveIntensity: 1.1 });
+      const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.88, 0.56, 16), purple);
+      hull.position.y = 0.66;
+      grp.add(hull);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.56, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), cyan);
+      dome.position.set(0, 0.9, 0);
+      grp.add(dome);
+      for (const s of [-1, 1]) {
+        const mortar = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.19, 0.54, 10), darkMetal);
+        mortar.rotation.x = -0.3;
+        mortar.position.set(s * 0.42, 1.24, -0.18);
+        grp.add(mortar);
+        const glowRim = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.04, 6, 12), toxic);
+        glowRim.rotation.x = Math.PI / 2 - 0.3;
+        glowRim.position.set(s * 0.42, 1.48, -0.25);
+        grp.add(glowRim);
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshStandardMaterial({ color: 0xf472b6, emissive: 0xec4899, emissiveIntensity: 1.3 }));
+        eye.position.set(s * 0.25, 0.96, 0.56);
+        grp.add(eye);
+        const clawPivot = new THREE.Group();
+        clawPivot.position.set(s * 0.88, 0.72, 0.26);
+        clawPivot.name = s < 0 ? 'limbL' : 'limbR';
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.68), chrome);
+        arm.position.set(0, 0, 0.24);
+        clawPivot.add(arm);
+        const pincer = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 8), cyan);
+        pincer.scale.set(0.85, 0.75, 1.35);
+        pincer.position.set(0, 0.08, 0.66);
+        clawPivot.add(pincer);
+        grp.add(clawPivot);
+        for (const [li, lz] of [-0.36, 0.36].entries()) {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, 0.72, 8), darkMetal);
+          leg.rotation.z = s * 0.48;
+          leg.position.set(s * 0.82, 0.32, lz);
+          if (li === 0) leg.name = s < 0 ? 'legL0' : 'legR0';
+          grp.add(leg);
+        }
+      }
+    } else if (typeId === 'boss_cp_eggbruiser') {
+      const slate = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.6 });
+      const neonPink = new THREE.MeshStandardMaterial({ color: 0xec4899, emissive: 0xdb2777, emissiveIntensity: 0.8 });
+      const neonCyan = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 1.1 });
+      const torso = new THREE.Mesh(new THREE.SphereGeometry(0.62, 16, 12), slate);
+      torso.scale.set(1.08, 1.25, 0.96);
+      torso.position.y = 1.18;
+      grp.add(torso);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.18, 0.24), neonPink);
+      visor.position.set(0, 1.48, 0.5);
+      grp.add(visor);
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 14), neonCyan);
+      core.rotation.x = Math.PI / 2;
+      core.position.set(0, 1.08, 0.58);
+      grp.add(core);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), neonPink);
+      beacon.position.set(0, 2.04, 0);
+      grp.add(beacon);
+      for (const s of [-1, 1]) {
+        const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.52), neonPink);
+        pauldron.position.set(s * 0.66, 1.46, 0);
+        grp.add(pauldron);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.72, 10), darkMetal);
+        leg.position.set(s * 0.3, 0.36, 0);
+        leg.name = s < 0 ? 'legL0' : 'legR0';
+        grp.add(leg);
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.12, 0.74, 10), chrome);
+        arm.rotation.z = s * 0.28;
+        arm.position.set(s * 0.72, 1.1, 0.12);
+        arm.name = s < 0 ? 'limbL' : 'limbR';
+        grp.add(arm);
+      }
+      const lance = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.38, 10), neonCyan);
+      lance.rotation.x = Math.PI / 2;
+      lance.position.set(0.76, 1.04, 0.72);
+      lance.name = 'lancePart';
+      grp.add(lance);
+    } else if (typeId === 'boss_ss_galesentinel') {
+      const hoverRoot = new THREE.Group();
+      hoverRoot.position.y = 1.06;
+      hoverRoot.name = 'hoverPart';
+      grp.add(hoverRoot);
+      const marble = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.24, metalness: 0.3 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.22, metalness: 0.8 });
+      const sapph = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.3 });
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.56, 1), marble);
+      hoverRoot.add(core);
+      const eye = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), sapph);
+      eye.position.set(0, 0.04, 0.48);
+      hoverRoot.add(eye);
+      const haloGrp = new THREE.Group();
+      haloGrp.name = 'spinPart';
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.09, 10, 24), gold);
+      haloGrp.add(ring);
+      hoverRoot.add(haloGrp);
+      for (const s of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.14, 0.36), gold);
+        wing.position.set(s * 0.92, 0.22, -0.1);
+        wing.rotation.z = s * 0.26;
+        wing.name = s < 0 ? 'wingL' : 'wingR';
+        hoverRoot.add(wing);
+        const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.68, 8), marble);
+        pod.rotation.x = Math.PI / 2;
+        pod.position.set(s * 0.56, -0.26, 0.32);
+        pod.name = s < 0 ? 'limbL' : 'limbR';
+        hoverRoot.add(pod);
+      }
+    } else if (typeId === 'boss_ss_thunderbeetle') {
+      const cobalt = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.28, metalness: 0.62 });
+      const volt = new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xfacc15, emissiveIntensity: 1.25 });
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.74, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), cobalt);
+      shell.scale.set(1.0, 0.96, 1.32);
+      shell.position.set(0, 0.56, -0.05);
+      grp.add(shell);
+      const wheelGrp = new THREE.Group();
+      wheelGrp.position.y = 0.36;
+      wheelGrp.name = 'spinPart';
+      for (const s of [-1, 1]) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.26, 12), darkMetal);
+        w.rotation.z = Math.PI / 2;
+        w.position.x = s * 0.66;
+        wheelGrp.add(w);
+      }
+      grp.add(wheelGrp);
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.98, 8), volt);
+      horn.rotation.x = 1.08;
+      horn.position.set(0, 0.98, 0.95);
+      horn.name = 'lancePart';
+      grp.add(horn);
+      for (const s of [-1, 1]) {
+        const node = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), volt);
+        node.position.set(s * 0.36, 1.18, -0.2);
+        grp.add(node);
+        const claw = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.66), chrome);
+        claw.position.set(s * 0.64, 0.56, 0.66);
+        claw.name = s < 0 ? 'limbL' : 'limbR';
+        grp.add(claw);
+      }
+    } else if (typeId === 'boss_ef_crusher') {
+      const obsidian = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.35, metalness: 0.72 });
+      const lava = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 1.25 });
+      const chest = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.96, 0.86), obsidian);
+      chest.position.y = 1.26;
+      grp.add(chest);
+      const furnace = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), lava);
+      furnace.position.set(0, 1.24, 0.44);
+      grp.add(furnace);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.44, 0.54), obsidian);
+      head.position.set(0, 1.92, 0.04);
+      grp.add(head);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.16), lava);
+      visor.position.set(0, 1.94, 0.28);
+      grp.add(visor);
+      for (const s of [-1, 1]) {
+        const vent = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.48, 6), lava);
+        vent.position.set(s * 0.58, 1.88, -0.14);
+        grp.add(vent);
+        const fistPivot = new THREE.Group();
+        fistPivot.position.set(s * 0.82, 1.26, 0.08);
+        fistPivot.name = s < 0 ? 'limbL' : 'limbR';
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.62, 0.32), chrome);
+        arm.position.set(0, -0.18, 0.14);
+        fistPivot.add(arm);
+        const fist = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.52), obsidian);
+        fist.position.set(0, -0.42, 0.38);
+        fistPivot.add(fist);
+        const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.16, 0.12), lava);
+        knuckle.position.set(0, -0.42, 0.64);
+        fistPivot.add(knuckle);
+        grp.add(fistPivot);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.78, 0.42), obsidian);
+        leg.position.set(s * 0.36, 0.39, 0);
+        leg.name = s < 0 ? 'legL0' : 'legR0';
+        grp.add(leg);
+      }
+    } else if (typeId === 'boss_ef_dreadwalker') {
+      const iron = new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.38, metalness: 0.7 });
+      const magmaRed = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.32, metalness: 0.5 });
+      const optic = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xef4444, emissiveIntensity: 1.5 });
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.76, 16, 12), magmaRed);
+      dome.scale.set(1.08, 0.78, 1.08);
+      dome.position.y = 0.96;
+      grp.add(dome);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), optic);
+      eye.position.set(0, 1.0, 0.72);
+      grp.add(eye);
+      const dishGrp = new THREE.Group();
+      dishGrp.position.y = 1.62;
+      dishGrp.name = 'spinPart';
+      const dish = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 0.24), chrome);
+      dishGrp.add(dish);
+      grp.add(dishGrp);
+      for (const s of [-1, 1]) {
+        const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.96, 10), iron);
+        gun.rotation.x = Math.PI / 2;
+        gun.position.set(s * 0.62, 1.12, 0.58);
+        gun.name = s < 0 ? 'limbL' : 'limbR';
+        grp.add(gun);
+        for (const [li, lz] of [-0.55, 0.55].entries()) {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 1.08, 8), iron);
+          leg.rotation.z = s * 0.52;
+          leg.rotation.x = lz * 0.3;
+          leg.position.set(s * 0.88, 0.44, lz);
+          if (li === 0) leg.name = s < 0 ? 'legL0' : 'legR0';
+          grp.add(leg);
+        }
+      }
     } else {
       // Spinner gyro drone
       const hoverRoot = new THREE.Group();
@@ -1167,17 +1459,27 @@
     return grp;
   }
 
-  function stripBakedGroundPlane(obj, targetHeight) {
+  function stripBakedGroundPlane(obj, targetHeight, stripPedestal = false) {
     const rawInner = obj.children[0];
     if (!rawInner) return obj;
     const boxTmp = new THREE.Box3();
     const szTmp = new THREE.Vector3();
+    const fullBox = new THREE.Box3().setFromObject(rawInner);
+    const baseY = fullBox.min.y;
     let strippedAny = false;
     rawInner.traverse((m) => {
       if (!m.isMesh) return;
       boxTmp.setFromObject(m);
       boxTmp.getSize(szTmp);
-      if (szTmp.x > 3.5 && szTmp.z > 3.5 && szTmp.y < 0.8) {
+      const isHugeGround = szTmp.x > 3.5 && szTmp.z > 3.5 && szTmp.y < 0.8;
+      const horizMax = Math.max(szTmp.x, szTmp.z);
+      const isFlatPedestal =
+        stripPedestal &&
+        boxTmp.min.y <= baseY + targetHeight * 0.14 &&
+        szTmp.y <= targetHeight * 0.22 &&
+        horizMax >= targetHeight * 0.35 &&
+        horizMax >= Math.max(0.01, szTmp.y) * 2.2;
+      if (isHugeGround || isFlatPedestal) {
         m.visible = false;
         strippedAny = true;
       }

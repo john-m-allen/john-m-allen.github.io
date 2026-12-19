@@ -26,14 +26,14 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=5" />
+    <link rel="stylesheet" href="./styles.css?v=6" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
-    <script defer src="./js/rules.js?v=6"></script>
+    <script defer src="./js/rules.js?v=8"></script>
     <script defer src="./js/audio.js?v=2"></script>
-    <script defer src="./js/sonicModels.js?v=4"></script>
-    <script defer src="./js/dungeonScene.js?v=6"></script>
-    <script defer src="./js/app.js?v=5"></script>
+    <script defer src="./js/sonicModels.js?v=6"></script>
+    <script defer src="./js/dungeonScene.js?v=9"></script>
+    <script defer src="./js/app.js?v=7"></script>
   </head>
   <body data-state="title">
     <main class="gauntlet-shell">
@@ -93,14 +93,14 @@
             </div>
           </div>
           <div id="portal-hint" class="portal-hint hidden" role="status">
-            Portal Open! Walk into the Gold Ring!
+            🟡 →
           </div>
           <div class="hud-status-row">
             <div id="enrage-badge" class="enrage-badge hidden tabular-nums" data-testid="enrage-badge" role="status">
-              ENRAGED +10%
+              😡 +10%
             </div>
             <div id="slow-badge" class="slow-badge hidden tabular-nums" data-testid="slow-badge" role="status">
-              SLOWED
+              ❄️
             </div>
           </div>
         </div>
@@ -113,6 +113,14 @@
           <span id="enemy-arrow-dist" class="enemy-arrow-dist tabular-nums">0m</span>
         </div>
 
+        <!-- Off-Screen Exit Goal Ring Directional Arrow -->
+        <div id="portal-arrow" class="portal-arrow hidden" data-testid="portal-arrow" aria-hidden="true">
+          <svg viewBox="0 0 40 40" class="portal-arrow-svg">
+            <polygon points="37,20 7,5 13,20 7,35" fill="#34d399" stroke="#facc15" stroke-width="3.2" stroke-linejoin="round" />
+          </svg>
+          <span id="portal-arrow-dist" class="portal-arrow-dist tabular-nums">🟡</span>
+        </div>
+
         <!-- Top-Right: Rings + Compact Utility Buttons -->
         <div class="hud-right-cluster">
           <div class="hud-rings-box" data-testid="hud-rings">
@@ -122,7 +130,7 @@
             </svg>
             <div class="hud-rings-meta">
               <strong id="hud-rings-val" class="tabular-nums" data-testid="hud-rings-val">0</strong>
-              <span id="hud-ring-dmg" class="hud-ring-dmg tabular-nums" data-testid="hud-ring-dmg">+0% DMG</span>
+              <span id="hud-ring-dmg" class="hud-ring-dmg tabular-nums" data-testid="hud-ring-dmg">+0%</span>
             </div>
           </div>
           <button type="button" id="btn-mute" class="hud-icon-btn" tabindex="-1" aria-label="Toggle sound" data-testid="btn-mute">
@@ -150,8 +158,8 @@
           <svg viewBox="0 0 24 24" class="heal-svg" aria-hidden="true">
             <path fill="#ffffff" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
           </svg>
-          <span id="heal-btn-label" class="heal-btn-label tabular-nums">HEAL</span>
-          <span class="heal-key-hint">Space</span>
+          <span id="heal-btn-label" class="heal-btn-label tabular-nums"></span>
+          <span class="heal-key-hint hidden">Space</span>
         </button>
       </div>
 
@@ -167,12 +175,11 @@
               </svg>
               <div>
                 <h1 class="title-logo">Sonic Gauntlet</h1>
-                <p class="title-tagline">Wrap around giant Sonic worlds, dodge bullet storms, defeat Bosses for rare upgrades &amp; buddy followers!</p>
               </div>
             </div>
             <div class="title-top-actions">
-              <a href="../../" class="btn-back-menu">All Games</a>
-              <button type="button" id="btn-install-title" class="btn-install-title hidden">Install App</button>
+              <a href="../../" class="btn-back-menu">🏠</a>
+              <button type="button" id="btn-install-title" class="btn-install-title hidden">⬇</button>
             </div>
           </header>
 
@@ -181,37 +188,32 @@
             <div class="showcase-panel">
               <div class="showcase-stage">
                 <canvas id="preview-canvas" class="preview-canvas" data-testid="preview-canvas"></canvas>
-                <div id="showcase-level" class="showcase-level-badge tabular-nums" data-testid="showcase-level">Lv. 1</div>
+                <div id="showcase-level" class="showcase-level-badge tabular-nums" data-testid="showcase-level">⭐ 1</div>
               </div>
               <div class="showcase-details">
                 <div class="showcase-head">
                   <h2 id="showcase-name" data-testid="showcase-name">Sonic</h2>
-                  <span id="showcase-role" class="showcase-role">Speedster</span>
+                  <span id="showcase-role" class="showcase-role hidden">Speedster</span>
                 </div>
-                <p id="showcase-perk" class="showcase-perk">Blazing fast Spin-Dash strikes, wide ring magnet, +28% vs Swarmers.</p>
+                <p id="showcase-perk" class="showcase-perk hidden"></p>
                 <div class="stat-grid">
-                  <div class="stat-item"><span>Speed</span><div class="stat-track"><div id="stat-speed" class="stat-bar"></div></div></div>
-                  <div class="stat-item"><span>Power</span><div class="stat-track"><div id="stat-power" class="stat-bar"></div></div></div>
-                  <div class="stat-item"><span>Range</span><div class="stat-track"><div id="stat-range" class="stat-bar"></div></div></div>
-                  <div class="stat-item"><span>Armor</span><div class="stat-track"><div id="stat-tough" class="stat-bar"></div></div></div>
+                  <div class="stat-item"><span>⚡</span><div class="stat-track"><div id="stat-speed" class="stat-bar"></div></div></div>
+                  <div class="stat-item"><span>💪</span><div class="stat-track"><div id="stat-power" class="stat-bar"></div></div></div>
+                  <div class="stat-item"><span>🎯</span><div class="stat-track"><div id="stat-range" class="stat-bar"></div></div></div>
+                  <div class="stat-item"><span>🛡️</span><div class="stat-track"><div id="stat-tough" class="stat-bar"></div></div></div>
                 </div>
               </div>
             </div>
 
             <!-- Right: Hero Roster + Boss Checkpoint Zone Picker + Play CTA -->
             <div class="picker-panel">
-              <div class="picker-section-title">1. Choose Your Hero</div>
               <div id="hero-grid" class="hero-grid" data-testid="hero-grid" role="radiogroup" aria-label="Sonic Heroes"></div>
 
-              <div class="picker-section-title">2. Starting Zone (Beat Bosses to Skip Ahead)</div>
               <div id="zone-grid" class="zone-grid" data-testid="zone-grid" role="radiogroup" aria-label="Starting Zone"></div>
 
               <button type="button" id="btn-start" class="btn-start-primary" data-start="true" data-testid="btn-start">
-                Let's Go!
+                GO! ▶
               </button>
-              <p class="controls-hint-line">
-                Touch &amp; Push Anywhere or WASD to Walk · Auto-Attacks Nearby Enemies · Space to Heal · Esc Pause
-              </p>
             </div>
           </div>
         </div>
@@ -221,8 +223,7 @@
       <div id="upgrade-modal" class="modal-overlay hidden" data-testid="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
         <div class="upgrade-sheet">
           <div class="upgrade-banner-burst" aria-hidden="true">★ ★ ★</div>
-          <h2 id="upgrade-title" class="modal-heading">Boss Defeated! Rare Upgrade!</h2>
-          <p class="modal-sub">Pick one game-changing power-up:</p>
+          <h2 id="upgrade-title" class="modal-heading">⭐</h2>
           <div id="upgrade-cards" class="upgrade-cards" data-testid="upgrade-cards"></div>
         </div>
       </div>
@@ -230,12 +231,11 @@
       <!-- Pause Modal -->
       <div id="pause-modal" class="modal-overlay hidden" data-testid="pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title">
         <div class="modal-card">
-          <h2 id="pause-title" class="modal-heading">Game Paused</h2>
-          <p class="modal-sub">Take a quick breather! Your hero levels save automatically.</p>
+          <h2 id="pause-title" class="modal-heading">⏸</h2>
           <div class="modal-actions">
-            <button type="button" id="btn-resume" class="btn-start-primary" data-testid="btn-resume">Resume</button>
-            <button type="button" id="btn-restart" class="btn-secondary" data-testid="btn-restart">Restart Zone</button>
-            <button type="button" id="btn-to-menu" class="btn-secondary" data-testid="btn-to-menu">Change Hero</button>
+            <button type="button" id="btn-resume" class="btn-start-primary" data-testid="btn-resume">▶</button>
+            <button type="button" id="btn-restart" class="btn-secondary" data-testid="btn-restart">↻</button>
+            <button type="button" id="btn-to-menu" class="btn-secondary" data-testid="btn-to-menu">🏠</button>
           </div>
         </div>
       </div>
@@ -243,25 +243,24 @@
       <!-- Game Over Summary Modal -->
       <div id="gameover-modal" class="modal-overlay hidden" data-testid="gameover-modal" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
         <div class="modal-card">
-          <h2 id="gameover-title" class="modal-heading">Great Battle!</h2>
-          <p id="gameover-sub" class="modal-sub">Your hero grew stronger and kept every level earned!</p>
+          <h2 id="gameover-title" class="modal-heading">⭐</h2>
           <div class="summary-stats">
             <div class="sum-tile">
-              <span>Zones Cleared</span>
+              <span>🗺️</span>
               <strong id="sum-floor" class="tabular-nums" data-testid="sum-floor">1</strong>
             </div>
             <div class="sum-tile">
-              <span>Rings Collected</span>
+              <span>🪙</span>
               <strong id="sum-rings" class="tabular-nums" data-testid="sum-rings">0</strong>
             </div>
             <div class="sum-tile">
-              <span>Hero Level</span>
-              <strong id="sum-level" class="tabular-nums" data-testid="sum-level">Lv. 1</strong>
+              <span>⭐</span>
+              <strong id="sum-level" class="tabular-nums" data-testid="sum-level">1</strong>
             </div>
           </div>
           <div class="modal-actions">
-            <button type="button" id="btn-play-again" class="btn-start-primary" data-start="true" data-testid="btn-play-again">Play Again</button>
-            <button type="button" id="btn-gameover-menu" class="btn-secondary" data-testid="btn-gameover-menu">Hero Select</button>
+            <button type="button" id="btn-play-again" class="btn-start-primary" data-start="true" data-testid="btn-play-again">▶</button>
+            <button type="button" id="btn-gameover-menu" class="btn-secondary" data-testid="btn-gameover-menu">🏠</button>
           </div>
         </div>
       </div>

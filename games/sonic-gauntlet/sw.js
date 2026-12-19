@@ -1,12 +1,12 @@
 // Sonic Gauntlet - Offline Service Worker
-const CACHE_NAME = 'sonic-gauntlet-v7';
-const MODEL_CACHE_NAME = 'sonic-gauntlet-models-v1';
+const CACHE_NAME = 'sonic-gauntlet-v10';
+const MODEL_CACHE_NAME = 'sonic-gauntlet-models-v2';
 const APP_SCOPE = self.registration.scope;
 
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=5',
+  'styles.css?v=6',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -18,11 +18,11 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/rules.js?v=6',
+  'js/rules.js?v=8',
   'js/audio.js?v=2',
-  'js/sonicModels.js?v=4',
-  'js/dungeonScene.js?v=6',
-  'js/app.js?v=5',
+  'js/sonicModels.js?v=6',
+  'js/dungeonScene.js?v=9',
+  'js/app.js?v=7',
   '/models/sonic-the-hedgehog/sonic-hd.glb',
   '/models/sonic-the-hedgehog/tails_sonic_the_hedgehog.glb',
   '/models/sonic-the-hedgehog/knuckles_sonic_the_hedgehog.glb',
@@ -36,6 +36,14 @@ const PRECACHE_ASSETS = [
   '/models/sonic-the-hedgehog/sonic_forces_-_dr._eggman.glb',
   '/models/sonic-the-hedgehog/chaos_sonic.glb',
   '/models/sonic-the-hedgehog/rusty_rose_-__sonic_dash.glb',
+  '/models/sonic-the-hedgehog/buzzbomber.glb',
+  '/models/sonic-the-hedgehog/Spinner.glb',
+  '/models/sonic-the-hedgehog/sonic_adventure_-_egg_keeper.glb',
+  '/models/sonic-the-hedgehog/e-102_gamma-_sonic_adventure_dx_directors_cut.glb',
+  '/models/sonic-the-hedgehog/sonic_generations_-_e-123_omega_statue.glb',
+  '/models/sonic-the-hedgehog/sonic_blitz_-_metal_sonic.glb',
+  '/models/sonic-the-hedgehog/scene%20500%207.glb',
+  '/models/sonic-the-hedgehog/death_egg_robot.glb',
   '/models/sonic-the-hedgehog/chao.glb',
   '/models/sonic-the-hedgehog/sonic_generations_-_big_the_cat_statue.glb',
 ].map((asset) => new URL(asset, APP_SCOPE).href);
