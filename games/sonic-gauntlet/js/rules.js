@@ -1,0 +1,2556 @@
+// Sonic Gauntlet — Pure Rules, Roster, Dungeon Generator, Combat & Persistent Progression Engine
+(function (root, factory) {
+  const api = factory(root);
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  }
+  root.SonicGauntletRules = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
+  const META_STORAGE_KEY = 'sonic_gauntlet_meta_v1';
+  const CELL_SIZE = 2.0; // Each dungeon tile is 2x2m; corridors are 3+ tiles (>= 6m wide)
+  const MAX_SIM_DT = 0.05;
+  const DEFAULT_HEAL_COOLDOWN = 60.0;
+  const DEFAULT_HEAL_RATIO = 0.42;
+
+  const ARENA_HALF_SIZE = 60; // 120m x 120m (half of prior 240m) cohesive wrap-around Warcraft-3-style map!
+  const MAX_HERO_LEVEL = 99;
+  const SUPER_SONIC_DURATION = 15.0;
+  const RING_SCATTER_INVULN_SEC = 1.0;
+  const CONTACT_DAMAGE_COOLDOWN_SEC = 0.45;
+  const BOSS_UPGRADE_DELAY_SEC = 0.85;
+  const ENRAGE_START_SEC = 300; // 5 minutes
+  const ENRAGE_INTERVAL_SEC = 20; // +10% compounding every 20s after 5 min
+  const RECOMMENDED_LEVELS = [1, 10, 20, 30, 40, 50, 60, 70];
+  const CHAOS_EMERALD_COLORS = [
+    { id: 'red', hex: '#ef4444', name: 'Red Emerald' },
+    { id: 'blue', hex: '#3b82f6', name: 'Blue Emerald' },
+    { id: 'yellow', hex: '#facc15', name: 'Yellow Emerald' },
+    { id: 'green', hex: '#22c55e', name: 'Green Emerald' },
+    { id: 'cyan', hex: '#06b6d4', name: 'Cyan Emerald' },
+    { id: 'purple', hex: '#a855f7', name: 'Purple Emerald' },
+    { id: 'white', hex: '#f8fafc', name: 'White Emerald' },
+  ];
+
+  function wrapCoord(val, half = ARENA_HALF_SIZE) {
+    const span = half * 2;
+    let r = (val + half) % span;
+    if (r < 0) r += span;
+    return r - half;
+  }
+
+  function wrapDelta(target, origin, half = ARENA_HALF_SIZE) {
+    const span = half * 2;
+    let d = target - origin;
+    if (d > half) d -= span;
+    else if (d < -half) d += span;
+    return d;
+  }
+
+  function wrapDistance(x1, z1, x2, z2, half = ARENA_HALF_SIZE) {
+    const dx = wrapDelta(x2, x1, half);
+    const dz = wrapDelta(z2, z1, half);
+    return Math.hypot(dx, dz);
+  }
+
+  const HEROES = [
+    {
+      id: 'sonic',
+      name: 'Sonic',
+      role: 'Speedster',
+      modelUrl: '/models/sonic-the-hedgehog/sonic-hd.glb',
+      color: '#2563eb',
+      accent: '#facc15',
+      walkSpeed: 7.4,
+      attackRange: 2.5,
+      attackInterval: 0.42,
+      baseDmg: 20,
+      baseHp: 34,
+      attackStyle: 'melee_spin',
+      aoeRadius: 1.5,
+      projectileSpeed: 0,
+      pierceCount: 1,
+      bonusTag: 'swarmer',
+      bonusMult: 1.28,
+      luckBonus: 0.15,
+      magnetBonus: 2.2,
+      healCooldownMult: 1.0,
+      healPowerMult: 1.0,
+      damageReduction: 0.0,
+      regenPerSec: 0,
+      perkTitle: 'Super Sonic Emeralds',
+      perkDesc: 'Spin-Dash +28% vs Swarmers. Collect 7 Chaos Emeralds to become invincible Super Sonic (1-shot KOs for 15s)!',
+      speedRating: 5,
+      powerRating: 3,
+      rangeRating: 2,
+      toughRating: 3,
+    },
+    {
+      id: 'tails',
+      name: 'Tails',
+      role: 'Inventor',
+      modelUrl: '/models/sonic-the-hedgehog/tails_sonic_the_hedgehog.glb',
+      color: '#f59e0b',
+      accent: '#fef08a',
+      walkSpeed: 6.3,
+      attackRange: 6.5,
+      attackInterval: 0.58,
+      baseDmg: 17,
+      baseHp: 32,
+      attackStyle: 'twin_bolt',
+      aoeRadius: 0.8,
+      projectileSpeed: 15.5,
+      pierceCount: 1,
+      bonusTag: 'aerial',
+      bonusMult: 1.30,
+      luckBonus: 0.10,
+      magnetBonus: 1.0,
+      healCooldownMult: 0.75,
+      healPowerMult: 1.08,
+      damageReduction: 0.0,
+      regenPerSec: 0,
+      perkTitle: 'Workshop Tinker',
+      perkDesc: 'Fires twin energy bolts from afar, 25% faster Heal cooldown, +30% vs Flying Bots.',
+      speedRating: 4,
+      powerRating: 3,
+      rangeRating: 5,
+      toughRating: 2,
+    },
+    {
+      id: 'knuckles',
+      name: 'Knuckles',
+      role: 'Brawler',
+      modelUrl: '/models/sonic-the-hedgehog/knuckles_sonic_the_hedgehog.glb',
+      color: '#dc2626',
+      accent: '#10b981',
+      walkSpeed: 5.5,
+      attackRange: 2.35,
+      attackInterval: 0.66,
+      baseDmg: 33,
+      baseHp: 44,
+      attackStyle: 'melee_smash',
+      aoeRadius: 2.25,
+      knockback: 2.4,
+      projectileSpeed: 0,
+      pierceCount: 1,
+      bonusTag: 'armored',
+      bonusMult: 1.38,
+      luckBonus: 0.0,
+      magnetBonus: 0.5,
+      healCooldownMult: 1.0,
+      healPowerMult: 1.0,
+      damageReduction: 0.08,
+      regenPerSec: 0,
+      perkTitle: 'Emerald Uppercut',
+      perkDesc: 'Heavy AoE shockwave punches knock foes back, +38% vs Armored Bots.',
+      speedRating: 3,
+      powerRating: 5,
+      rangeRating: 2,
+      toughRating: 4,
+    },
+    {
+      id: 'amy',
+      name: 'Amy Rose',
+      role: 'Hammer Ace',
+      modelUrl: '/models/sonic-the-hedgehog/amy_rose_sonic_rumble.glb',
+      color: '#ec4899',
+      accent: '#f43f5e',
+      walkSpeed: 6.1,
+      attackRange: 2.95,
+      attackInterval: 0.60,
+      baseDmg: 25,
+      baseHp: 37,
+      attackStyle: 'hammer_cleave',
+      aoeRadius: 2.5,
+      knockback: 1.5,
+      projectileSpeed: 0,
+      pierceCount: 1,
+      bonusTag: 'ground',
+      bonusMult: 1.28,
+      luckBonus: 0.10,
+      magnetBonus: 0.8,
+      healCooldownMult: 0.92,
+      healPowerMult: 1.15,
+      damageReduction: 0.04,
+      regenPerSec: 0,
+      healEveryNthHit: 4,
+      perkTitle: 'Piko Heart Swing',
+      perkDesc: 'Wide Piko Hammer cleave hits crowds; every 4th smash restores +5 HP!',
+      speedRating: 4,
+      powerRating: 4,
+      rangeRating: 3,
+      toughRating: 3,
+    },
+    {
+      id: 'shadow',
+      name: 'Shadow',
+      role: 'Chaos Striker',
+      modelUrl: '/models/sonic-the-hedgehog/shadow_movie_sonic_movie_3.glb',
+      color: '#1e293b',
+      accent: '#ef4444',
+      walkSpeed: 7.0,
+      attackRange: 5.3,
+      attackInterval: 0.52,
+      baseDmg: 24,
+      baseHp: 35,
+      attackStyle: 'chaos_spear',
+      aoeRadius: 0.9,
+      projectileSpeed: 18.0,
+      pierceCount: 2,
+      bonusTag: 'boss',
+      bonusMult: 1.32,
+      luckBonus: 0.05,
+      magnetBonus: 0.8,
+      healCooldownMult: 1.0,
+      healPowerMult: 1.0,
+      damageReduction: 0.04,
+      regenPerSec: 0,
+      perkTitle: 'Chaos Spear',
+      perkDesc: 'Fires piercing Chaos Spears through 2 foes & deals +32% vs Elites and Bosses.',
+      speedRating: 5,
+      powerRating: 4,
+      rangeRating: 4,
+      toughRating: 3,
+    },
+    {
+      id: 'silver',
+      name: 'Silver',
+      role: 'Telekinetic',
+      modelUrl: '/models/sonic-the-hedgehog/silver_the_hedgehog.glb',
+      color: '#06b6d4',
+      accent: '#e2e8f0',
+      walkSpeed: 5.8,
+      attackRange: 7.5,
+      attackInterval: 0.65,
+      baseDmg: 21,
+      baseHp: 32,
+      attackStyle: 'psychic_wave',
+      aoeRadius: 1.4,
+      knockback: 1.4,
+      slowSec: 1.6,
+      projectileSpeed: 14.0,
+      pierceCount: 1,
+      bonusTag: 'ranged',
+      bonusMult: 1.30,
+      luckBonus: 0.08,
+      magnetBonus: 1.5,
+      healCooldownMult: 1.0,
+      healPowerMult: 1.0,
+      damageReduction: 0.0,
+      regenPerSec: 0,
+      perkTitle: 'Psychokinesis',
+      perkDesc: 'Longest-range psychic blasts slow enemies by 35% and push Badniks back!',
+      speedRating: 3,
+      powerRating: 3,
+      rangeRating: 5,
+      toughRating: 2,
+    },
+    {
+      id: 'mighty',
+      name: 'Mighty',
+      role: 'Armored Tank',
+      modelUrl: '/models/sonic-the-hedgehog/mighty_the_armadillo_modern_sonic_blitz.glb',
+      color: '#991b1b',
+      accent: '#fbbf24',
+      walkSpeed: 5.2,
+      attackRange: 2.4,
+      attackInterval: 0.72,
+      baseDmg: 30,
+      baseHp: 54,
+      attackStyle: 'melee_smash',
+      aoeRadius: 2.3,
+      knockback: 2.0,
+      projectileSpeed: 0,
+      pierceCount: 1,
+      bonusTag: 'armored',
+      bonusMult: 1.30,
+      luckBonus: 0.0,
+      magnetBonus: 0.4,
+      healCooldownMult: 1.0,
+      healPowerMult: 1.05,
+      damageReduction: 0.25,
+      regenPerSec: 0,
+      perkTitle: 'Hard Shell',
+      perkDesc: 'Takes 25% less damage from all hits and slams the ground with sturdy armor.',
+      speedRating: 2,
+      powerRating: 4,
+      rangeRating: 2,
+      toughRating: 5,
+    },
+    {
+      id: 'tikal',
+      name: 'Tikal',
+      role: 'Emerald Mystic',
+      modelUrl: '/models/sonic-the-hedgehog/tikal_the_echidna_modern_sonic_blitz.glb',
+      color: '#ea580c',
+      accent: '#34d399',
+      walkSpeed: 5.9,
+      attackRange: 6.1,
+      attackInterval: 0.56,
+      baseDmg: 20,
+      baseHp: 37,
+      attackStyle: 'light_orb',
+      aoeRadius: 1.1,
+      projectileSpeed: 14.5,
+      pierceCount: 1,
+      bonusTag: 'boss',
+      bonusMult: 1.28,
+      luckBonus: 0.20,
+      magnetBonus: 1.2,
+      healCooldownMult: 0.85,
+      healPowerMult: 1.45,
+      damageReduction: 0.06,
+      regenPerSec: 0.8,
+      perkTitle: 'Emerald Blessing',
+      perkDesc: 'Heal ability restores +45% more HP, cools faster, and grants gentle HP regen!',
+      speedRating: 3,
+      powerRating: 3,
+      rangeRating: 4,
+      toughRating: 4,
+    },
+  ];
+
+  const ZONES = [
+    {
+      id: 'green_hill',
+      zoneIndex: 1,
+      name: 'Green Hill Ruins',
+      subtitle: 'Open Emerald Field & Badnik Swarms',
+      floorsCount: 1,
+      bossKillsTarget: 16,
+      bossId: 'boss_rusty_rose',
+      bossName: 'Rusty Rose',
+      skyColor: '#38bdf8',
+      fogColor: '#93c5fd',
+      floorColorA: '#4ade80',
+      floorColorB: '#16a34a',
+      wallColor: '#b45309',
+      wallTrim: '#facc15',
+      accentColor: '#10b981',
+      landmark: 'none',
+    },
+    {
+      id: 'chemical_plant',
+      zoneIndex: 2,
+      name: 'Chemical Plant',
+      subtitle: 'Neon Arena & Rogue Boss Hunt',
+      floorsCount: 1,
+      bossKillsTarget: 22,
+      bossId: 'boss_rouge',
+      bossName: 'Rouge the Bat',
+      skyColor: '#312e81',
+      fogColor: '#4338ca',
+      floorColorA: '#0ea5e9',
+      floorColorB: '#db2777',
+      wallColor: '#475569',
+      wallTrim: '#06b6d4',
+      accentColor: '#ec4899',
+      landmark: 'none',
+    },
+    {
+      id: 'sky_sanctuary',
+      zoneIndex: 3,
+      name: 'Sky Sanctuary',
+      subtitle: 'Golden Clouds & Aerial Siege',
+      floorsCount: 1,
+      bossKillsTarget: 28,
+      bossId: 'boss_chaos_sonic',
+      bossName: 'Chaos',
+      skyColor: '#38bdf8',
+      fogColor: '#bae6fd',
+      floorColorA: '#f8fafc',
+      floorColorB: '#fef08a',
+      wallColor: '#d97706',
+      wallTrim: '#fde047',
+      accentColor: '#3b82f6',
+      landmark: 'none',
+    },
+    {
+      id: 'eggman_fortress',
+      zoneIndex: 4,
+      name: 'Eggman Fortress',
+      subtitle: 'Iron Arena & Final Showdown',
+      floorsCount: 1,
+      bossKillsTarget: 34,
+      bossId: 'boss_eggman',
+      bossName: 'Dr. Eggman Mega-Pod',
+      skyColor: '#1f2937',
+      fogColor: '#374151',
+      floorColorA: '#450a0a',
+      floorColorB: '#27272a',
+      wallColor: '#7f1d1d',
+      wallTrim: '#f59e0b',
+      accentColor: '#ef4444',
+      landmark: 'none',
+    },
+  ];
+
+  const ENEMY_TYPES = {
+    motobug: {
+      id: 'motobug',
+      name: 'Moto Bug',
+      policy: 'chaser',
+      tags: ['ground', 'swarmer'],
+      isArmored: false,
+      baseHp: 38,
+      baseDmg: 7,
+      speed: 4.1,
+      range: 1.35,
+      attackInterval: 1.05,
+      xpValue: 18,
+      ringValue: 3,
+      radius: 0.65,
+      scale: 1.0,
+    },
+    buzzbomber: {
+      id: 'buzzbomber',
+      name: 'Buzz Bomber',
+      policy: 'kiter',
+      tags: ['aerial', 'ranged'],
+      isArmored: false,
+      baseHp: 34,
+      baseDmg: 9,
+      speed: 3.6,
+      range: 6.2,
+      attackInterval: 1.65,
+      telegraphSec: 0.45,
+      xpValue: 24,
+      ringValue: 4,
+      radius: 0.65,
+      scale: 1.0,
+    },
+    crabmeat: {
+      id: 'crabmeat',
+      name: 'Crabmeat',
+      policy: 'turret',
+      tags: ['ground', 'armored', 'ranged'],
+      isArmored: true,
+      baseHp: 68,
+      baseDmg: 11,
+      speed: 2.3,
+      range: 5.5,
+      attackInterval: 1.85,
+      telegraphSec: 0.50,
+      xpValue: 30,
+      ringValue: 5,
+      radius: 0.85,
+      scale: 1.1,
+    },
+    eggpawn: {
+      id: 'eggpawn',
+      name: 'Egg Pawn',
+      policy: 'charger',
+      tags: ['ground', 'armored'],
+      isArmored: true,
+      baseHp: 78,
+      baseDmg: 14,
+      speed: 2.9,
+      range: 5.8,
+      attackInterval: 2.2,
+      telegraphSec: 0.65,
+      chargeSpeed: 10.5,
+      xpValue: 34,
+      ringValue: 6,
+      radius: 0.8,
+      scale: 1.05,
+    },
+    spinner: {
+      id: 'spinner',
+      name: 'Spinner',
+      policy: 'orbiter',
+      tags: ['aerial', 'swarmer'],
+      isArmored: false,
+      baseHp: 42,
+      baseDmg: 8,
+      speed: 4.5,
+      range: 1.6,
+      attackInterval: 1.15,
+      xpValue: 22,
+      ringValue: 4,
+      radius: 0.65,
+      scale: 1.0,
+    },
+    boss_rusty_rose: {
+      id: 'boss_rusty_rose',
+      name: 'Rusty Rose',
+      policy: 'boss',
+      modelUrl: '/models/sonic-the-hedgehog/rusty_rose_-__sonic_dash.glb',
+      tags: ['boss', 'armored', 'ground'],
+      isArmored: true,
+      isBoss: true,
+      baseHp: 420,
+      baseDmg: 18,
+      speed: 3.4,
+      range: 2.6,
+      attackInterval: 1.45,
+      telegraphSec: 0.85,
+      slamRadius: 4.0,
+      slamCooldown: 4.5,
+      xpValue: 220,
+      ringValue: 45,
+      radius: 1.3,
+      scale: 1.55,
+    },
+    boss_rouge: {
+      id: 'boss_rouge',
+      name: 'Rouge the Bat',
+      policy: 'boss',
+      modelUrl: '/models/sonic-the-hedgehog/rouge_the_bat_sonic_prime.glb',
+      tags: ['boss', 'aerial', 'swarmer'],
+      isArmored: false,
+      isBoss: true,
+      baseHp: 560,
+      baseDmg: 20,
+      speed: 4.5,
+      range: 5.2,
+      attackInterval: 1.35,
+      telegraphSec: 0.78,
+      slamRadius: 4.2,
+      slamCooldown: 4.1,
+      xpValue: 300,
+      ringValue: 60,
+      radius: 1.25,
+      scale: 1.58,
+    },
+    boss_chaos_sonic: {
+      id: 'boss_chaos_sonic',
+      name: 'Chaos',
+      policy: 'boss',
+      modelUrl: '/models/sonic-the-hedgehog/chaos_sonic.glb',
+      tags: ['boss', 'swarmer'],
+      isArmored: false,
+      isBoss: true,
+      baseHp: 640,
+      baseDmg: 22,
+      speed: 4.6,
+      range: 2.5,
+      attackInterval: 1.25,
+      telegraphSec: 0.78,
+      slamRadius: 4.3,
+      slamCooldown: 4.0,
+      xpValue: 340,
+      ringValue: 1,
+      radius: 1.3,
+      scale: 1.55,
+    },
+    boss_chaos_sonic_mega: {
+      id: 'boss_chaos_sonic_mega',
+      name: 'Overcharged Chaos',
+      policy: 'boss',
+      modelUrl: '/models/sonic-the-hedgehog/chaos_sonic.glb',
+      tags: ['boss', 'aerial', 'armored'],
+      isArmored: true,
+      isBoss: true,
+      baseHp: 920,
+      baseDmg: 26,
+      speed: 4.8,
+      range: 2.8,
+      attackInterval: 1.15,
+      telegraphSec: 0.75,
+      slamRadius: 4.7,
+      slamCooldown: 3.6,
+      xpValue: 480,
+      ringValue: 95,
+      radius: 1.4,
+      scale: 1.72,
+    },
+    boss_eggman: {
+      id: 'boss_eggman',
+      name: 'Dr. Eggman Mega-Pod',
+      policy: 'boss',
+      modelUrl: '/models/sonic-the-hedgehog/sonic_forces_-_dr._eggman.glb',
+      tags: ['boss', 'armored', 'ranged'],
+      isArmored: true,
+      isBoss: true,
+      baseHp: 1300,
+      baseDmg: 30,
+      speed: 3.3,
+      range: 6.8,
+      attackInterval: 1.50,
+      telegraphSec: 0.85,
+      slamRadius: 5.0,
+      slamCooldown: 3.8,
+      xpValue: 700,
+      ringValue: 140,
+      radius: 1.55,
+      scale: 1.85,
+    },
+  };
+
+  const UPGRADES = [
+    {
+      id: 'fire_fists',
+      name: 'Chaos Fire Gloves',
+      rarityBias: 1.05,
+      maxStacks: 4,
+      icon: 'fire',
+      color: '#f97316',
+      desc: 'Ignites Badniks for massive blazing Damage-over-Time!',
+    },
+    {
+      id: 'lightning_arc',
+      name: 'Lightning Arc Coil',
+      rarityBias: 1.05,
+      maxStacks: 4,
+      icon: 'lightning',
+      color: '#06b6d4',
+      desc: 'Bounces powerful chain lightning between nearby enemies!',
+    },
+    {
+      id: 'rapid_spin',
+      name: 'Hyper Speed Boots',
+      rarityBias: 1.15,
+      maxStacks: 5,
+      icon: 'boots',
+      color: '#3b82f6',
+      desc: '+28% Attack Speed and +16% Walk Speed!',
+    },
+    {
+      id: 'power_emerald',
+      name: 'Power Emerald',
+      rarityBias: 1.15,
+      maxStacks: 5,
+      icon: 'power',
+      color: '#ef4444',
+      desc: '+40% Attack Damage and huge shockwave reach!',
+    },
+    {
+      id: 'heal_mastery',
+      name: 'Healing Mastery',
+      rarityBias: 1.0,
+      maxStacks: 3,
+      icon: 'heal',
+      color: '#22c55e',
+      desc: 'Heal cools 15s faster and restores +20% more HP!',
+    },
+    {
+      id: 'armor_shell',
+      name: 'Chaos Armor Vest',
+      rarityBias: 1.05,
+      maxStacks: 4,
+      icon: 'shield',
+      color: '#eab308',
+      desc: '+28 Max HP (heals now!) and +14% Armor protection!',
+    },
+    {
+      id: 'lucky_clover',
+      name: 'Lucky Ring Magnet',
+      rarityBias: 0.9,
+      maxStacks: 3,
+      icon: 'luck',
+      color: '#a855f7',
+      desc: 'Better Epics, +35% XP & giant Ring magnet pull!',
+    },
+    {
+      id: 'vampire_rings',
+      name: 'Heart Ring Leech',
+      rarityBias: 0.95,
+      maxStacks: 4,
+      icon: 'heart',
+      color: '#ec4899',
+      desc: 'Every Badnik defeated restores +6 HP automatically!',
+    },
+    {
+      id: 'follower_chao',
+      name: 'Chao Guardian',
+      rarityBias: 0.78,
+      maxStacks: 3,
+      icon: 'chao',
+      color: '#38bdf8',
+      desc: 'Summons a floating Chao buddy that fires homing aqua bolts!',
+    },
+    {
+      id: 'follower_big',
+      name: 'Big the Cat',
+      rarityBias: 0.75,
+      maxStacks: 3,
+      icon: 'big',
+      color: '#a855f7',
+      desc: 'Summons Big the Cat who smashes Badniks with giant shockwaves!',
+    },
+  ];
+
+  const RARITIES = [
+    { id: 'common', label: 'Hero Gear', mult: 1.0, color: '#38bdf8', weight: 32 },
+    { id: 'rare', label: 'Super Rare', mult: 1.4, color: '#a855f7', weight: 44 },
+    { id: 'epic', label: 'Chaos Epic', mult: 1.85, color: '#f59e0b', weight: 24 },
+  ];
+
+  function getHeroById(heroId) {
+    return HEROES.find((h) => h.id === heroId) || HEROES[0];
+  }
+
+  function xpRequiredForLevel(level) {
+    const lv = Math.max(1, Math.min(MAX_HERO_LEVEL, Math.floor(level || 1)));
+    return Math.round(3200 + (lv - 1) * 180 + Math.pow(lv - 1, 1.15) * 45);
+  }
+
+  function createDefaultMetaSave() {
+    const heroes = {};
+    for (const h of HEROES) {
+      heroes[h.id] = {
+        level: 1,
+        xp: 0,
+        totalKills: 0,
+        bestFloor: 1,
+      };
+    }
+    return {
+      version: 1,
+      selectedHeroId: 'sonic',
+      highestZoneCleared: 0, // 0 => only Zone 1 unlocked; 1 => Zone 2 checkpoint unlocked, etc.
+      totalRings: 0,
+      bossesDefeated: 0,
+      heroes,
+    };
+  }
+
+  function normalizeMetaSave(raw) {
+    const base = createDefaultMetaSave();
+    if (!raw || typeof raw !== 'object') return base;
+    if (HEROES.some((h) => h.id === raw.selectedHeroId)) {
+      base.selectedHeroId = raw.selectedHeroId;
+    }
+    base.highestZoneCleared = Math.max(0, Math.floor(Number(raw.highestZoneCleared) || 0));
+    base.totalRings = Math.max(0, Math.floor(Number(raw.totalRings) || 0));
+    base.bossesDefeated = Math.max(0, Math.floor(Number(raw.bossesDefeated) || 0));
+    if (raw.heroes && typeof raw.heroes === 'object') {
+      for (const h of HEROES) {
+        const src = raw.heroes[h.id];
+        if (src && typeof src === 'object') {
+          base.heroes[h.id] = {
+            level: Math.max(1, Math.min(MAX_HERO_LEVEL, Math.floor(Number(src.level) || 1))),
+            xp: Math.max(0, Math.floor(Number(src.xp) || 0)),
+            totalKills: Math.max(0, Math.floor(Number(src.totalKills) || 0)),
+            bestFloor: Math.max(1, Math.floor(Number(src.bestFloor) || 1)),
+          };
+        }
+      }
+    }
+    return base;
+  }
+
+  function loadMetaSavePure(storageObj) {
+    try {
+      const store =
+        storageObj || (typeof root.localStorage !== 'undefined' ? root.localStorage : null);
+      if (!store) return createDefaultMetaSave();
+      const str = store.getItem(META_STORAGE_KEY);
+      if (!str) return createDefaultMetaSave();
+      return normalizeMetaSave(JSON.parse(str));
+    } catch {
+      return createDefaultMetaSave();
+    }
+  }
+
+  function saveMetaSavePure(meta, storageObj) {
+    const clean = normalizeMetaSave(meta);
+    try {
+      const store =
+        storageObj || (typeof root.localStorage !== 'undefined' ? root.localStorage : null);
+      if (store) {
+        store.setItem(META_STORAGE_KEY, JSON.stringify(clean));
+      }
+    } catch {
+      // Ignore storage quota errors in restricted environments
+    }
+    return clean;
+  }
+
+  function awardHeroXpPure(meta, heroId, amount) {
+    const gain = Math.max(0, Math.round(amount || 0));
+    const entry = meta.heroes[heroId] || { level: 1, xp: 0, totalKills: 0, bestFloor: 1 };
+    meta.heroes[heroId] = entry;
+    if (entry.level >= MAX_HERO_LEVEL) {
+      entry.level = MAX_HERO_LEVEL;
+      entry.xp = 0;
+      return {
+        level: MAX_HERO_LEVEL,
+        xp: 0,
+        xpToNext: xpRequiredForLevel(MAX_HERO_LEVEL),
+        leveledUp: 0,
+      };
+    }
+    entry.xp += gain;
+    let leveledUp = 0;
+    while (entry.level < MAX_HERO_LEVEL && entry.xp >= xpRequiredForLevel(entry.level)) {
+      entry.xp -= xpRequiredForLevel(entry.level);
+      entry.level += 1;
+      leveledUp += 1;
+    }
+    if (entry.level >= MAX_HERO_LEVEL) {
+      entry.level = MAX_HERO_LEVEL;
+      entry.xp = 0;
+    }
+    return {
+      level: entry.level,
+      xp: entry.xp,
+      xpToNext: xpRequiredForLevel(entry.level),
+      leveledUp,
+    };
+  }
+
+  function getRecommendedLevelForZone(globalZoneNum) {
+    const idx = Math.max(1, Math.floor(globalZoneNum || 1));
+    if (idx <= RECOMMENDED_LEVELS.length) return RECOMMENDED_LEVELS[idx - 1];
+    return RECOMMENDED_LEVELS[RECOMMENDED_LEVELS.length - 1] + (idx - RECOMMENDED_LEVELS.length) * 10;
+  }
+
+  function getLevelHpMult(level) {
+    const lv = Math.max(1, Math.min(MAX_HERO_LEVEL, Math.floor(level || 1)));
+    return 1 + (lv - 1) * 0.18 + Math.pow(lv - 1, 1.65) * 0.045;
+  }
+
+  function getLevelDmgMult(level) {
+    const lv = Math.max(1, Math.min(MAX_HERO_LEVEL, Math.floor(level || 1)));
+    return 1 + (lv - 1) * 0.16 + Math.pow(lv - 1, 1.55) * 0.038;
+  }
+
+  function getZoneAndTierForStartIndex(startZoneIdx) {
+    const idx = Math.max(1, Math.floor(startZoneIdx || 1));
+    const zoneIndexZero = (idx - 1) % ZONES.length;
+    const chaosTier = Math.floor((idx - 1) / ZONES.length);
+    const recommendedLevel = getRecommendedLevelForZone(idx);
+    return {
+      globalZoneNum: idx,
+      zone: ZONES[zoneIndexZero],
+      chaosTier,
+      recommendedLevel,
+    };
+  }
+
+  function getMaxUnlockedStartZonePure(meta) {
+    return Math.max(1, (meta && Number(meta.highestZoneCleared)) ? meta.highestZoneCleared + 1 : 1);
+  }
+
+  function getHeroEffectiveStatsPure(heroId, level, runState) {
+    const hero = getHeroById(heroId);
+    const lv = Math.max(1, Math.floor(level || 1));
+    const lvlBonusHp = getLevelHpMult(lv);
+    const lvlBonusDmg = getLevelDmgMult(lv);
+    const lvlSpeedBoost = Math.min(0.28, (lv - 1) * 0.006);
+
+    const upg = (runState && runState.upgrades) || {};
+    const rapidStacks = upg.rapid_spin || 0;
+    const powerStacks = upg.power_emerald || 0;
+    const armorStacks = upg.armor_shell || 0;
+    const healStacks = upg.heal_mastery || 0;
+    const luckyStacks = upg.lucky_clover || 0;
+    const fireStacks = upg.fire_fists || 0;
+    const lightningStacks = upg.lightning_arc || 0;
+    const vampStacks = upg.vampire_rings || 0;
+
+    const rarityMultSum = (runState && runState.upgradeRarityPower) || 0;
+
+    const frenzyMult = runState && runState.frenzyTimer > 0 ? 1.55 : 1.0;
+    const frenzyMoveMult = runState && runState.frenzyTimer > 0 ? 1.28 : 1.0;
+    const powerPotionMult = runState && runState.powerPotionTimer > 0 ? 1.45 : 1.0;
+    const superActive = Boolean(runState && runState.superSonicTimer > 0);
+    const superSpeedMult = superActive ? 1.35 : 1.0;
+    const superAtkMult = superActive ? 1.45 : 1.0;
+
+    const ringsHeld = Math.max(0, Math.floor((runState && runState.ringsHeld) || 0));
+    const ringDmgBonusPct = ringsHeld; // +1% damage per held ring!
+    const ringDmgMult = 1 + ringDmgBonusPct * 0.01;
+
+    const maxHp = Math.round(hero.baseHp * lvlBonusHp + armorStacks * 28 + rarityMultSum * 6);
+    const atkDmg = Math.round(
+      hero.baseDmg *
+        lvlBonusDmg *
+        (1 + powerStacks * 0.40 + rarityMultSum * 0.08) *
+        powerPotionMult *
+        ringDmgMult
+    );
+    const slowMult = runState && runState.player && runState.player.slowTimer > 0 ? 0.58 : 1.0;
+    const atkSpeedMult = (1 + rapidStacks * 0.28 + lvlSpeedBoost * 0.65) * frenzyMult * superAtkMult;
+    const attackInterval = Math.max(0.12, hero.attackInterval / atkSpeedMult);
+    const walkSpeed = hero.walkSpeed * (1 + rapidStacks * 0.16 + lvlSpeedBoost) * frenzyMoveMult * superSpeedMult * slowMult;
+    const damageReduction = Math.min(0.70, hero.damageReduction + armorStacks * 0.14);
+    const healCooldown = Math.max(15, DEFAULT_HEAL_COOLDOWN * hero.healCooldownMult - healStacks * 15);
+    const healRatio = Math.min(0.90, DEFAULT_HEAL_RATIO * hero.healPowerMult + healStacks * 0.20);
+    const magnetRadius = (superActive ? 5.2 : 2.6) + hero.magnetBonus + luckyStacks * 2.2;
+    const luckScore = hero.luckBonus + luckyStacks * 0.45;
+
+    return {
+      maxHp,
+      atkDmg,
+      ringDmgBonusPct,
+      attackInterval,
+      attackRange: hero.attackRange + powerStacks * 0.25 + (superActive ? 0.65 : 0),
+      walkSpeed,
+      aoeRadius: (hero.aoeRadius || 1.2) + powerStacks * 0.28 + (superActive ? 0.55 : 0),
+      damageReduction,
+      healCooldown,
+      healRatio,
+      magnetRadius,
+      luckScore,
+      fireDps: fireStacks > 0 ? Math.round(atkDmg * (0.60 + (fireStacks - 1) * 0.40)) : 0,
+      lightningBounces: lightningStacks > 0 ? lightningStacks + 2 : 0,
+      lightningDmgRatio: lightningStacks > 0 ? 0.65 + (lightningStacks - 1) * 0.15 : 0,
+      vampHealOnKill: vampStacks * 6,
+      xpRingMult: 1 + luckyStacks * 0.35,
+      regenPerSec: hero.regenPerSec || 0,
+    };
+  }
+
+  function createRng(seed) {
+    let s = (Math.floor(seed) >>> 0) || 1337;
+    return function next() {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function createEnemyEntity(layout, typeId, x, z, isElite = false, rngFn = Math.random) {
+    const def = ENEMY_TYPES[typeId] || ENEMY_TYPES.motobug;
+    const globalZoneNum = layout.globalZoneNum || 1;
+    const recLv = layout.recommendedLevel || getRecommendedLevelForZone(globalZoneNum);
+    const hpScale = getLevelDmgMult(recLv);
+    const dmgScale = getLevelHpMult(recLv);
+    const eliteHpMult = isElite ? 2.15 : 1.0;
+    const eliteDmgMult = isElite ? 1.32 : 1.0;
+    const hp = Math.round(def.baseHp * hpScale * eliteHpMult);
+    // Normalize enemy damage relative to recLv hero HP (so ~3-5 hits at recLv, ~1-hit threat at half recLv!)
+    const roleDmgFactor = def.isBoss ? 1.32 : def.id === 'eggpawn' ? 1.12 : def.id === 'crabmeat' ? 1.0 : def.id === 'buzzbomber' ? 0.92 : 0.85;
+    const baseDmgZone = Math.max(4, Math.round(9.4 * roleDmgFactor * dmgScale * eliteDmgMult));
+    const uid = layout.nextUid++;
+    return {
+      uid,
+      typeId: def.id,
+      name: isElite ? `Golden ${def.name}` : def.name,
+      policy: def.policy,
+      tags: [...def.tags, ...(isElite ? ['elite'] : [])],
+      isArmored: Boolean(def.isArmored),
+      isBoss: Boolean(def.isBoss),
+      isElite,
+      x,
+      z,
+      vx: 0,
+      vz: 0,
+      faceYaw: 0,
+      hp,
+      maxHp: hp,
+      baseDmgZone,
+      dmg: baseDmgZone,
+      baseSpeed: def.speed,
+      speed: def.speed,
+      range: def.range,
+      attackInterval: Math.max(0.75, def.attackInterval - Math.min(0.45, (globalZoneNum - 1) * 0.06)),
+      atkCooldown: 0.45 + rngFn() * 0.6,
+      telegraphSec: def.telegraphSec || 0,
+      telegraphTimer: 0,
+      telegraphKind: null,
+      telegraphTargetX: 0,
+      telegraphTargetZ: 0,
+      chargeDirX: 0,
+      chargeDirZ: 0,
+      chargeActiveTimer: 0,
+      slamCooldown: def.slamCooldown || 4.0,
+      slamTimer: 2.0,
+      radius: def.radius * (isElite ? 1.25 : 1.0),
+      scale: def.scale * (isElite ? 1.32 : 1.0),
+      xpValue: Math.round(def.xpValue * (1 + (globalZoneNum - 1) * 0.35) * (isElite ? 2.6 : 1)),
+      ringValue: 1,
+      burnTimer: 0,
+      burnDps: 0,
+      slowTimer: 0,
+      hitFlashTimer: 0,
+      attackAnimTimer: 0,
+      koTimer: 0,
+      bulletPhase: rngFn() * Math.PI * 2,
+      alive: true,
+      orbitSign: uid % 2 === 0 ? 1 : -1,
+    };
+  }
+
+  function spawnChaosEmeraldsPure(layout, px = 0, pz = 0, rngFn = Math.random) {
+    const emeralds = [];
+    const half = (layout && layout.arenaHalfSize) || ARENA_HALF_SIZE;
+    const baseAngle = rngFn() * Math.PI * 2;
+    CHAOS_EMERALD_COLORS.forEach((em, idx) => {
+      const ang = baseAngle + (idx / CHAOS_EMERALD_COLORS.length) * Math.PI * 2 + (rngFn() - 0.5) * 0.45;
+      const dist = 16 + rngFn() * 34;
+      emeralds.push({
+        uid: layout.nextUid++,
+        emeraldId: em.id,
+        name: em.name,
+        colorHex: em.hex,
+        x: wrapCoord(px + Math.cos(ang) * dist, half),
+        z: wrapCoord(pz + Math.sin(ang) * dist, half),
+        collected: false,
+      });
+    });
+    return emeralds;
+  }
+
+  // Build cohesive Warcraft-3-style open survival arena (120x120m toroidal wrap)!
+  function generateFloorLayoutPure(globalZoneNum, floorInZone = 1, seed = 101) {
+    const { zone, chaosTier, recommendedLevel } = getZoneAndTierForStartIndex(globalZoneNum);
+    const rng = createRng(seed + globalZoneNum * 997 + floorInZone * 313);
+
+    const startWorld = { x: 0, z: 0 };
+    const arenaWorld = { x: 0, z: 0 };
+    const bossKillsTarget = zone.bossKillsTarget || 18;
+
+    const layout = {
+      globalZoneNum,
+      zone,
+      chaosTier,
+      recommendedLevel,
+      floorInZone: 1,
+      isBossFloor: true,
+      isOpenArena: true,
+      arenaHalfSize: ARENA_HALF_SIZE,
+      startWorld,
+      arenaWorld,
+      portalPos: { x: 0, z: -12 },
+      portalUnlocked: false,
+      bossKillsTarget,
+      enemies: [],
+      chests: [],
+      pickups: [],
+      props: [],
+      nextUid: 1,
+    };
+
+    // 4 welcome Gold Rings in an inviting arc ahead of spawn (each worth strictly 1!)
+    for (let i = 0; i < 4; i++) {
+      const a = -Math.PI / 2 + (i - 1.5) * 0.42;
+      layout.pickups.push({
+        uid: layout.nextUid++,
+        kind: 'ring',
+        x: Math.cos(a) * 6.8,
+        z: Math.sin(a) * 6.8,
+        value: 1,
+        collected: false,
+      });
+    }
+
+    // 10 rare additional Gold Rings scattered across the cohesive 120x120 arena (total 14!)
+    for (let i = 0; i < 10; i++) {
+      const ang = rng() * Math.PI * 2;
+      const dist = 16 + rng() * (ARENA_HALF_SIZE - 22);
+      layout.pickups.push({
+        uid: layout.nextUid++,
+        kind: 'ring',
+        x: wrapCoord(Math.cos(ang) * dist, ARENA_HALF_SIZE),
+        z: wrapCoord(Math.sin(ang) * dist, ARENA_HALF_SIZE),
+        value: 1,
+        collected: false,
+      });
+    }
+
+    // No chests and no statues — upgrades come EXCLUSIVELY from defeating Zone Bosses!
+    // Initial Badniks spawned in a comfortable perimeter ring (15m-24m away so player has time to react)
+    const poolByZone =
+      globalZoneNum === 1
+        ? ['motobug', 'buzzbomber', 'spinner']
+        : ['motobug', 'buzzbomber', 'crabmeat', 'eggpawn', 'spinner'];
+    const initCount = 8 + Math.min(6, globalZoneNum * 2);
+    for (let i = 0; i < initCount; i++) {
+      const ang = (i / initCount) * Math.PI * 2 + rng() * 0.25;
+      const dist = 15 + rng() * 9;
+      const typeId = poolByZone[i % poolByZone.length];
+      layout.enemies.push(
+        createEnemyEntity(layout, typeId, wrapCoord(Math.cos(ang) * dist), wrapCoord(Math.sin(ang) * dist), false, rng)
+      );
+    }
+
+    return layout;
+  }
+
+  function isWalkablePointPure(layout, x, z, radius = 0.45) {
+    const limit = ((layout && layout.arenaHalfSize) || ARENA_HALF_SIZE) - radius;
+    return Math.abs(x) <= limit && Math.abs(z) <= limit;
+  }
+
+  function clampToWalkablePure(layout, _oldX, _oldZ, newX, newZ, _radius = 0.45) {
+    const half = (layout && layout.arenaHalfSize) || ARENA_HALF_SIZE;
+    if (layout && layout.isOpenArena) {
+      return {
+        x: wrapCoord(newX, half),
+        z: wrapCoord(newZ, half),
+      };
+    }
+    const limit = half - 1.5;
+    return {
+      x: Math.max(-limit, Math.min(limit, newX)),
+      z: Math.max(-limit, Math.min(limit, newZ)),
+    };
+  }
+
+  function rollUpgradeChoicesPure(state, count = 3, rngFn = Math.random) {
+    const heroStats = getHeroEffectiveStatsPure(state.heroId, state.heroLevel, state);
+    const luck = heroStats.luckScore;
+    const available = UPGRADES.filter((u) => (state.upgrades[u.id] || 0) < u.maxStacks);
+    const pool = available.length > 0 ? [...available] : [...UPGRADES];
+
+    // Weighted shuffle without replacement
+    const picked = [];
+    for (let i = 0; i < Math.min(count, pool.length); i++) {
+      let totalW = 0;
+      for (const item of pool) totalW += item.rarityBias;
+      let r = rngFn() * totalW;
+      let chosenIdx = 0;
+      for (let j = 0; j < pool.length; j++) {
+        r -= pool[j].rarityBias;
+        if (r <= 0) {
+          chosenIdx = j;
+          break;
+        }
+      }
+      const u = pool.splice(chosenIdx, 1)[0];
+      // Roll rarity weighted by Hero Luck + Lucky Clover
+      const epicW = RARITIES[2].weight * (1 + luck * 1.45);
+      const rareW = RARITIES[1].weight * (1 + luck * 0.85);
+      const commonW = Math.max(20, RARITIES[0].weight - luck * 18);
+      const rollR = rngFn() * (epicW + rareW + commonW);
+      let rarity = RARITIES[0];
+      if (rollR < epicW) rarity = RARITIES[2];
+      else if (rollR < epicW + rareW) rarity = RARITIES[1];
+
+      picked.push({
+        upgradeId: u.id,
+        name: u.name,
+        desc: u.desc,
+        icon: u.icon,
+        color: u.color,
+        rarity: rarity.id,
+        rarityLabel: rarity.label,
+        rarityColor: rarity.color,
+        rarityMult: rarity.mult,
+        currentStacks: state.upgrades[u.id] || 0,
+      });
+    }
+    return picked;
+  }
+
+  function syncCompanionsPure(state) {
+    if (!state) return;
+    if (!Array.isArray(state.companions)) state.companions = [];
+    const chaoCount = state.upgrades.follower_chao || 0;
+    const bigCount = state.upgrades.follower_big || 0;
+    const curChao = state.companions.filter((c) => c.kind === 'chao');
+    const curBig = state.companions.filter((c) => c.kind === 'big');
+    const half = (state.layout && state.layout.arenaHalfSize) || ARENA_HALF_SIZE;
+
+    while (curChao.length < chaoCount) {
+      const ang = curChao.length * 2.1;
+      const c = {
+        uid: state.layout.nextUid++,
+        kind: 'chao',
+        rank: chaoCount,
+        x: wrapCoord(state.player.x + Math.cos(ang) * 2.4, half),
+        z: wrapCoord(state.player.z + Math.sin(ang) * 2.4, half),
+        orbitOffset: ang,
+        faceYaw: 0,
+        atkCooldown: 0.4,
+        attackAnimTimer: 0,
+      };
+      state.companions.push(c);
+      curChao.push(c);
+    }
+    while (curBig.length < bigCount) {
+      const ang = curBig.length * 2.1 + 1.1;
+      const b = {
+        uid: state.layout.nextUid++,
+        kind: 'big',
+        rank: bigCount,
+        x: wrapCoord(state.player.x + Math.cos(ang) * 3.0, half),
+        z: wrapCoord(state.player.z + Math.sin(ang) * 3.0, half),
+        orbitOffset: ang,
+        faceYaw: 0,
+        atkCooldown: 0.6,
+        attackAnimTimer: 0,
+      };
+      state.companions.push(b);
+      curBig.push(b);
+    }
+  }
+
+  function applyUpgradeChoicePure(state, choice) {
+    if (!state || !choice) return state;
+    const id = choice.upgradeId;
+    state.upgrades[id] = (state.upgrades[id] || 0) + 1;
+    state.upgradeRarityPower = (state.upgradeRarityPower || 0) + ((choice.rarityMult || 1) - 1);
+    const stats = getHeroEffectiveStatsPure(state.heroId, state.heroLevel, state);
+    state.player.maxHp = stats.maxHp;
+    if (id === 'armor_shell') {
+      state.player.hp = Math.min(state.player.maxHp, state.player.hp + 28);
+    } else {
+      state.player.hp = Math.min(state.player.maxHp, state.player.hp + 10);
+    }
+    if (id === 'follower_chao' || id === 'follower_big') {
+      syncCompanionsPure(state);
+    }
+    state.pendingUpgradeChoices = null;
+    if (state.status === 'upgrade') {
+      state.status = 'playing';
+    }
+    state.events.push({ type: 'upgradeApplied', upgradeId: id, name: choice.name });
+    return state;
+  }
+
+  function createRunStatePure(meta, heroId, startZoneNum = 1, seed = Date.now()) {
+    const cleanMeta = normalizeMetaSave(meta);
+    const maxAllowedZone = getMaxUnlockedStartZonePure(cleanMeta);
+    const chosenZone = Math.max(1, Math.min(maxAllowedZone, Math.floor(startZoneNum || 1)));
+    const chosenHero = HEROES.some((h) => h.id === heroId) ? heroId : cleanMeta.selectedHeroId;
+    cleanMeta.selectedHeroId = chosenHero;
+
+    const heroMeta = cleanMeta.heroes[chosenHero] || { level: 1, xp: 0 };
+    const layout = generateFloorLayoutPure(chosenZone, 1, seed);
+    const rng = createRng(seed + 41);
+    const chaosEmeraldPickups =
+      chosenHero === 'sonic' ? spawnChaosEmeraldsPure(layout, 0, 0, rng) : [];
+    const stats = getHeroEffectiveStatsPure(chosenHero, heroMeta.level, null);
+
+    return {
+      status: 'playing', // 'playing' | 'upgrade' | 'paused' | 'gameover' | 'victory'
+      heroId: chosenHero,
+      heroLevel: heroMeta.level,
+      heroXp: heroMeta.xp,
+      heroXpToNext: xpRequiredForLevel(heroMeta.level),
+      startZoneNum: chosenZone,
+      globalZoneNum: chosenZone,
+      floorInZone: 1,
+      floorTotal: 1,
+      seed,
+      layout,
+      player: {
+        x: layout.startWorld.x,
+        z: layout.startWorld.z,
+        vx: 0,
+        vz: 0,
+        faceYaw: Math.PI,
+        hp: stats.maxHp,
+        maxHp: stats.maxHp,
+        atkCooldown: 0,
+        attackAnimTimer: 0,
+        attackHitCount: 0,
+        contactDamageCooldown: 0,
+        hitFlashTimer: 0,
+        slowTimer: 0,
+        walkDistance: 0,
+        isMoving: false,
+        radius: 0.55,
+      },
+      healCooldownRemaining: 0,
+      healCooldownTotal: stats.healCooldown,
+      frenzyTimer: 0,
+      powerPotionTimer: 0,
+      ringsHeld: 0,
+      ringScatterTimer: 0,
+      scatteredRings: [],
+      chaosEmeraldsCollected: 0,
+      superSonicTimer: 0,
+      chaosEmeraldPickups,
+      companions: [],
+      waveSpawnTimer: 1.8,
+      ringReplenishTimer: 9.0,
+      bossUpgradePendingTimer: 0,
+      zoneKills: 0,
+      zoneElapsedSec: 0,
+      enrageStacks: 0,
+      enrageMult: 1.0,
+      bossSpawned: false,
+      upgrades: {},
+      upgradeRarityPower: 0,
+      pendingUpgradeChoices: null,
+      projectiles: [],
+      enemyProjectiles: [],
+      lightningArcs: [],
+      aoeEffects: [],
+      ringsCollected: 0,
+      killsCount: 0,
+      bossesDefeatedRun: 0,
+      runXpEarned: 0,
+      elapsedSec: 0,
+      hitstopTimer: 0,
+      cameraTrauma: 0,
+      meta: cleanMeta,
+      events: [],
+    };
+  }
+
+  function triggerHealSkillPure(state) {
+    if (!state || state.status !== 'playing') return { ok: false, reason: 'not-playing' };
+    if (state.healCooldownRemaining > 0.01) {
+      return { ok: false, reason: 'cooldown', remaining: state.healCooldownRemaining };
+    }
+    const stats = getHeroEffectiveStatsPure(state.heroId, state.heroLevel, state);
+    const amount = Math.max(10, Math.round(state.player.maxHp * stats.healRatio));
+    const before = state.player.hp;
+    state.player.hp = Math.min(state.player.maxHp, state.player.hp + amount);
+    const gained = Math.round(state.player.hp - before);
+    state.healCooldownRemaining = stats.healCooldown;
+    state.healCooldownTotal = stats.healCooldown;
+    state.events.push({
+      type: 'heal',
+      amount: gained,
+      x: state.player.x,
+      z: state.player.z,
+    });
+    return { ok: true, healed: gained, cooldown: stats.healCooldown };
+  }
+
+  function computeDamageVsEnemy(baseDmg, hero, enemy) {
+    let mult = 1.0;
+    if (hero.bonusTag === 'all') {
+      mult *= hero.bonusMult || 1.18;
+    } else if (enemy.tags && enemy.tags.includes(hero.bonusTag)) {
+      mult *= hero.bonusMult || 1.25;
+    }
+    return Math.max(1, Math.round(baseDmg * mult));
+  }
+
+  function damageEnemy(state, enemy, rawDmg, hero, stats, isChain = false, rngFn = Math.random) {
+    if (!enemy || !enemy.alive) return 0;
+    const isSuperKo = Boolean(state.superSonicTimer > 0 && state.heroId === 'sonic');
+    const dmg = isSuperKo ? Math.max(enemy.hp, enemy.maxHp) : Math.max(1, Math.round(rawDmg));
+    enemy.hp -= dmg;
+    enemy.hitFlashTimer = 0.09;
+
+    // Fire DoT application on primary hits
+    if (!isChain && stats.fireDps > 0) {
+      enemy.burnTimer = 3.0;
+      enemy.burnDps = Math.max(enemy.burnDps || 0, stats.fireDps);
+    }
+    // Silver slow
+    if (!isChain && hero.slowSec > 0) {
+      enemy.slowTimer = Math.max(enemy.slowTimer || 0, hero.slowSec);
+    }
+
+    state.events.push({
+      type: 'damageEnemy',
+      enemyUid: enemy.uid,
+      x: enemy.x,
+      z: enemy.z,
+      dmg,
+      isChain,
+      isBoss: Boolean(enemy.isBoss),
+      isSuperKo,
+    });
+
+    if (enemy.hp <= 0) {
+      enemy.hp = 0;
+      enemy.alive = false;
+      enemy.koTimer = 0.35;
+      state.killsCount += 1;
+      if (!enemy.isBoss) {
+        state.zoneKills = (state.zoneKills || 0) + 1;
+      }
+      const metaEntry = state.meta.heroes[state.heroId];
+      if (metaEntry) metaEntry.totalKills += 1;
+
+      if (stats.vampHealOnKill > 0) {
+        state.player.hp = Math.min(state.player.maxHp, state.player.hp + stats.vampHealOnKill);
+      }
+
+      const xpGain = Math.round(enemy.xpValue * stats.xpRingMult);
+      state.runXpEarned += xpGain;
+      const lvlRes = awardHeroXpPure(state.meta, state.heroId, xpGain);
+      state.heroLevel = lvlRes.level;
+      state.heroXp = lvlRes.xp;
+      state.heroXpToNext = lvlRes.xpToNext;
+      if (lvlRes.leveledUp > 0) {
+        const updatedStats = getHeroEffectiveStatsPure(state.heroId, state.heroLevel, state);
+        state.player.maxHp = updatedStats.maxHp;
+        state.player.hp = Math.min(state.player.maxHp, state.player.hp + 25);
+        state.events.push({ type: 'levelUp', level: state.heroLevel, x: state.player.x, z: state.player.z });
+      }
+
+      // Rare Gold Ring drops — strictly value: 1 per ring!
+      const half = (state.layout && state.layout.arenaHalfSize) || ARENA_HALF_SIZE;
+      if (enemy.isBoss) {
+        for (let r = 0; r < 3; r++) {
+          const ang = (r / 3) * Math.PI * 2 + rngFn() * 0.4;
+          state.layout.pickups.push({
+            uid: state.layout.nextUid++,
+            kind: 'ring',
+            x: wrapCoord(enemy.x + Math.cos(ang) * 1.4, half),
+            z: wrapCoord(enemy.z + Math.sin(ang) * 1.4, half),
+            value: 1,
+            collected: false,
+          });
+        }
+      } else if (rngFn() < (enemy.isElite ? 0.65 : 0.22)) {
+        state.layout.pickups.push({
+          uid: state.layout.nextUid++,
+          kind: 'ring',
+          x: wrapCoord(enemy.x + (rngFn() - 0.5) * 0.8, half),
+          z: wrapCoord(enemy.z + (rngFn() - 0.5) * 0.8, half),
+          value: 1,
+          collected: false,
+        });
+      }
+
+      const heartRoll = rngFn();
+      if (enemy.isElite || enemy.isBoss || heartRoll < 0.20) {
+        state.layout.pickups.push({
+          uid: state.layout.nextUid++,
+          kind: 'heart',
+          x: wrapCoord(enemy.x + 0.65, half),
+          z: wrapCoord(enemy.z - 0.45, half),
+          value: 1,
+          collected: false,
+        });
+      }
+      if (!enemy.isBoss && rngFn() < 0.14 + stats.luckScore * 0.06) {
+        state.layout.pickups.push({
+          uid: state.layout.nextUid++,
+          kind: rngFn() < 0.5 ? 'potion_frenzy' : 'potion_power',
+          x: wrapCoord(enemy.x - 0.65, half),
+          z: wrapCoord(enemy.z + 0.45, half),
+          value: 1,
+          collected: false,
+        });
+      }
+
+      // Upgrades come EXCLUSIVELY from defeating Zone Bosses (dramatic delay after explosion!)
+      if (enemy.isBoss) {
+        state.bossesDefeatedRun += 1;
+        state.meta.bossesDefeated = (state.meta.bossesDefeated || 0) + 1;
+        if (state.globalZoneNum > (state.meta.highestZoneCleared || 0)) {
+          state.meta.highestZoneCleared = state.globalZoneNum;
+        }
+        state.bossUpgradePendingTimer = BOSS_UPGRADE_DELAY_SEC;
+        // Unlock exit Goal Ring portal right near the defeated Boss!
+        state.layout.portalPos = {
+          x: wrapCoord(enemy.x + 3.4, half),
+          z: wrapCoord(enemy.z - 2.6, half),
+        };
+        state.layout.portalUnlocked = true;
+        state.events.push({ type: 'portalUnlocked', isBossFloor: true });
+      }
+
+      state.hitstopTimer = Math.max(state.hitstopTimer, enemy.isBoss ? 0.08 : 0.032);
+      state.cameraTrauma = Math.min(1, state.cameraTrauma + (enemy.isBoss ? 0.72 : 0.22));
+      state.events.push({
+        type: 'enemyKo',
+        enemyUid: enemy.uid,
+        typeId: enemy.typeId,
+        isBoss: Boolean(enemy.isBoss),
+        isElite: Boolean(enemy.isElite),
+        name: enemy.name,
+        x: enemy.x,
+        z: enemy.z,
+      });
+    }
+    return dmg;
+  }
+
+  function triggerLightningChain(state, sourceEnemy, baseHitDmg, hero, stats, rngFn) {
+    if (!stats.lightningBounces || stats.lightningBounces <= 0) return;
+    const half = (state.layout && state.layout.arenaHalfSize) || ARENA_HALF_SIZE;
+    const hitIds = new Set([sourceEnemy.uid]);
+    let prevX = sourceEnemy.x;
+    let prevZ = sourceEnemy.z;
+    const chainDmg = Math.max(1, Math.round(baseHitDmg * stats.lightningDmgRatio));
+
+    for (let b = 0; b < stats.lightningBounces; b++) {
+      let best = null;
+      let bestDistSq = 7.5 * 7.5;
+      for (const cand of state.layout.enemies) {
+        if (!cand.alive || hitIds.has(cand.uid)) continue;
+        const dx = wrapDelta(cand.x, prevX, half);
+        const dz = wrapDelta(cand.z, prevZ, half);
+        const dSq = dx * dx + dz * dz;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          best = cand;
+        }
+      }
+      if (!best) break;
+      hitIds.add(best.uid);
+      state.lightningArcs.push({
+        x1: prevX,
+        z1: prevZ,
+        x2: prevX + wrapDelta(best.x, prevX, half),
+        z2: prevZ + wrapDelta(best.z, prevZ, half),
+        timer: 0.22,
+      });
+      damageEnemy(state, best, chainDmg, hero, stats, true, rngFn);
+      prevX = best.x;
+      prevZ = best.z;
+    }
+  }
+
+  function applyPlayerDamage(state, rawDmg, stats, rngFn = Math.random) {
+    if (state.status !== 'playing') return 0;
+    // Invincible during Super Sonic OR during the funny 1-second ring-scatter animation!
+    if (state.superSonicTimer > 0 || state.ringScatterTimer > 0) return 0;
+
+    // Gold Rings shield absorbs a single attack and scatters ALL held rings in a funny 1s animation!
+    if ((state.ringsHeld || 0) > 0) {
+      const lostCount = state.ringsHeld;
+      state.ringsHeld = 0;
+      state.ringScatterTimer = RING_SCATTER_INVULN_SEC;
+      state.cameraTrauma = Math.min(1, state.cameraTrauma + 0.35);
+      const visualCount = Math.min(24, Math.max(8, lostCount));
+      state.scatteredRings = [];
+      for (let i = 0; i < visualCount; i++) {
+        const ang = (i / visualCount) * Math.PI * 2 + (rngFn() - 0.5) * 0.3;
+        const spd = 4.6 + rngFn() * 4.4;
+        state.scatteredRings.push({
+          x: state.player.x,
+          y: 0.85,
+          z: state.player.z,
+          vx: Math.cos(ang) * spd,
+          vy: 4.5 + rngFn() * 3.8,
+          vz: Math.sin(ang) * spd,
+          life: RING_SCATTER_INVULN_SEC,
+        });
+      }
+      state.events.push({
+        type: 'ringScatter',
+        lostCount,
+        x: state.player.x,
+        z: state.player.z,
+      });
+      return 0;
+    }
+
+    const dmg = Math.max(1, Math.round(rawDmg * (1 - stats.damageReduction)));
+    state.player.hp = Math.max(0, state.player.hp - dmg);
+    state.player.hitFlashTimer = 0.14;
+    state.cameraTrauma = Math.min(1, state.cameraTrauma + 0.28);
+    state.events.push({
+      type: 'playerHurt',
+      dmg,
+      x: state.player.x,
+      z: state.player.z,
+    });
+    if (state.player.hp <= 0) {
+      state.status = 'gameover';
+      state.events.push({ type: 'gameover', floorTotal: state.floorTotal });
+    }
+    return dmg;
+  }
+
+  function advanceToNextFloorPure(state) {
+    const nextZone = state.globalZoneNum + 1;
+    state.globalZoneNum = nextZone;
+    state.floorInZone = 1;
+    state.floorTotal += 1;
+    state.zoneKills = 0;
+    state.zoneElapsedSec = 0;
+    state.enrageStacks = 0;
+    state.enrageMult = 1.0;
+    state.bossSpawned = false;
+    state.bossUpgradePendingTimer = 0;
+    state.waveSpawnTimer = 1.6;
+    state.ringReplenishTimer = 9.0;
+
+    const metaEntry = state.meta.heroes[state.heroId];
+    if (metaEntry && state.floorTotal > metaEntry.bestFloor) {
+      metaEntry.bestFloor = state.floorTotal;
+    }
+
+    const layout = generateFloorLayoutPure(nextZone, 1, state.seed + state.floorTotal * 77);
+    state.layout = layout;
+    state.player.x = layout.startWorld.x;
+    state.player.z = layout.startWorld.z;
+    state.player.faceYaw = Math.PI;
+    state.player.contactDamageCooldown = 0;
+    state.player.slowTimer = 0;
+    state.projectiles = [];
+    state.enemyProjectiles = [];
+    state.lightningArcs = [];
+    state.aoeEffects = [];
+    state.scatteredRings = [];
+    if (Array.isArray(state.companions)) {
+      state.companions.forEach((c, idx) => {
+        c.x = wrapCoord(Math.cos(idx * 2.1) * 2.4, layout.arenaHalfSize);
+        c.z = wrapCoord(Math.sin(idx * 2.1) * 2.4, layout.arenaHalfSize);
+      });
+    }
+    if (state.heroId === 'sonic' && state.superSonicTimer <= 0) {
+      const rng = createRng(state.seed + state.floorTotal * 131);
+      state.chaosEmeraldPickups = spawnChaosEmeraldsPure(layout, 0, 0, rng);
+    }
+    // Restore 25% HP between zones so progression feels fair and kid-friendly
+    state.player.hp = Math.min(state.player.maxHp, state.player.hp + Math.round(state.player.maxHp * 0.25));
+    state.events.push({
+      type: 'floorAdvance',
+      globalZoneNum: nextZone,
+      zoneName: layout.zone.name,
+      floorInZone: 1,
+      floorTotal: state.floorTotal,
+    });
+    return state;
+  }
+
+  function spawnEnemyProjectile(state, x, z, vx, vz, dmg, life, color = '#f43f5e', style = 'orb', radius = 0.36, opts = {}) {
+    const half = (state.layout && state.layout.arenaHalfSize) || ARENA_HALF_SIZE;
+    state.enemyProjectiles.push({
+      uid: state.layout.nextUid++,
+      x: wrapCoord(x, half),
+      z: wrapCoord(z, half),
+      vx,
+      vz,
+      dmg,
+      life,
+      maxLife: life,
+      color,
+      style, // 'orb' | 'missile' | 'rocket' | 'laser' | 'frost' | 'heart_blade'
+      radius,
+      slowSec: opts.slowSec || 0,
+      hasTrail: opts.hasTrail !== undefined ? opts.hasTrail : style !== 'orb',
+      trail: [],
+    });
+  }
+
+  function stepGauntletPure(state, rawDt, input = {}, rngFn = Math.random) {
+    if (!state) return state;
+    state.events = [];
+    if (state.status !== 'playing') return state;
+
+    const dt = Math.min(MAX_SIM_DT, Math.max(0.001, rawDt || 0.016));
+    state.cameraTrauma = Math.max(0, state.cameraTrauma - dt * 1.4);
+
+    // Decay visual timers even during hitstop
+    state.player.hitFlashTimer = Math.max(0, state.player.hitFlashTimer - dt);
+    state.player.attackAnimTimer = Math.max(0, state.player.attackAnimTimer - dt);
+    state.player.contactDamageCooldown = Math.max(0, (state.player.contactDamageCooldown || 0) - dt);
+    state.player.slowTimer = Math.max(0, (state.player.slowTimer || 0) - dt);
+    for (let i = state.lightningArcs.length - 1; i >= 0; i--) {
+      state.lightningArcs[i].timer -= dt;
+      if (state.lightningArcs[i].timer <= 0) state.lightningArcs.splice(i, 1);
+    }
+    for (let i = state.aoeEffects.length - 1; i >= 0; i--) {
+      state.aoeEffects[i].timer -= dt;
+      if (state.aoeEffects[i].timer <= 0) state.aoeEffects.splice(i, 1);
+    }
+
+    if (state.hitstopTimer > 0) {
+      state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
+      return state;
+    }
+
+    const half = (state.layout && state.layout.arenaHalfSize) || ARENA_HALF_SIZE;
+    state.elapsedSec += dt;
+    state.zoneElapsedSec = (state.zoneElapsedSec || 0) + dt;
+    const hero = getHeroById(state.heroId);
+
+    // Enrage mechanic (> 5 min / 300s): every 20s all enemies get 10% stronger exponentially!
+    const nextEnrageStacks =
+      state.zoneElapsedSec > ENRAGE_START_SEC
+        ? Math.floor((state.zoneElapsedSec - ENRAGE_START_SEC) / ENRAGE_INTERVAL_SEC) + 1
+        : 0;
+    if (nextEnrageStacks !== (state.enrageStacks || 0)) {
+      const increased = nextEnrageStacks > (state.enrageStacks || 0);
+      state.enrageStacks = nextEnrageStacks;
+      state.enrageMult = Math.pow(1.10, nextEnrageStacks);
+      if (increased && nextEnrageStacks > 0) {
+        state.events.push({
+          type: 'enrageTick',
+          stacks: nextEnrageStacks,
+          multPct: Math.round((state.enrageMult - 1) * 100),
+        });
+      }
+    }
+
+    // Delayed Boss-Exclusive Upgrade Modal (after players enjoy the boss fireworks!)
+    if (state.bossUpgradePendingTimer > 0) {
+      state.bossUpgradePendingTimer = Math.max(0, state.bossUpgradePendingTimer - dt);
+      if (state.bossUpgradePendingTimer <= 0) {
+        const choices = rollUpgradeChoicesPure(state, 3, rngFn);
+        state.pendingUpgradeChoices = choices;
+        state.status = 'upgrade';
+        state.events.push({ type: 'bossUpgradeReady' });
+        return state;
+      }
+    }
+
+    // Tick Ring-Scatter funny 1s invulnerability + bouncing ring physics
+    if (state.ringScatterTimer > 0) {
+      state.ringScatterTimer = Math.max(0, state.ringScatterTimer - dt);
+    }
+    if (state.scatteredRings && state.scatteredRings.length > 0) {
+      for (let i = state.scatteredRings.length - 1; i >= 0; i--) {
+        const sr = state.scatteredRings[i];
+        sr.life -= dt;
+        if (sr.life <= 0) {
+          state.scatteredRings.splice(i, 1);
+          continue;
+        }
+        sr.vy -= 14.5 * dt;
+        sr.x = wrapCoord(sr.x + sr.vx * dt, half);
+        sr.y += sr.vy * dt;
+        sr.z = wrapCoord(sr.z + sr.vz * dt, half);
+        if (sr.y < 0.28) {
+          sr.y = 0.28;
+          sr.vy = Math.abs(sr.vy) * 0.56;
+        }
+      }
+    }
+
+    // Tick Super Sonic timer; when it ends, redisperse all 7 Chaos Emeralds (ONLY if no boss is alive!)
+    if (state.superSonicTimer > 0) {
+      state.superSonicTimer = Math.max(0, state.superSonicTimer - dt);
+      if (state.superSonicTimer <= 0 && state.heroId === 'sonic') {
+        state.chaosEmeraldsCollected = 0;
+        const bossCurrentlyAlive = state.layout.enemies.some((e) => e.alive && e.isBoss);
+        state.chaosEmeraldPickups = bossCurrentlyAlive
+          ? []
+          : spawnChaosEmeraldsPure(state.layout, state.player.x, state.player.z, rngFn);
+        state.events.push({ type: 'superSonicEnd', x: state.player.x, z: state.player.z });
+      }
+    }
+
+    const stats = getHeroEffectiveStatsPure(state.heroId, state.heroLevel, state);
+    state.healCooldownTotal = stats.healCooldown;
+    state.healCooldownRemaining = Math.max(0, state.healCooldownRemaining - dt);
+    state.frenzyTimer = Math.max(0, state.frenzyTimer - dt);
+    state.powerPotionTimer = Math.max(0, state.powerPotionTimer - dt);
+
+    if (stats.regenPerSec > 0 && state.player.hp > 0 && state.player.hp < state.player.maxHp) {
+      state.player.hp = Math.min(state.player.maxHp, state.player.hp + stats.regenPerSec * dt);
+    }
+
+    const livingBoss = state.layout.enemies.some((e) => e.alive && e.isBoss);
+
+    // Continuous Badnik wave spawner — keeps spawning until a boss appears, STOPS while boss is alive!
+    if (!livingBoss) {
+      state.waveSpawnTimer = (state.waveSpawnTimer ?? 1.8) - dt;
+      if (state.waveSpawnTimer <= 0) {
+        state.waveSpawnTimer = Math.max(1.0, 2.05 - state.globalZoneNum * 0.14);
+        const aliveCount = state.layout.enemies.reduce((acc, e) => acc + (e.alive ? 1 : 0), 0);
+        const cap = Math.min(34, 15 + state.globalZoneNum * 4);
+        if (aliveCount < cap) {
+          const poolByZone =
+            state.globalZoneNum === 1
+              ? ['motobug', 'buzzbomber', 'spinner']
+              : ['motobug', 'buzzbomber', 'crabmeat', 'eggpawn', 'spinner'];
+          const batch = Math.min(cap - aliveCount, 2 + Math.floor(rngFn() * 3));
+          for (let b = 0; b < batch; b++) {
+            const ang = rngFn() * Math.PI * 2;
+            const dist = 16 + rngFn() * 10;
+            const sx = wrapCoord(state.player.x + Math.cos(ang) * dist, half);
+            const sz = wrapCoord(state.player.z + Math.sin(ang) * dist, half);
+            const typeId = poolByZone[Math.floor(rngFn() * poolByZone.length)];
+            const isElite = rngFn() < 0.08 + state.globalZoneNum * 0.02;
+            state.layout.enemies.push(createEnemyEntity(state.layout, typeId, sx, sz, isElite, rngFn));
+          }
+        }
+      }
+    }
+
+    // Rare Gold Ring replenish (strictly value: 1, max 16 rings across 120x120 map!)
+    state.ringReplenishTimer = (state.ringReplenishTimer ?? 9.0) - dt;
+    if (state.ringReplenishTimer <= 0) {
+      state.ringReplenishTimer = 9.0;
+      const ringCount = state.layout.pickups.reduce((acc, p) => acc + (p.kind === 'ring' ? 1 : 0), 0);
+      if (ringCount < 16) {
+        const toAdd = Math.min(2, 16 - ringCount);
+        for (let r = 0; r < toAdd; r++) {
+          const ang = rngFn() * Math.PI * 2;
+          const dist = 14 + rngFn() * (half - 18);
+          state.layout.pickups.push({
+            uid: state.layout.nextUid++,
+            kind: 'ring',
+            x: wrapCoord(state.player.x + Math.cos(ang) * dist, half),
+            z: wrapCoord(state.player.z + Math.sin(ang) * dist, half),
+            value: 1,
+            collected: false,
+          });
+        }
+      }
+    }
+
+    // Spawn Zone Boss STRICTLY once kill target is reached AND NOT while Super Sonic!
+    // Despawn all Chaos Emeralds when the boss appears!
+    const targetKills = state.layout.bossKillsTarget || 18;
+    if (!state.bossSpawned && (state.zoneKills || 0) >= targetKills && !(state.superSonicTimer > 0)) {
+      state.bossSpawned = true;
+      state.chaosEmeraldPickups = [];
+      const zone = state.layout.zone;
+      const bx = wrapCoord(state.player.x, half);
+      const bz = wrapCoord(state.player.z - 16, half);
+      const bossEnt = createEnemyEntity(state.layout, zone.bossId, bx, bz, false, rngFn);
+      state.layout.enemies.push(bossEnt);
+      state.events.push({ type: 'bossSpawned', name: bossEnt.name, x: bx, z: bz });
+    }
+    // Safety: keep Chaos Emeralds despawned for the entire duration of a live boss fight
+    if (state.layout.enemies.some((e) => e.alive && e.isBoss) && state.chaosEmeraldPickups && state.chaosEmeraldPickups.length > 0) {
+      state.chaosEmeraldPickups = [];
+    }
+
+    // 1. Player movement with seamless toroidal wrap-around!
+    let moveX = Number(input.moveX) || 0;
+    let moveZ = Number(input.moveZ) || 0;
+    const moveMag = Math.hypot(moveX, moveZ);
+    if (moveMag > 1e-4) {
+      const clampedMag = Math.min(1, moveMag);
+      const nx = moveX / moveMag;
+      const nz = moveZ / moveMag;
+      const stepDist = stats.walkSpeed * clampedMag * dt;
+      const rawX = state.player.x + nx * stepDist;
+      const rawZ = state.player.z + nz * stepDist;
+      const nextX = wrapCoord(rawX, half);
+      const nextZ = wrapCoord(rawZ, half);
+      const wrapDx = nextX - rawX;
+      const wrapDz = nextZ - rawZ;
+      if (Math.abs(wrapDx) > half * 0.5 || Math.abs(wrapDz) > half * 0.5) {
+        state.events.push({ type: 'playerWrapped', dx: wrapDx, dz: wrapDz });
+      }
+      state.player.x = nextX;
+      state.player.z = nextZ;
+      state.player.vx = nx * stats.walkSpeed * clampedMag;
+      state.player.vz = nz * stats.walkSpeed * clampedMag;
+      state.player.walkDistance += stepDist;
+      state.player.isMoving = stepDist > 0.002;
+      if (state.player.attackAnimTimer <= 0.05) {
+        state.player.faceYaw = Math.atan2(nx, nz);
+      }
+    } else {
+      state.player.vx = 0;
+      state.player.vz = 0;
+      state.player.isMoving = false;
+    }
+
+    // 2. Auto-Attack when any enemy is within character's attackRange!
+    state.player.atkCooldown = Math.max(0, state.player.atkCooldown - dt);
+    const livingEnemies = state.layout.enemies.filter((e) => e.alive);
+    if (state.player.atkCooldown <= 0 && livingEnemies.length > 0) {
+      let target = null;
+      let bestDist = Infinity;
+      for (const e of livingEnemies) {
+        const d = wrapDistance(state.player.x, state.player.z, e.x, e.z, half) - e.radius;
+        if (d <= stats.attackRange && d < bestDist) {
+          bestDist = d;
+          target = e;
+        }
+      }
+
+      if (target) {
+        state.player.atkCooldown = stats.attackInterval;
+        state.player.attackAnimTimer = 0.28;
+        state.player.attackHitCount += 1;
+        const dx = wrapDelta(target.x, state.player.x, half);
+        const dz = wrapDelta(target.z, state.player.z, half);
+        const dist = Math.hypot(dx, dz) || 1;
+        const dirX = dx / dist;
+        const dirZ = dz / dist;
+        const atkAngle = Math.atan2(dirX, dirZ);
+        state.player.faceYaw = atkAngle;
+
+        state.events.push({
+          type: 'playerAttack',
+          style: hero.attackStyle,
+          color: hero.color,
+          x: state.player.x,
+          z: state.player.z,
+          targetX: target.x,
+          targetZ: target.z,
+        });
+
+        // Amy Rose every 4th hit self-heals!
+        if (hero.healEveryNthHit && state.player.attackHitCount % hero.healEveryNthHit === 0) {
+          state.player.hp = Math.min(state.player.maxHp, state.player.hp + 5);
+          state.events.push({ type: 'heal', amount: 5, x: state.player.x, z: state.player.z });
+        }
+
+        if (hero.projectileSpeed > 0) {
+          // Color-matched launch wave showing each ranged hero's signature attack hue!
+          state.aoeEffects.push({
+            kind: 'attack_wave',
+            x: wrapCoord(state.player.x + dirX * 1.1, half),
+            z: wrapCoord(state.player.z + dirZ * 1.1, half),
+            radius: Math.max(1.3, stats.aoeRadius * 1.2),
+            angle: atkAngle,
+            color: hero.color,
+            timer: 0.22,
+          });
+          const shots = hero.attackStyle === 'twin_bolt' ? [-0.14, 0.14] : [0];
+          for (const offsetAng of shots) {
+            const cos = Math.cos(offsetAng);
+            const sin = Math.sin(offsetAng);
+            const vx = (dirX * cos - dirZ * sin) * hero.projectileSpeed;
+            const vz = (dirX * sin + dirZ * cos) * hero.projectileSpeed;
+            state.projectiles.push({
+              uid: state.layout.nextUid++,
+              style: hero.attackStyle,
+              color: hero.color,
+              x: wrapCoord(state.player.x + dirX * 0.65, half),
+              z: wrapCoord(state.player.z + dirZ * 0.65, half),
+              vx,
+              vz,
+              dmg: Math.round(stats.atkDmg * (shots.length > 1 ? 0.62 : 1.0)),
+              aoeRadius: hero.attackStyle === 'egg_rocket' ? stats.aoeRadius : 0,
+              pierceLeft: hero.pierceCount || 1,
+              hitUids: new Set(),
+              life: 1.4,
+            });
+          }
+        } else {
+          // Color-matched Melee / Punch / Hammer / Spin Attack Wave showing EXACT reach!
+          const reachDist = Math.max(1.0, stats.attackRange * 0.55);
+          const hitCenterX = wrapCoord(state.player.x + dirX * reachDist, half);
+          const hitCenterZ = wrapCoord(state.player.z + dirZ * reachDist, half);
+          const visualReach = Math.max(stats.aoeRadius, stats.attackRange * 0.95);
+
+          state.aoeEffects.push({
+            kind: state.heroId === 'knuckles' ? 'punch_wave' : 'attack_wave',
+            x: state.player.x,
+            z: state.player.z,
+            radius: visualReach,
+            angle: atkAngle,
+            color: state.heroId === 'sonic' && state.superSonicTimer > 0 ? '#fde047' : hero.color,
+            timer: 0.28,
+            maxTimer: 0.28,
+          });
+
+          const hitTargets = [];
+          for (const e of livingEnemies) {
+            const dToCenter = wrapDistance(hitCenterX, hitCenterZ, e.x, e.z, half) - e.radius;
+            if (e === target || dToCenter <= stats.aoeRadius) {
+              hitTargets.push(e);
+            }
+          }
+          for (const e of hitTargets) {
+            const dmg = computeDamageVsEnemy(stats.atkDmg, hero, e);
+            damageEnemy(state, e, dmg, hero, stats, false, rngFn);
+            if (hero.knockback && !e.isBoss && e.alive) {
+              const ex = wrapDelta(e.x, state.player.x, half);
+              const ez = wrapDelta(e.z, state.player.z, half);
+              const ed = Math.hypot(ex, ez) || 1;
+              e.x = wrapCoord(e.x + (ex / ed) * hero.knockback * 0.48, half);
+              e.z = wrapCoord(e.z + (ez / ed) * hero.knockback * 0.48, half);
+            }
+          }
+          if (hitTargets[0]) {
+            triggerLightningChain(state, hitTargets[0], stats.atkDmg, hero, stats, rngFn);
+          }
+        }
+      }
+    }
+
+    // 2b. Step Rare Boss Follower Companions (Chao Guardian & Big the Cat!)
+    if (Array.isArray(state.companions) && state.companions.length > 0) {
+      for (const comp of state.companions) {
+        comp.atkCooldown = Math.max(0, (comp.atkCooldown || 0) - dt);
+        comp.attackAnimTimer = Math.max(0, (comp.attackAnimTimer || 0) - dt);
+        const orbitAng = state.elapsedSec * (comp.kind === 'chao' ? 1.8 : 0.9) + (comp.orbitOffset || 0);
+        const orbitDist = comp.kind === 'chao' ? 2.5 : 3.4;
+        const desiredX = wrapCoord(state.player.x + Math.cos(orbitAng) * orbitDist, half);
+        const desiredZ = wrapCoord(state.player.z + Math.sin(orbitAng) * orbitDist, half);
+        const moveDx = wrapDelta(desiredX, comp.x, half);
+        const moveDz = wrapDelta(desiredZ, comp.z, half);
+        const followRate = 1 - Math.exp(-(comp.kind === 'chao' ? 5.5 : 3.4) * dt);
+        comp.x = wrapCoord(comp.x + moveDx * followRate, half);
+        comp.z = wrapCoord(comp.z + moveDz * followRate, half);
+        if (Math.hypot(moveDx, moveDz) > 0.08) {
+          comp.faceYaw = Math.atan2(moveDx, moveDz);
+        }
+
+        if (comp.atkCooldown <= 0 && livingEnemies.length > 0) {
+          let target = null;
+          let bestDist = comp.kind === 'chao' ? 11.0 : 5.5;
+          for (const e of livingEnemies) {
+            const d = wrapDistance(comp.x, comp.z, e.x, e.z, half) - e.radius;
+            if (d < bestDist) {
+              bestDist = d;
+              target = e;
+            }
+          }
+          if (target) {
+            const dx = wrapDelta(target.x, comp.x, half);
+            const dz = wrapDelta(target.z, comp.z, half);
+            const dist = Math.hypot(dx, dz) || 1;
+            comp.faceYaw = Math.atan2(dx, dz);
+            comp.attackAnimTimer = 0.3;
+            if (comp.kind === 'chao') {
+              comp.atkCooldown = Math.max(0.45, 1.05 - (state.upgrades.follower_chao || 1) * 0.16);
+              state.projectiles.push({
+                uid: state.layout.nextUid++,
+                style: 'chao_bolt',
+                color: '#38bdf8',
+                x: comp.x,
+                z: comp.z,
+                vx: (dx / dist) * 14.5,
+                vz: (dz / dist) * 14.5,
+                dmg: Math.round(stats.atkDmg * 0.58),
+                aoeRadius: 0,
+                pierceLeft: 1,
+                hitUids: new Set(),
+                life: 1.35,
+              });
+            } else {
+              // Big the Cat giant frog-lure shockwave slam!
+              comp.atkCooldown = Math.max(0.95, 1.85 - (state.upgrades.follower_big || 1) * 0.25);
+              const slamRad = 3.2 + (state.upgrades.follower_big || 1) * 0.45;
+              state.aoeEffects.push({
+                kind: 'big_slam',
+                x: comp.x,
+                z: comp.z,
+                radius: slamRad,
+                angle: comp.faceYaw,
+                color: '#a855f7',
+                timer: 0.34,
+                maxTimer: 0.34,
+              });
+              for (const e of livingEnemies) {
+                if (wrapDistance(comp.x, comp.z, e.x, e.z, half) <= slamRad + e.radius) {
+                  damageEnemy(state, e, Math.round(stats.atkDmg * 1.15), hero, stats, true, rngFn);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Step Player Projectiles (wrap seamlessly!)
+    for (let i = state.projectiles.length - 1; i >= 0; i--) {
+      const p = state.projectiles[i];
+      p.life -= dt;
+      p.x = wrapCoord(p.x + p.vx * dt, half);
+      p.z = wrapCoord(p.z + p.vz * dt, half);
+      if (p.life <= 0) {
+        if (p.aoeRadius > 0) {
+          state.aoeEffects.push({
+            kind: 'explosion',
+            x: p.x,
+            z: p.z,
+            radius: p.aoeRadius,
+            color: '#f97316',
+            timer: 0.28,
+          });
+        }
+        state.projectiles.splice(i, 1);
+        continue;
+      }
+      let hitAny = null;
+      for (const e of state.layout.enemies) {
+        if (!e.alive || p.hitUids.has(e.uid)) continue;
+        if (wrapDistance(p.x, p.z, e.x, e.z, half) <= e.radius + 0.5) {
+          hitAny = e;
+          break;
+        }
+      }
+      if (hitAny) {
+        p.hitUids.add(hitAny.uid);
+        if (p.aoeRadius > 0) {
+          state.aoeEffects.push({
+            kind: 'explosion',
+            x: p.x,
+            z: p.z,
+            radius: p.aoeRadius,
+            color: '#f97316',
+            timer: 0.30,
+          });
+          for (const e of state.layout.enemies) {
+            if (!e.alive) continue;
+            if (wrapDistance(p.x, p.z, e.x, e.z, half) <= p.aoeRadius + e.radius) {
+              const dmg = computeDamageVsEnemy(p.dmg, hero, e);
+              damageEnemy(state, e, dmg, hero, stats, false, rngFn);
+            }
+          }
+          triggerLightningChain(state, hitAny, p.dmg, hero, stats, rngFn);
+          state.projectiles.splice(i, 1);
+        } else {
+          const dmg = computeDamageVsEnemy(p.dmg, hero, hitAny);
+          damageEnemy(state, hitAny, dmg, hero, stats, false, rngFn);
+          triggerLightningChain(state, hitAny, p.dmg, hero, stats, rngFn);
+          p.pierceLeft -= 1;
+          if (p.pierceLeft <= 0) {
+            state.projectiles.splice(i, 1);
+          }
+        }
+      }
+    }
+
+    // 4. Step Enemies (Toroidal AI + Contact Self-Damage + Escalating Bullet-Hell Patterns!)
+    let activeCrowdAttackers = 0;
+    const zTier = Math.max(1, state.globalZoneNum || 1);
+    for (let i = state.layout.enemies.length - 1; i >= 0; i--) {
+      const e = state.layout.enemies[i];
+      if (!e.alive) {
+        e.koTimer -= dt;
+        if (e.koTimer <= 0) state.layout.enemies.splice(i, 1);
+        continue;
+      }
+
+      e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
+      e.attackAnimTimer = Math.max(0, e.attackAnimTimer - dt);
+      e.atkCooldown = Math.max(0, e.atkCooldown - dt);
+      e.slowTimer = Math.max(0, e.slowTimer - dt);
+      e.bulletPhase = (e.bulletPhase || 0) + dt * (e.isBoss ? 1.8 : 0.7);
+      // Apply compounding Enrage multiplier dynamically without double-compounding!
+      const enrageM = state.enrageMult || 1.0;
+      if (e.baseDmgZone) e.dmg = Math.round(e.baseDmgZone * enrageM);
+      if (e.baseSpeed) e.speed = e.baseSpeed * Math.min(1.65, 1 + (enrageM - 1) * 0.25);
+
+      if (e.burnTimer > 0) {
+        e.burnTimer -= dt;
+        e.burnTickAccum = (e.burnTickAccum || 0) + dt;
+        if (e.burnTickAccum >= 0.5) {
+          e.burnTickAccum -= 0.5;
+          damageEnemy(state, e, Math.max(1, Math.round((e.burnDps || 4) * 0.5)), hero, stats, true, rngFn);
+          if (!e.alive) continue;
+        }
+      }
+
+      const dx = wrapDelta(state.player.x, e.x, half);
+      const dz = wrapDelta(state.player.z, e.z, half);
+      const dist = Math.hypot(dx, dz) || 0.001;
+      const dirX = dx / dist;
+      const dirZ = dz / dist;
+
+      // Super Sonic contact insta-KO on ANY enemy (including bosses)!
+      if (state.heroId === 'sonic' && state.superSonicTimer > 0 && dist <= e.radius + 1.25) {
+        damageEnemy(state, e, e.maxHp, hero, stats, false, rngFn);
+        if (!e.alive) continue;
+      }
+
+      // ALL unit collisions cause self-damage! (respects ring shield, scatter invuln, Super Sonic & short cooldown)
+      if (dist <= e.radius + state.player.radius && state.player.contactDamageCooldown <= 0) {
+        state.player.contactDamageCooldown = CONTACT_DAMAGE_COOLDOWN_SEC;
+        applyPlayerDamage(state, Math.max(4, Math.round(e.dmg * 0.75)), stats, rngFn);
+      }
+
+      const speedMult = e.slowTimer > 0 ? 0.65 : 1.0;
+
+      // Active Telegraph Execution + Escalating Bullet-Hell Attacks!
+      if (e.telegraphTimer > 0) {
+        e.telegraphTimer -= dt;
+        if (e.telegraphTimer <= 0) {
+          if (e.telegraphKind === 'boss_slam') {
+            const def = ENEMY_TYPES[e.typeId] || {};
+            const slamRad = def.slamRadius || 4.0;
+            state.aoeEffects.push({
+              kind: 'boss_slam',
+              x: e.telegraphTargetX,
+              z: e.telegraphTargetZ,
+              radius: slamRad,
+              color: '#ef4444',
+              timer: 0.35,
+            });
+            if (
+              wrapDistance(state.player.x, state.player.z, e.telegraphTargetX, e.telegraphTargetZ, half) <=
+              slamRad + state.player.radius * 0.5
+            ) {
+              applyPlayerDamage(state, Math.round(e.dmg * 1.35), stats, rngFn);
+            }
+            // Bosses unleash unique bullet-hell bursts after slamming!
+            const ringCount = e.typeId === 'boss_eggman' ? Math.min(18, 12 + Math.floor(zTier / 2)) : zTier >= 3 ? 10 : zTier === 2 ? 8 : 6;
+            const ringSpeed = (e.typeId === 'boss_eggman' ? 7.6 : 6.6) + Math.min(3.0, (zTier - 1) * 0.45);
+            const col = e.typeId === 'boss_rouge' ? '#ec4899' : e.typeId === 'boss_chaos_sonic' ? '#06b6d4' : e.typeId === 'boss_rusty_rose' ? '#f43f5e' : '#f97316';
+            const style = e.typeId === 'boss_eggman' ? 'rocket' : e.typeId === 'boss_rouge' ? 'heart_blade' : e.typeId === 'boss_chaos_sonic' ? 'frost' : 'missile';
+            for (let k = 0; k < ringCount; k++) {
+              const a = (k / ringCount) * Math.PI * 2 + e.bulletPhase;
+              const isSlowShot = style === 'frost' || (zTier >= 2 && k % 3 === 0);
+              spawnEnemyProjectile(
+                state,
+                e.x + Math.cos(a) * 0.9,
+                e.z + Math.sin(a) * 0.9,
+                Math.cos(a) * ringSpeed,
+                Math.sin(a) * ringSpeed,
+                Math.round(e.dmg * 0.8),
+                3.4,
+                isSlowShot ? '#38bdf8' : col,
+                isSlowShot ? 'frost' : style,
+                style === 'rocket' ? 0.44 : 0.39,
+                { slowSec: isSlowShot ? 2.0 : 0, hasTrail: true }
+              );
+            }
+          } else if (e.telegraphKind === 'boss_barrage') {
+            // Dedicated Unique Boss Barrage (rockets, heart-blades, sweeping lasers, frost waves!)
+            const baseAng = Math.atan2(dirZ, dirX);
+            const speedBonus = Math.min(3.2, (zTier - 1) * 0.5);
+            if (e.typeId === 'boss_eggman') {
+              // Eggman multi-ring spiral rocket + laser + frost bomb bullet hell!
+              const rocketCount = Math.min(16, 10 + Math.floor(zTier / 2));
+              for (let k = 0; k < rocketCount; k++) {
+                const a = baseAng + (k / rocketCount) * Math.PI * 2 + e.bulletPhase * 0.6;
+                const isLaser = k % 4 === 0;
+                const isFrost = k % 5 === 0 && zTier >= 2;
+                spawnEnemyProjectile(
+                  state,
+                  e.x + Math.cos(a) * 1.1,
+                  e.z + Math.sin(a) * 1.1,
+                  Math.cos(a) * ((isLaser ? 11.2 : 8.0) + speedBonus),
+                  Math.sin(a) * ((isLaser ? 11.2 : 8.0) + speedBonus),
+                  e.dmg,
+                  3.8,
+                  isFrost ? '#38bdf8' : isLaser ? '#fef08a' : '#ef4444',
+                  isFrost ? 'frost' : isLaser ? 'laser' : 'rocket',
+                  isFrost ? 0.44 : 0.42,
+                  { slowSec: isFrost ? 2.2 : 0, hasTrail: true }
+                );
+              }
+            } else {
+              const count = Math.min(11, (zTier >= 3 ? 7 : 5) + Math.floor(zTier / 3));
+              const spread = 0.22;
+              const col = e.typeId === 'boss_rouge' ? '#f472b6' : e.typeId === 'boss_chaos_sonic' ? '#22d3ee' : '#fb7185';
+              const pStyle = e.typeId === 'boss_rouge' ? 'heart_blade' : e.typeId === 'boss_chaos_sonic' ? 'laser' : 'missile';
+              for (let k = 0; k < count; k++) {
+                const a = baseAng + (k - (count - 1) / 2) * spread;
+                const isFrost = e.typeId === 'boss_chaos_sonic' && k % 2 === 1;
+                spawnEnemyProjectile(
+                  state,
+                  e.x + Math.cos(a) * 0.8,
+                  e.z + Math.sin(a) * 0.8,
+                  Math.cos(a) * ((pStyle === 'laser' ? 10.6 : 7.5) + speedBonus),
+                  Math.sin(a) * ((pStyle === 'laser' ? 10.6 : 7.5) + speedBonus),
+                  Math.round(e.dmg * 0.85),
+                  3.4,
+                  isFrost ? '#38bdf8' : col,
+                  isFrost ? 'frost' : pStyle,
+                  0.40,
+                  { slowSec: isFrost ? 2.0 : 0, hasTrail: true }
+                );
+              }
+            }
+          } else if (e.telegraphKind === 'charge') {
+            e.chargeActiveTimer = 0.42;
+            state.aoeEffects.push({
+              kind: 'enemy_melee',
+              x: e.x,
+              z: e.z,
+              radius: e.radius + 1.4,
+              angle: Math.atan2(dirZ, dirX),
+              color: '#ef4444',
+              timer: 0.26,
+              maxTimer: 0.26,
+            });
+          } else if (e.telegraphKind === 'ranged_shot') {
+            // Unique attack style per enemy type + escalating bullet-hell & frost slows!
+            const baseAng = Math.atan2(dirZ, dirX);
+            const isBuzz = e.typeId === 'buzzbomber';
+            const isCrab = e.typeId === 'crabmeat';
+            const count = Math.min(7, zTier >= 5 ? 6 : zTier === 4 ? 5 : zTier >= 2 ? 3 : 1);
+            const spread = isBuzz ? 0.16 : 0.26;
+            const speedBonus = Math.min(3.0, (zTier - 1) * 0.42);
+            const baseSpd = isBuzz ? 10.4 : isCrab ? 6.8 : 7.2;
+            const pStyle = isBuzz ? 'laser' : isCrab ? 'missile' : 'orb';
+            const baseCol = isBuzz ? '#facc15' : isCrab ? '#f97316' : '#f43f5e';
+            for (let k = 0; k < count; k++) {
+              const a = baseAng + (k - (count - 1) / 2) * spread;
+              const isFrost = zTier >= 2 && isCrab && k === Math.floor(count / 2);
+              spawnEnemyProjectile(
+                state,
+                e.x + Math.cos(a) * 0.75,
+                e.z + Math.sin(a) * 0.75,
+                Math.cos(a) * (baseSpd + speedBonus),
+                Math.sin(a) * (baseSpd + speedBonus),
+                e.dmg,
+                3.2,
+                isFrost ? '#38bdf8' : baseCol,
+                isFrost ? 'frost' : pStyle,
+                isFrost ? 0.4 : 0.36,
+                { slowSec: isFrost ? 2.1 : 0, hasTrail: true }
+              );
+            }
+            if (zTier >= 4) {
+              // Extra perpendicular frost/laser cross pair at Eggman Fortress+!
+              for (const extra of [Math.PI / 2, -Math.PI / 2]) {
+                const a = baseAng + extra + e.bulletPhase * 0.25;
+                spawnEnemyProjectile(
+                  state,
+                  e.x + Math.cos(a) * 0.75,
+                  e.z + Math.sin(a) * 0.75,
+                  Math.cos(a) * (6.2 + speedBonus * 0.6),
+                  Math.sin(a) * (6.2 + speedBonus * 0.6),
+                  e.dmg,
+                  2.8,
+                  '#38bdf8',
+                  'frost',
+                  0.36,
+                  { slowSec: 2.0, hasTrail: true }
+                );
+              }
+            }
+          }
+          e.telegraphKind = null;
+          e.attackAnimTimer = 0.38;
+        }
+        continue;
+      }
+
+      // Active Egg Pawn Bull Charge
+      if (e.chargeActiveTimer > 0) {
+        e.chargeActiveTimer -= dt;
+        const chargeSpeed = (ENEMY_TYPES[e.typeId]?.chargeSpeed || 10.0) * speedMult;
+        e.x = wrapCoord(e.x + e.chargeDirX * chargeSpeed * dt, half);
+        e.z = wrapCoord(e.z + e.chargeDirZ * chargeSpeed * dt, half);
+        if (wrapDistance(e.x, e.z, state.player.x, state.player.z, half) <= e.radius + state.player.radius + 0.35 && e.atkCooldown <= 0) {
+          applyPlayerDamage(state, e.dmg, stats, rngFn);
+          e.atkCooldown = 0.9;
+        }
+        continue;
+      }
+
+      e.faceYaw = Math.atan2(dirX, dirZ);
+
+      // Movement by Policy
+      let moveVx = 0;
+      let moveVz = 0;
+      if (e.policy === 'chaser') {
+        if (dist > e.range * 0.65) {
+          moveVx = dirX * e.speed * speedMult;
+          moveVz = dirZ * e.speed * speedMult;
+        }
+      } else if (e.policy === 'kiter') {
+        if (dist > e.range + 1.2) {
+          moveVx = dirX * e.speed * speedMult;
+          moveVz = dirZ * e.speed * speedMult;
+        } else if (dist < 4.5) {
+          moveVx = -dirX * e.speed * 0.75 * speedMult;
+          moveVz = -dirZ * e.speed * 0.75 * speedMult;
+        } else {
+          moveVx = -dirZ * e.orbitSign * e.speed * 0.65 * speedMult;
+          moveVz = dirX * e.orbitSign * e.speed * 0.65 * speedMult;
+        }
+      } else if (e.policy === 'turret') {
+        if (dist > e.range * 0.88) {
+          moveVx = dirX * e.speed * speedMult;
+          moveVz = dirZ * e.speed * speedMult;
+        }
+      } else if (e.policy === 'orbiter') {
+        const tangX = -dirZ * e.orbitSign;
+        const tangZ = dirX * e.orbitSign;
+        const radialWeight = dist > 2.2 ? 0.75 : 0.25;
+        moveVx = (dirX * radialWeight + tangX * 0.75) * e.speed * speedMult;
+        moveVz = (dirZ * radialWeight + tangZ * 0.75) * e.speed * speedMult;
+      } else if (e.policy === 'charger' || e.policy === 'boss') {
+        if (dist > e.range * 0.88) {
+          moveVx = dirX * e.speed * speedMult;
+          moveVz = dirZ * e.speed * speedMult;
+        }
+      }
+
+      if (moveVx !== 0 || moveVz !== 0) {
+        e.x = wrapCoord(e.x + moveVx * dt, half);
+        e.z = wrapCoord(e.z + moveVz * dt, half);
+        e.vx = moveVx;
+        e.vz = moveVz;
+      } else {
+        e.vx = 0;
+        e.vz = 0;
+      }
+
+      // Boss Slam & Bullet-Hell Barrage Timers
+      if (e.isBoss) {
+        e.slamTimer = Math.max(0, e.slamTimer - dt);
+        if (e.slamTimer <= 0 && dist <= 13.5) {
+          e.slamTimer = Math.max(2.6, (ENEMY_TYPES[e.typeId]?.slamCooldown || 4.0) - zTier * 0.2);
+          if (rngFn() < 0.52 || dist > 6.8) {
+            e.telegraphKind = 'boss_barrage';
+            e.telegraphTimer = 0.55;
+          } else {
+            e.telegraphKind = 'boss_slam';
+            e.telegraphTimer = e.telegraphSec || 0.85;
+            e.telegraphTargetX = state.player.x;
+            e.telegraphTargetZ = state.player.z;
+          }
+          state.events.push({ type: 'bossTelegraph', x: e.x, z: e.z });
+          continue;
+        }
+      }
+
+      // Regular Enemy Attacks (slightly wider token pool at higher zones for thrilling bullet-hell!)
+      const maxAttackers = zTier >= 4 ? 7 : zTier >= 3 ? 6 : 5;
+      if (e.atkCooldown <= 0 && activeCrowdAttackers < maxAttackers) {
+        if ((e.policy === 'kiter' || e.policy === 'turret') && dist <= e.range + 4.5) {
+          activeCrowdAttackers += 1;
+          e.atkCooldown = Math.max(1.15, e.attackInterval - zTier * 0.12);
+          e.telegraphKind = 'ranged_shot';
+          e.telegraphTimer = e.telegraphSec || 0.42;
+        } else if (e.policy === 'charger' && dist <= e.range + 1.0 && dist >= 2.1) {
+          activeCrowdAttackers += 1;
+          e.atkCooldown = e.attackInterval;
+          e.telegraphKind = 'charge';
+          e.telegraphTimer = e.telegraphSec || 0.62;
+          e.chargeDirX = dirX;
+          e.chargeDirZ = dirZ;
+        } else if (dist <= e.range + state.player.radius) {
+          activeCrowdAttackers += 1;
+          e.atkCooldown = e.attackInterval;
+          e.attackAnimTimer = 0.34;
+          state.aoeEffects.push({
+            kind: 'enemy_melee',
+            x: e.x,
+            z: e.z,
+            radius: e.radius + 1.2,
+            angle: Math.atan2(dirZ, dirX),
+            color: e.typeId === 'motobug' ? '#ef4444' : '#f97316',
+            timer: 0.24,
+            maxTimer: 0.24,
+          });
+          applyPlayerDamage(state, e.dmg, stats, rngFn);
+        }
+      }
+    }
+
+    // 5. Step Enemy Projectiles (wrap seamlessly, record trails, apply frost slow!)
+    for (let i = state.enemyProjectiles.length - 1; i >= 0; i--) {
+      const ep = state.enemyProjectiles[i];
+      ep.life -= dt;
+      if (ep.hasTrail) {
+        if (!Array.isArray(ep.trail)) ep.trail = [];
+        ep.trail.push({ x: ep.x, z: ep.z });
+        if (ep.trail.length > 7) ep.trail.shift();
+      }
+      ep.x = wrapCoord(ep.x + ep.vx * dt, half);
+      ep.z = wrapCoord(ep.z + ep.vz * dt, half);
+      if (ep.life <= 0) {
+        state.enemyProjectiles.splice(i, 1);
+        continue;
+      }
+      if (wrapDistance(ep.x, ep.z, state.player.x, state.player.z, half) <= state.player.radius + (ep.radius || 0.36)) {
+        const dealt = applyPlayerDamage(state, ep.dmg, stats, rngFn);
+        if (dealt > 0 && ep.slowSec > 0) {
+          state.player.slowTimer = Math.max(state.player.slowTimer || 0, ep.slowSec);
+          state.events.push({ type: 'playerSlowed', duration: ep.slowSec });
+        }
+        state.enemyProjectiles.splice(i, 1);
+      }
+    }
+
+    // 6. Pickups Magnet & Collection (toroidal!)
+    for (let i = state.layout.pickups.length - 1; i >= 0; i--) {
+      const pk = state.layout.pickups[i];
+      if (pk.collected) {
+        state.layout.pickups.splice(i, 1);
+        continue;
+      }
+      const dx = wrapDelta(state.player.x, pk.x, half);
+      const dz = wrapDelta(state.player.z, pk.z, half);
+      const d = Math.hypot(dx, dz) || 0.001;
+      if (d <= stats.magnetRadius) {
+        const pull = Math.min(d, 10.5 * dt);
+        pk.x = wrapCoord(pk.x + (dx / d) * pull, half);
+        pk.z = wrapCoord(pk.z + (dz / d) * pull, half);
+      }
+      if (d <= 1.0) {
+        pk.collected = true;
+        if (pk.kind === 'ring') {
+          const val = 1; // Every ring gives strictly 1!
+          state.ringsHeld = (state.ringsHeld || 0) + val;
+          state.ringsCollected += val;
+          state.meta.totalRings = (state.meta.totalRings || 0) + val;
+          const lvlRes = awardHeroXpPure(state.meta, state.heroId, 12);
+          state.heroLevel = lvlRes.level;
+          state.heroXp = lvlRes.xp;
+          state.heroXpToNext = lvlRes.xpToNext;
+          state.events.push({ type: 'pickupRing', value: val, x: pk.x, z: pk.z });
+        } else if (pk.kind === 'heart') {
+          const healAmt = Math.max(8, Math.round(state.player.maxHp * 0.22));
+          state.player.hp = Math.min(state.player.maxHp, state.player.hp + healAmt);
+          state.events.push({ type: 'pickupHeart', value: healAmt, x: pk.x, z: pk.z });
+        } else if (pk.kind === 'potion_frenzy') {
+          state.frenzyTimer = Math.max(state.frenzyTimer, 10.0);
+          state.events.push({ type: 'pickupPotion', kind: 'frenzy', x: pk.x, z: pk.z });
+        } else if (pk.kind === 'potion_power') {
+          state.powerPotionTimer = Math.max(state.powerPotionTimer, 12.0);
+          state.events.push({ type: 'pickupPotion', kind: 'power', x: pk.x, z: pk.z });
+        }
+        state.layout.pickups.splice(i, 1);
+      }
+    }
+
+    // 6b. Chaos Emerald Pickups (Sonic ONLY while not Super Sonic!)
+    if (state.heroId === 'sonic' && state.superSonicTimer <= 0 && state.chaosEmeraldPickups) {
+      for (let i = state.chaosEmeraldPickups.length - 1; i >= 0; i--) {
+        const em = state.chaosEmeraldPickups[i];
+        if (em.collected) {
+          state.chaosEmeraldPickups.splice(i, 1);
+          continue;
+        }
+        const dx = wrapDelta(state.player.x, em.x, half);
+        const dz = wrapDelta(state.player.z, em.z, half);
+        const d = Math.hypot(dx, dz) || 0.001;
+        if (d <= 3.8) {
+          const pull = Math.min(d, 11.5 * dt);
+          em.x = wrapCoord(em.x + (dx / d) * pull, half);
+          em.z = wrapCoord(em.z + (dz / d) * pull, half);
+        }
+        if (d <= 1.35) {
+          em.collected = true;
+          state.chaosEmeraldPickups.splice(i, 1);
+          state.chaosEmeraldsCollected = (state.chaosEmeraldsCollected || 0) + 1;
+          state.events.push({
+            type: 'emeraldPickup',
+            count: state.chaosEmeraldsCollected,
+            name: em.name,
+            colorHex: em.colorHex,
+            x: em.x,
+            z: em.z,
+          });
+          if (state.chaosEmeraldsCollected >= 7) {
+            state.superSonicTimer = SUPER_SONIC_DURATION;
+            state.chaosEmeraldPickups = [];
+            state.cameraTrauma = Math.min(1, state.cameraTrauma + 0.55);
+            state.events.push({
+              type: 'superSonicStart',
+              duration: SUPER_SONIC_DURATION,
+              x: state.player.x,
+              z: state.player.z,
+            });
+            break;
+          }
+        }
+      }
+    }
+
+    // 7. Enter Exit Portal after Zone Boss is defeated!
+    if (state.layout.portalUnlocked) {
+      const pPos = state.layout.portalPos;
+      if (wrapDistance(state.player.x, state.player.z, pPos.x, pPos.z, half) <= 2.1) {
+        advanceToNextFloorPure(state);
+      }
+    }
+
+    return state;
+  }
+
+  return {
+    META_STORAGE_KEY,
+    CELL_SIZE,
+    ARENA_HALF_SIZE,
+    MAX_HERO_LEVEL,
+    SUPER_SONIC_DURATION,
+    RING_SCATTER_INVULN_SEC,
+    CONTACT_DAMAGE_COOLDOWN_SEC,
+    CHAOS_EMERALD_COLORS,
+    DEFAULT_HEAL_COOLDOWN,
+    ENRAGE_START_SEC,
+    ENRAGE_INTERVAL_SEC,
+    RECOMMENDED_LEVELS,
+    HEROES,
+    ZONES,
+    ENEMY_TYPES,
+    UPGRADES,
+    RARITIES,
+    wrapCoord,
+    wrapDelta,
+    wrapDistance,
+    getHeroById,
+    getRecommendedLevelForZone,
+    getLevelHpMult,
+    getLevelDmgMult,
+    xpRequiredForLevel,
+    createDefaultMetaSave,
+    normalizeMetaSave,
+    loadMetaSavePure,
+    saveMetaSavePure,
+    awardHeroXpPure,
+    getZoneAndTierForStartIndex,
+    getMaxUnlockedStartZonePure,
+    getHeroEffectiveStatsPure,
+    spawnChaosEmeraldsPure,
+    generateFloorLayoutPure,
+    isWalkablePointPure,
+    clampToWalkablePure,
+    rollUpgradeChoicesPure,
+    applyUpgradeChoicePure,
+    syncCompanionsPure,
+    createRunStatePure,
+    triggerHealSkillPure,
+    computeDamageVsEnemy,
+    advanceToNextFloorPure,
+    stepGauntletPure,
+  };
+});

@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Sonic Gauntlet</title>
+    <meta
+      name="description"
+      content="Pick your favorite Sonic hero, swipe to dash and auto-battle Badniks, collect chests and Chaos upgrades, and defeat Eggman across 4 Sonic zones!"
+    />
+    <meta property="og:title" content="Sonic Gauntlet" />
+    <meta
+      property="og:description"
+      content="Kid-friendly 3D Sonic dungeon roguelike with persistent hero leveling, unique powers, treasure chests, and mobile touch controls."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#1d4ed8" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Sonic Quest" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
+    <link rel="stylesheet" href="./styles.css?v=5" />
+    <script defer src="./vendor/three.global.js"></script>
+    <script defer src="./vendor/three-loaders.global.js"></script>
+    <script defer src="./js/rules.js?v=6"></script>
+    <script defer src="./js/audio.js?v=2"></script>
+    <script defer src="./js/sonicModels.js?v=4"></script>
+    <script defer src="./js/dungeonScene.js?v=6"></script>
+    <script defer src="./js/app.js?v=5"></script>
+  </head>
+  <body data-state="title">
+    <main class="gauntlet-shell">
+      <!-- Fullscreen 3D Dungeon Canvas + Touch Drag Surface -->
+      <div id="play-stage" class="play-stage" data-testid="play-stage" aria-label="Touch and drag to move your Sonic hero">
+        <canvas id="dungeon-canvas" class="dungeon-canvas" data-testid="dungeon-canvas"></canvas>
+        <div id="popup-layer" class="popup-layer" aria-hidden="true"></div>
+      </div>
+
+      <!-- Dynamic Touch/Pointer Virtual Joystick Indicator -->
+      <div id="joystick-ring" class="joystick-ring hidden" aria-hidden="true">
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+
+      <!-- Offline Indicator -->
+      <div id="offline-banner" class="offline-banner hidden" role="status" aria-live="polite">
+        Offline Mode Ready
+      </div>
+
+      <!-- Active Gameplay HUD (Corner Clusters, >= 85% Unobstructed Center) -->
+      <div id="game-hud" class="game-hud hidden">
+        <!-- Top-Left: Hero Vitality & Level -->
+        <div class="hud-hero-card" data-testid="hud-hero-card">
+          <div class="hud-hero-top">
+            <strong id="hud-hero-name" data-testid="hud-hero-name">Sonic</strong>
+            <span class="hud-sep" aria-hidden="true">·</span>
+            <span id="hud-hero-level" class="hud-level tabular-nums" data-testid="hud-hero-level">Lv. 1</span>
+          </div>
+          <div class="hp-bar-track" aria-label="Hero health">
+            <div id="hud-hp-ghost" class="hp-bar-ghost" style="width: 100%"></div>
+            <div id="hud-hp-fill" class="hp-bar-fill" style="width: 100%"></div>
+            <span id="hud-hp-text" class="hp-bar-text tabular-nums" data-testid="hud-hp-text">135 / 135</span>
+          </div>
+          <div class="xp-bar-track" aria-label="Level XP progress">
+            <div id="hud-xp-fill" class="xp-bar-fill" style="width: 0%"></div>
+          </div>
+          <div id="hud-emerald-strip" class="hud-emerald-strip hidden" data-testid="hud-emerald-strip" aria-label="Chaos Emeralds collected">
+            <div id="hud-emerald-pips" class="hud-emerald-pips"></div>
+            <span id="hud-super-badge" class="hud-super-badge hidden tabular-nums" data-testid="hud-super-badge">SUPER SONIC 15s</span>
+          </div>
+        </div>
+
+        <!-- Top-Center: Zone & Floor + Boss Bar -->
+        <div class="hud-center-stack">
+          <div class="hud-zone-card" data-testid="hud-zone-card">
+            <span id="hud-zone-name" class="hud-zone-name">Green Hill Ruins</span>
+            <span class="hud-sep" aria-hidden="true">·</span>
+            <span id="hud-floor-label" class="tabular-nums" data-testid="hud-floor-label">Floor 1/2</span>
+          </div>
+          <div id="boss-hud" class="boss-hud hidden" data-testid="boss-hud" role="status">
+            <div class="boss-hud-row">
+              <strong id="boss-hud-name">Rusty Rose</strong>
+              <span id="boss-hud-hp" class="tabular-nums">420 / 420</span>
+            </div>
+            <div class="boss-bar-track">
+              <div id="boss-bar-fill" class="boss-bar-fill" style="width: 100%"></div>
+            </div>
+          </div>
+          <div id="portal-hint" class="portal-hint hidden" role="status">
+            Portal Open! Walk into the Gold Ring!
+          </div>
+          <div class="hud-status-row">
+            <div id="enrage-badge" class="enrage-badge hidden tabular-nums" data-testid="enrage-badge" role="status">
+              ENRAGED +10%
+            </div>
+            <div id="slow-badge" class="slow-badge hidden tabular-nums" data-testid="slow-badge" role="status">
+              SLOWED
+            </div>
+          </div>
+        </div>
+
+        <!-- Off-Screen Nearest Enemy Directional Arrow -->
+        <div id="enemy-arrow" class="enemy-arrow hidden" data-testid="enemy-arrow" aria-hidden="true">
+          <svg viewBox="0 0 40 40" class="enemy-arrow-svg">
+            <polygon points="36,20 8,6 14,20 8,34" fill="#facc15" stroke="#7f1d1d" stroke-width="3.5" stroke-linejoin="round" />
+          </svg>
+          <span id="enemy-arrow-dist" class="enemy-arrow-dist tabular-nums">0m</span>
+        </div>
+
+        <!-- Top-Right: Rings + Compact Utility Buttons -->
+        <div class="hud-right-cluster">
+          <div class="hud-rings-box" data-testid="hud-rings">
+            <svg viewBox="0 0 24 24" class="ring-svg" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" fill="none" stroke="#facc15" stroke-width="4" />
+              <circle cx="12" cy="12" r="8.5" fill="none" stroke="#fef9c3" stroke-width="1.3" stroke-dasharray="10 40" />
+            </svg>
+            <div class="hud-rings-meta">
+              <strong id="hud-rings-val" class="tabular-nums" data-testid="hud-rings-val">0</strong>
+              <span id="hud-ring-dmg" class="hud-ring-dmg tabular-nums" data-testid="hud-ring-dmg">+0% DMG</span>
+            </div>
+          </div>
+          <button type="button" id="btn-mute" class="hud-icon-btn" tabindex="-1" aria-label="Toggle sound" data-testid="btn-mute">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
+          </button>
+          <button type="button" id="btn-pause" class="hud-icon-btn" tabindex="-1" aria-label="Pause game" data-testid="btn-pause">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+          </button>
+          <button type="button" id="btn-install-hud" class="hud-icon-btn hud-install-btn hidden" tabindex="-1" aria-label="Install app">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 20h14v-2H5v2zm7-18v10.17l3.59-3.58L17 10l-5 5-5-5 1.41-1.41L11 12.17V2h1z"/></svg>
+          </button>
+        </div>
+
+        <!-- Bottom-Left: Active Upgrades & Potions Strip -->
+        <div id="hud-buffs" class="hud-buffs" aria-label="Active upgrades"></div>
+
+        <!-- Bottom-Right: Big Kid-Friendly Heal Button (60s base cooldown) -->
+        <button
+          type="button"
+          id="btn-heal"
+          class="btn-heal-skill"
+          data-testid="btn-heal"
+          aria-label="Heal hero"
+        >
+          <svg viewBox="0 0 24 24" class="heal-svg" aria-hidden="true">
+            <path fill="#ffffff" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+          </svg>
+          <span id="heal-btn-label" class="heal-btn-label tabular-nums">HEAL</span>
+          <span class="heal-key-hint">Space</span>
+        </button>
+      </div>
+
+      <!-- Title / Character & Starting Zone Select Screen -->
+      <section id="title-screen" class="title-screen" data-testid="title-screen" aria-label="Sonic Gauntlet Hero Selection">
+        <div class="title-layout">
+          <!-- Top Brand Emblem Lockup (Custom Inline SVG Emblem) -->
+          <header class="title-brand-row">
+            <div class="brand-emblem">
+              <svg viewBox="0 0 56 56" class="emblem-svg" aria-hidden="true">
+                <circle cx="28" cy="28" r="23" fill="#0f172a" stroke="#facc15" stroke-width="5" />
+                <polygon points="28,11 40,21 35,41 21,41 16,21" fill="#10b981" stroke="#ecfdf5" stroke-width="2" />
+              </svg>
+              <div>
+                <h1 class="title-logo">Sonic Gauntlet</h1>
+                <p class="title-tagline">Wrap around giant Sonic worlds, dodge bullet storms, defeat Bosses for rare upgrades &amp; buddy followers!</p>
+              </div>
+            </div>
+            <div class="title-top-actions">
+              <a href="../../" class="btn-back-menu">All Games</a>
+              <button type="button" id="btn-install-title" class="btn-install-title hidden">Install App</button>
+            </div>
+          </header>
+
+          <div class="title-main-grid">
+            <!-- Left: Live 3D Hero Showcase + Persistent Level & Stats -->
+            <div class="showcase-panel">
+              <div class="showcase-stage">
+                <canvas id="preview-canvas" class="preview-canvas" data-testid="preview-canvas"></canvas>
+                <div id="showcase-level" class="showcase-level-badge tabular-nums" data-testid="showcase-level">Lv. 1</div>
+              </div>
+              <div class="showcase-details">
+                <div class="showcase-head">
+                  <h2 id="showcase-name" data-testid="showcase-name">Sonic</h2>
+                  <span id="showcase-role" class="showcase-role">Speedster</span>
+                </div>
+                <p id="showcase-perk" class="showcase-perk">Blazing fast Spin-Dash strikes, wide ring magnet, +28% vs Swarmers.</p>
+                <div class="stat-grid">
+                  <div class="stat-item"><span>Speed</span><div class="stat-track"><div id="stat-speed" class="stat-bar"></div></div></div>
+                  <div class="stat-item"><span>Power</span><div class="stat-track"><div id="stat-power" class="stat-bar"></div></div></div>
+                  <div class="stat-item"><span>Range</span><div class="stat-track"><div id="stat-range" class="stat-bar"></div></div></div>
+                  <div class="stat-item"><span>Armor</span><div class="stat-track"><div id="stat-tough" class="stat-bar"></div></div></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Hero Roster + Boss Checkpoint Zone Picker + Play CTA -->
+            <div class="picker-panel">
+              <div class="picker-section-title">1. Choose Your Hero</div>
+              <div id="hero-grid" class="hero-grid" data-testid="hero-grid" role="radiogroup" aria-label="Sonic Heroes"></div>
+
+              <div class="picker-section-title">2. Starting Zone (Beat Bosses to Skip Ahead)</div>
+              <div id="zone-grid" class="zone-grid" data-testid="zone-grid" role="radiogroup" aria-label="Starting Zone"></div>
+
+              <button type="button" id="btn-start" class="btn-start-primary" data-start="true" data-testid="btn-start">
+                Let's Go!
+              </button>
+              <p class="controls-hint-line">
+                Touch &amp; Push Anywhere or WASD to Walk · Auto-Attacks Nearby Enemies · Space to Heal · Esc Pause
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3-Card Rare Boss Upgrade Modal -->
+      <div id="upgrade-modal" class="modal-overlay hidden" data-testid="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title">
+        <div class="upgrade-sheet">
+          <div class="upgrade-banner-burst" aria-hidden="true">★ ★ ★</div>
+          <h2 id="upgrade-title" class="modal-heading">Boss Defeated! Rare Upgrade!</h2>
+          <p class="modal-sub">Pick one game-changing power-up:</p>
+          <div id="upgrade-cards" class="upgrade-cards" data-testid="upgrade-cards"></div>
+        </div>
+      </div>
+
+      <!-- Pause Modal -->
+      <div id="pause-modal" class="modal-overlay hidden" data-testid="pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+        <div class="modal-card">
+          <h2 id="pause-title" class="modal-heading">Game Paused</h2>
+          <p class="modal-sub">Take a quick breather! Your hero levels save automatically.</p>
+          <div class="modal-actions">
+            <button type="button" id="btn-resume" class="btn-start-primary" data-testid="btn-resume">Resume</button>
+            <button type="button" id="btn-restart" class="btn-secondary" data-testid="btn-restart">Restart Zone</button>
+            <button type="button" id="btn-to-menu" class="btn-secondary" data-testid="btn-to-menu">Change Hero</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Summary Modal -->
+      <div id="gameover-modal" class="modal-overlay hidden" data-testid="gameover-modal" role="dialog" aria-modal="true" aria-labelledby="gameover-title">
+        <div class="modal-card">
+          <h2 id="gameover-title" class="modal-heading">Great Battle!</h2>
+          <p id="gameover-sub" class="modal-sub">Your hero grew stronger and kept every level earned!</p>
+          <div class="summary-stats">
+            <div class="sum-tile">
+              <span>Zones Cleared</span>
+              <strong id="sum-floor" class="tabular-nums" data-testid="sum-floor">1</strong>
+            </div>
+            <div class="sum-tile">
+              <span>Rings Collected</span>
+              <strong id="sum-rings" class="tabular-nums" data-testid="sum-rings">0</strong>
+            </div>
+            <div class="sum-tile">
+              <span>Hero Level</span>
+              <strong id="sum-level" class="tabular-nums" data-testid="sum-level">Lv. 1</strong>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button type="button" id="btn-play-again" class="btn-start-primary" data-start="true" data-testid="btn-play-again">Play Again</button>
+            <button type="button" id="btn-gameover-menu" class="btn-secondary" data-testid="btn-gameover-menu">Hero Select</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- iOS / Manual Install Modal -->
+      <div id="install-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="install-title">
+        <div class="modal-card">
+          <img src="./public/pwa-192x192.png" alt="Sonic Gauntlet app icon" class="install-preview-icon" />
+          <h2 id="install-title" class="modal-heading">Play Fullscreen Offline</h2>
+          <p class="modal-sub">
+            1. Open your browser menu (<strong>⋮</strong> in Chrome or <strong>Share</strong> in Safari).<br />
+            2. Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.<br />
+            3. Launch Sonic Gauntlet anytime, even without Wi-Fi!
+          </p>
+          <button type="button" id="btn-close-install" class="btn-start-primary">Got It</button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>
