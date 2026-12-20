@@ -7,7 +7,7 @@
 
   if (!THREE || !Rules) return;
 
-  const MODEL_CACHE_NAME = 'sonic-gauntlet-models-v1';
+  const MODEL_CACHE_NAME = 'sonic-gauntlet-models-v2';
   const glbCache = new Map();
   const inFlight = new Map();
   let sharedLoader = null;
@@ -16,9 +16,13 @@
     if (sharedLoader || !GLTFLoader) return sharedLoader;
     const loader = new GLTFLoader();
     if (root.DRACOLoader) {
-      const draco = new root.DRACOLoader();
-      draco.setDecoderPath(new URL('./vendor/draco/', root.location.href).href);
-      loader.setDRACOLoader(draco);
+      try {
+        const draco = new root.DRACOLoader();
+        draco.setDecoderPath(new URL('./vendor/draco/', root.location.href).href);
+        loader.setDRACOLoader(draco);
+      } catch (err) {
+        console.warn('DRACOLoader init skipped:', err);
+      }
     }
     sharedLoader = loader;
     return sharedLoader;
@@ -150,8 +154,13 @@
               const buf = await cached.arrayBuffer();
               if (buf && buf.byteLength > 512) {
                 gltf = await parseGlb(loader, buf, baseDir);
+              } else {
+                cache.delete(absUrl, { ignoreSearch: true }).catch(() => {});
               }
-            } catch {}
+            } catch {
+              // Evict corrupted cached binary so a fresh network copy can replace it
+              cache.delete(absUrl, { ignoreSearch: true }).catch(() => {});
+            }
           }
         }
         if (!gltf) {
@@ -161,6 +170,7 @@
           const resp = await fetch(absUrl);
           if (!resp || !resp.ok) return null;
           const buf = await resp.arrayBuffer();
+          if (!buf || buf.byteLength < 512) return null;
           gltf = await parseGlb(loader, buf, baseDir);
           if (cache) {
             cache
@@ -549,7 +559,7 @@
         if (isLeft && !rig.leftForeArm) rig.leftForeArm = b;
         if (isRight && !rig.rightForeArm) rig.rightForeArm = b;
       }
-      if (/\bhand\b|hand_[lr]|_hand_/.test(nm)) {
+      if (/(\bhand\b|hand_[lr]|_hand_|hand_\d+)/.test(nm) && !/handgun|handle|handband/.test(nm)) {
         if (isLeft && !rig.leftHand) rig.leftHand = b;
         if (isRight && !rig.rightHand) rig.rightHand = b;
       }
@@ -713,36 +723,84 @@
       const buildPistol = () => {
         const g = new THREE.Group();
         const dark = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.3, metalness: 0.82 });
-        const red = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.85 });
-        const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.56), dark);
-        barrel.position.set(0, 0.08, 0.22);
-        g.add(barrel);
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.035, 0.42), red);
-        strip.position.set(0, 0.12, 0.24);
+        const gunmetal = new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.36, metalness: 0.72 });
+        const red = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.95 });
+        const slide = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.56), dark);
+        slide.position.set(0, 0.11, 0.22);
+        g.add(slide);
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.075, 0.46), gunmetal);
+        frame.position.set(0, 0.03, 0.16);
+        g.add(frame);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.126, 0.034, 0.44), red);
+        strip.position.set(0, 0.14, 0.24);
         g.add(strip);
-        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.24, 0.12), dark);
-        grip.position.set(0, -0.06, 0);
-        grip.rotation.x = 0.25;
+        const muzzleTip = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.1, 8), gunmetal);
+        muzzleTip.rotation.x = Math.PI / 2;
+        muzzleTip.position.set(0, 0.10, 0.52);
+        g.add(muzzleTip);
+        const grip = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.24, 0.12), dark);
+        grip.position.set(0, -0.06, -0.01);
+        grip.rotation.x = 0.24;
         g.add(grip);
         const muzzle = new THREE.Mesh(
-          new THREE.SphereGeometry(0.14, 8, 8),
+          new THREE.SphereGeometry(0.16, 8, 8),
           new THREE.MeshBasicMaterial({ color: 0xfef08a })
         );
-        muzzle.position.set(0, 0.09, 0.54);
+        muzzle.position.set(0, 0.10, 0.60);
         muzzle.name = 'muzzleFlash';
         muzzle.visible = false;
         g.add(muzzle);
+        const muzzleCore = new THREE.Mesh(
+          new THREE.ConeGeometry(0.11, 0.42, 6),
+          new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9 })
+        );
+        muzzleCore.rotation.x = Math.PI / 2;
+        muzzleCore.position.set(0, 0.0, 0.22);
+        muzzle.add(muzzleCore);
         return g;
       };
-      const pistolL = buildPistol();
-      const pistolR = buildPistol();
-      pistolL.position.set(0.46, 0.88, 0.34);
-      pistolR.position.set(-0.46, 0.88, 0.34);
-      pistolL.visible = false;
-      pistolR.visible = false;
-      rootObj.add(pistolL, pistolR);
-      rig.pistolL = pistolL;
-      rig.pistolR = pistolR;
+
+      const attachPistolToHand = (bone, sideSign) => {
+        const pistol = buildPistol();
+        if (!bone) {
+          pistol.position.set(sideSign * 0.42, 0.88, 0.34);
+          pistol.visible = true;
+          rootObj.add(pistol);
+          return pistol;
+        }
+        rootObj.updateMatrixWorld(true);
+        const rootQ = new THREE.Quaternion();
+        const rootS = new THREE.Vector3(1, 1, 1);
+        rootObj.getWorldQuaternion(rootQ);
+        rootObj.getWorldScale(rootS);
+
+        const boneQ = new THREE.Quaternion();
+        const boneS = new THREE.Vector3(1, 1, 1);
+        bone.getWorldQuaternion(boneQ);
+        bone.getWorldScale(boneS);
+
+        // Anchor aligned to Shadow's model axes inside the hand bone so the gun stays locked inside his glove
+        const anchor = new THREE.Group();
+        anchor.name = sideSign > 0 ? 'shadowPistolAnchorL' : 'shadowPistolAnchorR';
+        const invScale =
+          (Math.abs(rootS.x) + Math.abs(rootS.y) + Math.abs(rootS.z)) /
+          Math.max(1e-4, Math.abs(boneS.x) + Math.abs(boneS.y) + Math.abs(boneS.z));
+        anchor.scale.setScalar(invScale * 0.82);
+        const alignQ = boneQ.clone().invert().multiply(rootQ);
+        anchor.quaternion.copy(alignQ);
+        // Grip seated squarely in Shadow's palm facing forward (+Z)
+        pistol.position.set(0, -0.08, 0.07);
+        pistol.userData.basePos = pistol.position.clone();
+        pistol.visible = true;
+        anchor.add(pistol);
+        bone.add(anchor);
+        return pistol;
+      };
+
+      rig.pistolL = attachPistolToHand(rig.leftHand || rig.leftForeArm, 1);
+      rig.pistolR = attachPistolToHand(rig.rightHand || rig.rightForeArm, -1);
+      rig.pistolBaseQL = rig.pistolL.parent ? rig.pistolL.parent.quaternion.clone() : null;
+      rig.pistolBaseQR = rig.pistolR.parent ? rig.pistolR.parent.quaternion.clone() : null;
     }
 
     return rig;
@@ -1029,8 +1087,17 @@
     }
 
     if (rig.pistolL && rig.pistolR) {
-      rig.pistolL.visible = false;
-      rig.pistolR.visible = false;
+      // Shadow ALWAYS holds his dual pistols attached to his hands!
+      rig.pistolL.visible = true;
+      rig.pistolR.visible = true;
+      if (rig.pistolL.userData.basePos) rig.pistolL.position.copy(rig.pistolL.userData.basePos);
+      if (rig.pistolR.userData.basePos) rig.pistolR.position.copy(rig.pistolR.userData.basePos);
+      rig.pistolL.rotation.set(0, 0, 0);
+      rig.pistolR.rotation.set(0, 0, 0);
+      const ml = rig.pistolL.getObjectByName('muzzleFlash');
+      const mr = rig.pistolR.getObjectByName('muzzleFlash');
+      if (ml) ml.visible = false;
+      if (mr) mr.visible = false;
     }
 
     const ultActive = Boolean(ultimate && ultimate.timer > 0);
@@ -1121,6 +1188,24 @@
       lForeX = 0.22;
       rForeX = 0.22;
     }
+    // Shadow cool ready-stance: arms naturally dropped at sides holding dual pistols pointed forward!
+    if (rig.heroId === 'shadow' && !ultActive && !dying) {
+      if (isMoving) {
+        lArmX = -0.36 + strideSin * 0.24;
+        rArmX = -0.36 - strideSin * 0.24;
+        lArmZ = rig.leftArmDropZ * 0.90;
+        rArmZ = rig.rightArmDropZ * 0.90;
+        lForeX = -0.82;
+        rForeX = -0.82;
+      } else {
+        lArmX = -0.28 + breath * 0.035;
+        rArmX = -0.28 - breath * 0.035;
+        lArmZ = rig.leftArmDropZ * 0.92;
+        rArmZ = rig.rightArmDropZ * 0.92;
+        lForeX = -1.12;
+        rForeX = -1.12;
+      }
+    }
 
     // 6 Distinct Martial Arts Attacks (keep other 7 heroes intact; upgrade Sonic's own dynamic combo!)
     if (atkProg > 0) {
@@ -1204,6 +1289,33 @@
           rArmX = 0.55 * strikeCurve;
           lForeX = -1.1;
           rForeX = -1.1;
+        }
+      } else if (rig.heroId === 'shadow') {
+        // Shadow Dual Pistol Auto-Attack: arms dropped naturally, elbows straight forward, alternating recoil shots!
+        const shootLeft = Math.abs(Math.floor(attackHitCount)) % 2 === 0;
+        const recoilKick = Math.pow(atkProg, 1.45);
+        modelLungeZ = -0.14 * recoilKick;
+        modelLeanX = 0.06;
+        modelTwistY = shootLeft ? -0.16 * recoilKick : 0.16 * recoilKick;
+        spineY = shootLeft ? -0.18 * recoilKick : 0.18 * recoilKick;
+        lArmZ = rig.leftArmDropZ * 0.90;
+        rArmZ = rig.rightArmDropZ * 0.90;
+        lArmX = -1.42 - (shootLeft ? 0.28 * recoilKick : 0);
+        rArmX = -1.42 - (!shootLeft ? 0.28 * recoilKick : 0);
+        lForeX = -0.14 - (shootLeft ? 0.22 * recoilKick : 0);
+        rForeX = -0.14 - (!shootLeft ? 0.22 * recoilKick : 0);
+        lHandX = shootLeft ? -0.18 * recoilKick : 0;
+        rHandX = !shootLeft ? -0.18 * recoilKick : 0;
+        if (rig.pistolL && rig.pistolR) {
+          const activeP = shootLeft ? rig.pistolL : rig.pistolR;
+          const activeBase = activeP.userData.basePos;
+          if (activeBase) {
+            activeP.position.set(activeBase.x, activeBase.y + recoilKick * 0.03, activeBase.z - recoilKick * 0.09);
+          }
+          const ml = rig.pistolL.getObjectByName('muzzleFlash');
+          const mr = rig.pistolR.getObjectByName('muzzleFlash');
+          if (ml) ml.visible = shootLeft && atkProg > 0.56;
+          if (mr) mr.visible = !shootLeft && atkProg > 0.56;
         }
       } else if (isBoss) {
         modelLungeZ = strikeCurve * 0.38 - windupCurve * 0.16;
@@ -1336,12 +1448,12 @@
         const recoilR = Math.max(0, -Math.sin(ue * 28));
         modelLeanX = 0.08;
         modelTwistY = Math.sin(ue * 14) * 0.14;
-        lArmX = -1.48 - recoilL * 0.28;
-        rArmX = -1.48 - recoilR * 0.28;
-        lArmZ = rig.leftArmDropZ * 0.08;
-        rArmZ = rig.rightArmDropZ * 0.08;
-        lForeX = rig.leftElbowBend * 0.15 - recoilL * 0.25;
-        rForeX = rig.rightElbowBend * 0.15 - recoilR * 0.25;
+        lArmZ = rig.leftArmDropZ * 0.90;
+        rArmZ = rig.rightArmDropZ * 0.90;
+        lArmX = -1.48 - recoilL * 0.24;
+        rArmX = -1.48 - recoilR * 0.24;
+        lForeX = -0.10 - recoilL * 0.20;
+        rForeX = -0.10 - recoilR * 0.20;
         lThighX = -0.32;
         rThighX = 0.34;
         lCalfX = 0.22;
@@ -1349,12 +1461,14 @@
         if (rig.pistolL && rig.pistolR) {
           rig.pistolL.visible = true;
           rig.pistolR.visible = true;
-          rig.pistolL.position.set(0.42, 0.88 + recoilL * 0.04, 0.36 - recoilL * 0.12);
-          rig.pistolR.position.set(-0.42, 0.88 + recoilR * 0.04, 0.36 - recoilR * 0.12);
+          const bl = rig.pistolL.userData.basePos;
+          const br = rig.pistolR.userData.basePos;
+          if (bl) rig.pistolL.position.set(bl.x, bl.y + recoilL * 0.04, bl.z - recoilL * 0.10);
+          if (br) rig.pistolR.position.set(br.x, br.y + recoilR * 0.04, br.z - recoilR * 0.10);
           const ml = rig.pistolL.getObjectByName('muzzleFlash');
           const mr = rig.pistolR.getObjectByName('muzzleFlash');
-          if (ml) ml.visible = recoilL > 0.72;
-          if (mr) mr.visible = recoilR > 0.72;
+          if (ml) ml.visible = recoilL > 0.66;
+          if (mr) mr.visible = recoilR > 0.66;
         }
       } else if (rig.heroId === 'knuckles') {
         // Huge dramatic windup -> EXPLOSIVE mega-punch lunge!
@@ -1559,6 +1673,16 @@
     applyModelRot(rig, rig.leftForeArm, lForeX, 0, 0);
     applyModelRot(rig, rig.rightHand, rHandX, 0, 0);
     applyModelRot(rig, rig.leftHand, lHandX, 0, 0);
+
+    // Keep Shadow's hand-attached pistols pointing naturally forward out of his palms in every pose!
+    if (rig.heroId === 'shadow' && rig.pistolL && rig.pistolR && !dying) {
+      const pitchL = -(lArmX + lForeX + lHandX);
+      const pitchR = -(rArmX + rForeX + rHandX);
+      // At idle/walk point forward with a crisp ~10deg action tilt; dead-level when firing!
+      const idleBias = ultActive || atkProg > 0 ? 0.0 : -0.18;
+      rig.pistolL.rotation.set(pitchL + idleBias, 0, -lArmZ);
+      rig.pistolR.rotation.set(pitchR + idleBias, 0, -rArmZ);
+    }
 
     // Knuckles oversized animated spiky red fists (active on normal punch OR Knuckles Punch ultimate!)
     if (rig.knuckleFistL && rig.knuckleFistR) {
@@ -1930,6 +2054,334 @@
       const lance = new THREE.Mesh(new THREE.ConeGeometry(0.09, 1.05, 8), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9, roughness: 0.25 }));
       lance.rotation.x = Math.PI / 2;
       lance.position.set(0.58, 0.85, 0.55);
+      lance.name = 'lancePart';
+      grp.add(lance);
+    } else if (typeId === 'cp_sludgebot') {
+      // Chemical Plant Chaser: bio-hazard rolling wheel bot with bubbling neon-magenta glass vat!
+      const neonMag = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0xe879f9, emissive: 0xc026d3, emissiveIntensity: 0.45, roughness: 0.25, metalness: 0.2 });
+      const toxicCyan = new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x0891b2, emissiveIntensity: 0.65, roughness: 0.2 });
+      const baseWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.38, 12), darkMetal);
+      baseWheel.rotation.z = Math.PI / 2;
+      baseWheel.position.y = 0.42;
+      baseWheel.name = 'spinPart';
+      grp.add(baseWheel);
+      const vat = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.44, 0.66, 12), neonMag);
+      vat.position.y = 0.84;
+      grp.add(vat);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.4, 0.16, 12), chrome);
+      cap.position.y = 1.22;
+      grp.add(cap);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.16, 0.16), toxicCyan);
+      visor.position.set(0, 0.96, 0.38);
+      grp.add(visor);
+      for (const s of [-1, 1]) {
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.42, 8), chrome);
+        pipe.position.set(s * 0.44, 1.05, -0.18);
+        pipe.rotation.z = s * 0.22;
+        grp.add(pipe);
+      }
+    } else if (typeId === 'cp_acidwasp') {
+      // Chemical Plant Kiter: hovering industrial neon-cyan & purple bio-drone with twin syringe tanks & wings!
+      const hoverRoot = new THREE.Group();
+      hoverRoot.position.y = 0.98;
+      hoverRoot.name = 'hoverPart';
+      grp.add(hoverRoot);
+      const bodyMat = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0x7e22ce, roughness: 0.3, metalness: 0.55 });
+      const glowCyan = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.9 });
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.42, 6, 10), bodyMat);
+      body.rotation.x = Math.PI / 2;
+      hoverRoot.add(body);
+      const vial = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.58, 10), glowCyan);
+      vial.rotation.x = Math.PI / 2;
+      vial.position.set(0, -0.18, -0.35);
+      hoverRoot.add(vial);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshBasicMaterial({ color: 0xf0abfc }));
+      eye.position.set(0, 0.04, 0.42);
+      hoverRoot.add(eye);
+      for (const s of [-1, 1]) {
+        const wing = new THREE.Mesh(
+          new THREE.BoxGeometry(0.76, 0.05, 0.26),
+          new THREE.MeshStandardMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.72, emissive: 0x0891b2, emissiveIntensity: 0.5 })
+        );
+        wing.position.set(s * 0.48, 0.22, -0.05);
+        wing.name = s < 0 ? 'wingL' : 'wingR';
+        hoverRoot.add(wing);
+        const stinger = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.38, 6), chrome);
+        stinger.rotation.x = Math.PI / 2;
+        stinger.position.set(s * 0.22, -0.06, 0.46);
+        hoverRoot.add(stinger);
+      }
+    } else if (typeId === 'cp_toxictank') {
+      // Chemical Plant Turret: armored four-legged hazard walker with twin neon sludge cannons!
+      const hullMat = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0x0e7490, roughness: 0.36, metalness: 0.58 });
+      const glowMag = new THREE.MeshStandardMaterial({ color: 0xf0abfc, emissive: 0xd946ef, emissiveIntensity: 0.85 });
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.54, 1.04), hullMat);
+      hull.position.y = 0.68;
+      grp.add(hull);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), glowMag);
+      dome.scale.set(1, 0.72, 1);
+      dome.position.set(0, 1.02, -0.05);
+      grp.add(dome);
+      for (const s of [-1, 1]) {
+        const cannon = new THREE.Group();
+        cannon.position.set(s * 0.66, 0.78, 0.2);
+        cannon.name = s < 0 ? 'limbL' : 'limbR';
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.72, 8), chrome);
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(0, 0, 0.28);
+        cannon.add(barrel);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.03, 6, 12), glowMag);
+        ring.position.set(0, 0, 0.58);
+        cannon.add(ring);
+        grp.add(cannon);
+        for (const [li, lz] of [[-0.3, 0], [0.3, 1]].entries()) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.54, 0.18), darkMetal);
+          leg.position.set(s * 0.56, 0.27, lz[0]);
+          leg.name = (s < 0 ? 'legL' : 'legR') + li;
+          grp.add(leg);
+        }
+      }
+    } else if (typeId === 'cp_pipelancer') {
+      // Chemical Plant Charger: tall piped hazard knight with glowing cyan drill lance!
+      const armor = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0x334155, roughness: 0.32, metalness: 0.72 });
+      const pipeMat = new THREE.MeshStandardMaterial({ color: 0xdb2777, roughness: 0.28, metalness: 0.45 });
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.92, 10), armor);
+      torso.position.y = 0.96;
+      grp.add(torso);
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.08, 8, 14), pipeMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = 1.38;
+      grp.add(collar);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.18, 0.22), new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
+      visor.position.set(0, 1.18, 0.38);
+      grp.add(visor);
+      for (const s of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.54, 8), darkMetal);
+        leg.position.set(s * 0.24, 0.27, 0);
+        leg.name = s < 0 ? 'legL0' : 'legR0';
+        grp.add(leg);
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.58, 8), pipeMat);
+        arm.rotation.z = s * 0.26;
+        arm.position.set(s * 0.54, 0.94, 0.12);
+        arm.name = s < 0 ? 'limbL' : 'limbR';
+        grp.add(arm);
+      }
+      const lance = new THREE.Mesh(new THREE.ConeGeometry(0.13, 1.22, 8), new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.95 }));
+      lance.rotation.x = Math.PI / 2;
+      lance.position.set(0.58, 0.88, 0.66);
+      lance.name = 'lancePart';
+      grp.add(lance);
+    } else if (typeId === 'ss_cloudskimmer') {
+      // Sky Sanctuary Chaser: sleek white-marble & gold winged wheel orb!
+      const marble = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0xf8fafc, roughness: 0.32, metalness: 0.12 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.24, metalness: 0.78 });
+      const ringWheel = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.08, 8, 16), gold);
+      ringWheel.position.y = 0.62;
+      ringWheel.name = 'spinPart';
+      grp.add(ringWheel);
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), marble);
+      core.position.y = 0.62;
+      grp.add(core);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      eye.position.set(0, 0.64, 0.34);
+      grp.add(eye);
+      for (const s of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.08, 0.32), gold);
+        wing.position.set(s * 0.56, 0.76, -0.06);
+        wing.rotation.z = s * 0.35;
+        wing.name = s < 0 ? 'wingL' : 'wingR';
+        grp.add(wing);
+      }
+    } else if (typeId === 'ss_galehawk') {
+      // Sky Sanctuary Kiter: royal sapphire & ivory winged sky falcon drone!
+      const hoverRoot = new THREE.Group();
+      hoverRoot.position.y = 1.04;
+      hoverRoot.name = 'hoverPart';
+      grp.add(hoverRoot);
+      const marble = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0xeff6ff, roughness: 0.3, metalness: 0.15 });
+      const sapphire = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.25, metalness: 0.55 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.22, metalness: 0.8 });
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.92, 6), marble);
+      body.rotation.x = Math.PI / 2;
+      hoverRoot.add(body);
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.38, 6), gold);
+      beak.rotation.x = Math.PI / 2;
+      beak.position.set(0, -0.02, 0.58);
+      hoverRoot.add(beak);
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.04, 6, 16), gold);
+      halo.rotation.x = Math.PI / 2;
+      halo.position.set(0, 0.28, -0.1);
+      hoverRoot.add(halo);
+      for (const s of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.07, 0.36), sapphire);
+        wing.position.set(s * 0.58, 0.08, -0.04);
+        wing.name = s < 0 ? 'wingL' : 'wingR';
+        hoverRoot.add(wing);
+      }
+    } else if (typeId === 'ss_pillarbot') {
+      // Sky Sanctuary Turret: carved marble ruin sentinel with floating gold rings & twin sun orbs!
+      const marble = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0xf1f5f9, roughness: 0.42, metalness: 0.08 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.26, metalness: 0.78 });
+      const azure = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.34, 1.12), marble);
+      base.position.y = 0.22;
+      grp.add(base);
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 0.96, 8), marble);
+      pillar.position.y = 0.78;
+      grp.add(pillar);
+      const crown = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.07, 6, 16), gold);
+      crown.rotation.x = Math.PI / 2;
+      crown.position.y = 1.24;
+      grp.add(crown);
+      const eye = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), azure);
+      eye.position.set(0, 0.96, 0.44);
+      grp.add(eye);
+      for (const s of [-1, 1]) {
+        const arm = new THREE.Group();
+        arm.position.set(s * 0.68, 0.88, 0.14);
+        arm.name = s < 0 ? 'limbL' : 'limbR';
+        const shield = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.48, 0.56), gold);
+        shield.position.z = 0.16;
+        arm.add(shield);
+        grp.add(arm);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.42, 0.22), gold);
+        leg.position.set(s * 0.34, 0.2, 0);
+        leg.name = s < 0 ? 'legL0' : 'legR0';
+        grp.add(leg);
+      }
+    } else if (typeId === 'ss_skyknight') {
+      // Sky Sanctuary Charger: regal golden-armored winged paladin automaton with sun lance!
+      const marble = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0xf8fafc, roughness: 0.3, metalness: 0.25 });
+      const gold = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.2, metalness: 0.85 });
+      const royalBlue = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.32, metalness: 0.45 });
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.36, 0.96, 8), marble);
+      torso.position.y = 0.98;
+      grp.add(torso);
+      const crest = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.52, 6), gold);
+      crest.position.set(0, 1.56, 0);
+      grp.add(crest);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.14, 0.24), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      visor.position.set(0, 1.24, 0.36);
+      grp.add(visor);
+      for (const s of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.56, 8), gold);
+        leg.position.set(s * 0.22, 0.28, 0);
+        leg.name = s < 0 ? 'legL0' : 'legR0';
+        grp.add(leg);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.58, 0.22), royalBlue);
+        arm.position.set(s * 0.56, 0.96, 0.08);
+        arm.name = s < 0 ? 'limbL' : 'limbR';
+        grp.add(arm);
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.24, 0.06), gold);
+        wing.position.set(s * 0.62, 1.22, -0.34);
+        wing.rotation.y = -s * 0.35;
+        wing.name = s < 0 ? 'wingL' : 'wingR';
+        grp.add(wing);
+      }
+      const lance = new THREE.Mesh(new THREE.ConeGeometry(0.11, 1.32, 8), new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.85 }));
+      lance.rotation.x = Math.PI / 2;
+      lance.position.set(0.58, 0.92, 0.72);
+      lance.name = 'lancePart';
+      grp.add(lance);
+    } else if (typeId === 'ef_sawdrone') {
+      // Eggman Fortress Chaser: crimson-armored war drone with giant spinning buzzsaw blade!
+      const steel = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0x27272a, roughness: 0.34, metalness: 0.82 });
+      const crimson = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.3, metalness: 0.55 });
+      const redGlow = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const saw = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.14, 16), chrome);
+      saw.rotation.z = Math.PI / 2;
+      saw.position.set(0, 0.52, 0.16);
+      saw.name = 'spinPart';
+      grp.add(saw);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.48, 0.96), crimson);
+      hood.position.set(0, 0.68, -0.1);
+      grp.add(hood);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.14, 0.14), redGlow);
+      visor.position.set(0, 0.76, 0.4);
+      grp.add(visor);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.08, 0.98), steel);
+      stripe.position.set(0, 0.54, -0.1);
+      grp.add(stripe);
+    } else if (typeId === 'ef_laserturret') {
+      // Eggman Fortress Kiter: hovering gunmetal saucer with crimson laser emitters!
+      const hoverRoot = new THREE.Group();
+      hoverRoot.position.y = 1.02;
+      hoverRoot.name = 'hoverPart';
+      grp.add(hoverRoot);
+      const steel = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0x18181b, roughness: 0.32, metalness: 0.85 });
+      const crimson = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.28, metalness: 0.5 });
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.42, 0.26, 12), steel);
+      hoverRoot.add(disc);
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), crimson);
+      core.position.y = 0.2;
+      hoverRoot.add(core);
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      lens.position.set(0, 0.06, 0.48);
+      hoverRoot.add(lens);
+      for (const s of [-1, 1]) {
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.52), crimson);
+        fin.position.set(s * 0.56, 0.06, -0.05);
+        fin.name = s < 0 ? 'wingL' : 'wingR';
+        hoverRoot.add(fin);
+      }
+    } else if (typeId === 'ef_ironjuggernaut') {
+      // Eggman Fortress Turret: heavy riveted bunker walker with twin crimson missile pods!
+      const iron = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0x3f3f46, roughness: 0.38, metalness: 0.78 });
+      const hazard = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.4 });
+      const redGlow = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.72, 1.08), iron);
+      body.position.y = 0.78;
+      grp.add(body);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.14, 1.12), hazard);
+      band.position.y = 0.62;
+      grp.add(band);
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.14, 0.16), redGlow);
+      slit.position.set(0, 0.94, 0.54);
+      grp.add(slit);
+      for (const s of [-1, 1]) {
+        const pod = new THREE.Group();
+        pod.position.set(s * 0.76, 0.96, 0.16);
+        pod.name = s < 0 ? 'limbL' : 'limbR';
+        const box = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 0.58), iron);
+        box.position.z = 0.2;
+        pod.add(box);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), redGlow);
+        cap.position.z = 0.5;
+        pod.add(cap);
+        grp.add(pod);
+        for (const [li, lz] of [[-0.28, 0], [0.28, 1]].entries()) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.24), darkMetal);
+          leg.position.set(s * 0.56, 0.26, lz[0]);
+          leg.name = (s < 0 ? 'legL' : 'legR') + li;
+          grp.add(leg);
+        }
+      }
+    } else if (typeId === 'ef_fortresspawn') {
+      // Eggman Fortress Charger: heavy crimson-and-black shock trooper with flaming amber lance!
+      const steel = new THREE.MeshStandardMaterial({ color: isElite ? 0xfacc15 : 0x18181b, roughness: 0.3, metalness: 0.85 });
+      const crimson = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.28, metalness: 0.55 });
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.44, 0.98, 10), steel);
+      torso.position.y = 0.98;
+      grp.add(torso);
+      const shoulderBar = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.26, 0.48), crimson);
+      shoulderBar.position.y = 1.24;
+      grp.add(shoulderBar);
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.16, 0.24), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      visor.position.set(0, 1.22, 0.44);
+      grp.add(visor);
+      for (const s of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.56, 8), darkMetal);
+        leg.position.set(s * 0.24, 0.28, 0);
+        leg.name = s < 0 ? 'legL0' : 'legR0';
+        grp.add(leg);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.62, 0.24), crimson);
+        arm.position.set(s * 0.58, 0.96, 0.1);
+        arm.name = s < 0 ? 'limbL' : 'limbR';
+        grp.add(arm);
+      }
+      const lance = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.28, 8), new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xef4444, emissiveIntensity: 0.95 }));
+      lance.rotation.x = Math.PI / 2;
+      lance.position.set(0.62, 0.92, 0.7);
       lance.name = 'lancePart';
       grp.add(lance);
     } else if (typeId === 'boss_gh_mototank') {
@@ -2639,6 +3091,222 @@
     }
   }
 
+  // Synthesize a full articulated skeleton (hips, spine, head, left/right arms, left/right legs, tail)
+  // onto the single-bone Big the Cat statue GLB so every limb, ear/head, and tail animates organically!
+  function buildBigGlbRig(modelRoot) {
+    if (!modelRoot) return null;
+    modelRoot.updateMatrixWorld(true);
+    const rootInv = new THREE.Matrix4().copy(modelRoot.matrixWorld).invert();
+    const origMeshes = [];
+    modelRoot.traverse((obj) => {
+      if (obj.isMesh && obj.visible && obj.geometry && obj.geometry.attributes && obj.geometry.attributes.position) {
+        origMeshes.push(obj);
+      }
+    });
+    if (origMeshes.length === 0) return null;
+
+    const bbox = new THREE.Box3();
+    const tmpM = new THREE.Matrix4();
+    const tmpV = new THREE.Vector3();
+    for (const m of origMeshes) {
+      tmpM.multiplyMatrices(rootInv, m.matrixWorld);
+      const pos = m.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        tmpV.fromBufferAttribute(pos, i).applyMatrix4(tmpM);
+        bbox.expandByPoint(tmpV);
+      }
+    }
+    if (bbox.isEmpty()) return null;
+
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    bbox.getSize(size);
+    bbox.getCenter(center);
+    const w = Math.max(0.2, size.x);
+    const h = Math.max(0.5, size.y);
+    const d = Math.max(0.2, size.z);
+    const minY = bbox.min.y;
+
+    const mkBone = (name, x, y, z) => {
+      const b = new THREE.Bone();
+      b.name = name;
+      b.position.set(x, y, z);
+      return b;
+    };
+
+    const hips = mkBone('bigHips', center.x, minY + h * 0.40, center.z);
+    const spine = mkBone('bigSpine', 0, h * 0.14, 0);
+    const head = mkBone('bigHead', 0, h * 0.28, d * 0.02);
+    const leftArm = mkBone('bigLeftArm', w * 0.27, h * 0.15, 0);
+    const rightArm = mkBone('bigRightArm', -w * 0.27, h * 0.15, 0);
+    const leftLeg = mkBone('bigLeftLeg', w * 0.14, -h * 0.04, 0);
+    const rightLeg = mkBone('bigRightLeg', -w * 0.14, -h * 0.04, 0);
+    const tail = mkBone('bigTail', 0, -h * 0.06, -d * 0.25);
+
+    hips.add(spine);
+    spine.add(head, leftArm, rightArm);
+    hips.add(leftLeg, rightLeg, tail);
+
+    const bones = [hips, spine, head, leftArm, rightArm, leftLeg, rightLeg, tail];
+    // Bone indices: 0 hips, 1 spine, 2 head, 3 leftArm, 4 rightArm, 5 leftLeg, 6 rightLeg, 7 tail
+    const smoothstep = (e0, e1, v) => {
+      const t = Math.max(0, Math.min(1, (v - e0) / Math.max(1e-5, e1 - e0)));
+      return t * t * (3 - 2 * t);
+    };
+
+    const skeleton = new THREE.Skeleton(bones);
+    const skinnedContainer = new THREE.Group();
+    skinnedContainer.name = 'bigSkinnedRigRoot';
+    skinnedContainer.add(hips);
+    modelRoot.add(skinnedContainer);
+    skinnedContainer.updateMatrixWorld(true);
+
+    const createdMeshes = [];
+    for (const orig of origMeshes) {
+      const geom = orig.geometry.clone();
+      tmpM.multiplyMatrices(rootInv, orig.matrixWorld);
+      geom.applyMatrix4(tmpM);
+      geom.deleteAttribute('skinIndex');
+      geom.deleteAttribute('skinWeight');
+
+      const pos = geom.attributes.position;
+      const count = pos.count;
+      const skinIdx = new Uint16Array(count * 4);
+      const skinWgt = new Float32Array(count * 4);
+
+      for (let i = 0; i < count; i++) {
+        const vx = pos.getX(i);
+        const vy = pos.getY(i);
+        const vz = pos.getZ(i);
+        const nx = (vx - center.x) / (w * 0.5);
+        const ny = (vy - minY) / h;
+        const nz = (vz - center.z) / (d * 0.5);
+
+        const wArr = [0, 0, 0, 0, 0, 0, 0, 0];
+        // Broad, smooth overlapping weights so Big's chunky silhouette bends naturally with zero tearing!
+        const tailW = smoothstep(-0.32, -0.78, nz) * smoothstep(0.14, 0.28, ny) * (1 - smoothstep(0.42, 0.58, ny));
+        const headW = smoothstep(0.60, 0.84, ny);
+        const legZone = 1 - smoothstep(0.24, 0.44, ny);
+        const leftSide = smoothstep(-0.22, 0.26, nx);
+        const rightSide = 1 - leftSide;
+        const armSide = smoothstep(0.42, 0.78, Math.abs(nx)) * smoothstep(0.30, 0.46, ny) * (1 - smoothstep(0.64, 0.82, ny));
+        const spineW = smoothstep(0.34, 0.58, ny) * (1 - headW * 0.82);
+        const hipW = Math.max(0.12, 1 - Math.max(headW, legZone, armSide, tailW) * 0.65);
+
+        wArr[7] = tailW * 0.95;
+        wArr[2] = headW * 1.15;
+        wArr[5] = legZone * leftSide * 1.10;
+        wArr[6] = legZone * rightSide * 1.10;
+        wArr[3] = armSide * (nx >= 0 ? 1.05 : 0);
+        wArr[4] = armSide * (nx < 0 ? 1.05 : 0);
+        wArr[1] = spineW * (1 - armSide * 0.50);
+        wArr[0] = hipW;
+
+        // Pick top 4 bone weights and normalize
+        const picks = [0, 1, 2, 3, 4, 5, 6, 7].sort((a, b) => wArr[b] - wArr[a]).slice(0, 4);
+        let sum = 0;
+        for (let k = 0; k < 4; k++) sum += Math.max(0, wArr[picks[k]]);
+        if (sum < 1e-5) {
+          skinIdx[i * 4] = 0;
+          skinWgt[i * 4] = 1;
+        } else {
+          for (let k = 0; k < 4; k++) {
+            skinIdx[i * 4 + k] = picks[k];
+            skinWgt[i * 4 + k] = Math.max(0, wArr[picks[k]]) / sum;
+          }
+        }
+      }
+
+      geom.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIdx, 4));
+      geom.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWgt, 4));
+
+      const mat = orig.material;
+      if (mat && mat.isMeshStandardMaterial) {
+        mat.skinning = true;
+      }
+      const sm = new THREE.SkinnedMesh(geom, mat);
+      sm.castShadow = orig.castShadow;
+      sm.receiveShadow = orig.receiveShadow;
+      sm.frustumCulled = false;
+      skinnedContainer.add(sm);
+      sm.bind(skeleton);
+      createdMeshes.push(sm);
+      orig.visible = false;
+    }
+
+    // Hide original non-rigged meshes so only the articulated skinned Big renders!
+    for (const orig of origMeshes) {
+      if (orig.parent) orig.parent.remove(orig);
+    }
+
+    return {
+      isBigGlbRig: true,
+      root: modelRoot,
+      hips,
+      spine,
+      head,
+      leftArm,
+      rightArm,
+      leftLeg,
+      rightLeg,
+      tail,
+      baseHipsY: hips.position.y,
+      meshes: createdMeshes,
+    };
+  }
+
+  function animateBigGlbRig(rig, opts) {
+    if (!rig || !rig.hips) return;
+    const {
+      time = 0,
+      isMoving = false,
+      isDashing = false,
+      dashProgress = 0,
+      attackAnimTimer = 0,
+      uid = 0,
+    } = opts || {};
+
+    const walkFreq = 9.0;
+    const phase = time * walkFreq + uid * 0.9;
+    const stride = isMoving ? Math.sin(phase) : 0;
+    const breath = Math.sin(time * 2.8 + uid * 0.6);
+
+    if (isDashing) {
+      // Crisp, solid shoulder-barge dash tackle with forward lean, tucked arms & fast tail sway!
+      const p = Math.max(0, Math.min(1, dashProgress));
+      const lunge = Math.sin(Math.min(1, p * 1.15) * Math.PI);
+      const windup = p < 0.20 ? Math.sin((p / 0.20) * Math.PI) : 0;
+      const kick = Math.sin(time * 20.0 + uid) * 0.24;
+
+      rig.hips.position.y = rig.baseHipsY + lunge * 0.14 - windup * 0.08;
+      rig.hips.rotation.set(0.14 + lunge * 0.18 - windup * 0.08, Math.sin(time * 16) * 0.05, 0);
+      rig.spine.rotation.set(0.16 + lunge * 0.20 - windup * 0.10, lunge * 0.14, 0);
+      rig.head.rotation.set(-0.14 - lunge * 0.08, -lunge * 0.10, 0);
+      rig.leftArm.rotation.set(-0.48 * lunge + 0.26 * windup, 0, 0.10);
+      rig.rightArm.rotation.set(-0.56 * lunge + 0.28 * windup, 0, -0.10);
+      rig.leftLeg.rotation.set(0.32 * lunge + kick, 0, 0);
+      rig.rightLeg.rotation.set(-0.30 * lunge - kick, 0, 0);
+      rig.tail.rotation.set(0.22 + lunge * 0.18, Math.sin(time * 22.0 + uid) * 0.42, 0);
+      return;
+    }
+
+    const atkPop = attackAnimTimer > 0 ? Math.sin(Math.max(0, Math.min(1, attackAnimTimer / 0.42)) * Math.PI) : 0;
+    const bounce = isMoving ? Math.abs(Math.cos(phase)) * 0.08 : breath * 0.02;
+    rig.hips.position.y = rig.baseHipsY + bounce + atkPop * 0.06;
+    rig.hips.rotation.set(isMoving ? 0.06 : 0, isMoving ? stride * 0.09 : Math.sin(time * 1.4 + uid) * 0.03, isMoving ? -stride * 0.05 : 0);
+    rig.spine.rotation.set((isMoving ? 0.10 : 0.02) + breath * 0.025 + atkPop * 0.10, isMoving ? -stride * 0.10 : 0, 0);
+    rig.head.rotation.set(-breath * 0.03 - atkPop * 0.08, Math.sin(time * 1.9 + uid) * 0.12, 0);
+    rig.leftArm.rotation.set(isMoving ? -stride * 0.34 : breath * 0.04, 0, 0.05);
+    rig.rightArm.rotation.set(isMoving ? stride * 0.34 : -breath * 0.04, 0, -0.05);
+    rig.leftLeg.rotation.set(isMoving ? stride * 0.36 : 0, 0, 0);
+    rig.rightLeg.rotation.set(isMoving ? -stride * 0.36 : 0, 0, 0);
+    rig.tail.rotation.set(
+      0.10 + Math.cos(time * 3.8 + uid) * 0.08,
+      Math.sin(time * (isMoving ? 9.5 : 3.4) + uid) * (isMoving ? 0.38 : 0.22),
+      0
+    );
+  }
+
   root.SonicGauntletModels = {
     loadGlbAsset,
     cloneSceneNormalized,
@@ -2646,6 +3314,8 @@
     bindCharacterRig,
     animateCharacterRig,
     animateBigCompanion,
+    buildBigGlbRig,
+    animateBigGlbRig,
     buildHeroPlaceholder,
     buildCompanionPlaceholder,
     buildBadnikMesh,

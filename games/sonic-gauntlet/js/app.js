@@ -20,6 +20,7 @@
     hudHpFill: document.getElementById('hud-hp-fill'),
     hudHpText: document.getElementById('hud-hp-text'),
     hudXpFill: document.getElementById('hud-xp-fill'),
+    hudStatsStrip: document.getElementById('hud-stats-strip'),
     hudZoneName: document.getElementById('hud-zone-name'),
     hudFloorLabel: document.getElementById('hud-floor-label'),
     bossHud: document.getElementById('boss-hud'),
@@ -33,6 +34,8 @@
     enemyArrowDist: document.getElementById('enemy-arrow-dist'),
     portalArrow: document.getElementById('portal-arrow'),
     portalArrowDist: document.getElementById('portal-arrow-dist'),
+    emeraldArrowsLayer: document.getElementById('emerald-arrows-layer'),
+    emeraldRadarModal: document.getElementById('emerald-radar-modal'),
     chaoHelpModal: document.getElementById('chao-help-modal'),
     hudRingsVal: document.getElementById('hud-rings-val'),
     hudRingDmg: document.getElementById('hud-ring-dmg'),
@@ -47,12 +50,16 @@
     ultBtnLabel: document.getElementById('ult-btn-label'),
     ultBanner: document.getElementById('ult-banner'),
     ultBannerText: document.getElementById('ult-banner-text'),
+    levelUpFlash: document.getElementById('level-up-flash'),
+    levelUpBanner: document.getElementById('level-up-banner'),
+    levelUpNum: document.getElementById('level-up-num'),
     titleScreen: document.getElementById('title-screen'),
     previewCanvas: document.getElementById('preview-canvas'),
     showcaseLevel: document.getElementById('showcase-level'),
     showcaseName: document.getElementById('showcase-name'),
     showcaseRole: document.getElementById('showcase-role'),
     showcasePerk: document.getElementById('showcase-perk'),
+    showcaseNumStats: document.getElementById('showcase-num-stats'),
     statSpeed: document.getElementById('stat-speed'),
     statPower: document.getElementById('stat-power'),
     statRange: document.getElementById('stat-range'),
@@ -83,8 +90,37 @@
   let runState = null;
   let screenState = 'title'; // 'title' | 'playing' | 'dying' | 'upgrade' | 'paused' | 'gameover'
 
-  const showcase = SceneApi.createHeroShowcase(el.previewCanvas);
-  const dungeonScene = SceneApi.createDungeonScene(el.dungeonCanvas, el.popupLayer);
+  let webglFallback = false;
+  const noopShowcase = { setHero: () => {}, setVisible: () => {}, resize: () => {} };
+  const noopDungeon = {
+    isSoftwareGl: false,
+    sync: () => {},
+    renderFrame: () => {},
+    scheduleNext: (cb) => requestAnimationFrame(cb),
+    resize: () => {},
+    getProjectileCullBounds: () => ({ minDx: -20, maxDx: 20, minDz: -16, maxDz: 13 }),
+    getEnemyArrow: () => ({ visible: false, angleRad: 0, dist: 0 }),
+    getPortalArrow: () => ({ visible: false, angleRad: 0, dist: 0 }),
+    getEmeraldArrows: () => [],
+    getChaoHelpScreen: () => ({ visible: false, x: 0, y: 0 }),
+    getCameraPos: () => ({ x: 0, y: 27, z: 22 }),
+  };
+
+  let showcase = noopShowcase;
+  try {
+    showcase = SceneApi.createHeroShowcase(el.previewCanvas);
+  } catch (err) {
+    webglFallback = true;
+    console.warn('Hero showcase WebGL init failed:', err);
+  }
+
+  let dungeonScene = noopDungeon;
+  try {
+    dungeonScene = SceneApi.createDungeonScene(el.dungeonCanvas, el.popupLayer);
+  } catch (err) {
+    webglFallback = true;
+    console.warn('Dungeon WebGL init failed:', err);
+  }
 
   // Unified Input State (WASD / Arrow Keys + Touch/Pointer Anywhere Drag Joystick)
   const keysHeld = new Set();
@@ -292,6 +328,8 @@
         return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" class="ui-svg-inline" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="#facc15" stroke-width="3.6"/></svg>`;
       case 'snow':
         return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" class="ui-svg-inline" aria-hidden="true"><line x1="12" y1="2" x2="12" y2="22" stroke="#38bdf8" stroke-width="2.2"/><line x1="2" y1="12" x2="22" y2="12" stroke="#38bdf8" stroke-width="2.2"/><line x1="5" y1="5" x2="19" y2="19" stroke="#bae6fd" stroke-width="1.8"/><line x1="19" y1="5" x2="5" y2="19" stroke="#bae6fd" stroke-width="1.8"/></svg>`;
+      case 'infinity':
+        return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" class="ui-svg-inline" aria-hidden="true"><path d="M18.178 8c5.096 0 5.096 8 0 8-5.095 0-7.133-8-12.739-8-4.585 0-4.585 8 0 8 5.606 0 7.644-8 12.74-8z" fill="none" stroke="#facc15" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
       default:
         return '';
     }
@@ -309,8 +347,12 @@
   function renderTitleRoster() {
     metaSave = Rules.loadMetaSavePure();
     if (!Rules.HEROES.some((h) => h.id === selectedHeroId)) selectedHeroId = 'sonic';
+    const endlessZoneNum = Rules.ENDLESS_ZONE_NUM || 9;
     const maxZone = Rules.getMaxUnlockedStartZonePure(metaSave);
-    if (selectedStartZone > maxZone) selectedStartZone = maxZone;
+    if (selectedStartZone !== endlessZoneNum && selectedStartZone > maxZone) {
+      selectedStartZone = maxZone;
+    }
+    const isEndlessSelected = selectedStartZone === endlessZoneNum;
 
     // Hero Grid
     el.heroGrid.innerHTML = '';
@@ -339,20 +381,40 @@
       el.heroGrid.appendChild(btn);
     }
 
-    // Selected Hero Showcase Meta
+    // Selected Hero Showcase Meta + Live Numeric Stats (Lv. 1 Base Stats when Endless Mode selected!)
     const hero = Rules.getHeroById(selectedHeroId);
     const heroMeta = metaSave.heroes[hero.id] || { level: 1 };
+    const displayLv = isEndlessSelected ? 1 : heroMeta.level;
+    const heroStats = Rules.getHeroEffectiveStatsPure(hero.id, displayLv, null);
     el.showcaseName.textContent = hero.name;
-    el.showcaseRole.textContent = '';
+    if (isEndlessSelected) {
+      el.showcaseRole.textContent = 'BASE STATS';
+      el.showcaseRole.className = 'showcase-base-tag';
+      el.showcaseLevel.innerHTML = `${getUiIconSvg('infinity', 14)} <span>Lv. 1</span>`;
+    } else {
+      el.showcaseRole.textContent = '';
+      el.showcaseRole.className = 'showcase-role hidden';
+      el.showcaseLevel.innerHTML = `${getUiIconSvg('star', 14)} <span>Lv. ${heroMeta.level}</span>`;
+    }
     el.showcasePerk.textContent = '';
-    el.showcaseLevel.innerHTML = `${getUiIconSvg('star', 14)} <span>Lv. ${heroMeta.level}</span>`;
     el.statSpeed.style.width = `${hero.speedRating * 20}%`;
     el.statPower.style.width = `${hero.powerRating * 20}%`;
     el.statRange.style.width = `${hero.rangeRating * 20}%`;
     el.statTough.style.width = `${hero.toughRating * 20}%`;
+    if (el.showcaseNumStats) {
+      el.showcaseNumStats.classList.toggle('is-base-mode', isEndlessSelected);
+      const armPct = Math.round((heroStats.damageReduction || 0) * 100);
+      el.showcaseNumStats.innerHTML = `
+        <div class="showcase-stat-cell is-hp"><span class="showcase-stat-k">HP</span><span class="showcase-stat-v">${Math.round(heroStats.maxHp)}</span></div>
+        <div class="showcase-stat-cell is-dmg"><span class="showcase-stat-k">DMG</span><span class="showcase-stat-v">${Math.round(heroStats.atkDmg)}</span></div>
+        <div class="showcase-stat-cell is-spd"><span class="showcase-stat-k">SPD</span><span class="showcase-stat-v">${heroStats.walkSpeed.toFixed(1)}</span></div>
+        <div class="showcase-stat-cell is-rng"><span class="showcase-stat-k">RNG</span><span class="showcase-stat-v">${heroStats.attackRange.toFixed(1)}</span></div>
+        <div class="showcase-stat-cell is-arm"><span class="showcase-stat-k">ARM</span><span class="showcase-stat-v">${armPct}%</span></div>
+      `;
+    }
     showcase.setHero(hero.id);
 
-    // Starting Zone Checkpoint Picker with Level Names & Custom SVGs
+    // Starting Zone Checkpoint Picker with Level Names, Custom SVGs & Endless Mode
     el.zoneGrid.innerHTML = '';
     const displayCount = Math.max(4, Math.min(8, maxZone + 1));
     for (let zNum = 1; zNum <= displayCount; zNum++) {
@@ -382,6 +444,25 @@
       });
       el.zoneGrid.appendChild(btn);
     }
+
+    // Always-unlocked Endless Mode Card
+    const endlessBtn = document.createElement('button');
+    endlessBtn.type = 'button';
+    endlessBtn.className = 'zone-btn is-endless' + (isEndlessSelected ? ' is-selected' : '');
+    endlessBtn.setAttribute('data-zone-num', String(endlessZoneNum));
+    endlessBtn.setAttribute('data-testid', 'zone-btn-endless');
+    endlessBtn.innerHTML = `
+      <div class="zone-btn-top">
+        <strong>${getUiIconSvg('infinity', 13)} Endless Mode</strong>
+        <span class="zone-endless-badge">BASE LV 1</span>
+      </div>
+      <span class="zone-btn-meta">Rotating Waves | ${getUiIconSvg('crown', 12)} All Bosses</span>
+    `;
+    endlessBtn.addEventListener('click', () => {
+      selectedStartZone = endlessZoneNum;
+      renderTitleRoster();
+    });
+    el.zoneGrid.appendChild(endlessBtn);
   }
 
   function syncBodyState(next) {
@@ -453,23 +534,50 @@
     const xpPct = Math.max(0, Math.min(100, (runState.heroXp / Math.max(1, runState.heroXpToNext)) * 100));
     el.hudXpFill.style.width = `${xpPct.toFixed(1)}%`;
 
-    const zoneName = (runState.layout.zone && runState.layout.zone.name) || `Level ${runState.globalZoneNum || 1}`;
-    const tierSuffix = runState.layout.chaosTier > 0 ? ' (HARD)' : '';
-    el.hudZoneName.textContent = `${runState.globalZoneNum || 1}. ${zoneName}${tierSuffix}`;
+    // Live Character Stats Strip (HP / DMG / SPD / RNG / ARM)
+    if (el.hudStatsStrip) {
+      const liveStats = Rules.getHeroEffectiveStatsPure(runState.heroId, runState.heroLevel, runState);
+      const armPct = Math.round((liveStats.damageReduction || 0) * 100);
+      el.hudStatsStrip.innerHTML = `
+        <div class="hud-stat-cell is-hp"><span class="hud-stat-k">HP</span><span class="hud-stat-v">${Math.round(liveStats.maxHp)}</span></div>
+        <div class="hud-stat-cell is-dmg"><span class="hud-stat-k">DMG</span><span class="hud-stat-v">${Math.round(liveStats.atkDmg)}</span></div>
+        <div class="hud-stat-cell is-spd"><span class="hud-stat-k">SPD</span><span class="hud-stat-v">${liveStats.walkSpeed.toFixed(1)}</span></div>
+        <div class="hud-stat-cell is-rng"><span class="hud-stat-k">RNG</span><span class="hud-stat-v">${liveStats.attackRange.toFixed(1)}</span></div>
+        <div class="hud-stat-cell is-arm"><span class="hud-stat-k">ARM</span><span class="hud-stat-v">${armPct}%</span></div>
+      `;
+    }
 
-    const activeBoss = runState.layout.enemies.find((e) => e.alive && e.isBoss);
-    const bossesTotal = runState.bossesPerZone || 5;
-    const bossesDefeated = runState.zoneBossesDefeated || 0;
-    if (runState.layout.portalUnlocked) {
-      el.hudFloorLabel.innerHTML = `${getUiIconSvg('ring', 13)} Portal Open`;
-    } else if ((runState.portalSpawnTimer || 0) > 0.05) {
-      el.hudFloorLabel.innerHTML = `${getUiIconSvg('ring', 13)} Exit in ${Math.ceil(runState.portalSpawnTimer)}s`;
-    } else if (activeBoss) {
-      el.hudFloorLabel.innerHTML = `${getUiIconSvg('crown', 13)} Boss ${Math.min(bossesTotal, bossesDefeated + 1)}/${bossesTotal}`;
+    const livingBosses = runState.layout.enemies.filter((e) => e.alive && e.isBoss);
+    const activeBoss = livingBosses[0] || null;
+    if (runState.isEndless) {
+      const themeZone = Rules.getEndlessEnemyZone ? Rules.getEndlessEnemyZone(runState.elapsedSec || 0) : runState.layout.zone;
+      const tier = (runState.endlessScaling && runState.endlessScaling.tier) || Math.floor((runState.killsCount || 0) / 25);
+      el.hudZoneName.innerHTML = `${getUiIconSvg('infinity', 13)} Endless · ${themeZone ? themeZone.name : 'Green Hill'}`;
+      const nextKills = runState.endlessNextBossKills || 25;
+      const rem = Math.max(0, nextKills - (runState.killsCount || 0));
+      if (livingBosses.length > 0) {
+        el.hudFloorLabel.innerHTML = `${getUiIconSvg('crown', 13)} ${livingBosses.length} Boss${livingBosses.length > 1 ? 'es' : ''} · ${rem} left · T${tier}`;
+      } else {
+        el.hudFloorLabel.innerHTML = `${getUiIconSvg('crown', 13)} Next Boss: ${rem} left · T${tier}`;
+      }
     } else {
-      const targetKills = runState.nextBossKillThreshold || runState.layout.bossKillsTarget || 25;
-      const rem = Math.max(0, targetKills - (runState.zoneKills || 0));
-      el.hudFloorLabel.innerHTML = `${getUiIconSvg('crown', 13)} Boss ${Math.min(bossesTotal, bossesDefeated + 1)}/${bossesTotal} · ${rem} left`;
+      const zoneName = (runState.layout.zone && runState.layout.zone.name) || `Level ${runState.globalZoneNum || 1}`;
+      const tierSuffix = runState.layout.chaosTier > 0 ? ' (HARD)' : '';
+      el.hudZoneName.textContent = `${runState.globalZoneNum || 1}. ${zoneName}${tierSuffix}`;
+
+      const bossesTotal = runState.bossesPerZone || 5;
+      const bossesDefeated = runState.zoneBossesDefeated || 0;
+      if (runState.layout.portalUnlocked) {
+        el.hudFloorLabel.innerHTML = `${getUiIconSvg('ring', 13)} Portal Open`;
+      } else if ((runState.portalSpawnTimer || 0) > 0.05) {
+        el.hudFloorLabel.innerHTML = `${getUiIconSvg('ring', 13)} Exit in ${Math.ceil(runState.portalSpawnTimer)}s`;
+      } else if (activeBoss) {
+        el.hudFloorLabel.innerHTML = `${getUiIconSvg('crown', 13)} Boss ${Math.min(bossesTotal, bossesDefeated + 1)}/${bossesTotal}`;
+      } else {
+        const targetKills = runState.nextBossKillThreshold || runState.layout.bossKillsTarget || 25;
+        const rem = Math.max(0, targetKills - (runState.zoneKills || 0));
+        el.hudFloorLabel.innerHTML = `${getUiIconSvg('crown', 13)} Boss ${Math.min(bossesTotal, bossesDefeated + 1)}/${bossesTotal} · ${rem} left`;
+      }
     }
 
     const held = Math.max(0, Math.floor(runState.ringsHeld || 0));
@@ -478,7 +586,7 @@
       el.hudRingDmg.textContent = `+${held}%`;
     }
 
-    // Sonic-only 7 Chaos Emerald pips + Super Sonic timer
+    // Sonic-only 7 Chaos Emerald pips + Super Sonic timer (exact collected emerald IDs!)
     if (el.hudEmeraldStrip && el.hudEmeraldPips) {
       const isSonic = runState.heroId === 'sonic';
       el.hudEmeraldStrip.classList.toggle('hidden', !isSonic);
@@ -491,9 +599,10 @@
         } else {
           el.hudEmeraldPips.classList.remove('hidden');
           el.hudSuperBadge.classList.add('hidden');
-          const collected = runState.chaosEmeraldsCollected || 0;
+          const collectedIds = Array.isArray(runState.collectedEmeraldIds) ? runState.collectedEmeraldIds : null;
+          const collectedCount = runState.chaosEmeraldsCollected || 0;
           el.hudEmeraldPips.innerHTML = Rules.CHAOS_EMERALD_COLORS.map((em, idx) => {
-            const on = idx < collected;
+            const on = collectedIds ? collectedIds.includes(em.id) : idx < collectedCount;
             return `<span class="emerald-pip${on ? ' is-collected' : ''}" style="${on ? `background:${em.hex};color:${em.hex}` : ''}" title="${em.name}"></span>`;
           }).join('');
         }
@@ -613,6 +722,7 @@
       else if (ev.type === 'levelUp') {
         shouldSaveMeta = true;
         if (Audio) Audio.playLevelUp();
+        triggerLevelUpBanner(ev.level);
       } else if (ev.type === 'bossUpgradeReady') {
         if (Audio) Audio.playChestOpen();
         renderUpgradeModal();
@@ -629,11 +739,13 @@
       else if (ev.type === 'bossDash' && Audio) Audio.playBossAlert();
       else if (ev.type === 'upgradesReset' && Audio) Audio.playHeal();
       else if (ev.type === 'enrageTick' && Audio) Audio.playBossAlert();
+      else if (ev.type === 'endlessThemeShift' && Audio) Audio.playBossAlert();
       else if (ev.type === 'ultimateFissure' && Audio && Audio.playUltimateExplosion) Audio.playUltimateExplosion();
       else if (ev.type === 'weaknessApplied' && Audio && Audio.playHit) Audio.playHit(false);
       else if (ev.type === 'chaoGuardianSummoned' && Audio && Audio.playHeal) Audio.playHeal();
       else if (ev.type === 'chaoGuardianLost' && Audio && Audio.playHurt) Audio.playHurt();
       else if (ev.type === 'chaoHelp' && Audio && Audio.playRing) Audio.playRing();
+      else if (ev.type === 'emeraldRadarEnabled' && Audio && Audio.playEmerald) Audio.playEmerald();
       else if (ev.type === 'playerDying') {
         clearInputs();
         if (Audio) Audio.playHurt();
@@ -738,6 +850,68 @@
     el.chaoHelpModal.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0) translate(-50%, 0)`;
   }
 
+  let levelUpHideTimer = null;
+  function triggerLevelUpBanner(level) {
+    if (el.levelUpNum) el.levelUpNum.textContent = `LV ${level}`;
+    if (el.levelUpFlash) {
+      el.levelUpFlash.classList.add('hidden');
+      void el.levelUpFlash.offsetWidth;
+      el.levelUpFlash.classList.remove('hidden');
+    }
+    if (el.levelUpBanner) {
+      el.levelUpBanner.classList.add('hidden');
+      void el.levelUpBanner.offsetWidth;
+      el.levelUpBanner.classList.remove('hidden');
+    }
+    if (el.hudStatsStrip) {
+      el.hudStatsStrip.classList.remove('is-level-flash');
+      void el.hudStatsStrip.offsetWidth;
+      el.hudStatsStrip.classList.add('is-level-flash');
+    }
+    if (levelUpHideTimer) clearTimeout(levelUpHideTimer);
+    levelUpHideTimer = setTimeout(() => {
+      if (el.levelUpFlash) el.levelUpFlash.classList.add('hidden');
+      if (el.levelUpBanner) el.levelUpBanner.classList.add('hidden');
+      if (el.hudStatsStrip) el.hudStatsStrip.classList.remove('is-level-flash');
+      levelUpHideTimer = null;
+    }, 2350);
+  }
+
+  function updateEmeraldArrowsAndModal() {
+    if (el.emeraldRadarModal) {
+      const showModal =
+        screenState === 'playing' &&
+        runState &&
+        runState.heroId === 'sonic' &&
+        (runState.emeraldRadarModalTimer || 0) > 0;
+      el.emeraldRadarModal.classList.toggle('hidden', !showModal);
+    }
+    if (!el.emeraldArrowsLayer) return;
+    if (screenState !== 'playing' || !runState || runState.heroId !== 'sonic' || !runState.emeraldRadarActive || (runState.superSonicTimer || 0) > 0) {
+      if (el.emeraldArrowsLayer.childElementCount > 0) el.emeraldArrowsLayer.innerHTML = '';
+      return;
+    }
+    const arrows = dungeonScene.getEmeraldArrows ? dungeonScene.getEmeraldArrows() : [];
+    if (!arrows || arrows.length === 0) {
+      if (el.emeraldArrowsLayer.childElementCount > 0) el.emeraldArrowsLayer.innerHTML = '';
+      return;
+    }
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const rx = Math.max(92, vw * 0.34);
+    const ry = Math.max(92, vh * 0.31);
+    let html = '';
+    for (const a of arrows) {
+      if (!a || !a.visible) continue;
+      const ox = Math.cos(a.angleRad) * rx;
+      const oy = Math.sin(a.angleRad) * ry;
+      const deg = (a.angleRad * 180) / Math.PI;
+      const col = a.colorHex || '#10b981';
+      html += `<div class="emerald-arrow" style="transform:translate(calc(-50% + ${ox.toFixed(1)}px), calc(-50% + ${oy.toFixed(1)}px))"><svg viewBox="0 0 36 36" class="emerald-arrow-svg" style="transform:rotate(${deg.toFixed(1)}deg)"><polygon points="33,18 6,5 12,18 6,31" fill="${col}" stroke="#0f172a" stroke-width="2.6" stroke-linejoin="round"/></svg><span class="emerald-arrow-dist tabular-nums" style="border-color:${col}">${a.dist}m</span></div>`;
+    }
+    el.emeraldArrowsLayer.innerHTML = html;
+  }
+
   function mainTick(now) {
     const t = now || performance.now();
     const rawDt = Math.min(0.05, Math.max(0.004, (t - lastFrameTime) / 1000));
@@ -754,6 +928,7 @@
       dungeonScene.renderFrame();
       updateEnemyArrow();
       updatePortalArrow();
+      updateEmeraldArrowsAndModal();
       updateChaoHelpModal();
       if (t - lastHudSyncTime > 95) {
         lastHudSyncTime = t;
@@ -764,6 +939,10 @@
       dungeonScene.renderFrame();
       if (el.enemyArrow) el.enemyArrow.classList.add('hidden');
       if (el.portalArrow) el.portalArrow.classList.add('hidden');
+      if (el.emeraldRadarModal) el.emeraldRadarModal.classList.add('hidden');
+      if (el.levelUpFlash) el.levelUpFlash.classList.add('hidden');
+      if (el.levelUpBanner) el.levelUpBanner.classList.add('hidden');
+      if (el.emeraldArrowsLayer) el.emeraldArrowsLayer.innerHTML = '';
       if (el.chaoHelpModal) el.chaoHelpModal.classList.add('hidden');
     }
 
@@ -972,7 +1151,7 @@
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker
-      .register('./sw.js?v=14', { scope: './', updateViaCache: 'none' })
+      .register('./sw.js?v=18', { scope: './', updateViaCache: 'none' })
       .then((reg) => {
         if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
       })
@@ -1023,6 +1202,15 @@
         slowTimer: Number((runState.player.slowTimer || 0).toFixed(2)),
         enemyArrowVisible: Boolean(dungeonScene.getEnemyArrow && dungeonScene.getEnemyArrow().visible),
         portalArrowVisible: Boolean(dungeonScene.getPortalArrow && dungeonScene.getPortalArrow().visible),
+        emeraldRadarActive: Boolean(runState.emeraldRadarActive),
+        emeraldRadarModalVisible: Boolean(el.emeraldRadarModal && !el.emeraldRadarModal.classList.contains('hidden')),
+        levelUpBannerVisible: Boolean(el.levelUpBanner && !el.levelUpBanner.classList.contains('hidden')),
+        emeraldArrowsVisibleCount: dungeonScene.getEmeraldArrows ? dungeonScene.getEmeraldArrows().length : 0,
+        emptyScreenTimer: Number((runState.emptyScreenTimer || 0).toFixed(2)),
+        bigCompanionsCount: (runState.companions || []).filter((c) => c.kind === 'big').length,
+        bigDashing: Boolean((runState.companions || []).some((c) => c.kind === 'big' && c.isDashing)),
+        hasBackMenuLink: Boolean(document.querySelector('.btn-back-menu')),
+        webglFallback,
         bossAlive: Boolean(boss),
         bossName: boss ? boss.name : null,
         bossTypeId: boss ? boss.typeId : null,
@@ -1043,6 +1231,11 @@
         cameraPos: dungeonScene.getCameraPos ? dungeonScene.getCameraPos() : null,
         healCooldown: Number((runState.ultCooldownRemaining || 0).toFixed(2)),
         upgrades: Object.assign({}, runState.upgrades),
+        isEndless: Boolean(runState.isEndless),
+        endlessThemeIndex: runState.endlessThemeIndex || 0,
+        endlessTier: (runState.endlessScaling && runState.endlessScaling.tier) || 0,
+        bossesAliveCount: runState.layout.enemies.filter((e) => e.alive && e.isBoss).length,
+        collectedEmeraldIds: Array.isArray(runState.collectedEmeraldIds) ? runState.collectedEmeraldIds.slice() : [],
         highestZoneCleared: runState.meta ? runState.meta.highestZoneCleared : 0,
       };
     },

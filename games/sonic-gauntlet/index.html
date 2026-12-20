@@ -26,14 +26,14 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=10" />
+    <link rel="stylesheet" href="./styles.css?v=14" />
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
-    <script defer src="./js/rules.js?v=11"></script>
+    <script defer src="./js/rules.js?v=14"></script>
     <script defer src="./js/audio.js?v=3"></script>
-    <script defer src="./js/sonicModels.js?v=11"></script>
-    <script defer src="./js/dungeonScene.js?v=13"></script>
-    <script defer src="./js/app.js?v=11"></script>
+    <script defer src="./js/sonicModels.js?v=17"></script>
+    <script defer src="./js/dungeonScene.js?v=16"></script>
+    <script defer src="./js/app.js?v=15"></script>
   </head>
   <body data-state="title">
     <main class="gauntlet-shell">
@@ -70,6 +70,7 @@
           <div class="xp-bar-track" aria-label="Level XP progress">
             <div id="hud-xp-fill" class="xp-bar-fill" style="width: 0%"></div>
           </div>
+          <div id="hud-stats-strip" class="hud-stats-strip tabular-nums" data-testid="hud-stats-strip" aria-label="Character stats"></div>
           <div id="hud-emerald-strip" class="hud-emerald-strip hidden" data-testid="hud-emerald-strip" aria-label="Chaos Emeralds collected">
             <div id="hud-emerald-pips" class="hud-emerald-pips"></div>
             <span id="hud-super-badge" class="hud-super-badge hidden tabular-nums" data-testid="hud-super-badge">SUPER SONIC 15s</span>
@@ -126,6 +127,32 @@
             <polygon points="37,20 7,5 13,20 7,35" fill="#34d399" stroke="#facc15" stroke-width="3.2" stroke-linejoin="round" />
           </svg>
           <span id="portal-arrow-dist" class="portal-arrow-dist tabular-nums">EXIT</span>
+        </div>
+
+        <!-- Sonic Emerald Radar Colored Arrows Layer -->
+        <div id="emerald-arrows-layer" class="emerald-arrows-layer" data-testid="emerald-arrows-layer" aria-hidden="true"></div>
+
+        <!-- Sonic Post-Ultimate Emerald Radar Enabled Modal -->
+        <div id="emerald-radar-modal" class="emerald-radar-modal hidden" data-testid="emerald-radar-modal" role="status" aria-live="polite">
+          <svg viewBox="0 0 28 28" class="emerald-radar-svg" aria-hidden="true">
+            <circle cx="14" cy="14" r="11" fill="#064e3b" stroke="#34d399" stroke-width="2" />
+            <circle cx="14" cy="14" r="6" fill="none" stroke="#6ee7b7" stroke-width="1.3" stroke-dasharray="3 2" />
+            <polygon points="14,5 20,10 17.5,20 10.5,20 8,10" fill="#10b981" stroke="#ecfdf5" stroke-width="1.3" stroke-linejoin="round" />
+          </svg>
+          <span>emerald radar enabled</span>
+        </div>
+
+        <!-- Non-Blocking Level Up Celebration Flash + Star Banner -->
+        <div id="level-up-flash" class="level-up-flash hidden" aria-hidden="true"></div>
+        <div id="level-up-banner" class="level-up-banner hidden" data-testid="level-up-banner" role="status" aria-live="polite">
+          <svg viewBox="0 0 28 28" class="level-up-star" aria-hidden="true">
+            <polygon points="14,1 17.6,9.4 26.8,10.2 19.8,16.1 22,25.2 14,20.3 6,25.2 8.2,16.1 1.2,10.2 10.4,9.4" fill="#fde047" stroke="#b45309" stroke-width="1.6" stroke-linejoin="round" />
+          </svg>
+          <span id="level-up-text">level up!</span>
+          <span id="level-up-num" class="level-up-num tabular-nums">LV 2</span>
+          <svg viewBox="0 0 28 28" class="level-up-star" aria-hidden="true">
+            <polygon points="14,1 17.6,9.4 26.8,10.2 19.8,16.1 22,25.2 14,20.3 6,25.2 8.2,16.1 1.2,10.2 10.4,9.4" fill="#38bdf8" stroke="#0c4a6e" stroke-width="1.6" stroke-linejoin="round" />
+          </svg>
         </div>
 
         <!-- Tikal Chao Guardian Floating Help Badge (semi-transparent, positioned under Tikal) -->
@@ -198,10 +225,6 @@
               </div>
             </div>
             <div class="title-top-actions">
-              <a href="../../" class="btn-back-menu">
-                <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><path fill="currentColor" d="M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3z"/></svg>
-                <span>Menu</span>
-              </a>
               <button type="button" id="btn-install-title" class="btn-install-title hidden">
                 <svg viewBox="0 0 24 24" class="ui-svg-sm" aria-hidden="true"><path fill="currentColor" d="M5 20h14v-2H5v2zm7-18v10.17l3.59-3.58L17 10l-5 5-5-5 1.41-1.41L11 12.17V2h1z"/></svg>
                 <span>Install</span>
@@ -252,6 +275,7 @@
                     <div class="stat-track"><div id="stat-tough" class="stat-bar stat-bar-tough"></div></div>
                   </div>
                 </div>
+                <div id="showcase-num-stats" class="showcase-num-stats tabular-nums" data-testid="showcase-num-stats" aria-label="Numeric character stats"></div>
               </div>
             </div>
 

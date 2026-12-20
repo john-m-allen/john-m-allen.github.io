@@ -6,26 +6,93 @@
 
   if (!THREE || !Rules || !Models) return;
 
-  function detectSoftwareWebGL() {
+  let _cachedWebGlProfile = null;
+  function getWebGlProfile() {
+    if (_cachedWebGlProfile) return _cachedWebGlProfile;
+    let isSoftwareGl = false;
+    let isLowEndMobile = false;
     try {
+      const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+      const isAndroid = /Android/i.test(ua);
+      const mem = typeof navigator !== 'undefined' && typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : 4;
       const c = document.createElement('canvas');
-      const gl = c.getContext('webgl2') || c.getContext('webgl');
-      if (!gl) return true;
-      const ext = gl.getExtension('WEBGL_debug_renderer_info');
-      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-      const gpu = String(gl.getParameter(param) || '');
-      const lose = gl.getExtension('WEBGL_lose_context');
-      if (lose) lose.loseContext();
-      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      const gl2 = c.getContext('webgl2', { failIfMajorPerformanceCaveat: false });
+      const gl = gl2 || c.getContext('webgl', { failIfMajorPerformanceCaveat: false }) || c.getContext('experimental-webgl');
+      if (!gl) {
+        isSoftwareGl = true;
+        isLowEndMobile = true;
+      } else {
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        const gpu = String(gl.getParameter(param) || '');
+        isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+        // Older Android tablets (WebGL1-only, low RAM, Mali-400/T-series, Adreno 3xx/4xx, PowerVR)
+        isLowEndMobile =
+          isSoftwareGl ||
+          mem <= 3 ||
+          (isAndroid && (!gl2 || /Mali-4|Mali-T|Adreno\s*\(TM\)\s*[234]|PowerVR/i.test(gpu)));
+      }
+      // Deliberately avoid loseContext() here so older Android WebViews don't invalidate driver slots
     } catch {
-      return false;
+      isSoftwareGl = false;
+      isLowEndMobile = true;
+    }
+    _cachedWebGlProfile = { isSoftwareGl, isLowEndMobile };
+    return _cachedWebGlProfile;
+  }
+
+  function createSafeWebGLRenderer(canvasEl, opts) {
+    const profile = getWebGlProfile();
+    const attempts = [
+      {
+        canvas: canvasEl,
+        antialias: !profile.isLowEndMobile && Boolean(opts && opts.antialias),
+        alpha: Boolean(opts && opts.alpha),
+        powerPreference: profile.isLowEndMobile ? 'default' : 'high-performance',
+        preserveDrawingBuffer: false,
+      },
+      {
+        canvas: canvasEl,
+        antialias: false,
+        alpha: false,
+        powerPreference: 'default',
+        failIfMajorPerformanceCaveat: false,
+      },
+    ];
+    let lastErr = null;
+    for (const cfg of attempts) {
+      try {
+        return new THREE.WebGLRenderer(cfg);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error('WebGL unavailable');
+  }
+
+  function tryApplyRoomEnv(renderer, scene) {
+    const profile = getWebGlProfile();
+    // Skip PMREMGenerator float/half-float FBOs on older Android / software GPUs to prevent white-screen crashes
+    if (profile.isLowEndMobile || !THREE.RoomEnvironment || !THREE.PMREMGenerator) return;
+    let pmrem = null;
+    try {
+      pmrem = new THREE.PMREMGenerator(renderer);
+      const envTex = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
+      if (envTex) scene.environment = envTex;
+    } catch {
+      scene.environment = null;
+    } finally {
+      if (pmrem && typeof pmrem.dispose === 'function') {
+        try { pmrem.dispose(); } catch {}
+      }
     }
   }
 
-  // Cohesive Warcraft-3-style painted single world map (2048x2048 crisp canvas mapped 1:1 across 120x120m!)
+  // Cohesive Warcraft-3-style painted single world map (2048x2048 desktop / 1024x1024 low-end mobile)
   function createZoneFloorTexture(zone, maxAniso) {
+    const profile = getWebGlProfile();
     const S = 1024;
-    const SCALE = 2;
+    const SCALE = profile.isLowEndMobile ? 1 : 2;
     const cv = document.createElement('canvas');
     cv.width = S * SCALE;
     cv.height = S * SCALE;
@@ -518,34 +585,41 @@
   // 1. Title Screen Hero Showcase Stage
   // =========================================================================
   function createHeroShowcase(canvasEl) {
-    const isSoftwareGl = detectSoftwareWebGL();
-    const renderer = new THREE.WebGLRenderer({
-      canvas: canvasEl,
-      antialias: !isSoftwareGl,
-      alpha: true,
-      powerPreference: 'high-performance',
-    });
+    const profile = getWebGlProfile();
+    const isSoftwareGl = profile.isSoftwareGl;
+    const renderer = createSafeWebGLRenderer(canvasEl, { antialias: true, alpha: false });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMappingExposure = 1.15;
+    renderer.setClearColor(0x0f172a, 1);
+    renderer.setPixelRatio(profile.isLowEndMobile ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+
+    let contextLost = false;
+    canvasEl.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      contextLost = true;
+    }, false);
+    canvasEl.addEventListener('webglcontextrestored', () => {
+      contextLost = false;
+    }, false);
 
     const scene = new THREE.Scene();
-    if (THREE.RoomEnvironment) {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
-      pmrem.dispose();
-    }
+    scene.background = new THREE.Color(0x0f172a);
+    tryApplyRoomEnv(renderer, scene);
 
     const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 40);
     camera.position.set(0, 1.55, 3.85);
     camera.lookAt(0, 0.78, 0);
 
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e3a8a, 1.25);
+    // Rich 3-point lighting so characters pop brightly even without RoomEnvironment on older Android tablets
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e3a8a, 1.45);
     scene.add(hemi);
-    const key = new THREE.DirectionalLight(0xfffbeb, 1.85);
+    const key = new THREE.DirectionalLight(0xfffbeb, 2.05);
     key.position.set(2.5, 4.5, 3.2);
     scene.add(key);
+    const rim = new THREE.DirectionalLight(0x38bdf8, 0.9);
+    rim.position.set(-2.6, 2.4, -2.5);
+    scene.add(rim);
 
     // Emerald & Gold Sonic Pedestal
     const pedGroup = new THREE.Group();
@@ -644,12 +718,19 @@
           walkDist: 0,
           isMoving: false,
           attackAnimTimer: (elapsed % 3.2) < 0.28 ? 0.28 - (elapsed % 3.2) : 0,
+          attackHitCount: Math.floor(elapsed / 3.2),
           attackStyle: hero.attackStyle,
           isFlying: activeHeroId === 'tails' || activeHeroId === 'super_sonic' || activeHeroId === 'eggman',
         });
       }
 
-      renderer.render(scene, camera);
+      if (!contextLost) {
+        try {
+          renderer.render(scene, camera);
+        } catch {
+          contextLost = true;
+        }
+      }
       if (isSoftwareGl) afterDraw(() => tick(performance.now()));
       else animId = requestAnimationFrame(tick);
     }
@@ -680,38 +761,40 @@
   // 2. Full 3D Gauntlet Dungeon Battlefield Scene
   // =========================================================================
   function createDungeonScene(canvasEl, popupLayerEl) {
-    const isSoftwareGl = detectSoftwareWebGL();
-    const renderer = new THREE.WebGLRenderer({
-      canvas: canvasEl,
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    const profile = getWebGlProfile();
+    const isSoftwareGl = profile.isSoftwareGl;
+    const renderer = createSafeWebGLRenderer(canvasEl, { antialias: true, alpha: false });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.toneMappingExposure = 1.1;
+    renderer.setClearColor(0x0f172a, 1);
+    renderer.setPixelRatio(profile.isLowEndMobile ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = !profile.isLowEndMobile;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    let contextLost = false;
+    canvasEl.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      contextLost = true;
+    }, false);
+    canvasEl.addEventListener('webglcontextrestored', () => {
+      contextLost = false;
+    }, false);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x60a5fa);
     scene.fog = new THREE.FogExp2(0x93c5fd, 0.012);
-
-    if (THREE.RoomEnvironment) {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      scene.environment = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
-      pmrem.dispose();
-    }
+    tryApplyRoomEnv(renderer, scene);
 
     const camera = new THREE.PerspectiveCamera(44, 16 / 9, 0.5, 360);
     camera.position.set(0, 27.6, 22.4);
 
-    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x1e293b, 1.32);
+    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x1e293b, 1.48);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.85);
+    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.95);
     keyLight.position.set(16, 36, 20);
-    keyLight.castShadow = !isSoftwareGl;
+    keyLight.castShadow = !profile.isLowEndMobile;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.left = -36;
     keyLight.shadow.camera.right = 36;
@@ -737,6 +820,7 @@
     scene.add(envGroup, actorsGroup, fxGroup);
     let lastEnemyArrow = { visible: false, angleRad: 0, dist: 0 };
     let lastPortalArrow = { visible: false, angleRad: 0, dist: 0 };
+    let lastEmeraldArrows = [];
     let lastChaoHelpScreen = { visible: false, x: 0, y: 0 };
     const _handWorld = new THREE.Vector3();
     const _chaoProj = new THREE.Vector3();
@@ -783,6 +867,71 @@
         particleMesh.setColorAt(pCursor === 0 ? PARTICLE_CAP - 1 : pCursor - 1, _col);
       }
       if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true;
+    }
+
+    // Pooled 3D 5-Pointed Spinning Stars for Level Up Fireworks!
+    const STAR_CAP = 72;
+    const starShape = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 0.34 : 0.145;
+      const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+      if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    starShape.closePath();
+    const starGeo = new THREE.ExtrudeGeometry(starShape, { depth: 0.08, bevelEnabled: false });
+    starGeo.center();
+    const starMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const starMesh = new THREE.InstancedMesh(starGeo, starMat, STAR_CAP);
+    starMesh.frustumCulled = false;
+    scene.add(starMesh);
+    const stars = Array.from({ length: STAR_CAP }, () => ({
+      active: false,
+      x: 0,
+      y: -50,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      vrz: 0,
+      life: 0,
+      maxLife: 1,
+      scale: 1,
+    }));
+    let starCursor = 0;
+    const fireworkQueue = [];
+    const _starEuler = new THREE.Euler();
+
+    function spawnStarBurst(x, y, z, count = 20, speed = 8.5) {
+      const palette = [0xfde047, 0xfacc15, 0x38bdf8, 0xf472b6, 0x4ade80, 0xfb923c, 0xffffff];
+      for (let i = 0; i < count; i++) {
+        const s = stars[starCursor];
+        const idx = starCursor;
+        starCursor = (starCursor + 1) % STAR_CAP;
+        const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
+        const elev = 0.45 + Math.random() * 0.75;
+        const spd = speed * (0.52 + Math.random() * 0.65);
+        s.active = true;
+        s.x = x;
+        s.y = y;
+        s.z = z;
+        s.vx = Math.cos(ang) * spd * (1 - elev * 0.25);
+        s.vy = 5.2 + elev * 8.2 + Math.random() * 2.5;
+        s.vz = Math.sin(ang) * spd * (1 - elev * 0.25);
+        s.rx = Math.random() * Math.PI;
+        s.ry = Math.random() * Math.PI;
+        s.rz = Math.random() * Math.PI;
+        s.vrz = (Math.random() - 0.5) * 14.0;
+        s.life = 0.95 + Math.random() * 0.45;
+        s.maxLife = s.life;
+        s.scale = 0.85 + Math.random() * 0.85;
+        _col.set(palette[i % palette.length]);
+        starMesh.setColorAt(idx, _col);
+      }
+      if (starMesh.instanceColor) starMesh.instanceColor.needsUpdate = true;
     }
 
     // Floating Damage & Ring Popups
@@ -1274,22 +1423,25 @@
       const placeholder = Models.buildCompanionPlaceholder(comp.kind);
       group.add(placeholder);
       actorsGroup.add(group);
-      const rec = { group, holder: placeholder, aura, kind: comp.kind };
+      const rec = { group, holder: placeholder, aura, kind: comp.kind, isGlb: false };
       companionVisuals.set(comp.uid, rec);
 
-      // Only load GLB for Chao; keep our articulated 3D Big the Cat so he walks & swings his rod!
-      if (isChao) {
-        const url = '/models/sonic-the-hedgehog/chao.glb';
-        const targetH = 1.15;
-        Models.loadGlbAsset(url).then((gltf) => {
-          if (!gltf || !companionVisuals.has(comp.uid)) return;
-          group.remove(rec.holder);
-          const modelRoot = Models.cloneSceneNormalized(gltf, targetH);
-          Models.stripBakedGroundPlane(modelRoot, targetH);
-          group.add(modelRoot);
-          rec.holder = modelRoot;
-        });
-      }
+      const url = isChao
+        ? '/models/sonic-the-hedgehog/chao.glb'
+        : '/models/sonic-the-hedgehog/sonic_generations_-_big_the_cat_statue.glb';
+      const targetH = isChao ? 1.15 : 2.1;
+      Models.loadGlbAsset(url).then((gltf) => {
+        if (!gltf || !companionVisuals.has(comp.uid)) return;
+        group.remove(rec.holder);
+        const modelRoot = Models.cloneSceneNormalized(gltf, targetH);
+        Models.stripBakedGroundPlane(modelRoot, targetH, !isChao);
+        if (!isChao && Models.buildBigGlbRig) {
+          rec.bigRig = Models.buildBigGlbRig(modelRoot);
+        }
+        group.add(modelRoot);
+        rec.holder = modelRoot;
+        rec.isGlb = true;
+      });
       return rec;
     }
 
@@ -1469,15 +1621,20 @@
           const up = state.upgrades || {};
           const t = state.elapsedSec;
           const pickRamp = (arr, rk) => arr[Math.max(0, Math.min(arr.length - 1, rk - 1))];
+          const clampRank = (rk, maxS) => Math.max(1, Math.min(maxS, rk));
+          const extraScaleMult = (rk, maxS) => 1 + Math.max(0, rk - maxS) * 0.05;
 
-          // Lightning Arc: yellow -> amber -> orange -> deep dark orange
+          // Lightning Arc: yellow -> amber -> orange -> deep dark orange (capped at 4; +5%/stack size past 4)
           const lRank = up.lightning_arc || 0;
           ufx.lightningGroup.visible = lRank > 0;
           if (lRank > 0) {
-            const col = pickRamp(['#fde047', '#f59e0b', '#ea580c', '#9a3412'], lRank);
-            const scaleBoost = 1 + (lRank - 1) * 0.2;
-            const rad = 0.78 + (lRank - 1) * 0.1;
-            const spin = 2.6 + lRank * 0.7;
+            const lMax = 4;
+            const lBase = clampRank(lRank, lMax);
+            const lExtra = extraScaleMult(lRank, lMax);
+            const col = pickRamp(['#fde047', '#f59e0b', '#ea580c', '#9a3412'], lBase);
+            const scaleBoost = (1 + (lBase - 1) * 0.2) * lExtra;
+            const rad = (0.78 + (lBase - 1) * 0.1) * lExtra;
+            const spin = 2.6 + lBase * 0.7;
             ufx.lightningBolts.forEach((b, i) => {
               const ang = t * spin + (i / 4) * Math.PI * 2;
               b.position.set(Math.cos(ang) * rad, 0.85 + Math.sin(t * 14 + i) * 0.22, Math.sin(ang) * rad);
@@ -1488,13 +1645,15 @@
             });
           }
 
-          // Fire Fists: attached directly to each unit's real animated left/right hand bones!
+          // Fire Fists: attached directly to each unit's real animated left/right hand bones! (capped at 4; +5%/stack size past 4)
           const fRank = up.fire_fists || 0;
           ufx.fireFistsGroup.visible = fRank > 0;
           if (fRank > 0) {
-            const fOuter = pickRamp(['#f97316', '#ef4444', '#dc2626', '#991b1b'], fRank);
-            const fInner = pickRamp(['#fef08a', '#fdba74', '#fca5a5', '#f97316'], fRank);
-            const fScale = 0.88 + (fRank - 1) * 0.22;
+            const fMax = 4;
+            const fBase = clampRank(fRank, fMax);
+            const fOuter = pickRamp(['#f97316', '#ef4444', '#dc2626', '#991b1b'], fBase);
+            const fInner = pickRamp(['#fef08a', '#fdba74', '#fca5a5', '#f97316'], fBase);
+            const fScale = (0.88 + (fBase - 1) * 0.22) * extraScaleMult(fRank, fMax);
             const atkP = Math.max(0, Math.min(1, (state.player.attackAnimTimer || 0) / 0.30));
             const punchThrust = Math.sin(atkP * Math.PI) * 0.52;
             const rigNow = playerVisual.rig;
@@ -1518,12 +1677,14 @@
             });
           }
 
-          // Rapid Spin Speed Boots: electric cyan -> deep teal
+          // Rapid Spin Speed Boots: electric cyan -> deep teal (capped at 5; +5%/stack size past 5)
           const sRank = up.rapid_spin || 0;
           ufx.speedGroup.visible = sRank > 0;
           if (sRank > 0) {
-            const col = pickRamp(['#22d3ee', '#06b6d4', '#0891b2', '#0e7490', '#155e75'], sRank);
-            const sc = 1 + (sRank - 1) * 0.14;
+            const sMax = 5;
+            const sBase = clampRank(sRank, sMax);
+            const col = pickRamp(['#22d3ee', '#06b6d4', '#0891b2', '#0e7490', '#155e75'], sBase);
+            const sc = (1 + (sBase - 1) * 0.14) * extraScaleMult(sRank, sMax);
             ufx.speedRingMat.color.set(col);
             ufx.speedRing1.scale.setScalar(sc * (0.95 + Math.sin(t * 10) * 0.08));
             ufx.speedRing2.scale.setScalar(sc * (1.0 + Math.cos(t * 10) * 0.1));
@@ -1531,23 +1692,27 @@
             ufx.speedRing2.position.y = 0.34 + Math.cos(t * 9) * 0.08;
           }
 
-          // Power Emerald: cobalt blue -> deep indigo tilted halo
+          // Power Emerald: cobalt blue -> deep indigo tilted halo (capped at 5; +5%/stack size past 5)
           const pRank = up.power_emerald || 0;
           ufx.powerGroup.visible = pRank > 0;
           if (pRank > 0) {
-            const col = pickRamp(['#60a5fa', '#3b82f6', '#2563eb', '#1d4ed8', '#312e81'], pRank);
+            const pMax = 5;
+            const pBase = clampRank(pRank, pMax);
+            const col = pickRamp(['#60a5fa', '#3b82f6', '#2563eb', '#1d4ed8', '#312e81'], pBase);
             ufx.powerMat.color.set(col);
-            ufx.powerHalo.rotation.z = t * (1.4 + pRank * 0.35);
-            ufx.powerHalo.scale.setScalar(1 + (pRank - 1) * 0.14);
+            ufx.powerHalo.rotation.z = t * (1.4 + pBase * 0.35);
+            ufx.powerHalo.scale.setScalar((1 + (pBase - 1) * 0.14) * extraScaleMult(pRank, pMax));
           }
 
-          // Healing Mastery: emerald green -> deep forest rising crosses
+          // Healing Mastery: emerald green -> deep forest rising crosses (capped at 3; +5%/stack size past 3)
           const hRank = up.heal_mastery || 0;
           ufx.healGroup.visible = hRank > 0;
           if (hRank > 0) {
-            const col = pickRamp(['#4ade80', '#22c55e', '#15803d'], hRank);
+            const hMax = 3;
+            const hBase = clampRank(hRank, hMax);
+            const col = pickRamp(['#4ade80', '#22c55e', '#15803d'], hBase);
             ufx.healMat.color.set(col);
-            const sc = 1 + (hRank - 1) * 0.22;
+            const sc = (1 + (hBase - 1) * 0.22) * extraScaleMult(hRank, hMax);
             ufx.healMotes.forEach((m, i) => {
               const ang = t * 1.6 + (i / 4) * Math.PI * 2;
               const rise = ((t * 0.8 + i * 0.35) % 1.4);
@@ -1557,41 +1722,49 @@
             });
           }
 
-          // Armor Shell: silver-ice -> steel blue orbiting shield plates
+          // Armor Shell: silver-ice -> steel blue orbiting shield plates (capped at 4; +5%/stack size past 4)
           const aRank = up.armor_shell || 0;
           ufx.armorGroup.visible = aRank > 0;
           if (aRank > 0) {
-            const col = pickRamp(['#e2e8f0', '#93c5fd', '#38bdf8', '#0284c7'], aRank);
+            const aMax = 4;
+            const aBase = clampRank(aRank, aMax);
+            const aExtra = extraScaleMult(aRank, aMax);
+            const col = pickRamp(['#e2e8f0', '#93c5fd', '#38bdf8', '#0284c7'], aBase);
             ufx.armorMat.color.set(col);
-            const sc = 1 + (aRank - 1) * 0.18;
+            const sc = (1 + (aBase - 1) * 0.18) * aExtra;
             ufx.armorPlates.forEach((pl, i) => {
               const ang = -t * 1.9 + (i / 3) * Math.PI * 2;
-              pl.position.set(Math.cos(ang) * 0.92, 0.78 + Math.sin(t * 4 + i) * 0.1, Math.sin(ang) * 0.92);
+              pl.position.set(Math.cos(ang) * 0.92 * aExtra, 0.78 + Math.sin(t * 4 + i) * 0.1, Math.sin(ang) * 0.92 * aExtra);
               pl.rotation.y = -ang + Math.PI / 2;
               pl.scale.setScalar(sc);
             });
           }
 
-          // Lucky Ring Magnet: neon violet -> royal purple halo
+          // Lucky Ring Magnet: neon violet -> royal purple halo (capped at 3; +5%/stack size past 3)
           const lkRank = up.lucky_clover || 0;
           ufx.luckGroup.visible = lkRank > 0;
           if (lkRank > 0) {
-            const col = pickRamp(['#c084fc', '#a855f7', '#6b21a8'], lkRank);
+            const lkMax = 3;
+            const lkBase = clampRank(lkRank, lkMax);
+            const col = pickRamp(['#c084fc', '#a855f7', '#6b21a8'], lkBase);
             ufx.luckMat.color.set(col);
-            ufx.luckHalo.rotation.z = -t * (1.8 + lkRank * 0.4);
-            ufx.luckHalo.scale.setScalar(1 + (lkRank - 1) * 0.18);
+            ufx.luckHalo.rotation.z = -t * (1.8 + lkBase * 0.4);
+            ufx.luckHalo.scale.setScalar((1 + (lkBase - 1) * 0.18) * extraScaleMult(lkRank, lkMax));
           }
 
-          // Vampire Rings: hot pink -> deep magenta orbiting orbs
+          // Vampire Rings: hot pink -> deep magenta orbiting orbs (capped at 4; +5%/stack size past 4)
           const vRank = up.vampire_rings || 0;
           ufx.vampGroup.visible = vRank > 0;
           if (vRank > 0) {
-            const col = pickRamp(['#f472b6', '#ec4899', '#be185d', '#831843'], vRank);
+            const vMax = 4;
+            const vBase = clampRank(vRank, vMax);
+            const vExtra = extraScaleMult(vRank, vMax);
+            const col = pickRamp(['#f472b6', '#ec4899', '#be185d', '#831843'], vBase);
             ufx.vampMat.color.set(col);
-            const sc = 1 + (vRank - 1) * 0.22;
+            const sc = (1 + (vBase - 1) * 0.22) * vExtra;
             ufx.vampOrbs.forEach((orb, i) => {
               const ang = t * 2.4 + (i / 3) * Math.PI * 2;
-              orb.position.set(Math.cos(ang) * 0.84, 1.1 + Math.sin(t * 5 + i * 2) * 0.18, Math.sin(ang) * 0.84);
+              orb.position.set(Math.cos(ang) * 0.84 * vExtra, 1.1 + Math.sin(t * 5 + i * 2) * 0.18, Math.sin(ang) * 0.84 * vExtra);
               orb.rotation.y = t * 3;
               orb.scale.setScalar(sc * (0.9 + Math.sin(t * 8 + i) * 0.2));
             });
@@ -1603,13 +1776,17 @@
       const activeCompUids = new Set();
       const chaoRank = (state.upgrades && state.upgrades.follower_chao) || 1;
       const bigRank = (state.upgrades && state.upgrades.follower_big) || 1;
+      const chaoBase = Math.max(1, Math.min(3, chaoRank));
+      const bigBase = Math.max(1, Math.min(3, bigRank));
+      const chaoRankScale = (1 + (chaoBase - 1) * 0.14) * (1 + Math.max(0, chaoRank - 3) * 0.05);
+      const bigRankScale = (1 + (bigBase - 1) * 0.12) * (1 + Math.max(0, bigRank - 3) * 0.05);
       for (const comp of state.companions || []) {
         activeCompUids.add(comp.uid);
         let rec = companionVisuals.get(comp.uid);
         if (!rec) rec = createCompanionVisual(comp);
         const atkProg = Math.max(0, Math.min(1, (comp.attackAnimTimer || 0) / 0.30));
         const strike = atkProg > 0 ? Math.sin(atkProg * Math.PI) : 0;
-        const rankScale = comp.kind === 'chao' ? 1 + (chaoRank - 1) * 0.14 : 1 + (bigRank - 1) * 0.12;
+        const rankScale = comp.kind === 'chao' ? chaoRankScale : bigRankScale;
         if (comp.kind === 'chao') {
           const bob = 0.48 + Math.sin(state.elapsedSec * 5.8 + comp.uid) * 0.20 + strike * 0.28;
           rec.group.position.set(toRelX(comp.x), bob, toRelZ(comp.z));
@@ -1617,6 +1794,37 @@
           rec.group.rotation.x = strike * 0.38 + 0.06;
           rec.group.rotation.z = Math.sin(state.elapsedSec * 6.5 + comp.uid) * 0.14;
           rec.group.scale.setScalar(rankScale * (comp.attackAnimTimer > 0 ? 1.22 : 1.0));
+        } else if (rec.isGlb) {
+          const isDashing = Boolean(comp.isDashing);
+          const dashProg = isDashing && comp.dashDuration > 0
+            ? Math.max(0, Math.min(1, 1 - (comp.dashTimer || 0) / comp.dashDuration))
+            : 0;
+          const isMovingComp = Boolean(comp.isMoving || isDashing);
+          const hop = isDashing ? Math.sin(dashProg * Math.PI) * 0.36 : 0;
+          rec.group.position.set(toRelX(comp.x), hop, toRelZ(comp.z));
+          rec.group.rotation.set(0, comp.faceYaw || 0, 0);
+          rec.group.scale.set(
+            rankScale * (isDashing ? 1.06 : 1.0),
+            rankScale * (isDashing ? 0.94 : 1.0),
+            rankScale * (isDashing ? 1.18 : 1.0)
+          );
+          if (rec.bigRig && Models.animateBigGlbRig) {
+            Models.animateBigGlbRig(rec.bigRig, {
+              time: state.elapsedSec,
+              isMoving: isMovingComp,
+              isDashing,
+              dashProgress: dashProg,
+              attackAnimTimer: comp.attackAnimTimer || 0,
+              uid: comp.uid,
+            });
+          } else {
+            const waddle = isMovingComp ? Math.abs(Math.sin(state.elapsedSec * 7.5 + comp.uid)) * 0.14 : 0;
+            rec.group.position.y = hop + waddle;
+            rec.group.rotation.x = isDashing ? 0.38 : 0.04;
+          }
+          if (isDashing && Math.random() < 0.65) {
+            spawnParticles(toRelX(comp.x), 0.75, toRelZ(comp.z), Math.random() < 0.5 ? 0xa855f7 : 0xfde047, 2, 2.8);
+          }
         } else {
           rec.group.position.set(toRelX(comp.x), 0, toRelZ(comp.z));
           rec.group.rotation.set(0, comp.faceYaw || 0, 0);
@@ -1625,13 +1833,15 @@
             Models.animateBigCompanion(rec.holder, {
               time: state.elapsedSec,
               attackAnimTimer: comp.attackAnimTimer || 0,
-              isMoving: true,
+              isMoving: Boolean(comp.isMoving || comp.isDashing),
               uid: comp.uid,
             });
           }
         }
         if (rec.aura) {
-          rec.aura.material.opacity = 0.55 + Math.sin(state.elapsedSec * 6 + comp.uid) * 0.2;
+          rec.aura.material.opacity = comp.isDashing
+            ? 0.95
+            : 0.55 + Math.sin(state.elapsedSec * 6 + comp.uid) * 0.2;
         }
       }
       for (const [uid, rec] of companionVisuals.entries()) {
@@ -1881,19 +2091,36 @@
         let mesh = projVisuals.get(pr.uid);
         if (!mesh) {
           const isRocket = pr.style === 'egg_rocket';
+          const isPistol = pr.style === 'dual_pistol';
           const col = pr.color || '#38bdf8';
           const grp = new THREE.Group();
-          const outer = new THREE.Mesh(
-            isRocket ? new THREE.ConeGeometry(0.28, 0.85, 8) : new THREE.SphereGeometry(0.32, 10, 8),
-            new THREE.MeshBasicMaterial({ color: col })
-          );
-          if (isRocket) outer.rotation.x = Math.PI / 2;
-          grp.add(outer);
-          const inner = new THREE.Mesh(
-            new THREE.SphereGeometry(0.18, 8, 6),
-            new THREE.MeshBasicMaterial({ color: 0xffffff })
-          );
-          grp.add(inner);
+          if (isPistol) {
+            // Blazing high-velocity crimson & gold gun tracer bolt!
+            const tracer = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.09, 0.06, 1.15, 8),
+              new THREE.MeshBasicMaterial({ color: 0xef4444 })
+            );
+            tracer.rotation.x = Math.PI / 2;
+            grp.add(tracer);
+            const tip = new THREE.Mesh(
+              new THREE.SphereGeometry(0.14, 8, 6),
+              new THREE.MeshBasicMaterial({ color: 0xfef08a })
+            );
+            tip.position.z = 0.56;
+            grp.add(tip);
+          } else {
+            const outer = new THREE.Mesh(
+              isRocket ? new THREE.ConeGeometry(0.28, 0.85, 8) : new THREE.SphereGeometry(0.32, 10, 8),
+              new THREE.MeshBasicMaterial({ color: col })
+            );
+            if (isRocket) outer.rotation.x = Math.PI / 2;
+            grp.add(outer);
+            const inner = new THREE.Mesh(
+              new THREE.SphereGeometry(0.18, 8, 6),
+              new THREE.MeshBasicMaterial({ color: 0xffffff })
+            );
+            grp.add(inner);
+          }
           mesh = grp;
           fxGroup.add(mesh);
           projVisuals.set(pr.uid, mesh);
@@ -2089,11 +2316,21 @@
             const rz = toRelZ(ev.z);
             spawnParticles(rx, 0.8, rz, 0x4ade80, 14, 3.6);
             spawnPopup(rx, 1.75, rz, `+${ev.amount} HP`, '#4ade80', true);
+          } else if (ev.type === 'bigDash') {
+            const rx = toRelX(ev.x);
+            const rz = toRelZ(ev.z);
+            spawnParticles(rx, 0.7, rz, 0xa855f7, 10, 5.2);
           } else if (ev.type === 'levelUp') {
             const rx = toRelX(ev.x);
             const rz = toRelZ(ev.z);
             spawnExplosionFx(rx, rz, false, true);
-            spawnPopup(rx, 2.35, rz, `LV ${ev.level}!`, '#facc15', true);
+            spawnStarBurst(rx, 1.4, rz, 24, 9.2);
+            spawnParticles(rx, 1.5, rz, 0xfde047, 18, 8.2);
+            spawnParticles(rx, 1.5, rz, 0x38bdf8, 12, 7.2);
+            // Queue two quick staggered firework bursts around the player for celebratory flair!
+            fireworkQueue.push({ delay: 0.18, ox: -1.6, oz: -1.1, col: 0x38bdf8 });
+            fireworkQueue.push({ delay: 0.36, ox: 1.7, oz: -0.9, col: 0xf472b6 });
+            spawnPopup(rx, 2.5, rz, `LEVEL UP! LV ${ev.level}`, '#fde047', true);
           } else if (ev.type === 'pickupRing') {
             spawnPopup(toRelX(ev.x), 1.35, toRelZ(ev.z), '+1', '#facc15', false);
           } else if (ev.type === 'ultimateStart') {
@@ -2147,6 +2384,8 @@
             spawnPopup(toRelX(ev.x), 1.6, toRelZ(ev.z), ev.kind === 'frenzy' ? 'SPEED!' : 'POWER!', '#38bdf8', true);
           } else if (ev.type === 'enrageTick') {
             spawnPopup(state.player.x, 2.7, state.player.z, `ENRAGED +${ev.multPct}%`, '#ef4444', true);
+          } else if (ev.type === 'endlessThemeShift') {
+            spawnPopup(state.player.x, 2.8, state.player.z, `WAVE: ${(ev.themeName || 'NEXT').toUpperCase()}`, '#facc15', true);
           } else if (ev.type === 'playerSlowed') {
             spawnPopup(state.player.x, 2.1, state.player.z, 'SLOW', '#38bdf8', true);
           }
@@ -2198,6 +2437,51 @@
         _m4.compose(_v3, _q, _s);
         particleMesh.setMatrixAt(i, _m4);
       }
+
+      // Update Staggered Level Up Firework Pops & Spinning 3D Star Particles
+      for (let i = fireworkQueue.length - 1; i >= 0; i--) {
+        const fw = fireworkQueue[i];
+        fw.delay -= dtRender;
+        if (fw.delay <= 0) {
+          const fx = state.player.x + fw.ox;
+          const fz = state.player.z + fw.oz;
+          spawnStarBurst(fx, 2.3, fz, 18, 7.8);
+          spawnParticles(fx, 2.3, fz, fw.col, 14, 7.2);
+          fireworkQueue.splice(i, 1);
+        }
+      }
+      for (let i = 0; i < STAR_CAP; i++) {
+        const s = stars[i];
+        if (!s.active) {
+          _v3.set(0, -100, 0);
+          _s.set(0.001, 0.001, 0.001);
+          _q.identity();
+          _m4.compose(_v3, _q, _s);
+          starMesh.setMatrixAt(i, _m4);
+          continue;
+        }
+        s.life -= dtRender;
+        if (s.life <= 0) {
+          s.active = false;
+          continue;
+        }
+        s.vy -= 10.5 * dtRender;
+        s.x += s.vx * dtRender;
+        s.y = Math.max(0.12, s.y + s.vy * dtRender);
+        s.z += s.vz * dtRender;
+        s.rx += 4.2 * dtRender;
+        s.ry += 5.4 * dtRender;
+        s.rz += s.vrz * dtRender;
+        const fade = Math.min(1, (s.life / s.maxLife) * 1.4);
+        const sc = s.scale * fade;
+        _v3.set(s.x, s.y, s.z);
+        _s.set(sc, sc, sc);
+        _starEuler.set(s.rx, s.ry, s.rz);
+        _q.setFromEuler(_starEuler);
+        _m4.compose(_v3, _q, _s);
+        starMesh.setMatrixAt(i, _m4);
+      }
+      starMesh.instanceMatrix.needsUpdate = true;
       particleMesh.instanceMatrix.needsUpdate = true;
 
       // Update Lightning Arcs visuals
@@ -2534,6 +2818,40 @@
         lastPortalArrow = { visible: false, angleRad: 0, dist: 0 };
       }
 
+      // Compute Chaos Emerald Radar directional arrows for Sonic (after using his Spin Attack ultimate!)
+      const nextEmeraldArrows = [];
+      if (
+        state.heroId === 'sonic' &&
+        state.emeraldRadarActive &&
+        !(state.superSonicTimer > 0) &&
+        Array.isArray(state.chaosEmeraldPickups)
+      ) {
+        const pCenter = new THREE.Vector3(state.player.x, 1.1, state.player.z).project(camera);
+        for (const em of state.chaosEmeraldPickups) {
+          if (!em || em.collected) continue;
+          const edx = Rules.wrapDelta(em.x, state.player.x, half);
+          const edz = Rules.wrapDelta(em.z, state.player.z, half);
+          const eDist = Math.hypot(edx, edz);
+          _v3.set(state.player.x + edx, 1.1, state.player.z + edz).project(camera);
+          const emVisible =
+            _v3.z >= -1 && _v3.z <= 1 && Math.abs(_v3.x) <= 0.92 && Math.abs(_v3.y) <= 0.92;
+          if (!emVisible) {
+            _v3.set(state.player.x + edx * 0.1, 1.1, state.player.z + edz * 0.1).project(camera);
+            const sdx = _v3.x - pCenter.x;
+            const sdy = -(_v3.y - pCenter.y);
+            nextEmeraldArrows.push({
+              id: em.id || em.uid || em.name,
+              name: em.name || 'Emerald',
+              colorHex: em.colorHex || '#10b981',
+              visible: true,
+              angleRad: Math.hypot(sdx, sdy) > 1e-4 ? Math.atan2(sdy, sdx) : Math.atan2(edz, edx),
+              dist: Math.round(eDist),
+            });
+          }
+        }
+      }
+      lastEmeraldArrows = nextEmeraldArrows;
+
       // Keep directional keyLight centered on player for crisp shadows everywhere in the 120x120 world
       keyLight.position.set(state.player.x + 16, 36, state.player.z + 20);
       keyLight.target.position.set(state.player.x, 0, state.player.z);
@@ -2588,7 +2906,12 @@
     }
 
     function renderFrame() {
-      renderer.render(scene, camera);
+      if (contextLost) return;
+      try {
+        renderer.render(scene, camera);
+      } catch {
+        contextLost = true;
+      }
     }
 
     function scheduleNext(cb) {
@@ -2666,6 +2989,7 @@
       getProjectileCullBounds,
       getEnemyArrow: () => lastEnemyArrow,
       getPortalArrow: () => lastPortalArrow,
+      getEmeraldArrows: () => lastEmeraldArrows,
       getChaoHelpScreen: () => lastChaoHelpScreen,
       getCameraPos: () => ({
         x: Number(camera.position.x.toFixed(2)),

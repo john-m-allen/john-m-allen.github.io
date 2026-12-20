@@ -16,7 +16,7 @@ test('8 playable heroes with double-halved HP; Chaos renamed; Rouge/Eggman/Super
   for (const hero of Rules.HEROES) {
     const absModel = path.resolve(process.cwd(), hero.modelUrl.replace(/^\/+/, ''));
     assert.ok(fs.existsSync(absModel), `Missing GLB for ${hero.name}: ${absModel}`);
-    assert.ok(hero.baseHp <= 56, `${hero.name} HP should reflect doubled 50% nerf (got ${hero.baseHp})`);
+    assert.ok(hero.baseHp <= 85, `${hero.name} HP should match melee +50% buff / ranged base (got ${hero.baseHp})`);
   }
 
   // Renamed Chaos Sonic -> Chaos
@@ -94,7 +94,7 @@ test('Half-size seamless wrap-around arena (120x120m), zero chests/statues, rare
 test('Slow persistent leveling (~5 min per level) capped at Lv 99', () => {
   assert.equal(Rules.MAX_HERO_LEVEL, 99);
   const xpLv1 = Rules.xpRequiredForLevel(1);
-  assert.ok(xpLv1 >= 3000, `Expected slow level-up threshold (>= 3000), got ${xpLv1}`);
+  assert.equal(xpLv1, 1600, `Expected XP threshold halved by 50% (1600), got ${xpLv1}`);
 
   const meta = Rules.createDefaultMetaSave();
   meta.heroes.sonic.level = 99;
@@ -121,13 +121,13 @@ test('Recommended Levels [1,10,20,30,40,50,60,70] scale hits-to-KO cleanly and E
   const runAtRec = Rules.createRunStatePure(meta, 'sonic', 5, 42);
   const recEnemy = runAtRec.layout.enemies.find((e) => !e.isBoss && !e.isElite && e.typeId === 'crabmeat');
   const hitsToKoRec = runAtRec.player.maxHp / (recEnemy ? recEnemy.dmg : 1);
-  assert.ok(hitsToKoRec >= 2.6 && hitsToKoRec <= 6.5, `Expected Sonic at Rec. Lv 40 to tank ~3-5 hits, got ${hitsToKoRec.toFixed(2)}`);
+  assert.ok(hitsToKoRec >= 3.8 && hitsToKoRec <= 9.5, `Expected melee Sonic (+50% HP) at Rec. Lv 40 to tank ~5-8 hits, got ${hitsToKoRec.toFixed(2)}`);
 
   meta.heroes.sonic.level = 20;
   const runHalf = Rules.createRunStatePure(meta, 'sonic', 5, 42);
   const halfEnemy = runHalf.layout.enemies.find((e) => !e.isBoss && !e.isElite && e.typeId === 'crabmeat');
   const hitsToKoHalf = runHalf.player.maxHp / (halfEnemy ? halfEnemy.dmg : 1);
-  assert.ok(hitsToKoHalf < 1.9, `Expected half-level Sonic (Lv 20) to be very fragile (< 2 hits), got ${hitsToKoHalf.toFixed(2)}`);
+  assert.ok(hitsToKoHalf < 2.8, `Expected half-level melee Sonic (Lv 20) to still be fragile (< 2.8 hits), got ${hitsToKoHalf.toFixed(2)}`);
 
   // Enrage: no stacks before 300s, then +10% exponentially every 20s after 300s
   const baseDmg = recEnemy ? recEnemy.baseDmgZone : 10;
@@ -992,5 +992,401 @@ test('Running out of HP plays 2s dying animation before gameover summary transit
   }
   assert.equal(run.status, 'gameover', 'Must transition to gameover after 2s death animation');
   assert.equal(sawGameover, true, 'gameover event must emit when 2s death animation ends');
+});
+
+test('No heart drops ever spawn on enemy, elite, or boss KOs', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', 1, 707);
+  run.layout.enemies = [];
+  for (let i = 0; i < 6; i++) {
+    run.layout.enemies.push({
+      uid: 95000 + i,
+      typeId: i === 5 ? 'boss_rusty_rose' : 'motobug',
+      name: 'Test Foe',
+      policy: 'chaser',
+      tags: ['ground'],
+      isArmored: false,
+      isBoss: i === 5,
+      isElite: i % 2 === 1,
+      x: run.player.x,
+      z: run.player.z - 1.2,
+      vx: 0,
+      vz: 0,
+      faceYaw: 0,
+      hp: 1,
+      maxHp: 100,
+      baseDmgZone: 5,
+      dmg: 5,
+      baseSpeed: 0,
+      speed: 0,
+      range: 1,
+      attackInterval: 99,
+      atkCooldown: 99,
+      radius: 0.65,
+      scale: 1,
+      xpValue: 10,
+      ringValue: 1,
+      alive: true,
+    });
+  }
+  for (let step = 0; step < 30; step++) {
+    run.player.atkCooldown = 0;
+    Rules.stepGauntletPure(run, 0.05, {});
+  }
+  const hearts = run.layout.pickups.filter((p) => p.kind === 'heart');
+  assert.equal(hearts.length, 0, 'Heart pickups must never drop from enemies, elites, or bosses');
+});
+
+test('Zones 1-4 each have 4 unique themed wave enemies and Zones 5-8 reuse them with higher scaling', () => {
+  const meta = Rules.createDefaultMetaSave();
+  meta.highestZoneCleared = 7;
+  const zoneEnemySets = [];
+  for (let z = 1; z <= 4; z++) {
+    const r = Rules.createRunStatePure(meta, 'sonic', z, 100 + z);
+    const ids = new Set(r.layout.enemies.map((e) => e.typeId));
+    assert.equal(ids.size, 4, `Zone ${z} must spawn 4 unique wave enemy types`);
+    zoneEnemySets.push(ids);
+  }
+  // All 16 enemy IDs across Zones 1-4 must be distinct
+  const union = new Set();
+  for (const s of zoneEnemySets) {
+    for (const id of s) union.add(id);
+  }
+  assert.equal(union.size, 16, 'Zones 1-4 must total 16 unique themed wave enemy types');
+
+  // Zones 5-8 reuse Zones 1-4 enemy types with higher HP/damage
+  for (let z = 5; z <= 8; z++) {
+    const base = Rules.createRunStatePure(meta, 'sonic', z - 4, 200 + z);
+    const hard = Rules.createRunStatePure(meta, 'sonic', z, 200 + z);
+    const baseSet = new Set(base.layout.enemies.map((e) => e.typeId));
+    const hardSet = new Set(hard.layout.enemies.map((e) => e.typeId));
+    assert.deepEqual([...hardSet].sort(), [...baseSet].sort(), `Zone ${z} must reuse Zone ${z - 4} enemy types`);
+    assert.ok(hard.layout.enemies[0].maxHp > base.layout.enemies[0].maxHp, `Zone ${z} enemies must scale stronger`);
+  }
+});
+
+test('Sonic post-ultimate enables Emerald Radar and emits emeraldRadarEnabled', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', 1, 808);
+  assert.equal(run.emeraldRadarActive, false);
+  const res = Rules.triggerUltimatePure(run);
+  assert.equal(res.ok, true);
+  assert.ok(run.ultimate && run.ultimate.heroId === 'sonic');
+
+  let sawRadarEvent = false;
+  for (let i = 0; i < 90 && run.ultimate; i++) {
+    Rules.stepGauntletPure(run, 0.05, {});
+    if (run.events.some((ev) => ev.type === 'emeraldRadarEnabled')) sawRadarEvent = true;
+  }
+  assert.equal(run.ultimate, null, 'Sonic ult must finish cleanly');
+  assert.equal(run.emeraldRadarActive, true, 'Sonic Emerald Radar must activate after ult finishes');
+  assert.ok(run.emeraldRadarModalTimer > 2.0, 'Emerald Radar modal timer must trigger');
+  assert.equal(sawRadarEvent, true, 'emeraldRadarEnabled event must emit when Sonic ult finishes');
+});
+
+test('Shadow uses dual_pistol auto-attack firing alternating piercing shots', () => {
+  const shadow = Rules.getHeroById('shadow');
+  assert.equal(shadow.attackStyle, 'dual_pistol');
+  assert.ok(shadow.projectileSpeed >= 18);
+  assert.ok(shadow.pierceCount >= 2);
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'shadow', 1, 909);
+  run.layout.enemies = [
+    {
+      uid: 99001,
+      typeId: 'motobug',
+      name: 'Target',
+      policy: 'chaser',
+      tags: ['ground'],
+      isArmored: false,
+      isBoss: false,
+      isElite: false,
+      x: 0,
+      z: -3.5,
+      vx: 0,
+      vz: 0,
+      faceYaw: 0,
+      hp: 500,
+      maxHp: 500,
+      baseDmgZone: 5,
+      dmg: 5,
+      baseSpeed: 0,
+      speed: 0,
+      range: 1,
+      attackInterval: 99,
+      atkCooldown: 99,
+      radius: 0.65,
+      scale: 1,
+      xpValue: 10,
+      ringValue: 1,
+      alive: true,
+    },
+  ];
+  run.player.x = 0;
+  run.player.z = 0;
+  run.player.atkCooldown = 0;
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.ok(run.projectiles.some((p) => p.style === 'dual_pistol'), 'Shadow auto-attack must fire dual_pistol projectile');
+});
+
+test('Melee heroes have +30% damage and +50% HP; ranged heroes unchanged', () => {
+  const sonic = Rules.getHeroById('sonic');
+  const knuckles = Rules.getHeroById('knuckles');
+  const amy = Rules.getHeroById('amy');
+  const mighty = Rules.getHeroById('mighty');
+  assert.equal(sonic.baseDmg, 26);
+  assert.equal(sonic.baseHp, 51);
+  assert.equal(knuckles.baseDmg, 43);
+  assert.equal(knuckles.baseHp, 66);
+  assert.equal(amy.baseDmg, 33);
+  assert.equal(amy.baseHp, 56);
+  assert.equal(mighty.baseDmg, 39);
+  assert.equal(mighty.baseHp, 81);
+
+  assert.equal(Rules.getHeroById('tails').baseDmg, 17);
+  assert.equal(Rules.getHeroById('tails').baseHp, 32);
+  assert.equal(Rules.getHeroById('shadow').baseDmg, 24);
+  assert.equal(Rules.getHeroById('shadow').baseHp, 35);
+  assert.equal(Rules.getHeroById('silver').baseDmg, 21);
+  assert.equal(Rules.getHeroById('silver').baseHp, 32);
+  assert.equal(Rules.getHeroById('tikal').baseDmg, 20);
+  assert.equal(Rules.getHeroById('tikal').baseHp, 37);
+});
+
+test('Enemy HP is halved across all 8 levels (wave enemies and bosses)', () => {
+  const meta = Rules.createDefaultMetaSave();
+  meta.highestZoneCleared = 7;
+  for (let z = 1; z <= 8; z++) {
+    const run = Rules.createRunStatePure(meta, 'sonic', z, 100 + z);
+    const recLv = Rules.getRecommendedLevelForZone(z);
+    const expectedMult = Rules.getLevelDmgMult(recLv);
+    for (const e of run.layout.enemies) {
+      const def = Rules.ENEMY_TYPES[e.typeId];
+      const eliteMult = e.isElite ? 2.15 : 1.0;
+      const expectedHp = Math.max(1, Math.round(def.baseHp * expectedMult * eliteMult * 0.5));
+      assert.equal(e.maxHp, expectedHp, `Zone ${z} ${e.typeId} HP must be halved`);
+    }
+  }
+});
+
+test('Big the Cat dashes into enemies for heavy melee damage with DPS matching Chao', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'tails', 1, 555);
+  Rules.applyUpgradeChoicePure(run, { upgradeId: 'follower_chao', rarityMult: 1.0, name: 'Chao' });
+  Rules.applyUpgradeChoicePure(run, { upgradeId: 'follower_big', rarityMult: 1.0, name: 'Big' });
+
+  const chao = run.companions.find((c) => c.kind === 'chao');
+  const big = run.companions.find((c) => c.kind === 'big');
+  big.x = run.player.x + 2.0;
+  big.z = run.player.z;
+  chao.x = run.player.x - 2.0;
+  chao.z = run.player.z;
+  big.atkCooldown = 0;
+  chao.atkCooldown = 0;
+
+  const target = run.layout.enemies[0];
+  target.x = big.x;
+  target.z = big.z - 4.2;
+  target.hp = 1000;
+  target.maxHp = 1000;
+  target.speed = 0;
+  target.baseSpeed = 0;
+  target.atkCooldown = 99;
+  run.layout.enemies = [target];
+  run.player.atkCooldown = 99;
+
+  // Step 1: Big initiates dash toward target, Chao fires aqua bolt
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(big.isDashing, true, 'Big must enter dash state on attack');
+  assert.ok(big.atkCooldown > chao.atkCooldown * 2.5, `Big should attack much less often than Chao (${big.atkCooldown.toFixed(2)}s vs ${chao.atkCooldown.toFixed(2)}s)`);
+
+  const stats = Rules.getHeroEffectiveStatsPure('tails', 1, run);
+  const bigHitDmg = Math.round(stats.atkDmg * 1.72);
+  const chaoBoltDmg = Math.round(stats.atkDmg * 0.58);
+  const bigDps = bigHitDmg / big.atkCooldown;
+  const chaoDps = chaoBoltDmg / chao.atkCooldown;
+  assert.ok(bigHitDmg > chaoBoltDmg * 2.5, 'Big per-hit damage must be much larger than Chao');
+  assert.ok(Math.abs(bigDps - chaoDps) / chaoDps < 0.15, `Big DPS (${bigDps.toFixed(2)}) must be close to Chao DPS (${chaoDps.toFixed(2)})`);
+
+  // Step dash to collide with target
+  for (let i = 0; i < 10; i++) {
+    run.player.atkCooldown = 99;
+    Rules.stepGauntletPure(run, 0.05, {});
+  }
+  assert.ok(target.hp <= 1000 - bigHitDmg, `Target should take heavy Big dash melee damage (hp=${target.hp})`);
+});
+
+test('Empty screen triggers 1-3 enemies spawned just off-screen ahead after 2s (skipped during boss fight)', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', 1, 777);
+  run.layout.enemies = [];
+  run.waveSpawnTimer = 99;
+  const bounds = { minDx: -20, maxDx: 20, minDz: -16, maxDz: 13 };
+
+  // Move East (+X) so lastMoveDir = (1, 0)
+  Rules.stepGauntletPure(run, 0.05, { moveX: 1, moveZ: 0, projBounds: bounds });
+  for (let i = 0; i < 42; i++) {
+    run.waveSpawnTimer = 99;
+    run.player.hp = run.player.maxHp;
+    Rules.stepGauntletPure(run, 0.05, { moveX: 0, moveZ: 0, projBounds: bounds });
+  }
+  assert.ok(run.layout.enemies.length >= 1 && run.layout.enemies.length <= 3, `Expected 1-3 ambush spawns, got ${run.layout.enemies.length}`);
+  const ambushEv = run.events.find((e) => e.type === 'ambushSpawn');
+  assert.ok(ambushEv || run.layout.enemies.length > 0);
+  for (const e of run.layout.enemies) {
+    const dx = Rules.wrapDelta(e.x, run.player.x, Rules.ARENA_HALF_SIZE);
+    assert.ok(dx > bounds.maxDx, `Ambush enemy must spawn just off-screen ahead (+X), got dx=${dx.toFixed(2)}`);
+  }
+
+  // Must NOT ambush-spawn during a boss fight
+  run.layout.enemies = [{
+    uid: 99999,
+    typeId: 'boss_gh_mototank',
+    name: 'Mega Moto-Tank',
+    policy: 'charger',
+    tags: ['boss'],
+    isBoss: true,
+    alive: true,
+    x: 40,
+    z: 40,
+    vx: 0,
+    vz: 0,
+    hp: 1000,
+    maxHp: 1000,
+    baseDmgZone: 10,
+    dmg: 10,
+    baseSpeed: 0,
+    speed: 0,
+    radius: 1.5,
+    atkCooldown: 99,
+  }];
+  for (let i = 0; i < 50; i++) {
+    run.waveSpawnTimer = 99;
+    Rules.stepGauntletPure(run, 0.05, { projBounds: bounds });
+  }
+  assert.equal(run.layout.enemies.length, 1, 'No ambush spawns allowed during a boss fight');
+});
+
+test('Sonic boss KO spawns only the missing Chaos Emeralds he does not already hold', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', 1, 1313);
+  run.collectedEmeraldIds = ['red', 'blue', 'purple'];
+  run.chaosEmeraldsCollected = 3;
+  run.chaosEmeraldPickups = [];
+
+  // Put Sonic right next to a 1 HP boss and let him defeat it
+  run.layout.enemies = [{
+    uid: 98001,
+    typeId: 'boss_gh_mototank',
+    name: 'Mega Moto-Tank',
+    policy: 'charger',
+    tags: ['boss'],
+    isBoss: true,
+    isElite: false,
+    alive: true,
+    x: run.player.x,
+    z: run.player.z - 1.1,
+    vx: 0,
+    vz: 0,
+    faceYaw: 0,
+    hp: 1,
+    maxHp: 500,
+    baseDmgZone: 5,
+    dmg: 5,
+    baseSpeed: 0,
+    speed: 0,
+    range: 1.0,
+    attackInterval: 99,
+    atkCooldown: 99,
+    radius: 0.9,
+    scale: 1,
+    xpValue: 100,
+    ringValue: 5,
+  }];
+  run.bossSpawned = true;
+  run.player.atkCooldown = 0;
+  Rules.stepGauntletPure(run, 0.05, {});
+
+  assert.equal(run.chaosEmeraldPickups.length, 4, 'Only the 4 missing emeralds should respawn');
+  const spawnedIds = run.chaosEmeraldPickups.map((e) => e.emeraldId).sort();
+  assert.deepEqual(spawnedIds, ['cyan', 'green', 'white', 'yellow']);
+  assert.equal(spawnedIds.includes('red'), false);
+  assert.equal(spawnedIds.includes('blue'), false);
+  assert.equal(spawnedIds.includes('purple'), false);
+});
+
+test('Endless Mode uses Lv. 1 base stats without touching saved meta, Green Hill map, and rotates enemy themes every 5 min', () => {
+  const meta = Rules.createDefaultMetaSave();
+  meta.heroes.sonic.level = 25;
+  meta.heroes.sonic.xp = 400;
+  const run = Rules.createRunStatePure(meta, 'sonic', Rules.ENDLESS_ZONE_NUM, 2025);
+  assert.equal(run.isEndless, true);
+  assert.equal(run.heroLevel, 1, 'Endless must start at Lv. 1 base stats');
+  const baseStats = Rules.getHeroEffectiveStatsPure('sonic', 1, null);
+  assert.equal(run.player.maxHp, baseStats.maxHp, 'Endless HP must match Lv. 1 base stats');
+  assert.equal(run.layout.zone.id, 'green_hill', 'Endless map must be Green Hill Ruins');
+  assert.equal(run.layout.chaosTier, 0, 'Endless map must use normal Green Hill Ruins visuals');
+
+  // Verify meta save level is untouched even after earning kills/XP
+  assert.equal(run.meta.heroes.sonic.level, 25);
+  assert.equal(run.meta.heroes.sonic.xp, 400);
+
+  // Verify 5-minute (300s) rotation 0 -> 1 -> 2 -> 3 -> 0
+  assert.equal(Rules.getEndlessEnemyZone(0).id, 'green_hill');
+  assert.equal(Rules.getEndlessEnemyZone(299).id, 'green_hill');
+  assert.equal(Rules.getEndlessEnemyZone(300).id, 'chemical_plant');
+  assert.equal(Rules.getEndlessEnemyZone(600).id, 'sky_sanctuary');
+  assert.equal(Rules.getEndlessEnemyZone(900).id, 'eggman_fortress');
+  assert.equal(Rules.getEndlessEnemyZone(1200).id, 'green_hill');
+
+  // Verify live endlessThemeShift event fires on crossing 300s
+  run.elapsedSec = 299.98;
+  run.layout.enemies = [];
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(run.endlessThemeIndex, 1);
+  assert.equal(run.events.some((ev) => ev.type === 'endlessThemeShift'), true);
+});
+
+test('Endless Mode spawns simultaneous random bosses every 25 kills, keeps spawning mobs, and scales exponentially', () => {
+  const s0 = Rules.getEndlessWaveScaling(0);
+  const s1 = Rules.getEndlessWaveScaling(25);
+  const s2 = Rules.getEndlessWaveScaling(50);
+  assert.equal(s0.tier, 0);
+  assert.equal(s1.tier, 1);
+  assert.equal(s2.tier, 2);
+  assert.ok(Math.abs(s1.spawnRateMult - 1.20) < 1e-6);
+  assert.ok(Math.abs(s1.dmgMult - 1.20) < 1e-6);
+  assert.ok(Math.abs(s1.hpMult - 1.10) < 1e-6);
+  assert.ok(Math.abs(s1.speedMult - 1.05) < 1e-6);
+  assert.ok(Math.abs(s2.spawnRateMult - 1.44) < 1e-6);
+  assert.ok(Math.abs(s2.dmgMult - 1.44) < 1e-6);
+  assert.ok(Math.abs(s2.hpMult - 1.21) < 1e-6);
+  assert.ok(Math.abs(s2.speedMult - 1.1025) < 1e-6);
+
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', Rules.ENDLESS_ZONE_NUM, 4242);
+  run.layout.enemies = [];
+  run.killsCount = 50; // crosses 25 AND 50 without defeating prior boss!
+  run.waveSpawnTimer = 0.01;
+  Rules.stepGauntletPure(run, 0.05, {});
+  const bosses = run.layout.enemies.filter((e) => e.alive && e.isBoss);
+  const nonBosses = run.layout.enemies.filter((e) => e.alive && !e.isBoss);
+  assert.equal(bosses.length, 2, 'Two bosses must spawn simultaneously at 50 kills if prior boss alive');
+  assert.ok(nonBosses.length >= 1, 'Regular wave enemies must continue spawning during boss fights in Endless');
+  assert.equal(run.endlessNextBossKills, 75, 'Next boss threshold must advance to 75');
+});
+
+test('Endless Mode allows uncapped upgrades past maxStacks', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', Rules.ENDLESS_ZONE_NUM, 5151);
+  // Max out every single upgrade in Endless Mode
+  for (const u of Rules.UPGRADES) {
+    run.upgrades[u.id] = u.maxStacks + 2;
+  }
+  const choices = Rules.rollUpgradeChoicesPure(run, 3, () => 0.42);
+  assert.equal(choices.length, 3, 'Endless Mode must still offer 3 upgrades even after all exceed maxStacks');
+  for (const ch of choices) {
+    assert.ok(ch.currentStacks >= 5, 'Returned Endless upgrade choices can stack past main-game maxStacks');
+  }
 });
 

@@ -1,12 +1,15 @@
 // Sonic Gauntlet - Offline Service Worker
-const CACHE_NAME = 'sonic-gauntlet-v16';
+const CACHE_NAME = 'sonic-gauntlet-v24';
 const MODEL_CACHE_NAME = 'sonic-gauntlet-models-v2';
 const APP_SCOPE = self.registration.scope;
 
+// Precache ONLY the lightweight app shell + default Sonic hero so older Android tablets
+// never OOM or hit Cache Storage quota failures during PWA install (all other 30MB GLBs
+// are cached lazily on first fetch in the fetch handler below!).
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=10',
+  'styles.css?v=14',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -18,34 +21,12 @@ const PRECACHE_ASSETS = [
   'vendor/draco/draco_decoder.js',
   'vendor/draco/draco_decoder.wasm',
   'vendor/draco/draco_wasm_wrapper.js',
-  'js/rules.js?v=11',
+  'js/rules.js?v=14',
   'js/audio.js?v=3',
-  'js/sonicModels.js?v=11',
-  'js/dungeonScene.js?v=13',
-  'js/app.js?v=11',
+  'js/sonicModels.js?v=17',
+  'js/dungeonScene.js?v=16',
+  'js/app.js?v=15',
   '/models/sonic-the-hedgehog/sonic-hd.glb',
-  '/models/sonic-the-hedgehog/tails_sonic_the_hedgehog.glb',
-  '/models/sonic-the-hedgehog/knuckles_sonic_the_hedgehog.glb',
-  '/models/sonic-the-hedgehog/amy_rose_sonic_rumble.glb',
-  '/models/sonic-the-hedgehog/shadow_movie_sonic_movie_3.glb',
-  '/models/sonic-the-hedgehog/silver_the_hedgehog.glb',
-  '/models/sonic-the-hedgehog/mighty_the_armadillo_modern_sonic_blitz.glb',
-  '/models/sonic-the-hedgehog/rouge_the_bat_sonic_prime.glb',
-  '/models/sonic-the-hedgehog/tikal_the_echidna_modern_sonic_blitz.glb',
-  '/models/sonic-the-hedgehog/super_sonic_the_hedgehog.glb',
-  '/models/sonic-the-hedgehog/sonic_forces_-_dr._eggman.glb',
-  '/models/sonic-the-hedgehog/chaos_sonic.glb',
-  '/models/sonic-the-hedgehog/rusty_rose_-__sonic_dash.glb',
-  '/models/sonic-the-hedgehog/buzzbomber.glb',
-  '/models/sonic-the-hedgehog/Spinner.glb',
-  '/models/sonic-the-hedgehog/sonic_adventure_-_egg_keeper.glb',
-  '/models/sonic-the-hedgehog/e-102_gamma-_sonic_adventure_dx_directors_cut.glb',
-  '/models/sonic-the-hedgehog/sonic_generations_-_e-123_omega_statue.glb',
-  '/models/sonic-the-hedgehog/sonic_blitz_-_metal_sonic.glb',
-  '/models/sonic-the-hedgehog/scene%20500%207.glb',
-  '/models/sonic-the-hedgehog/death_egg_robot.glb',
-  '/models/sonic-the-hedgehog/chao.glb',
-  '/models/sonic-the-hedgehog/sonic_generations_-_big_the_cat_statue.glb',
 ].map((asset) => new URL(asset, APP_SCOPE).href);
 
 const appUrl = (path) => new URL(path, APP_SCOPE).href;
