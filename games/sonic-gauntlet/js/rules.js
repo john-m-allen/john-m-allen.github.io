@@ -1973,7 +1973,8 @@
     const effectiveXp = isEndless ? 0 : heroMeta.xp;
     const layout = generateFloorLayoutPure(isEndless ? 1 : chosenZone, 1, seed);
     if (isEndless) {
-      layout.globalZoneNum = ENDLESS_ZONE_NUM;
+      layout.globalZoneNum = 1;
+      layout.recommendedLevel = 1;
       layout.isEndless = true;
       layout.chaosTier = 0;
       layout.bossesPerZone = 999999;
@@ -1995,7 +1996,7 @@
       endlessNextBossKills: KILLS_BETWEEN_BOSSES,
       endlessScaling: getEndlessWaveScaling(0),
       startZoneNum: chosenZone,
-      globalZoneNum: chosenZone,
+      globalZoneNum: isEndless ? 1 : chosenZone,
       floorInZone: 1,
       floorTotal: 1,
       seed,
@@ -2062,6 +2063,7 @@
       ringsCollected: 0,
       killsCount: 0,
       bossesDefeatedRun: 0,
+      totalDamageDealt: 0,
       runXpEarned: 0,
       elapsedSec: 0,
       hitstopTimer: 0,
@@ -2408,6 +2410,7 @@
     const isOneShot = (isSuperKo && !isUltimateHit) || (weaknessTriggered && !enemy.isBoss);
     const dmg = isOneShot ? Math.max(enemy.hp, enemy.maxHp) : Math.max(1, Math.round(effectiveRaw));
     enemy.hp -= dmg;
+    state.totalDamageDealt = (state.totalDamageDealt || 0) + dmg;
     enemy.hitFlashTimer = 0.09;
 
     // Fire DoT application on primary hits
@@ -2625,7 +2628,7 @@
 
   function spawnEnemyProjectile(state, x, z, vx, vz, dmg, life, color = '#f43f5e', style = 'orb', radius = 0.36, opts = {}) {
     const half = (state.layout && state.layout.arenaHalfSize) || ARENA_HALF_SIZE;
-    const spdMult = getProjectileSpeedMultForZone(state.globalZoneNum || 1);
+    const spdMult = getProjectileSpeedMultForZone(state.isEndless ? 1 : (state.globalZoneNum || 1));
     const scaledLife = Math.min(9.0, Math.max(0.5, life / spdMult));
     state.enemyProjectiles.push({
       uid: state.layout.nextUid++,
@@ -2671,7 +2674,14 @@
       }
       if (state.deathTimer <= 0) {
         state.status = 'gameover';
-        state.events.push({ type: 'gameover', floorTotal: state.floorTotal });
+        state.events.push({
+          type: 'gameover',
+          floorTotal: state.floorTotal,
+          isEndless: Boolean(state.isEndless),
+          killsCount: state.killsCount || 0,
+          bossesDefeatedRun: state.bossesDefeatedRun || 0,
+          totalDamageDealt: Math.round(state.totalDamageDealt || 0),
+        });
       }
       return state;
     }
@@ -3166,13 +3176,14 @@
     if (state.isEndless || !livingBoss) {
       state.waveSpawnTimer = (state.waveSpawnTimer ?? 1.8) - dt;
       if (state.waveSpawnTimer <= 0) {
+        const effZone = state.isEndless ? 1 : (state.globalZoneNum || 1);
         state.waveSpawnTimer = state.isEndless
-          ? Math.max(0.22, 2.05 / endlessScaling.spawnRateMult)
-          : Math.max(1.0, 2.05 - state.globalZoneNum * 0.14);
+          ? Math.max(0.22, (2.05 - effZone * 0.14) / endlessScaling.spawnRateMult)
+          : Math.max(1.0, 2.05 - effZone * 0.14);
         const aliveCount = state.layout.enemies.reduce((acc, e) => acc + (e.alive ? 1 : 0), 0);
         const cap = state.isEndless
-          ? Math.min(54, 20 + endlessScaling.tier * 3)
-          : Math.min(34, 15 + state.globalZoneNum * 4);
+          ? Math.min(54, (15 + effZone * 4) + endlessScaling.tier * 3)
+          : Math.min(34, 15 + effZone * 4);
         if (aliveCount < cap) {
           const batch = Math.min(cap - aliveCount, 2 + Math.floor(rngFn() * 3));
           for (let b = 0; b < batch; b++) {
@@ -3181,7 +3192,7 @@
             const sx = wrapCoord(state.player.x + Math.cos(ang) * dist, half);
             const sz = wrapCoord(state.player.z + Math.sin(ang) * dist, half);
             const typeId = activeWaveIds[Math.floor(rngFn() * activeWaveIds.length)];
-            const isElite = rngFn() < 0.08 + state.globalZoneNum * 0.02 + (endlessScaling ? endlessScaling.tier * 0.015 : 0);
+            const isElite = rngFn() < 0.08 + effZone * 0.02 + (endlessScaling ? endlessScaling.tier * 0.015 : 0);
             state.layout.enemies.push(
               createEnemyEntity(state.layout, typeId, sx, sz, isElite, rngFn, endlessScaling ? { endlessScaling } : null)
             );
@@ -3220,7 +3231,8 @@
             const sx = wrapCoord(state.player.x + dirX * (spawnDist + Math.abs(jitter)) + perpX * fan, half);
             const sz = wrapCoord(state.player.z + dirZ * (spawnDist + Math.abs(jitter)) + perpZ * fan, half);
             const typeId = activeWaveIds[Math.floor(rngFn() * activeWaveIds.length)];
-            const isElite = rngFn() < 0.08 + state.globalZoneNum * 0.02;
+            const ambushZone = state.isEndless ? 1 : (state.globalZoneNum || 1);
+            const isElite = rngFn() < 0.08 + ambushZone * 0.02;
             state.layout.enemies.push(
               createEnemyEntity(state.layout, typeId, sx, sz, isElite, rngFn, endlessScaling ? { endlessScaling } : null)
             );
@@ -3718,7 +3730,7 @@
 
     // 4. Step Enemies (Toroidal AI + Contact Self-Damage + Escalating Bullet-Hell Patterns!)
     let activeCrowdAttackers = 0;
-    const zTier = Math.max(1, state.globalZoneNum || 1);
+    const zTier = state.isEndless ? 1 : Math.max(1, state.globalZoneNum || 1);
     for (let i = state.layout.enemies.length - 1; i >= 0; i--) {
       const e = state.layout.enemies[i];
       if (!e.alive) {

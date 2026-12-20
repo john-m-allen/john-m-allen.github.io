@@ -75,9 +75,14 @@
     btnRestart: document.getElementById('btn-restart'),
     btnToMenu: document.getElementById('btn-to-menu'),
     gameoverModal: document.getElementById('gameover-modal'),
+    gameoverTitle: document.getElementById('gameover-title'),
     sumFloor: document.getElementById('sum-floor'),
     sumRings: document.getElementById('sum-rings'),
     sumLevel: document.getElementById('sum-level'),
+    sumEndlessStats: document.getElementById('sum-endless-stats'),
+    sumEnemies: document.getElementById('sum-enemies'),
+    sumBosses: document.getElementById('sum-bosses'),
+    sumDamage: document.getElementById('sum-damage'),
     btnPlayAgain: document.getElementById('btn-play-again'),
     btnGameoverMenu: document.getElementById('btn-gameover-menu'),
     installModal: document.getElementById('install-modal'),
@@ -755,9 +760,25 @@
         syncBodyState('dying');
       } else if (ev.type === 'gameover') {
         shouldSaveMeta = true;
+        const isEndlessRun = Boolean(runState.isEndless);
+        if (el.gameoverTitle) {
+          el.gameoverTitle.textContent = isEndlessRun ? 'Endless Summary' : 'Round Summary';
+        }
         el.sumFloor.textContent = String(runState.floorTotal);
         el.sumRings.textContent = String(Math.round(runState.ringsCollected));
         el.sumLevel.textContent = String(runState.heroLevel);
+        if (el.sumEndlessStats) {
+          el.sumEndlessStats.classList.toggle('hidden', !isEndlessRun);
+        }
+        if (el.sumEnemies) {
+          el.sumEnemies.textContent = Math.round(runState.killsCount || 0).toLocaleString();
+        }
+        if (el.sumBosses) {
+          el.sumBosses.textContent = Math.round(runState.bossesDefeatedRun || 0).toLocaleString();
+        }
+        if (el.sumDamage) {
+          el.sumDamage.textContent = Math.round(runState.totalDamageDealt || 0).toLocaleString();
+        }
         syncBodyState('gameover');
       }
     }

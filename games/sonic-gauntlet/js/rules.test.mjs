@@ -1390,3 +1390,134 @@ test('Endless Mode allows uncapped upgrades past maxStacks', () => {
   }
 });
 
+test('Endless Mode starts with exact Level 1 enemy stats, enemies, and projectile speed/mechanics', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const lv1 = Rules.createRunStatePure(meta, 'sonic', 1, 7777);
+  const endless = Rules.createRunStatePure(meta, 'sonic', Rules.ENDLESS_ZONE_NUM, 7777);
+
+  assert.equal(endless.globalZoneNum, 1, 'Endless must use globalZoneNum=1 for enemy/projectile scaling');
+  assert.equal(endless.layout.globalZoneNum, 1, 'Endless layout must use globalZoneNum=1');
+  assert.equal(endless.layout.recommendedLevel, 1, 'Endless layout must use recommendedLevel=1');
+  assert.equal(endless.layout.chaosTier, 0);
+  assert.equal(endless.layout.enemies.length, lv1.layout.enemies.length, 'Initial enemy count must match Level 1');
+
+  for (let i = 0; i < lv1.layout.enemies.length; i++) {
+    const a = lv1.layout.enemies[i];
+    const b = endless.layout.enemies[i];
+    assert.equal(b.typeId, a.typeId, `Enemy ${i} type must match Level 1`);
+    assert.equal(b.maxHp, a.maxHp, `Enemy ${i} maxHp must match Level 1`);
+    assert.equal(b.baseDmgZone, a.baseDmgZone, `Enemy ${i} damage must match Level 1`);
+    assert.equal(b.baseSpeed, a.baseSpeed, `Enemy ${i} speed must match Level 1`);
+    assert.equal(b.attackInterval, a.attackInterval, `Enemy ${i} attackInterval must match Level 1`);
+    assert.equal(b.xpValue, a.xpValue, `Enemy ${i} xpValue must match Level 1`);
+  }
+
+  // Compare actual fired ranged projectile speed & count (single shot, no frost slow, 0.4x speed!)
+  const makeShotRun = (zoneNum) => {
+    const r = Rules.createRunStatePure(meta, 'sonic', zoneNum, 8888);
+    const shooter = {
+      ...r.layout.enemies[0],
+      typeId: 'crabmeat',
+      policy: 'turret',
+      isBoss: false,
+      isElite: false,
+      x: r.player.x,
+      z: r.player.z - 8,
+      vx: 0,
+      vz: 0,
+      baseSpeed: 0,
+      speed: 0,
+      range: 14,
+      atkCooldown: 0,
+      telegraphKind: 'ranged_shot',
+      telegraphTimer: 0.01,
+      attackInterval: 2.0,
+      alive: true,
+    };
+    r.layout.enemies = [shooter];
+    r.player.atkCooldown = 99;
+    Rules.stepGauntletPure(r, 0.05, {});
+    return r.enemyProjectiles;
+  };
+  const lv1Projs = makeShotRun(1);
+  const endProjs = makeShotRun(Rules.ENDLESS_ZONE_NUM);
+  assert.ok(lv1Projs.length > 0, 'Level 1 shooter must fire a projectile');
+  assert.equal(endProjs.length, lv1Projs.length, 'Endless tier-0 projectile count must match Level 1 (single shot)');
+  assert.equal(endProjs[0].slowSec, 0, 'Endless tier-0 shooter must NOT apply frost slow');
+  const lv1Spd = Math.hypot(lv1Projs[0].vx, lv1Projs[0].vz);
+  const endSpd = Math.hypot(endProjs[0].vx, endProjs[0].vz);
+  assert.ok(Math.abs(endSpd - lv1Spd) < 1e-6, `Endless tier-0 projectile speed (${endSpd}) must match Level 1 (${lv1Spd})`);
+});
+
+test('Endless Mode gameover event reports enemies defeated, bosses defeated, and total damage dealt', () => {
+  const meta = Rules.createDefaultMetaSave();
+  const run = Rules.createRunStatePure(meta, 'sonic', Rules.ENDLESS_ZONE_NUM, 9191);
+  assert.equal(run.totalDamageDealt, 0);
+
+  // Place 1 weak grunt and 1 weak boss right in front of Sonic
+  run.layout.enemies = [
+    {
+      ...run.layout.enemies[0],
+      uid: 901,
+      typeId: 'motobug',
+      isBoss: false,
+      alive: true,
+      x: run.player.x,
+      z: run.player.z - 1.2,
+      vx: 0,
+      vz: 0,
+      baseSpeed: 0,
+      speed: 0,
+      hp: 10,
+      maxHp: 10,
+      attackInterval: 99,
+      atkCooldown: 99,
+      radius: 0.6,
+      xpValue: 10,
+    },
+    {
+      ...run.layout.enemies[0],
+      uid: 902,
+      typeId: 'egg_hammer',
+      name: 'Boss Test',
+      isBoss: true,
+      alive: true,
+      x: run.player.x + 0.6,
+      z: run.player.z - 1.2,
+      vx: 0,
+      vz: 0,
+      baseSpeed: 0,
+      speed: 0,
+      hp: 20,
+      maxHp: 200,
+      attackInterval: 99,
+      atkCooldown: 99,
+      radius: 0.9,
+      xpValue: 100,
+    },
+  ];
+
+  // Step until both enemies are defeated by Sonic's attacks
+  for (let i = 0; i < 60 && run.killsCount < 2; i++) {
+    run.player.atkCooldown = 0;
+    Rules.stepGauntletPure(run, 0.05, {});
+  }
+  assert.equal(run.killsCount, 2, 'Both grunt and boss must count toward enemies defeated');
+  assert.equal(run.bossesDefeatedRun, 1, 'Boss must count toward bosses defeated');
+  assert.ok(run.totalDamageDealt >= 30, `totalDamageDealt (${run.totalDamageDealt}) must accumulate combat damage`);
+
+  // Trigger player death & finish 2s death animation
+  run.status = 'dying';
+  run.deathTimer = 0.02;
+  Rules.stepGauntletPure(run, 0.05, {});
+  assert.equal(run.status, 'gameover');
+  const goEv = run.events.find((ev) => ev.type === 'gameover');
+  assert.ok(goEv, 'gameover event must emit');
+  assert.equal(goEv.isEndless, true);
+  assert.equal(goEv.killsCount, 2);
+  assert.equal(goEv.bossesDefeatedRun, 1);
+  assert.equal(goEv.totalDamageDealt, Math.round(run.totalDamageDealt));
+});
+
+
+

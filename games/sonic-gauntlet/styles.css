@@ -1398,8 +1398,21 @@ body {
 
 .summary-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+}
+
+.summary-stats-endless {
+  margin-top: -4px;
+}
+
+.summary-stats-endless .sum-tile {
+  border-color: #d97706;
+  background: linear-gradient(180deg, rgba(120, 53, 15, 0.3), rgba(15, 23, 42, 0.96));
+}
+
+.summary-stats-endless .sum-tile strong {
+  color: #fde047;
 }
 
 .sum-tile {
@@ -1410,6 +1423,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
 }
 
 .sum-tile span {
@@ -1418,8 +1432,9 @@ body {
 }
 
 .sum-tile strong {
-  font-size: 20px;
+  font-size: clamp(16px, 4.2vw, 22px);
   color: #facc15;
+  overflow-wrap: anywhere;
 }
 
 .install-preview-icon {
@@ -1429,6 +1444,268 @@ body {
   margin: 0 auto;
 }
 
+/* ============================================================================
+   Device-Adaptive Fluid Scaling (Phones, Tablets Portrait/Landscape & Desktop)
+   ============================================================================ */
+
+/* Global readability floor & fluid base sizes (Tablet Landscape & Desktop default) */
+.hud-hero-card {
+  width: clamp(275px, 28vw, 370px);
+  padding: clamp(10px, 1.3vmin, 14px) clamp(12px, 1.6vmin, 18px);
+}
+.hud-hero-top {
+  font-size: clamp(16px, 1.9vmin, 21px);
+  margin-bottom: clamp(5px, 0.7vmin, 8px);
+}
+.hud-level {
+  font-size: clamp(14px, 1.65vmin, 18px);
+}
+.hp-bar-track {
+  height: clamp(22px, 2.7vmin, 28px);
+  border-radius: 12px;
+}
+.hp-bar-text {
+  line-height: clamp(19px, 2.4vmin, 25px);
+  font-size: clamp(12.5px, 1.45vmin, 15.5px);
+}
+.xp-bar-track {
+  height: clamp(7px, 0.85vmin, 9px);
+}
+.hud-stats-strip {
+  gap: clamp(3px, 0.45vmin, 6px);
+  margin-top: clamp(6px, 0.8vmin, 9px);
+  padding: clamp(5px, 0.65vmin, 8px) clamp(5px, 0.7vmin, 9px);
+}
+.hud-stat-k {
+  font-size: clamp(10px, 1.15vmin, 12px);
+}
+.hud-stat-v {
+  font-size: clamp(12.5px, 1.48vmin, 16px);
+}
+.hud-emerald-strip {
+  margin-top: clamp(6px, 0.8vmin, 9px);
+  gap: clamp(6px, 0.75vmin, 9px);
+}
+.emerald-pip {
+  width: clamp(12px, 1.4vmin, 15px);
+  height: clamp(12px, 1.4vmin, 15px);
+}
+.hud-super-badge {
+  font-size: clamp(11.5px, 1.3vmin, 14px);
+  padding: 3px 9px;
+}
+.hud-zone-card {
+  padding: clamp(8px, 1vmin, 11px) clamp(14px, 1.8vmin, 22px);
+  font-size: clamp(14px, 1.75vmin, 18px);
+  max-width: 100%;
+  text-align: center;
+}
+.boss-hud {
+  width: clamp(290px, 38vw, 440px);
+  padding: clamp(8px, 1vmin, 12px) clamp(12px, 1.5vmin, 16px);
+}
+.boss-hud-row {
+  font-size: clamp(13.5px, 1.6vmin, 17px);
+}
+.boss-bar-track {
+  height: clamp(13px, 1.6vmin, 17px);
+}
+.hud-rings-box {
+  min-height: clamp(46px, 5.4vmin, 56px);
+  padding: clamp(4px, 0.6vmin, 7px) clamp(12px, 1.4vmin, 16px);
+}
+.hud-rings-meta strong {
+  font-size: clamp(17px, 2vmin, 22px);
+}
+.hud-ring-dmg {
+  font-size: clamp(11px, 1.25vmin, 13px);
+}
+.ring-svg {
+  width: clamp(22px, 2.6vmin, 28px);
+  height: clamp(22px, 2.6vmin, 28px);
+}
+.hud-icon-btn {
+  width: clamp(46px, 5.4vmin, 56px);
+  height: clamp(46px, 5.4vmin, 56px);
+}
+.hud-icon-btn svg {
+  width: clamp(22px, 2.6vmin, 27px);
+  height: clamp(22px, 2.6vmin, 27px);
+}
+.btn-heal-skill {
+  width: clamp(92px, 11.5vmin, 118px);
+  height: clamp(92px, 11.5vmin, 118px);
+}
+.heal-svg {
+  width: clamp(32px, 3.8vmin, 42px);
+  height: clamp(32px, 3.8vmin, 42px);
+}
+.heal-btn-label {
+  font-size: clamp(15px, 1.9vmin, 20px);
+}
+.buff-item {
+  width: clamp(48px, 5.6vmin, 58px);
+  height: clamp(48px, 5.6vmin, 58px);
+}
+.buff-item svg {
+  width: clamp(34px, 4.1vmin, 44px);
+  height: clamp(34px, 4.1vmin, 44px);
+}
+.buff-count {
+  font-size: clamp(10.5px, 1.25vmin, 13px);
+  padding: 2px 5px;
+}
+.enemy-arrow-dist,
+.portal-arrow-dist {
+  font-size: clamp(12px, 1.35vmin, 14px);
+  padding: 2px 7px;
+}
+.emerald-arrow-dist {
+  font-size: clamp(11px, 1.25vmin, 13px);
+  padding: 2px 7px;
+}
+.enrage-badge,
+.slow-badge {
+  font-size: clamp(12.5px, 1.4vmin, 15px);
+  padding: 6px 13px;
+}
+.world-popup {
+  font-size: clamp(16px, 2vmin, 21px);
+}
+.world-popup.is-big {
+  font-size: clamp(22px, 2.8vmin, 29px);
+}
+.chao-help-modal {
+  font-size: clamp(13px, 1.5vmin, 16px);
+  padding: 6px 13px;
+}
+.emerald-radar-modal {
+  font-size: clamp(14.5px, 1.75vmin, 18px);
+  padding: 9px 18px;
+}
+.level-up-banner {
+  font-size: clamp(17px, 2.1vmin, 22px);
+  padding: 8px 18px;
+}
+.level-up-num {
+  font-size: clamp(14px, 1.65vmin, 17px);
+}
+
+/* Title / Character & Level Select fluid scaling */
+.title-layout {
+  width: min(1280px, 100%);
+  gap: clamp(14px, 1.9vmin, 22px);
+}
+.title-logo {
+  font-size: clamp(1.8rem, 3.6vmin, 2.9rem);
+}
+.showcase-panel,
+.picker-panel {
+  padding: clamp(16px, 2vmin, 22px);
+}
+.showcase-head h2 {
+  font-size: clamp(24px, 2.9vmin, 32px);
+}
+.showcase-level-badge {
+  font-size: clamp(15px, 1.8vmin, 19px);
+  padding: 6px 13px;
+}
+.showcase-base-tag {
+  font-size: clamp(11px, 1.25vmin, 13px);
+  padding: 3px 9px;
+}
+.stat-item {
+  font-size: clamp(13px, 1.5vmin, 15.5px);
+}
+.stat-track {
+  height: clamp(9px, 1.1vmin, 12px);
+}
+.showcase-num-stats {
+  padding: clamp(8px, 1vmin, 11px) clamp(6px, 0.9vmin, 10px);
+  gap: clamp(5px, 0.7vmin, 8px);
+}
+.showcase-stat-k {
+  font-size: clamp(10.5px, 1.2vmin, 12.5px);
+}
+.showcase-stat-v {
+  font-size: clamp(14px, 1.75vmin, 19px);
+}
+.picker-section-title {
+  font-size: clamp(13.5px, 1.55vmin, 16px);
+}
+.hero-grid {
+  grid-template-columns: repeat(auto-fill, minmax(clamp(118px, 13vw, 150px), 1fr));
+  gap: clamp(8px, 1vmin, 12px);
+}
+.hero-tile {
+  padding: clamp(10px, 1.2vmin, 14px) clamp(10px, 1.2vmin, 14px);
+  min-height: clamp(62px, 7.2vmin, 76px);
+}
+.hero-tile-lv {
+  font-size: clamp(12.5px, 1.45vmin, 15px);
+}
+.hero-tile-name {
+  font-size: clamp(14px, 1.65vmin, 17.5px);
+}
+.zone-grid {
+  grid-template-columns: repeat(auto-fit, minmax(clamp(160px, 18vw, 220px), 1fr));
+  gap: clamp(8px, 1vmin, 12px);
+}
+.zone-btn {
+  padding: clamp(10px, 1.2vmin, 13px) clamp(12px, 1.4vmin, 16px);
+  min-height: clamp(56px, 6.6vmin, 70px);
+}
+.zone-btn strong {
+  font-size: clamp(13.5px, 1.55vmin, 17px);
+}
+.zone-btn-meta {
+  font-size: clamp(11.5px, 1.35vmin, 14px);
+}
+.zone-hard-badge,
+.zone-endless-badge {
+  font-size: clamp(10px, 1.15vmin, 12px);
+  padding: 2px 6px;
+}
+.btn-start-primary {
+  min-height: clamp(54px, 6.6vmin, 68px);
+  font-size: clamp(20px, 2.4vmin, 27px);
+}
+.btn-secondary {
+  min-height: clamp(48px, 5.6vmin, 58px);
+  font-size: clamp(16px, 1.85vmin, 19px);
+}
+.modal-heading {
+  font-size: clamp(24px, 3.2vmin, 34px);
+}
+.upgrade-card-btn strong {
+  font-size: clamp(17.5px, 2vmin, 22px);
+}
+.upgrade-rarity {
+  font-size: clamp(12.5px, 1.35vmin, 14.5px);
+}
+.upgrade-desc,
+.upgrade-card-btn p {
+  font-size: clamp(13.5px, 1.55vmin, 16.5px);
+}
+.sum-label {
+  font-size: clamp(12.5px, 1.45vmin, 15px);
+}
+.sum-tile strong {
+  font-size: clamp(18px, 2.5vmin, 28px);
+}
+
+/* Tablet Portrait & Medium Screens (600px - 1080px): prevent center-bar crowding */
+@media (max-width: 1080px) {
+  .hud-center-stack {
+    top: calc(max(12px, env(safe-area-inset-top)) + clamp(138px, 17vh, 162px));
+    max-width: 92vw;
+  }
+  .hud-zone-card {
+    white-space: normal;
+  }
+}
+
+/* Portrait Tablet & Phone layout for Title Screen & Upgrade Cards */
 @media (max-width: 820px) {
   .title-screen {
     align-items: flex-start;
@@ -1437,29 +1714,70 @@ body {
     grid-template-columns: 1fr;
   }
   .showcase-stage {
-    height: 190px;
+    height: clamp(195px, 28vh, 270px);
   }
   .upgrade-cards {
     grid-template-columns: 1fr;
   }
   .upgrade-card-btn {
-    min-height: 98px;
+    min-height: 104px;
     flex-direction: row;
     text-align: left;
-    padding: 12px;
-    gap: 12px;
+    padding: 14px;
+    gap: 14px;
   }
   .upgrade-icon-wrap {
-    width: 60px;
-    height: 60px;
+    width: 66px;
+    height: 66px;
   }
   .upgrade-icon-wrap svg {
-    width: 46px;
-    height: 46px;
+    width: 50px;
+    height: 50px;
   }
+  .heal-key-hint {
+    display: none;
+  }
+}
+
+/* Extra-compact Portrait Tablet tweak (600px - 900px): keep Hero card wide & readable */
+@media (min-width: 600px) and (max-width: 900px) {
+  .hud-hero-card {
+    width: clamp(280px, 42vw, 350px);
+  }
+  .hud-stat-k {
+    font-size: 11px;
+  }
+  .hud-stat-v {
+    font-size: 14px;
+  }
+  .hud-center-stack {
+    top: calc(max(12px, env(safe-area-inset-top)) + 174px);
+    max-width: 96vw;
+  }
+  .hud-zone-card {
+    white-space: nowrap;
+    font-size: clamp(13px, 1.9vw, 16px);
+    padding: 7px 14px;
+  }
+  .showcase-stage {
+    height: 220px;
+  }
+  .title-layout {
+    gap: 16px;
+  }
+  .hero-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .zone-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Compact Phone Layout (<= 599px, e.g. 390x844) */
+@media (max-width: 599px) {
   .buff-item {
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
     border-radius: 10px;
   }
   .buff-item svg {
@@ -1467,14 +1785,18 @@ body {
     height: 28px;
   }
   .btn-heal-skill {
-    width: 80px;
-    height: 80px;
+    width: 82px;
+    height: 82px;
   }
-  .heal-key-hint {
-    display: none;
+  .heal-svg {
+    width: 28px;
+    height: 28px;
+  }
+  .heal-btn-label {
+    font-size: 14px;
   }
   .hud-hero-card {
-    width: min(176px, 47vw);
+    width: min(188px, 49vw);
     padding: 6px 8px;
   }
   .hud-stats-strip {
@@ -1483,25 +1805,32 @@ body {
     margin-top: 5px;
   }
   .hud-stat-k {
-    font-size: 7.5px;
+    font-size: 8.5px;
   }
   .hud-stat-v {
-    font-size: 9.5px;
+    font-size: 10.5px;
   }
   .hud-hero-top {
-    font-size: 13px;
+    font-size: 13.5px;
     margin-bottom: 4px;
   }
   .hud-level {
-    font-size: 12px;
+    font-size: 12.5px;
+  }
+  .hp-bar-track {
+    height: 18px;
+  }
+  .hp-bar-text {
+    font-size: 11px;
+    line-height: 15px;
   }
   .hud-emerald-strip {
     margin-top: 5px;
     gap: 4px;
   }
   .emerald-pip {
-    width: 9px;
-    height: 9px;
+    width: 9.5px;
+    height: 9.5px;
   }
   .hud-super-badge {
     font-size: 10px;
@@ -1511,7 +1840,7 @@ body {
     gap: 5px;
   }
   .hud-rings-box {
-    min-height: 38px;
+    min-height: 40px;
     padding: 3px 8px;
     gap: 5px;
   }
@@ -1519,30 +1848,43 @@ body {
     font-size: 14px;
   }
   .hud-ring-dmg {
-    font-size: 9px;
+    font-size: 9.5px;
   }
   .ring-svg {
     width: 18px;
     height: 18px;
   }
   .hud-icon-btn {
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
   }
   .hud-icon-btn svg {
-    width: 19px;
-    height: 19px;
+    width: 20px;
+    height: 20px;
   }
   .hud-center-stack {
-    top: calc(max(12px, env(safe-area-inset-top)) + 132px);
+    top: calc(max(12px, env(safe-area-inset-top)) + 130px);
     max-width: 94vw;
   }
   .hud-zone-card {
     padding: 5px 10px;
     font-size: 11.5px;
+    white-space: nowrap;
   }
   .boss-hud {
-    width: min(300px, 86vw);
+    width: min(300px, 88vw);
+  }
+  .hero-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .zone-grid {
+    grid-template-columns: 1fr;
+  }
+  .showcase-stat-k {
+    font-size: 9.5px;
+  }
+  .showcase-stat-v {
+    font-size: 13px;
   }
 }
 
