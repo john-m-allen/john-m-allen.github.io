@@ -114,7 +114,7 @@ function listenWithRetry(server, port, host, label, attempt = 0) {
   });
 }
 
-async function startWithExpress() {
+async function createExpressServer() {
   const { default: express } = await import('express');
   const app = express();
 
@@ -141,11 +141,10 @@ async function startWithExpress() {
     res.status(status).send('Bad Request');
   });
 
-  const server = http.createServer(app);
-  await listenWithRetry(server, PORT, HOST, 'Static games server');
+  return { server: http.createServer(app), label: 'Static games server' };
 }
 
-function startWithBuiltinHttp() {
+function createBuiltinHttpServer() {
   const rootPrefix = __dirname.endsWith(path.sep) ? __dirname : __dirname + path.sep;
   const server = http.createServer((req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -236,13 +235,24 @@ function startWithBuiltinHttp() {
     }
   });
 
-  return listenWithRetry(server, PORT, HOST, 'Static games server (builtin fallback)');
+  return { server, label: 'Static games server (builtin fallback)' };
 }
 
-startWithExpress().catch((err) => {
-  console.warn('Express server startup failed, trying built-in HTTP fallback:', err && err.message ? err.message : err);
-  startWithBuiltinHttp().catch((fallbackErr) => {
-    console.error('Fatal server startup error:', fallbackErr);
-    process.exit(1);
-  });
+async function start() {
+  let target;
+  try {
+    target = await createExpressServer();
+  } catch (err) {
+    console.warn(
+      'Express unavailable, using built-in HTTP fallback:',
+      err && err.message ? err.message : err
+    );
+    target = createBuiltinHttpServer();
+  }
+  await listenWithRetry(target.server, PORT, HOST, target.label);
+}
+
+start().catch((err) => {
+  console.error('Fatal server startup error:', err);
+  process.exit(1);
 });

@@ -1,0 +1,559 @@
+/* Chao Play — Main App Controller, Sonic Advance Stat Sidebar, Shop Panel, Doctor, Daycare, Live Delivery & PWA Wiring */
+(function () {
+  'use strict';
+
+  var Catalog = window.ChaoPlayCatalog;
+  var Storage = window.ChaoPlayStorage;
+  var Economy = window.ChaoPlayEconomy;
+  var HelpWanted = window.ChaoPlayHelpWanted;
+  var Garden = window.ChaoPlayGarden;
+  var ModelLoader = window.ChaoPlayModelLoader;
+  var Icons = window.ChaoPlayIcons;
+  var Audio = window.ChaoPlayAudio;
+  var Voice = window.ChaoPlayVoice;
+  var Overlays = window.ChaoPlayOverlays;
+  var Settings = window.ChaoPlaySettingsDrawer;
+  var Shop = window.ChaoPlayShop;
+
+  var errorBox = document.getElementById('cp-error-overlay');
+  var errorMsg = document.getElementById('cp-error-msg');
+  function showStartupError(err) {
+    if (!errorBox) return;
+    errorBox.classList.remove('hidden');
+    if (errorMsg) errorMsg.textContent = String((err && err.message) || err || 'Unknown error');
+  }
+  window.addEventListener('error', function (e) {
+    if (e && e.message && !/Script error/i.test(e.message)) {
+      console.error('Chao Play runtime error:', e.message);
+    }
+  });
+
+  var save = Storage.loadSave();
+  Audio.setMuted(save.settings.soundMuted);
+  Voice.setEnabled(save.settings.voiceEnabled);
+
+  var isStandalone = Boolean(
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    window.navigator.standalone === true
+  );
+  var deferredInstallPrompt = null;
+  var confirmReset = false;
+  var modalCleanup = null;
+  var wakeLockSentinel = null;
+  var gardenScene = null;
+  var toastTimer = 0;
+
+  var el = {
+    canvasMount: document.getElementById('cp-canvas-mount'),
+    statSidebar: document.getElementById('cp-stat-sidebar'),
+    shopPanel: document.getElementById('cp-shop-panel'),
+    toast: document.getElementById('cp-toast'),
+    hudJobPill: document.getElementById('cp-hud-job-pill'),
+    hudHelperPill: document.getElementById('cp-hud-helper-pill'),
+    btnGear: document.getElementById('cp-btn-gear'),
+    btnLearn: document.getElementById('cp-dock-learn'),
+    btnJobs: document.getElementById('cp-dock-jobs'),
+    btnCups: document.getElementById('cp-dock-cups'),
+    btnShop: document.getElementById('cp-dock-shop'),
+    btnDoctor: document.getElementById('cp-dock-doctor'),
+    btnCare: document.getElementById('cp-dock-care'),
+    modal: document.getElementById('cp-modal'),
+    modalCard: document.getElementById('cp-modal-card'),
+    modalTitle: document.getElementById('cp-modal-title'),
+    modalBody: document.getElementById('cp-modal-body'),
+    modalClose: document.getElementById('cp-modal-close'),
+    offlineBanner: document.getElementById('cp-offline-banner'),
+    loadingOverlay: document.getElementById('cp-loading'),
+  };
+
+  // Inject custom inline SVG icons (zero emojis!)
+  el.btnGear.innerHTML = Icons.ui('gear', 28);
+  el.modalClose.innerHTML = Icons.ui('close', 26);
+  el.btnLearn.innerHTML = Icons.ui('pencil', 26) + '<span>Learn</span>';
+  el.btnJobs.innerHTML = Icons.ui('board', 26) + '<span>Jobs</span>';
+  el.btnCups.innerHTML = Icons.ui('trophy', 26) + '<span>Cups</span>';
+  el.btnShop.innerHTML = Icons.ui('shop', 26) + '<span>Shop</span>';
+  el.btnDoctor.innerHTML = Icons.ui('doctor', 26) + '<span>Doctor</span>';
+  el.btnCare.innerHTML = Icons.ui('heart', 26) + '<span>Chao</span>';
+
+  function showToast(text, colorHex) {
+    if (!el.toast) return;
+    el.toast.textContent = text;
+    el.toast.style.borderColor = colorHex || '#ffd54f';
+    el.toast.classList.remove('hidden');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () {
+      el.toast.classList.add('hidden');
+    }, 2800);
+  }
+
+  function renderBeads(filledCount, colorHex) {
+    var filled = Math.max(0, Math.min(10, Math.round(filledCount)));
+    var html = '<div class="cp-bead-row">';
+    for (var i = 0; i < 10; i++) {
+      html += '<span class="cp-bead ' + (i < filled ? 'is-on' : '') + '"' + (i < filled && colorHex ? ' style="background:' + colorHex + '"' : '') + '></span>';
+    }
+    return html + '</div>';
+  }
+
+  // Sonic Advance Right-Edge Stat Sidebar (No evolution indicators, no hidden grades!)
+  function renderStatSidebar() {
+    if (!el.statSidebar) return;
+    var active = save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
+    if (!active) return;
+
+    var moodBeads = Math.round(((active.mood || 85) / 100) * 10);
+    var bellyBeads = Math.round(((active.belly || 85) / 100) * 10);
+
+    var statRows = Catalog.STATS.map(function (k) {
+      var st = active.stats[k] || { level: 1, xp: 0 };
+      var meta = Catalog.STAT_META[k];
+      var beads = st.level >= Catalog.MAX_LEVEL ? 10 : Math.round((st.xp / Catalog.XP_PER_LEVEL) * 10);
+      return '<div class="cp-sb-row">' +
+        '<div class="cp-sb-label"><span>' + meta.label + '</span><strong class="cp-sb-lv tabular-nums">LV ' + st.level + '</strong></div>' +
+        renderBeads(beads, meta.color) +
+        '</div>';
+    }).join('');
+
+    el.statSidebar.innerHTML =
+      '<div class="cp-sb-name-wrap">' +
+      '<button type="button" class="cp-sb-name" id="cp-sb-switch" data-testid="hud-chao-name">' + active.name + '</button>' +
+      '</div>' +
+      '<div class="cp-sb-row cp-sb-vital"><div class="cp-sb-label"><span>Mood</span></div>' + renderBeads(moodBeads, '#f06292') + '</div>' +
+      '<div class="cp-sb-row cp-sb-vital"><div class="cp-sb-label"><span>Belly</span></div>' + renderBeads(bellyBeads, '#ffa726') + '</div>' +
+      '<div class="cp-sb-stats">' + statRows + '</div>' +
+      '<div class="cp-sb-gold" data-testid="hud-gold">' + Icons.coin(24) + '<strong class="tabular-nums">x ' + Math.round(save.gold || 0) + '</strong></div>';
+
+    var swBtn = el.statSidebar.querySelector('#cp-sb-switch');
+    if (swBtn) {
+      swBtn.addEventListener('click', function () {
+        if (save.chao.length <= 1) {
+          Audio.playTap();
+          openCareModal();
+          return;
+        }
+        var idx = save.chao.findIndex(function (c) { return c.id === save.selectedChaoId; });
+        var next = save.chao[(idx + 1) % save.chao.length];
+        save.selectedChaoId = next.id;
+        Audio.playTap();
+        persist();
+        if (gardenScene) gardenScene.syncChao(save);
+      });
+    }
+  }
+
+  function persist() {
+    Storage.persistSave(save);
+    updateHud();
+  }
+
+  function updateHud() {
+    renderStatSidebar();
+
+    // No countdown timer pill for jobs (completing the random game awards gold immediately!)
+    if (el.hudJobPill) el.hudJobPill.classList.add('hidden');
+    if (gardenScene) gardenScene.setBoardBeaconReady(false);
+
+    var helperDef = save.activeHelperId
+      ? (Catalog.HELPERS || []).find(function (h) { return h.id === save.activeHelperId; })
+      : null;
+    if (helperDef) {
+      el.hudHelperPill.classList.remove('hidden');
+      var imgHtml = helperDef.portraitUrl
+        ? '<img class="cp-helper-pill-img" src="' + helperDef.portraitUrl + '" alt="' + helperDef.name + '" draggable="false" />'
+        : Icons.ui('helper', 20, helperDef.color);
+      el.hudHelperPill.innerHTML = imgHtml + '<span>' + helperDef.name + '</span>';
+    } else {
+      el.hudHelperPill.classList.add('hidden');
+    }
+  }
+
+  function closeShopPanel() {
+    if (el.shopPanel) el.shopPanel.classList.add('hidden');
+  }
+
+  function openShopPanel(tab) {
+    closeModal();
+    if (!el.shopPanel) return;
+    el.shopPanel.classList.remove('hidden');
+    Overlays.renderShopPanel(el.shopPanel, makeCtx(), tab || 'fruits', null);
+  }
+
+  function closeModal() {
+    if (typeof modalCleanup === 'function') {
+      modalCleanup();
+      modalCleanup = null;
+    }
+    confirmReset = false;
+    el.modal.classList.add('hidden');
+    el.modalCard.classList.remove('is-wide');
+    el.modalBody.innerHTML = '';
+  }
+
+  function openModal(title, renderFn, wide) {
+    closeShopPanel();
+    closeModal();
+    el.modalTitle.textContent = title;
+    el.modalCard.classList.toggle('is-wide', Boolean(wide));
+    el.modal.classList.remove('hidden');
+    renderFn(el.modalBody);
+  }
+
+  // Hidden automatic evolution — cheerful silent cocoon glow with ZERO spoilers!
+  function triggerEvolution(chaoId, forcedAlignment) {
+    var chao = save.chao.find(function (c) { return c.id === chaoId; });
+    if (!chao) return;
+    var targetAlign = forcedAlignment || Economy.getPendingEvolutionAlignment(chao);
+    showToast(chao.name + ' is glowing!', '#ffd54f');
+    Audio.playCapsuleBurst();
+
+    var finishEvo = function () {
+      Economy.evolveChao(save, chaoId, targetAlign);
+      persist();
+      if (gardenScene) {
+        gardenScene.syncChao(save);
+        gardenScene.celebrateChao(chaoId, '#ffd54f');
+      }
+      Audio.playLevelUp();
+      showToast('Look at ' + chao.name + '!', '#ffd54f');
+    };
+
+    if (gardenScene && gardenScene.triggerEvolutionCocoon) {
+      gardenScene.triggerEvolutionCocoon(chaoId, targetAlign, finishEvo);
+    } else {
+      finishEvo();
+    }
+  }
+
+  function checkAutoEvolution() {
+    var newly = Economy.queueReadyEvolutions(save);
+    if (newly.length > 0 && el.modal.classList.contains('hidden')) {
+      triggerEvolution(newly[0]);
+    }
+  }
+
+  // Live animated helper delivery right inside the 3D garden!
+  function deliverItemLive(chaoId, kind, itemId) {
+    var chao = save.chao.find(function (c) { return c.id === chaoId; }) || save.chao[0];
+    if (!chao) return;
+    var helperDef = (Catalog.HELPERS || []).find(function (h) { return h.id === save.activeHelperId; }) || { name: 'Helper', color: '#ffd54f' };
+    var itemLabel = kind === 'fruit'
+      ? ((Catalog.FRUITS[itemId] && Catalog.FRUITS[itemId].name) || 'snack')
+      : ((Catalog.HATS[itemId] && Catalog.HATS[itemId].name) || 'hat');
+
+    showToast(helperDef.name + ' is bringing ' + itemLabel + ' to ' + chao.name + '!', helperDef.color);
+    Voice.speak(helperDef.name + ' is bringing ' + itemLabel + '!');
+
+    var applyDeliveredItem = function () {
+      var target = save.chao.find(function (c) { return c.id === chaoId; });
+      if (!target) return;
+      if (kind === 'fruit') {
+        var fr = Economy.applyFruitToChao(save, chaoId, itemId);
+        if (fr && fr.ok) {
+          if (fr.levelUp) Audio.playLevelUp();
+          else Audio.playChime();
+          showToast(target.name + ' ate the ' + itemLabel + '!', '#66bb6a');
+          Voice.speak('Yum! ' + target.name + ' loved the ' + itemLabel + '!');
+        }
+      } else if (kind === 'hat') {
+        if (target.hatId !== itemId) {
+          Shop.toggleEquipHat(save, chaoId, itemId);
+        }
+        Audio.playChime();
+        showToast(target.name + ' put on the ' + itemLabel + '!', '#ffd54f');
+        Voice.speak(target.name + ' looks so silly in the ' + itemLabel + '!');
+      }
+      persist();
+      if (gardenScene) gardenScene.syncChao(save);
+      checkAutoEvolution();
+    };
+
+    if (gardenScene && gardenScene.queueHelperDelivery) {
+      gardenScene.queueHelperDelivery(chaoId, kind, itemId, applyDeliveredItem);
+    } else {
+      applyDeliveredItem();
+    }
+  }
+
+  function makeCtx() {
+    return {
+      save: save,
+      onPersist: persist,
+      onSyncGarden: function () { if (gardenScene) gardenScene.syncChao(save); },
+      onCelebrate: function (id, col) { if (gardenScene) gardenScene.celebrateChao(id, col); },
+      onHop: function (id, col) { if (gardenScene) gardenScene.hopChao(id, col); },
+      onBonk: function (id) { if (gardenScene) gardenScene.bonkChao(id); },
+      onDeliverItem: deliverItemLive,
+      onClose: closeModal,
+      onCloseShopPanel: closeShopPanel,
+      onTriggerEvolution: triggerEvolution,
+      setCleanup: function (fn) { modalCleanup = fn; },
+      onOpenLearn: function (jobId) { openLearnModal(jobId); },
+      onStartJobGame: function (jobId) { openLearnModal(jobId); },
+      onOpenCare: function () { openCareModal(); },
+      onOpenShop: function () { openShopPanel('fruits'); },
+      onOpenCups: function () { openCupsModal(); },
+      onOpenDoctor: function () { openDoctorModal(); },
+      onExerciseComplete: function (_mode, jobId) {
+        var active = save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
+        var jobReward = null;
+        if (jobId && active) {
+          jobReward = HelpWanted.completeJobWithExercise(save, jobId, active.id);
+          if (jobReward && jobReward.ok) {
+            Audio.playCoin();
+            Voice.speak('Awesome! You earned ' + jobReward.goldEarned + ' gold coins!');
+          }
+        } else if (save.activeJob) {
+          jobReward = HelpWanted.completeJobWithExercise(save);
+        }
+        save.learning.exercisesCompleted = (save.learning.exercisesCompleted || 0) + 1;
+        var capsule = Economy.rollPrizeCapsule(active);
+        persist();
+        if (gardenScene) {
+          gardenScene.syncChao(save);
+          if (active && jobReward && jobReward.ok) gardenScene.celebrateChao(active.id, '#ffd54f');
+        }
+        openModal('Prize Capsule!', function (body) {
+          var capCtx = makeCtx();
+          capCtx.jobReward = jobReward;
+          Overlays.renderCapsuleModal(body, capsule, capCtx);
+        });
+      },
+    };
+  }
+
+  function pickRandomLearnMode() {
+    var modes = ['addition', 'trace', 'puzzle'];
+    return modes[Math.floor(Math.random() * modes.length) % modes.length];
+  }
+
+  function openLearnModal(jobId) {
+    var mode = pickRandomLearnMode();
+    var title = 'Learn & Play';
+    if (jobId) {
+      var job = Catalog.JOBS.find(function (j) { return j.id === jobId; });
+      if (job) title = job.name;
+    }
+    openModal(title, function (body) {
+      Overlays.renderLearningModal(body, mode, makeCtx(), jobId || null);
+    });
+  }
+
+  function openJobsModal() {
+    openModal('Help Wanted', function (body) {
+      Overlays.renderHelpWantedModal(body, makeCtx());
+    });
+  }
+
+  function openCupsModal() {
+    openModal('Chao Cups', function (body) {
+      Overlays.renderCompetitionsModal(body, makeCtx());
+    }, true);
+  }
+
+  function openDoctorModal() {
+    openModal('Doctor Clinic', function (body) {
+      Overlays.renderDoctorModal(body, makeCtx());
+    });
+  }
+
+  function openCareModal() {
+    openModal('My Chao', function (body) {
+      Overlays.renderCareModal(body, makeCtx());
+    });
+  }
+
+  function openDaycareModal() {
+    openModal('Chao Daycare', function (body) {
+      Overlays.renderDaycareModal(body, makeCtx());
+    });
+  }
+
+  function openHatchModal() {
+    openModal('Egg Nest', function (body) {
+      Overlays.renderHatchModal(body, makeCtx());
+    });
+  }
+
+  function openSettingsModal() {
+    openModal('Settings', function (body) {
+      function paint() {
+        Settings.renderSettingsContent(body, {
+          soundMuted: save.settings.soundMuted,
+          voiceEnabled: save.settings.voiceEnabled,
+          isStandalone: isStandalone,
+          canInstall: Boolean(deferredInstallPrompt),
+          confirmReset: confirmReset,
+        }, {
+          onToggleSound: function () {
+            save.settings.soundMuted = !save.settings.soundMuted;
+            Audio.setMuted(save.settings.soundMuted);
+            if (!save.settings.soundMuted) Audio.playTap();
+            persist();
+            paint();
+          },
+          onToggleVoice: function () {
+            save.settings.voiceEnabled = !save.settings.voiceEnabled;
+            Voice.setEnabled(save.settings.voiceEnabled);
+            if (save.settings.voiceEnabled) Voice.speak('Voice is on!');
+            persist();
+            paint();
+          },
+          onToggleFullscreen: function () {
+            try {
+              if (document.fullscreenElement) {
+                document.exitFullscreen().catch(function () {});
+              } else if (document.documentElement.requestFullscreen) {
+                document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
+              }
+            } catch {}
+          },
+          onInstallApp: function () {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            deferredInstallPrompt.userChoice.then(function () {
+              deferredInstallPrompt = null;
+              paint();
+            }).catch(function () {});
+          },
+          onResetStep1: function () { confirmReset = true; paint(); },
+          onResetCancel: function () { confirmReset = false; paint(); },
+          onResetConfirm: function () {
+            Storage.clearSave();
+            save = Storage.createDefaultSave();
+            Audio.setMuted(save.settings.soundMuted);
+            Voice.setEnabled(save.settings.voiceEnabled);
+            if (gardenScene) gardenScene.syncChao(save);
+            updateHud();
+            closeModal();
+          },
+        });
+      }
+      paint();
+    });
+  }
+
+  function requestWakeLock() {
+    if (!navigator.wakeLock || !navigator.wakeLock.request) return;
+    navigator.wakeLock.request('screen').then(function (sent) {
+      wakeLockSentinel = sent;
+    }).catch(function () {});
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') requestWakeLock();
+  });
+
+  document.addEventListener('pointerdown', function () {
+    Audio.unlock();
+    if (!wakeLockSentinel) requestWakeLock();
+  }, { once: true });
+
+  el.btnGear.addEventListener('click', function () { Audio.playTap(); openSettingsModal(); });
+  el.modalClose.addEventListener('click', function () { Audio.playTap(); closeModal(); });
+  el.hudJobPill.addEventListener('click', function () { Audio.playTap(); openJobsModal(); });
+  el.hudHelperPill.addEventListener('click', function () { Audio.playTap(); openShopPanel('helpers'); });
+  el.btnLearn.addEventListener('click', function () { Audio.playTap(); openLearnModal(null); });
+  el.btnJobs.addEventListener('click', function () { Audio.playTap(); openJobsModal(); });
+  el.btnCups.addEventListener('click', function () { Audio.playTap(); openCupsModal(); });
+  el.btnShop.addEventListener('click', function () {
+    Audio.playTap();
+    if (el.shopPanel && !el.shopPanel.classList.contains('hidden')) closeShopPanel();
+    else openShopPanel('fruits');
+  });
+  el.btnDoctor.addEventListener('click', function () { Audio.playTap(); openDoctorModal(); });
+  el.btnCare.addEventListener('click', function () { Audio.playTap(); openCareModal(); });
+
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+
+  function syncOnline() {
+    if (el.offlineBanner) el.offlineBanner.classList.toggle('hidden', navigator.onLine !== false);
+  }
+  window.addEventListener('online', syncOnline);
+  window.addEventListener('offline', syncOnline);
+  syncOnline();
+
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+  });
+
+  window.setInterval(function () {
+    updateHud();
+    checkAutoEvolution();
+  }, 1500);
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(function () {});
+  }
+
+  function boot() {
+    try {
+      gardenScene = Garden.createGardenScene(el.canvasMount, {
+        onSplash: function () { Audio.playSplash(); },
+        onHelperPet: function (chaoId, helperDef) {
+          var ch = save.chao.find(function (c) { return c.id === chaoId; });
+          if (!ch) return;
+          // Alignment shifts silently underneath with zero visible spoiler text!
+          if (helperDef.shiftDelta) Economy.adjustAlignment(ch, helperDef.shiftDelta);
+          ch.mood = Math.min(100, (ch.mood || 85) + 3);
+          persist();
+          if (gardenScene) gardenScene.syncChao(save);
+          showToast(helperDef.name + ' petted ' + ch.name + '!', helperDef.color);
+        },
+        onWorldTap: function (hit) {
+          Audio.unlock();
+          if (hit.kind === 'egg' || hit.kind === 'nest') {
+            Audio.playTap();
+            openHatchModal();
+          } else if (hit.kind === 'board') {
+            Audio.playTap();
+            openJobsModal();
+          } else if (hit.kind === 'shop') {
+            Audio.playTap();
+            openShopPanel('fruits');
+          } else if (hit.kind === 'gate') {
+            Audio.playTap();
+            openCupsModal();
+          } else if (hit.kind === 'doctor') {
+            Audio.playTap();
+            openDoctorModal();
+          } else if (hit.kind === 'daycare' || hit.kind === 'shrine') {
+            Audio.playTap();
+            openDaycareModal();
+          } else if (hit.kind === 'chao') {
+            save.selectedChaoId = hit.chaoId;
+            var ch = save.chao.find(function (c) { return c.id === hit.chaoId; });
+            if (ch) {
+              Economy.adjustAlignment(ch, 3);
+              ch.mood = Math.min(100, (ch.mood || 85) + 2);
+              Voice.speak(ch.name + ' is happy!');
+            }
+            Audio.playPet();
+            gardenScene.hopChao(hit.chaoId, '#ff80ab');
+            persist();
+            gardenScene.syncChao(save);
+          }
+        },
+      });
+      ModelLoader.loadChaoTemplate()
+        .then(function () {
+          gardenScene.syncChao(save);
+          updateHud();
+          if (el.loadingOverlay) el.loadingOverlay.classList.add('hidden');
+        })
+        .catch(function (err) {
+          console.warn('Chao GLB load warning:', err);
+          gardenScene.syncChao(save);
+          updateHud();
+          if (el.loadingOverlay) el.loadingOverlay.classList.add('hidden');
+        });
+      updateHud();
+    } catch (err) {
+      if (el.loadingOverlay) el.loadingOverlay.classList.add('hidden');
+      showStartupError(err);
+    }
+  }
+
+  boot();
+})();

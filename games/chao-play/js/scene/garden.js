@@ -1,0 +1,822 @@
+/* Chao Play — Sonic Advance Top-Down 3D Chao Garden Scene */
+(function (root) {
+  'use strict';
+
+  var Catalog = root.ChaoPlayCatalog;
+  var ModelLoader = root.ChaoPlayModelLoader;
+
+  function detectSoftwareGl() {
+    try {
+      var probe = document.createElement('canvas');
+      var gl = probe.getContext('webgl2') || probe.getContext('webgl');
+      if (!gl) return { noWebgl: true, isSoftwareGl: true };
+      var ext = gl.getExtension('WEBGL_debug_renderer_info');
+      var gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+      var lose = gl.getExtension('WEBGL_lose_context');
+      if (lose) lose.loseContext();
+      return {
+        noWebgl: false,
+        isSoftwareGl: /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu),
+      };
+    } catch {
+      return { noWebgl: true, isSoftwareGl: true };
+    }
+  }
+
+  function makeMat(color, roughness, metalness, emissive, emissiveIntensity) {
+    return new THREE.MeshStandardMaterial({
+      color: color,
+      roughness: roughness !== undefined ? roughness : 0.85,
+      metalness: metalness !== undefined ? metalness : 0.03,
+      emissive: emissive !== undefined ? emissive : 0x000000,
+      emissiveIntensity: emissiveIntensity || 0,
+    });
+  }
+
+  // Iconic Sonic Advance bright two-tone checkered green grass texture!
+  function createCheckeredGrassTexture() {
+    var c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#0ed122';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#05ba18';
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillRect(64, 64, 64, 64);
+    // Tiny subtle grass highlight pixels for handcrafted GBA charm
+    ctx.fillStyle = 'rgba(130, 255, 118, 0.22)';
+    ctx.fillRect(10, 14, 8, 4);
+    ctx.fillRect(80, 28, 10, 4);
+    ctx.fillRect(28, 88, 8, 4);
+    ctx.fillRect(96, 102, 10, 4);
+    var tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(16, 16);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function createDirtTexture() {
+    var c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    var ctx = c.getContext('2d');
+    ctx.fillStyle = '#9e7c0e';
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#b48f16';
+    ctx.fillRect(0, 0, 32, 32);
+    ctx.fillRect(32, 32, 32, 32);
+    var tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 4);
+    tex.magFilter = THREE.NearestFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function createAwningTexture() {
+    var c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 64;
+    var ctx = c.getContext('2d');
+    for (var i = 0; i < 8; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#ff705e' : '#fff5e1';
+      ctx.fillRect(i * 16, 0, 16, 64);
+    }
+    var tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // Soft rounded leafy cluster tree matching Sonic Advance Tiny Chao Garden perimeter
+  function buildAdvanceTree(scale, tint) {
+    var g = new THREE.Group();
+    var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.9, 8), makeMat(0x7c502c, 0.92));
+    trunk.position.y = 0.45;
+    trunk.castShadow = true;
+    var leafDark = makeMat(tint || 0x0b7f4a, 0.85);
+    var leafMid = makeMat(0x13a05d, 0.82);
+    var leafHi = makeMat(0x28c174, 0.78);
+    var c1 = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 8), leafDark);
+    c1.scale.set(1.15, 0.78, 1.05);
+    c1.position.y = 1.15;
+    c1.castShadow = true;
+    var c2 = new THREE.Mesh(new THREE.SphereGeometry(0.7, 9, 7), leafMid);
+    c2.position.set(-0.55, 1.28, 0.35);
+    var c3 = new THREE.Mesh(new THREE.SphereGeometry(0.68, 9, 7), leafMid);
+    c3.position.set(0.58, 1.26, -0.25);
+    var c4 = new THREE.Mesh(new THREE.SphereGeometry(0.58, 9, 7), leafHi);
+    c4.position.set(0.05, 1.56, 0.12);
+    g.add(trunk, c1, c2, c3, c4);
+    g.scale.setScalar(scale || 1);
+    return g;
+  }
+
+  function addTapHitbox(parent, kind, radius, height) {
+    var hit = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius, radius, height, 10),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hit.position.y = height * 0.5;
+    hit.userData = { kind: kind };
+    parent.add(hit);
+    return hit;
+  }
+
+  function buildEggMesh(eggData) {
+    var colorDef = Catalog.CHAO_COLORS[eggData.colorId] || Catalog.CHAO_COLORS.classic;
+    var g = new THREE.Group();
+    g.userData = { kind: 'egg', eggId: eggData.id, colorId: eggData.colorId };
+    var shellMat = new THREE.MeshStandardMaterial({
+      color: colorDef.isRainbow ? '#ff80ab' : colorDef.primary,
+      roughness: colorDef.isObsidian ? 0.28 : 0.42,
+      metalness: colorDef.isObsidian ? 0.38 : 0.05,
+      emissive: colorDef.isObsidian ? new THREE.Color(colorDef.accent || '#ff5252') : new THREE.Color(0x000000),
+      emissiveIntensity: colorDef.isObsidian ? 0.25 : 0,
+    });
+    var shell = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), shellMat);
+    shell.scale.set(0.95, 1.24, 0.95);
+    shell.position.y = 0.36;
+    shell.castShadow = true;
+    shell.userData = g.userData;
+    g.add(shell);
+
+    var spotMat = makeMat(colorDef.eggSpot || '#ffffff', 0.45);
+    [[0.18, 0.42, 0.16], [-0.17, 0.3, 0.17], [0, 0.54, -0.17]].forEach(function (sp) {
+      var dot = new THREE.Mesh(new THREE.SphereGeometry(0.072, 7, 6), spotMat);
+      dot.position.set(sp[0], sp[1], sp[2]);
+      dot.userData = g.userData;
+      g.add(dot);
+    });
+
+    var hit = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.52, 0.52, 1.05, 8),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hit.position.y = 0.45;
+    hit.userData = g.userData;
+    g.add(hit);
+
+    g.userData.shellMat = shellMat;
+    g.userData.isRainbow = Boolean(colorDef.isRainbow);
+    return g;
+  }
+
+  function createGardenScene(canvasMount, callbacks) {
+    var probe = detectSoftwareGl();
+    if (probe.noWebgl || typeof THREE === 'undefined') {
+      throw new Error('WebGL is not available on this device.');
+    }
+    var isSoftwareGl = probe.isSoftwareGl;
+
+    var renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      powerPreference: 'default',
+      alpha: false,
+    });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.04;
+    var pr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.75);
+    renderer.setPixelRatio(pr);
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    canvasMount.innerHTML = '';
+    canvasMount.appendChild(renderer.domElement);
+
+    var scene = new THREE.Scene();
+    scene.background = new THREE.Color('#099a3e');
+
+    var camera = new THREE.PerspectiveCamera(36, 1, 0.5, 90);
+    var camPanX = 0;
+    var camPanZ = 0;
+
+    // Bright cheerful daylight 3-point rig
+    var hemi = new THREE.HemisphereLight(0xf6fff5, 0x3b8c2a, 1.25);
+    hemi.position.set(0, 24, 0);
+    scene.add(hemi);
+
+    var keyLight = new THREE.DirectionalLight(0xfff8df, 1.28);
+    keyLight.position.set(6, 22, 10);
+    if (!isSoftwareGl) {
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.left = -13;
+      keyLight.shadow.camera.right = 13;
+      keyLight.shadow.camera.top = 13;
+      keyLight.shadow.camera.bottom = -13;
+      keyLight.shadow.camera.near = 2;
+      keyLight.shadow.camera.far = 42;
+      keyLight.shadow.bias = -0.0012;
+      keyLight.shadow.normalBias = 0.04;
+    }
+    scene.add(keyLight);
+
+    var rimLight = new THREE.DirectionalLight(0xb3e5fc, 0.42);
+    rimLight.position.set(-10, 12, -10);
+    scene.add(rimLight);
+
+    // ---- Sonic Advance Checkered Grass Ground ----
+    var grassTex = createCheckeredGrassTexture();
+    var groundMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(46, 42),
+      new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.96, metalness: 0.0 })
+    );
+    groundMesh.rotation.x = -Math.PI * 0.5;
+    groundMesh.receiveShadow = true;
+    groundMesh.userData = { kind: 'ground' };
+    scene.add(groundMesh);
+
+    // ---- Warm Dirt Patch (top-right corner, matching Ref Image 1!) ----
+    var dirtTex = createDirtTexture();
+    var dirtMat = new THREE.MeshStandardMaterial({ map: dirtTex, roughness: 0.98 });
+    var dirtMain = new THREE.Mesh(new THREE.CircleGeometry(3.5, 16), dirtMat);
+    dirtMain.rotation.x = -Math.PI * 0.5;
+    dirtMain.scale.set(1.25, 0.88, 1);
+    dirtMain.position.set(3.2, 0.012, -3.5);
+    scene.add(dirtMain);
+    var dirtSub = new THREE.Mesh(new THREE.CircleGeometry(2.1, 14), dirtMat);
+    dirtSub.rotation.x = -Math.PI * 0.5;
+    dirtSub.position.set(5.4, 0.018, -2.1);
+    scene.add(dirtSub);
+
+    // ---- Blue Swimming Pond with Warm Sand Rim (bottom-left, matching Ref Image 1!) ----
+    var pondGroup = new THREE.Group();
+    pondGroup.position.set(-4.3, 0, 3.05);
+    var pondSand = new THREE.Mesh(
+      new THREE.CircleGeometry(3.35, 24),
+      makeMat(0xa88514, 0.95)
+    );
+    pondSand.rotation.x = -Math.PI * 0.5;
+    pondSand.scale.set(1.18, 0.92, 1);
+    pondSand.position.y = 0.014;
+    var pondWater = new THREE.Mesh(
+      new THREE.CircleGeometry(2.95, 24),
+      new THREE.MeshStandardMaterial({ color: 0x1e95d6, roughness: 0.2, metalness: 0.08 })
+    );
+    pondWater.rotation.x = -Math.PI * 0.5;
+    pondWater.scale.set(1.16, 0.88, 1);
+    pondWater.position.y = 0.025;
+    pondGroup.add(pondSand, pondWater);
+
+    // Little lily pads in pond
+    [[-1.0, -0.5], [1.1, 0.4]].forEach(function (lp, i) {
+      var pad = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 12, 1, false, 0.25, Math.PI * 1.85), makeMat(0x52c44d, 0.72));
+      pad.position.set(lp[0], 0.05, lp[1]);
+      pad.rotation.y = i * 2.1;
+      pondGroup.add(pad);
+    });
+    scene.add(pondGroup);
+
+    // Little blossoms on the checkered meadow
+    var petalW = makeMat(0xffffff, 0.7);
+    var petalY = makeMat(0xffd54f, 0.6);
+    var petalP = makeMat(0xf48fb1, 0.68);
+    [[-1.4, -2.5], [0.5, 2.3], [2.4, 1.4], [-3.2, -0.4], [1.2, -1.8], [-0.4, 3.6]].forEach(function (fl, fi) {
+      var fg = new THREE.Group();
+      var pm = fi % 3 === 0 ? petalW : fi % 3 === 1 ? petalP : petalY;
+      for (var p = 0; p < 5; p++) {
+        var pa = (p / 5) * Math.PI * 2;
+        var pet = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), pm);
+        pet.scale.set(1.1, 0.45, 1.1);
+        pet.position.set(Math.cos(pa) * 0.1, 0.06, Math.sin(pa) * 0.1);
+        fg.add(pet);
+      }
+      var ctr = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), petalY);
+      ctr.position.y = 0.075;
+      fg.add(ctr);
+      fg.position.set(fl[0], 0, fl[1]);
+      scene.add(fg);
+    });
+
+    // ---- Perimeter Sonic Advance Trees (framing the clearing without blocking landmarks) ----
+    [
+      [-7.2, -4.4, 1.18, 0x0b7f4a],
+      [-5.9, -4.8, 0.96, 0x109154],
+      [-7.4, -2.0, 1.05, 0x0b7f4a],
+      [-7.6, 0.5, 0.95, 0x109154],
+      [7.2, -4.2, 1.05, 0x0b7f4a],
+      [7.6, -1.6, 0.95, 0x109154],
+      [7.3, 1.8, 1.08, 0x0b7f4a],
+      [6.4, 4.4, 1.0, 0x109154],
+      [-0.8, 5.2, 0.95, 0x0b7f4a],
+      [1.2, 5.3, 0.88, 0x109154],
+      [-2.2, -5.2, 0.9, 0x109154],
+    ].forEach(function (t) {
+      var tree = buildAdvanceTree(t[2], t[3]);
+      tree.position.set(t[0], 0, t[1]);
+      scene.add(tree);
+    });
+
+    // ---- 1. Egg Nest (center-left, sunny & clear!) ----
+    var nestGroup = new THREE.Group();
+    nestGroup.position.set(-2.35, 0, -0.35);
+    var nestRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.22, 8, 18), makeMat(0xd7a86e, 0.92));
+    nestRing.rotation.x = Math.PI * 0.5;
+    nestRing.position.y = 0.14;
+    var nestFloor = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.9, 0.16, 16), makeMat(0xfff3c4, 0.95));
+    nestFloor.position.y = 0.08;
+    nestGroup.add(nestRing, nestFloor);
+    var eggContainer = new THREE.Group();
+    nestGroup.add(eggContainer);
+    addTapHitbox(nestGroup, 'nest', 1.35, 1.15);
+    scene.add(nestGroup);
+
+    // ---- 2. Help Wanted Noticeboard (top-center) ----
+    var boardGroup = new THREE.Group();
+    boardGroup.position.set(0.2, 0, -3.9);
+    var postMat = makeMat(0x8d6e63, 0.88);
+    var pL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.65, 8), postMat);
+    pL.position.set(-0.78, 0.82, 0);
+    var pR = pL.clone();
+    pR.position.x = 0.78;
+    var frame = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.15, 0.18), makeMat(0x6d4c41, 0.82));
+    frame.position.set(0, 1.35, 0);
+    var cork = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.88, 0.2), makeMat(0xdca974, 0.94));
+    cork.position.set(0, 1.35, 0.02);
+    var roof = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.18, 0.72), makeMat(0xef5350, 0.65));
+    roof.position.set(0, 1.98, 0.05);
+    boardGroup.add(pL, pR, frame, cork, roof);
+    [['#29b6f6', -0.45, 1.48], ['#ff7043', 0.44, 1.48], ['#66bb6a', -0.42, 1.12], ['#ab47bc', 0.45, 1.12]].forEach(function (card) {
+      var cm = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.04), makeMat(card[0], 0.55));
+      cm.position.set(card[1], card[2], 0.13);
+      boardGroup.add(cm);
+    });
+    var boardBeacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.32, 0.09, 14),
+      makeMat(0xffd54f, 0.25, 0.75, 0xffb300, 0.5)
+    );
+    boardBeacon.rotation.x = Math.PI * 0.5;
+    boardBeacon.position.set(0, 2.55, 0.12);
+    boardBeacon.visible = false;
+    boardGroup.add(boardBeacon);
+    addTapHitbox(boardGroup, 'board', 1.5, 2.4);
+    scene.add(boardGroup);
+
+    // ---- 3. Competition Gate (top-right on dirt patch!) ----
+    var gateGroup = new THREE.Group();
+    gateGroup.position.set(3.55, 0, -3.15);
+    gateGroup.rotation.y = -0.3;
+    var pillarMat = makeMat(0xffffff, 0.55);
+    var trimMat = makeMat(0xffca28, 0.35, 0.55);
+    var gL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.85, 12), pillarMat);
+    gL.position.set(-0.98, 0.92, 0);
+    var gR = gL.clone();
+    gR.position.x = 0.98;
+    var arch = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.18, 10, 22, Math.PI), makeMat(0x29b6f6, 0.45));
+    arch.position.set(0, 1.88, 0);
+    var trophyStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.26), trimMat);
+    trophyStar.position.set(0, 3.24, 0);
+    gateGroup.add(gL, gR, arch, trophyStar);
+    addTapHitbox(gateGroup, 'gate', 1.45, 2.7);
+    scene.add(gateGroup);
+
+    // ---- 4. Shop Stall (mid-right) ----
+    var shopGroup = new THREE.Group();
+    shopGroup.position.set(4.15, 0, 0.25);
+    shopGroup.rotation.y = -0.4;
+    var counter = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.8, 0.92), makeMat(0xdcb47e, 0.82));
+    counter.position.y = 0.4;
+    var counterTop = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.12, 1.02), makeMat(0xfff3e0, 0.72));
+    counterTop.position.y = 0.84;
+    var spL = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 1.78, 8), postMat);
+    spL.position.set(-0.86, 0.89, -0.34);
+    var spR = spL.clone();
+    spR.position.x = 0.86;
+    var awning = new THREE.Mesh(
+      new THREE.BoxGeometry(2.25, 0.16, 1.4),
+      new THREE.MeshStandardMaterial({ map: createAwningTexture(), roughness: 0.68 })
+    );
+    awning.position.set(0, 1.78, 0.04);
+    awning.rotation.x = 0.2;
+    shopGroup.add(counter, counterTop, spL, spR, awning);
+    addTapHitbox(shopGroup, 'shop', 1.45, 2.2);
+    scene.add(shopGroup);
+
+    // ---- 5. Doctor Clinic (bottom-right — Health Chart & Breeding!) ----
+    var docGroup = new THREE.Group();
+    docGroup.position.set(2.85, 0, 2.85);
+    docGroup.rotation.y = -0.2;
+    var clinicBase = new THREE.Mesh(new THREE.BoxGeometry(1.95, 1.15, 1.38), makeMat(0xfffdf8, 0.75));
+    clinicBase.position.y = 0.57;
+    clinicBase.castShadow = true;
+    var clinicRoof = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.28, 1.62), makeMat(0x4fc3f7, 0.58));
+    clinicRoof.position.y = 1.24;
+    var door = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.68, 0.06), makeMat(0x0288d1, 0.55));
+    door.position.set(0, 0.34, 0.7);
+    // Bold red medical cross mounted right on the roof so it reads clearly from top-down!
+    var crossMat = makeMat(0xef5350, 0.4);
+    var crossH = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.22, 0.24), crossMat);
+    crossH.position.set(0, 1.48, 0);
+    var crossV = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.76), crossMat);
+    crossV.position.set(0, 1.48, 0);
+    docGroup.add(clinicBase, clinicRoof, door, crossH, crossV);
+    addTapHitbox(docGroup, 'doctor', 1.45, 2.1);
+    scene.add(docGroup);
+
+    // ---- 6. Cozy Daycare Cabin (top-left edge near trees — stores up to 20 Chao!) ----
+    var shrineGroup = new THREE.Group();
+    shrineGroup.position.set(-4.35, 0, -2.55);
+    shrineGroup.rotation.y = 0.35;
+    var dcBase = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.0, 1.25), makeMat(0xfff3d6, 0.82));
+    dcBase.position.y = 0.5;
+    dcBase.castShadow = true;
+    var dcRoof = new THREE.Mesh(new THREE.ConeGeometry(1.38, 0.72, 4), makeMat(0xffa726, 0.72));
+    dcRoof.position.y = 1.32;
+    dcRoof.rotation.y = Math.PI * 0.25;
+    var dcDoor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.06), makeMat(0x8d6e63, 0.8));
+    dcDoor.position.set(0, 0.31, 0.64);
+    var dcHeart = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), makeMat(0xf06292, 0.45));
+    dcHeart.position.set(0, 1.65, 0);
+    shrineGroup.add(dcBase, dcRoof, dcDoor, dcHeart);
+    var shrineGems = [dcHeart];
+    addTapHitbox(shrineGroup, 'daycare', 1.45, 2.0);
+    scene.add(shrineGroup);
+
+    // ---- Particles & Water Ripples ----
+    var particles = [];
+    var ripples = [];
+    var particleGeo = new THREE.SphereGeometry(0.095, 6, 5);
+    var rippleGeo = new THREE.RingGeometry(0.18, 0.28, 16);
+
+    function spawnBurst(x, y, z, colorHex, count) {
+      var n = Math.min(20, count || 10);
+      for (var i = 0; i < n; i++) {
+        var mat = new THREE.MeshBasicMaterial({ color: colorHex || '#fff176', transparent: true, opacity: 1 });
+        var m = new THREE.Mesh(particleGeo, mat);
+        var ang = (i / n) * Math.PI * 2 + Math.random() * 0.4;
+        var spd = 1.1 + Math.random() * 2.1;
+        m.position.set(x, y, z);
+        scene.add(m);
+        particles.push({
+          mesh: m,
+          vx: Math.cos(ang) * spd,
+          vy: 2.2 + Math.random() * 2.5,
+          vz: Math.sin(ang) * spd,
+          life: 0.65 + Math.random() * 0.28,
+          maxLife: 0.92,
+        });
+      }
+    }
+
+    function spawnRipple(x, z) {
+      var mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
+      var r = new THREE.Mesh(rippleGeo, mat);
+      r.rotation.x = -Math.PI * 0.5;
+      r.position.set(x, 0.04, z);
+      scene.add(r);
+      ripples.push({ mesh: r, life: 0.85, maxLife: 0.85 });
+    }
+
+    // ---- Actors, Eggs, Active Helper & Evolution Cocoon ----
+    var chaoActors = new Map();
+    var eggMeshes = [];
+    var selectedChaoId = null;
+    var activeHelper = null;
+    var activeHelperId = null;
+    var helperLoadToken = 0;
+    var cocoonAnim = null; // { chaoId, alignment, elapsed, duration, onComplete }
+
+    function syncEggs(eggs) {
+      while (eggContainer.children.length > 0) eggContainer.remove(eggContainer.children[0]);
+      eggMeshes = [];
+      (eggs || []).slice(0, 6).forEach(function (egg, idx) {
+        var m = buildEggMesh(egg);
+        var a = (idx / Math.max(1, Math.min(6, eggs.length))) * Math.PI * 2 + 0.4;
+        var r = eggs.length === 1 ? 0 : 0.42;
+        m.position.set(Math.cos(a) * r, 0.12, Math.sin(a) * r);
+        eggContainer.add(m);
+        eggMeshes.push(m);
+      });
+    }
+
+    function syncHelper(helperDef) {
+      var nextId = helperDef ? helperDef.id : null;
+      if (nextId === activeHelperId) return;
+      activeHelperId = nextId;
+      helperLoadToken += 1;
+      var token = helperLoadToken;
+      if (activeHelper) {
+        scene.remove(activeHelper.group);
+        activeHelper = null;
+      }
+      if (!helperDef || !helperDef.modelUrl) return;
+      ModelLoader.loadHelperTemplate(helperDef.modelUrl)
+        .then(function (info) {
+          if (token !== helperLoadToken || !running) return;
+          activeHelper = ModelLoader.createHelperActor(helperDef, info);
+          scene.add(activeHelper.group);
+        })
+        .catch(function (err) {
+          console.warn('Helper GLB load skipped:', helperDef.id, err);
+        });
+    }
+
+    function syncChao(save) {
+      selectedChaoId = save.selectedChaoId;
+      var keep = new Set();
+      (save.chao || []).forEach(function (c) {
+        keep.add(c.id);
+        var existing = chaoActors.get(c.id);
+        if (existing) {
+          existing.updateData(c);
+        } else {
+          var actor = ModelLoader.createChaoActor(c);
+          scene.add(actor.group);
+          chaoActors.set(c.id, actor);
+        }
+      });
+      chaoActors.forEach(function (actor, id) {
+        if (!keep.has(id)) {
+          scene.remove(actor.group);
+          chaoActors.delete(id);
+        }
+      });
+      syncEggs(save.eggs);
+
+      var helperDef = save.activeHelperId
+        ? (Catalog.HELPERS || []).find(function (h) { return h.id === save.activeHelperId; }) || null
+        : null;
+      syncHelper(helperDef);
+    }
+
+    function triggerEvolutionCocoon(chaoId, alignment, onComplete) {
+      var actor = chaoActors.get(chaoId);
+      if (!actor) {
+        if (onComplete) onComplete();
+        return;
+      }
+      cocoonAnim = {
+        chaoId: chaoId,
+        alignment: alignment || 'neutral',
+        elapsed: 0,
+        duration: 2.8,
+        onComplete: onComplete,
+      };
+      spawnBurst(actor.group.position.x, 1.0, actor.group.position.z, '#fff59d', 16);
+    }
+
+    function celebrateChao(chaoId, colorHex) {
+      var a = chaoActors.get(chaoId);
+      if (!a) return;
+      a.triggerCelebrate();
+      spawnBurst(a.group.position.x, 1.0, a.group.position.z, colorHex || '#ffd54f', 14);
+    }
+
+    function hopChao(chaoId, colorHex) {
+      var a = chaoActors.get(chaoId);
+      if (!a) return;
+      a.triggerHop(3.2);
+      spawnBurst(a.group.position.x, 1.05, a.group.position.z, colorHex || '#ff80ab', 8);
+    }
+
+    function bonkChao(chaoId) {
+      var a = chaoActors.get(chaoId);
+      if (!a) return;
+      a.triggerBonk();
+      spawnBurst(a.group.position.x, 0.95, a.group.position.z, '#e0e0e0', 10);
+    }
+
+    function queueHelperDelivery(chaoId, kind, itemId, onComplete) {
+      if (!activeHelper || !activeHelper.queueDelivery) {
+        var directActor = chaoActors.get(chaoId);
+        if (directActor && directActor.triggerUseItem) directActor.triggerUseItem(kind);
+        if (onComplete) onComplete();
+        return;
+      }
+      activeHelper.queueDelivery(chaoId, kind, itemId, function (targetId, dKind, dItemId, tx, tz) {
+        var targetActor = chaoActors.get(targetId);
+        if (targetActor) {
+          if (targetActor.triggerUseItem) targetActor.triggerUseItem(dKind);
+          spawnBurst(targetActor.group.position.x, 1.05, targetActor.group.position.z, dKind === 'fruit' ? '#ff80ab' : '#ffd54f', 12);
+        } else {
+          spawnBurst(tx, 1.0, tz, '#ffd54f', 10);
+        }
+        if (onComplete) onComplete();
+      });
+    }
+
+    // ---- Sonic Advance Steep Top-Down Camera Framing ----
+    function resize() {
+      var w = Math.max(1, canvasMount.clientWidth || window.innerWidth);
+      var h = Math.max(1, canvasMount.clientHeight || window.innerHeight);
+      renderer.setSize(w, h, false);
+      var aspect = w / h;
+      camera.aspect = aspect;
+      // Offset camera target slightly right on wider viewports so garden centers neatly LEFT of the right-hand stat sidebar!
+      var rightOffset = w >= 720 ? (w < 960 ? 2.15 : 1.75) : 0;
+      var distMult = aspect < 0.7 ? 1.65 : aspect < 1.0 ? 1.38 : 1.08;
+      camera.fov = w < h ? 44 : 36;
+      camera.updateProjectionMatrix();
+      var camY = 14.2 * distMult;
+      var camZ = 8.4 * distMult;
+      camera.position.set(rightOffset + camPanX, camY, camZ + camPanZ);
+      camera.lookAt(rightOffset + camPanX, 0.1, -0.3 + camPanZ);
+    }
+
+    // ---- Pointer Interaction: Tap Chao/Eggs/Landmarks OR Gentle Pan ----
+    var raycaster = new THREE.Raycaster();
+    var pointerNdc = new THREE.Vector2();
+    var dragState = { down: false, startX: 0, startY: 0, lastX: 0, lastY: 0, moved: false };
+
+    function getHit(clientX, clientY) {
+      var rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      var hits = raycaster.intersectObjects(scene.children, true);
+      for (var i = 0; i < hits.length; i++) {
+        var obj = hits[i].object;
+        while (obj) {
+          if (obj.userData && obj.userData.kind && obj.userData.kind !== 'ground') {
+            return obj.userData;
+          }
+          obj = obj.parent;
+        }
+      }
+      return null;
+    }
+
+    renderer.domElement.addEventListener('pointerdown', function (e) {
+      dragState.down = true;
+      dragState.startX = e.clientX;
+      dragState.startY = e.clientY;
+      dragState.lastX = e.clientX;
+      dragState.lastY = e.clientY;
+      dragState.moved = false;
+    });
+
+    renderer.domElement.addEventListener('pointermove', function (e) {
+      if (!dragState.down) return;
+      var dx = e.clientX - dragState.lastX;
+      var dy = e.clientY - dragState.lastY;
+      dragState.lastX = e.clientX;
+      dragState.lastY = e.clientY;
+      if (Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 10) {
+        dragState.moved = true;
+        camPanX = Math.max(-2.6, Math.min(2.6, camPanX - dx * 0.015));
+        camPanZ = Math.max(-2.2, Math.min(2.2, camPanZ - dy * 0.015));
+        resize();
+      }
+    });
+
+    renderer.domElement.addEventListener('pointerup', function (e) {
+      if (!dragState.down) return;
+      var wasDrag = dragState.moved;
+      dragState.down = false;
+      if (wasDrag) return;
+      var hit = getHit(e.clientX, e.clientY);
+      if (hit && callbacks && callbacks.onWorldTap) {
+        callbacks.onWorldTap(hit, e.clientX, e.clientY);
+      }
+    });
+
+    // ---- Loop with Software-WebGL afterDraw Pacing ----
+    var running = true;
+    var rafId = 0;
+    var elapsed = 0;
+    var lastMs = performance.now();
+    var boardBeaconReady = false;
+    var eggRainbowHue = 0;
+
+    function afterDraw(cb) {
+      var gl = renderer.getContext();
+      if (!gl || !gl.fenceSync) { rafId = window.setTimeout(cb, 80); return; }
+      var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      function poll() {
+        if (!running) { gl.deleteSync(sync); return; }
+        var st = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (st === gl.UNSIGNALED) rafId = window.setTimeout(poll, 5);
+        else { gl.deleteSync(sync); rafId = window.setTimeout(cb, 80); }
+      }
+      rafId = window.setTimeout(poll, 5);
+    }
+
+    function tick() {
+      if (!running) return;
+      var nowMs = performance.now();
+      var dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
+      lastMs = nowMs;
+      elapsed += dt;
+
+      var chaoPositions = [];
+      chaoActors.forEach(function (actor, id) {
+        if (cocoonAnim && cocoonAnim.chaoId === id) {
+          cocoonAnim.elapsed += dt;
+          var p = Math.min(1, cocoonAnim.elapsed / cocoonAnim.duration);
+          actor.setCocoon(true, cocoonAnim.alignment, elapsed, p);
+          if (p >= 1) {
+            var done = cocoonAnim;
+            cocoonAnim = null;
+            actor.setCocoon(false);
+            spawnBurst(actor.group.position.x, 1.1, actor.group.position.z, Catalog.ALIGNMENTS[done.alignment].aura, 20);
+            if (done.onComplete) done.onComplete();
+          }
+        } else {
+          actor.update(dt, elapsed, id === selectedChaoId, function (sx, sz) {
+            spawnRipple(sx, sz);
+            if (callbacks && callbacks.onSplash) callbacks.onSplash();
+          });
+        }
+        chaoPositions.push({ id: id, x: actor.group.position.x, z: actor.group.position.z });
+      });
+
+      // Update active 3D Helper walking over & petting Chao!
+      if (activeHelper && !cocoonAnim) {
+        activeHelper.update(dt, elapsed, chaoPositions, function (chaoId, helperDef, hx, hz) {
+          spawnBurst(hx, 1.0, hz, helperDef.color || '#ffd54f', 10);
+          var targetActor = chaoActors.get(chaoId);
+          if (targetActor) targetActor.triggerHop(2.5);
+          if (callbacks && callbacks.onHelperPet) callbacks.onHelperPet(chaoId, helperDef);
+        });
+      }
+
+      eggRainbowHue = (eggRainbowHue + dt * 0.25) % 1;
+      eggMeshes.forEach(function (m, i) {
+        m.rotation.z = Math.sin(elapsed * 2.8 + i) * 0.08;
+        if (m.userData.isRainbow && m.userData.shellMat) {
+          m.userData.shellMat.color.setHSL((eggRainbowHue + i * 0.15) % 1, 0.85, 0.68);
+        }
+      });
+
+      trophyStar.rotation.y += dt * 1.4;
+      trophyStar.position.y = 2.95 + Math.sin(elapsed * 2.4) * 0.12;
+      shrineGems.forEach(function (gem, i) {
+        gem.position.y = 1.72 + Math.sin(elapsed * 2.8 + i * 1.2) * 0.08;
+      });
+      boardBeacon.visible = boardBeaconReady;
+      if (boardBeaconReady) {
+        boardBeacon.rotation.z += dt * 3.2;
+        boardBeacon.position.y = 2.55 + Math.sin(elapsed * 4.5) * 0.15;
+      }
+
+      for (var i = particles.length - 1; i >= 0; i--) {
+        var p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          p.mesh.material.dispose();
+          particles.splice(i, 1);
+        } else {
+          p.vy -= 5.8 * dt;
+          p.mesh.position.x += p.vx * dt;
+          p.mesh.position.y += p.vy * dt;
+          p.mesh.position.z += p.vz * dt;
+          p.mesh.material.opacity = p.life / p.maxLife;
+        }
+      }
+      for (var r = ripples.length - 1; r >= 0; r--) {
+        var rp = ripples[r];
+        rp.life -= dt;
+        if (rp.life <= 0) {
+          scene.remove(rp.mesh);
+          rp.mesh.material.dispose();
+          ripples.splice(r, 1);
+        } else {
+          var prog = 1 - rp.life / rp.maxLife;
+          rp.mesh.scale.setScalar(1 + prog * 2.8);
+          rp.mesh.material.opacity = (1 - prog) * 0.65;
+        }
+      }
+
+      renderer.render(scene, camera);
+      if (isSoftwareGl) afterDraw(tick);
+      else rafId = window.requestAnimationFrame(tick);
+    }
+
+    resize();
+    window.addEventListener('resize', resize);
+    tick();
+
+    return {
+      isSoftwareGl: isSoftwareGl,
+      resize: resize,
+      syncChao: syncChao,
+      celebrateChao: celebrateChao,
+      hopChao: hopChao,
+      bonkChao: bonkChao,
+      queueHelperDelivery: queueHelperDelivery,
+      triggerEvolutionCocoon: triggerEvolutionCocoon,
+      setBoardBeaconReady: function (ready) { boardBeaconReady = Boolean(ready); },
+      hitTest: getHit,
+      dispose: function () {
+        running = false;
+        window.cancelAnimationFrame(rafId);
+        window.clearTimeout(rafId);
+        window.removeEventListener('resize', resize);
+        renderer.dispose();
+      },
+    };
+  }
+
+  root.ChaoPlayGarden = {
+    createGardenScene: createGardenScene,
+    detectSoftwareGl: detectSoftwareGl,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

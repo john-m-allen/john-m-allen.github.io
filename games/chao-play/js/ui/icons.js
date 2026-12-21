@@ -1,0 +1,386 @@
+/* Chao Play — Custom Symmetric Inline SVG Icon Library (ZERO Emojis!) */
+(function (root) {
+  'use strict';
+
+  function wrap(inner, size, cls) {
+    var s = size || 24;
+    var c = cls ? ' class="' + cls + '"' : '';
+    return '<svg viewBox="0 0 32 32" width="' + s + '" height="' + s + '"' + c + ' aria-hidden="true">' + inner + '</svg>';
+  }
+
+  function coin(size) {
+    return wrap(
+      '<circle cx="16" cy="16" r="13" fill="#ffd54f" stroke="#c77c02" stroke-width="2.4"/>' +
+      '<circle cx="16" cy="16" r="8.5" fill="#ffecb3" stroke="#f59e0b" stroke-width="1.5"/>' +
+      '<polygon points="16,9.5 18,14 22.8,14.4 19.2,17.4 20.3,22 16,19.4 11.7,22 12.8,17.4 9.2,14.4 14,14" fill="#f59e0b"/>',
+      size
+    );
+  }
+
+  function stat(statId, size) {
+    if (statId === 'swim') {
+      return wrap(
+        '<circle cx="16" cy="16" r="14" fill="#e1f5fe" stroke="#0288d1" stroke-width="2"/>' +
+        '<path d="M16 7C16 7 8.5 15.2 8.5 19.5A7.5 7.5 0 0023.5 19.5C23.5 15.2 16 7 16 7z" fill="#29b6f6" stroke="#01579b" stroke-width="1.6"/>' +
+        '<ellipse cx="13.5" cy="18.5" rx="1.6" ry="3" fill="#b3e5fc"/>',
+        size
+      );
+    }
+    if (statId === 'fly') {
+      return wrap(
+        '<circle cx="16" cy="16" r="14" fill="#f3e5f5" stroke="#8e24aa" stroke-width="2"/>' +
+        '<path d="M7 20C9 11 17 8 25 10C22 15 19 20 12 22L8 23Z" fill="#ab47bc" stroke="#4a148c" stroke-width="1.6" stroke-linejoin="round"/>' +
+        '<path d="M11 18C14 15 18 13 22 12" fill="none" stroke="#f3e5f5" stroke-width="1.8" stroke-linecap="round"/>',
+        size
+      );
+    }
+    if (statId === 'run') {
+      return wrap(
+        '<circle cx="16" cy="16" r="14" fill="#e8f5e9" stroke="#2e7d32" stroke-width="2"/>' +
+        '<polygon points="18,5 8,17 15,17 13,27 24,14 17,14" fill="#66bb6a" stroke="#1b5e20" stroke-width="1.5" stroke-linejoin="round"/>',
+        size
+      );
+    }
+    if (statId === 'stamina') {
+      return wrap(
+        '<circle cx="16" cy="16" r="14" fill="#fffde7" stroke="#f57f17" stroke-width="2"/>' +
+        '<path d="M16 25C16 25 7.5 19 7.5 12.8A4.8 4.8 0 0116 10.6A4.8 4.8 0 0124.5 12.8C24.5 19 16 25 16 25Z" fill="#fbc02d" stroke="#c77c02" stroke-width="1.6" stroke-linejoin="round"/>' +
+        '<ellipse cx="12.5" cy="12.5" rx="1.5" ry="2.2" fill="#fff9c4"/>',
+        size
+      );
+    }
+    // power
+    return wrap(
+      '<circle cx="16" cy="16" r="14" fill="#fbe9e7" stroke="#d84315" stroke-width="2"/>' +
+      '<polygon points="16,6 19.2,12.2 26,13.2 21,18 22.2,24.8 16,21.5 9.8,24.8 11,18 6,13.2 12.8,12.2" fill="#ff7043" stroke="#bf360c" stroke-width="1.4" stroke-linejoin="round"/>',
+      size
+    );
+  }
+
+  function fruit(fruitId, size) {
+    if (fruitId === 'garden_fruit') {
+      return wrap(
+        '<path d="M16 9C16 6 19 5 21 6" fill="none" stroke="#6d4c41" stroke-width="2.4" stroke-linecap="round"/>' +
+        '<ellipse cx="20" cy="8" rx="4" ry="2.2" transform="rotate(-25 20 8)" fill="#4caf50"/>' +
+        '<circle cx="16" cy="18" r="9.5" fill="#66bb6a" stroke="#2e7d32" stroke-width="2"/>' +
+        '<ellipse cx="12.5" cy="15" rx="2" ry="3.2" fill="#c8e6c9"/>',
+        size
+      );
+    }
+    if (fruitId === 'star_fruit') {
+      return wrap(
+        '<polygon points="16,3.5 19.8,11.5 28.5,12.6 22,18.6 23.7,27.2 16,23 8.3,27.2 10,18.6 3.5,12.6 12.2,11.5" fill="#ffca28" stroke="#c77c02" stroke-width="2" stroke-linejoin="round"/>' +
+        '<circle cx="16" cy="16" r="3" fill="#fff8e1"/>',
+        size
+      );
+    }
+    if (fruitId === 'heart_fruit') {
+      return wrap(
+        '<path d="M16 26.5C16 26.5 5 19.4 5 12.2A5.8 5.8 0 0116 9.6A5.8 5.8 0 0127 12.2C27 19.4 16 26.5 16 26.5Z" fill="#ff7043" stroke="#bf360c" stroke-width="2" stroke-linejoin="round"/>' +
+        '<circle cx="11.5" cy="12" r="2" fill="#ffccbc"/>',
+        size
+      );
+    }
+    // berry
+    return wrap(
+      '<ellipse cx="16" cy="7.5" rx="4.5" ry="2.2" fill="#66bb6a" stroke="#2e7d32" stroke-width="1.4"/>' +
+      '<circle cx="16" cy="18.5" r="9" fill="#ec407a" stroke="#880e4f" stroke-width="2"/>' +
+      '<circle cx="13" cy="16" r="1.4" fill="#fce4ec"/><circle cx="18.5" cy="17" r="1.2" fill="#f8bbd0"/><circle cx="15.5" cy="21" r="1.2" fill="#f8bbd0"/>',
+      size
+    );
+  }
+
+  function egg(colorHex, spotHex, size) {
+    var col = colorHex || '#4dd0e1';
+    var sp = spotHex || '#00838f';
+    if (colorHex === 'rainbow') {
+      return wrap(
+        '<defs><linearGradient id="rbEgg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff6ec7"/><stop offset="33%" stop-color="#ffe066"/><stop offset="66%" stop-color="#66fff2"/><stop offset="100%" stop-color="#7c4dff"/></linearGradient></defs>' +
+        '<path d="M16 4C9.5 4 6 13 6 19.5A10 10 0 0026 19.5C26 13 22.5 4 16 4Z" fill="url(#rbEgg)" stroke="#4a148c" stroke-width="2.2"/>' +
+        '<circle cx="12.5" cy="16" r="2.6" fill="rgba(255,255,255,0.75)"/>' +
+        '<circle cx="19" cy="21" r="2.2" fill="rgba(255,255,255,0.65)"/>',
+        size
+      );
+    }
+    return wrap(
+      '<path d="M16 4C9.5 4 6 13 6 19.5A10 10 0 0026 19.5C26 13 22.5 4 16 4Z" fill="' + col + '" stroke="#263238" stroke-width="2.2"/>' +
+      '<circle cx="12" cy="17" r="2.6" fill="' + sp + '"/>' +
+      '<circle cx="19.5" cy="21" r="2.3" fill="' + sp + '"/>' +
+      '<circle cx="17" cy="11" r="1.9" fill="' + sp + '"/>',
+      size
+    );
+  }
+
+  function animal(animalId, size) {
+    var map = {
+      bunny: { bg: '#f5f5f5', ac: '#f48fb1', extra: '<ellipse cx="11.5" cy="9" rx="3" ry="7" fill="#f5f5f5" stroke="#5d4037" stroke-width="1.8"/><ellipse cx="20.5" cy="9" rx="3" ry="7" fill="#f5f5f5" stroke="#5d4037" stroke-width="1.8"/><ellipse cx="11.5" cy="9" rx="1.4" ry="4.5" fill="#f48fb1"/><ellipse cx="20.5" cy="9" rx="1.4" ry="4.5" fill="#f48fb1"/>' },
+      bear: { bg: '#8d6e63', ac: '#d7ccc8', extra: '<circle cx="9" cy="10" r="4" fill="#8d6e63" stroke="#4e342e" stroke-width="1.8"/><circle cx="23" cy="10" r="4" fill="#8d6e63" stroke="#4e342e" stroke-width="1.8"/>' },
+      penguin: { bg: '#37474f', ac: '#ffb300', extra: '<polygon points="13,18 19,18 16,23" fill="#ffb300"/>' },
+      dragon: { bg: '#7e57c2', ac: '#ffd54f', extra: '<polygon points="9,12 12,4 15,12" fill="#ffd54f" stroke="#4a148c" stroke-width="1.4"/><polygon points="17,12 20,4 23,12" fill="#ffd54f" stroke="#4a148c" stroke-width="1.4"/>' },
+      boar: { bg: '#6d4c41', ac: '#fff8e1', extra: '<polygon points="8,20 11,15 12,21" fill="#fff8e1"/><polygon points="24,20 21,15 20,21" fill="#fff8e1"/>' },
+      seal: { bg: '#90a4ae', ac: '#cfd8dc', extra: '<ellipse cx="16" cy="21" rx="5.5" ry="3.5" fill="#cfd8dc"/>' },
+      peacock: { bg: '#26a69a', ac: '#ffca28', extra: '<circle cx="10" cy="8" r="3" fill="#ffca28"/><circle cx="16" cy="6" r="3" fill="#1e88e5"/><circle cx="22" cy="8" r="3" fill="#ffca28"/>' },
+      cheetah: { bg: '#ffb74d', ac: '#4e342e', extra: '<circle cx="11" cy="14" r="1.4" fill="#4e342e"/><circle cx="21" cy="14" r="1.4" fill="#4e342e"/>' },
+    };
+    var d = map[animalId] || map.bunny;
+    return wrap(
+      d.extra +
+      '<circle cx="16" cy="18" r="8.5" fill="' + d.bg + '" stroke="#37474f" stroke-width="1.8"/>' +
+      '<circle cx="13" cy="17" r="1.4" fill="#212121"/><circle cx="19" cy="17" r="1.4" fill="#212121"/>',
+      size
+    );
+  }
+
+  function hat(hatId, size) {
+    if (hatId === 'bucket' || hatId === 'golden_bucket') {
+      var fill = hatId === 'golden_bucket' ? '#ffd700' : '#90a4ae';
+      var stroke = hatId === 'golden_bucket' ? '#b8860b' : '#37474f';
+      return wrap(
+        '<polygon points="9,23 11,9 21,9 23,23" fill="' + fill + '" stroke="' + stroke + '" stroke-width="2" stroke-linejoin="round"/>' +
+        '<ellipse cx="16" cy="23" rx="8.5" ry="2.6" fill="' + fill + '" stroke="' + stroke + '" stroke-width="2"/>' +
+        '<path d="M8.5 19A8 7 0 0023.5 19" fill="none" stroke="' + stroke + '" stroke-width="1.8"/>',
+        size
+      );
+    }
+    if (hatId === 'cardboard_box') {
+      return wrap(
+        '<path d="M6 12L3 17L6 20V25H26V20L29 17L26 12H6Z" fill="#b88f54" stroke="#6d4c41" stroke-width="1.8" stroke-linejoin="round"/>' +
+        '<rect x="6" y="10" width="20" height="15" rx="1.5" fill="#c49a60" stroke="#6d4c41" stroke-width="2"/>' +
+        '<circle cx="12" cy="18" r="2.8" fill="#100d0a" stroke="#7c5a2c" stroke-width="1"/>' +
+        '<circle cx="20" cy="18" r="2.8" fill="#100d0a" stroke="#7c5a2c" stroke-width="1"/>' +
+        '<line x1="6" y1="12.5" x2="26" y2="12.5" stroke="#d9c29c" stroke-width="1.4"/>',
+        size
+      );
+    }
+    if (hatId === 'bush_branch') {
+      return wrap(
+        '<line x1="16" y1="26" x2="16" y2="10" stroke="#6d4c41" stroke-width="3" stroke-linecap="round"/>' +
+        '<ellipse cx="11" cy="14" rx="5.5" ry="3" transform="rotate(-24 11 14)" fill="#66bb6a" stroke="#2e7d32" stroke-width="1.4"/>' +
+        '<ellipse cx="21" cy="13" rx="5" ry="2.8" transform="rotate(24 21 13)" fill="#81c784" stroke="#2e7d32" stroke-width="1.4"/>' +
+        '<ellipse cx="16" cy="8" rx="4.5" ry="2.6" fill="#66bb6a" stroke="#2e7d32" stroke-width="1.4"/>',
+        size
+      );
+    }
+    if (hatId === 'traffic_cone') {
+      return wrap(
+        '<polygon points="16,5 24,24 8,24" fill="#ff6f00" stroke="#bf360c" stroke-width="2" stroke-linejoin="round"/>' +
+        '<rect x="11" y="14.5" width="10" height="3.6" fill="#ffffff"/>' +
+        '<rect x="5" y="23.5" width="22" height="3.5" rx="1.5" fill="#ff6f00" stroke="#bf360c" stroke-width="1.6"/>',
+        size
+      );
+    }
+    if (hatId === 'rubber_ducky') {
+      return wrap(
+        '<ellipse cx="15" cy="20" rx="8.5" ry="6" fill="#ffeb3b" stroke="#f57f17" stroke-width="1.8"/>' +
+        '<circle cx="20" cy="12" r="5.5" fill="#ffeb3b" stroke="#f57f17" stroke-width="1.8"/>' +
+        '<polygon points="24,11 29,13 24,15" fill="#ff7043"/>' +
+        '<circle cx="21.5" cy="11" r="1.3" fill="#212121"/>',
+        size
+      );
+    }
+    if (hatId === 'flower_pot') {
+      return wrap(
+        '<polygon points="10,25 12,15 20,15 22,25" fill="#d8704a" stroke="#8d3f22" stroke-width="1.8"/>' +
+        '<line x1="16" y1="15" x2="16" y2="9" stroke="#66bb6a" stroke-width="2.4"/>' +
+        '<circle cx="16" cy="8" r="4" fill="#f06292"/><circle cx="16" cy="8" r="1.8" fill="#ffd54f"/>',
+        size
+      );
+    }
+    // tiny_crown
+    return wrap(
+      '<path d="M6 23L5 11L11.5 16L16 8L20.5 16L27 11L26 23Z" fill="#ffd54f" stroke="#b8860b" stroke-width="2" stroke-linejoin="round"/>' +
+      '<circle cx="16" cy="19" r="2.2" fill="#e91e63"/>',
+      size
+    );
+  }
+
+  function ui(name, size, tint) {
+    switch (name) {
+      case 'gear':
+        return wrap(
+          '<path d="M13.3 3h5.4l.9 3.6c.9.3 1.7.7 2.5 1.3l3.4-1.3 2.7 4.7-2.6 2.5c.1.7.2 1.5.2 2.2s-.1 1.5-.2 2.2l2.6 2.5-2.7 4.7-3.4-1.3c-.8.6-1.6 1-2.5 1.3L18.7 29h-5.4l-.9-3.6c-.9-.3-1.7-.7-2.5-1.3l-3.4 1.3-2.7-4.7 2.6-2.5A9.3 9.3 0 016.2 16c0-.7.1-1.5.2-2.2l-2.6-2.5 2.7-4.7 3.4 1.3c.8-.6 1.6-1 2.5-1.3L13.3 3z" fill="currentColor"/>' +
+          '<circle cx="16" cy="16" r="4.6" fill="#ffffff"/>',
+          size
+        );
+      case 'sound_on':
+        return wrap(
+          '<path d="M5 12h5l7-6v20l-7-6H5z" fill="currentColor"/>' +
+          '<path d="M21 11a7 7 0 010 10M24.5 7.5a12 12 0 010 17" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+          size
+        );
+      case 'sound_off':
+        return wrap(
+          '<path d="M5 12h5l7-6v20l-7-6H5z" fill="currentColor" opacity="0.55"/>' +
+          '<path d="M21 12l7 8M28 12l-7 8" stroke="#ef5350" stroke-width="2.8" stroke-linecap="round"/>',
+          size
+        );
+      case 'voice':
+        return wrap(
+          '<rect x="11.5" y="4" width="9" height="14" rx="4.5" fill="currentColor"/>' +
+          '<path d="M7 15a9 9 0 0018 0M16 24v4M11 28h10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+          size
+        );
+      case 'fullscreen':
+        return wrap(
+          '<path d="M5 12V5h7M20 5h7v7M27 20v7h-7M12 27H5v-7" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
+          size
+        );
+      case 'lock':
+        return wrap(
+          '<rect x="7" y="14" width="18" height="13" rx="3" fill="#90a4ae" stroke="#37474f" stroke-width="2"/>' +
+          '<path d="M11 14v-3a5 5 0 0110 0v3" fill="none" stroke="#37474f" stroke-width="2.8"/>' +
+          '<circle cx="16" cy="20.5" r="2" fill="#37474f"/>',
+          size
+        );
+      case 'trophy':
+        return wrap(
+          '<path d="M9 6h14v7a7 7 0 01-14 0V6z" fill="#ffd54f" stroke="#b8860b" stroke-width="2"/>' +
+          '<path d="M9 8H5v3a4 4 0 004 4M23 8h4v3a4 4 0 01-4 4" fill="none" stroke="#b8860b" stroke-width="2"/>' +
+          '<rect x="14" y="20" width="4" height="4" fill="#b8860b"/><rect x="10" y="24" width="12" height="3" rx="1" fill="#ffd54f" stroke="#b8860b" stroke-width="1.6"/>',
+          size
+        );
+      case 'play':
+        return wrap('<polygon points="9,6 26,16 9,26" fill="currentColor"/>', size);
+      case 'close':
+        return wrap('<path d="M8 8l16 16M24 8L8 24" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>', size);
+      case 'plus':
+        return wrap('<path d="M16 6v20M6 16h20" stroke="currentColor" stroke-width="3.8" stroke-linecap="round"/>', size);
+      case 'pencil':
+        return wrap(
+          '<path d="M6 26l4-1 14-14-3-3L7 22l-1 4z" fill="#ffca28" stroke="#6d4c41" stroke-width="2" stroke-linejoin="round"/>' +
+          '<path d="M21 8l3 3 2-2-3-3-2 2z" fill="#f06292" stroke="#6d4c41" stroke-width="1.6"/>',
+          size
+        );
+      case 'puzzle':
+        return wrap(
+          '<path d="M7 10h6a3 3 0 116 0h6v6a3 3 0 110 6v4H7v-6a3 3 0 110-6v-4z" fill="#4dd0e1" stroke="#006064" stroke-width="2" stroke-linejoin="round"/>',
+          size
+        );
+      case 'board':
+        return wrap(
+          '<rect x="5" y="6" width="22" height="19" rx="3" fill="#dca974" stroke="#6d4c41" stroke-width="2.2"/>' +
+          '<rect x="8.5" y="10" width="6.5" height="5" fill="#29b6f6"/><rect x="17" y="10" width="6.5" height="5" fill="#ff7043"/>' +
+          '<rect x="8.5" y="17" width="6.5" height="5" fill="#66bb6a"/><rect x="17" y="17" width="6.5" height="5" fill="#ab47bc"/>',
+          size
+        );
+      case 'shop':
+        return wrap(
+          '<path d="M5 12l2-6h18l2 6z" fill="#ff6f91" stroke="#880e4f" stroke-width="2" stroke-linejoin="round"/>' +
+          '<rect x="7" y="12" width="18" height="14" rx="2" fill="#fff8e1" stroke="#6d4c41" stroke-width="2"/>' +
+          '<rect x="13" y="17" width="6" height="9" fill="#8d6e63"/>',
+          size
+        );
+      case 'shrine':
+        return wrap(
+          '<ellipse cx="16" cy="24" rx="11" ry="3.5" fill="#eceff1" stroke="#607d8b" stroke-width="2"/>' +
+          '<polygon points="16,5 21,14 16,22 11,14" fill="#ffd54f" stroke="#b8860b" stroke-width="1.8" stroke-linejoin="round"/>',
+          size
+        );
+      case 'heart':
+        return wrap('<path d="M16 26C16 26 5 19 5 11.8A5.8 5.8 0 0116 9.5A5.8 5.8 0 0127 11.8C27 19 16 26 16 26Z" fill="#ec407a" stroke="#880e4f" stroke-width="1.8"/>', size);
+      case 'bonk':
+        return wrap(
+          '<polygon points="16,4 19.5,11 27,9 22,15.5 28,20 20.5,20.5 20,28 15,21.5 8,25 10.5,18 4,14 11.5,12.5 11,5" fill="#fff176" stroke="#f57f17" stroke-width="1.8" stroke-linejoin="round"/>',
+          size
+        );
+      case 'star':
+        return wrap('<polygon points="16,3.5 19.8,11.5 28.5,12.6 22,18.6 23.7,27.2 16,23 8.3,27.2 10,18.6 3.5,12.6 12.2,11.5" fill="#ffd54f" stroke="#b8860b" stroke-width="1.8" stroke-linejoin="round"/>', size);
+      case 'circle':
+        return wrap('<circle cx="16" cy="16" r="11" fill="#29b6f6" stroke="#01579b" stroke-width="2.2"/>', size);
+      case 'diamond':
+        return wrap('<polygon points="16,3 27,16 16,29 5,16" fill="#ab47bc" stroke="#4a148c" stroke-width="2.2" stroke-linejoin="round"/>', size);
+      case 'ring':
+        return wrap('<circle cx="16" cy="16" r="10" fill="none" stroke="#ffd54f" stroke-width="5"/><circle cx="16" cy="16" r="10" fill="none" stroke="#c77c02" stroke-width="1.4"/>', size);
+      case 'cloud':
+        return wrap('<path d="M9 22h14a5 5 0 001-9.9A6.5 6.5 0 0011.5 10 4.5 4.5 0 009 22z" fill="#81d4fa" stroke="#0277bd" stroke-width="2" stroke-linejoin="round"/>', size);
+      case 'sun':
+        return wrap('<circle cx="16" cy="16" r="7" fill="#ffca28" stroke="#f57f17" stroke-width="2"/><path d="M16 3v3M16 26v3M3 16h3M26 16h3M7 7l2 2M23 23l2 2M25 7l-2 2M9 23l-2 2" stroke="#f57f17" stroke-width="2.4" stroke-linecap="round"/>', size);
+      case 'leaf':
+        return wrap('<path d="M7 25C7 13 15 6 25 6C25 16 18 25 7 25Z" fill="#66bb6a" stroke="#2e7d32" stroke-width="2"/><path d="M7 25L20 12" stroke="#e8f5e9" stroke-width="1.8" stroke-linecap="round"/>', size);
+      case 'drop':
+        return wrap('<path d="M16 4C16 4 7 14 7 20a9 9 0 0018 0C25 14 16 4 16 4Z" fill="#29b6f6" stroke="#01579b" stroke-width="2"/>', size);
+      case 'flower':
+        return wrap(
+          '<circle cx="16" cy="9" r="4.5" fill="#f48fb1"/><circle cx="23" cy="15" r="4.5" fill="#f48fb1"/>' +
+          '<circle cx="20" cy="23" r="4.5" fill="#f48fb1"/><circle cx="12" cy="23" r="4.5" fill="#f48fb1"/><circle cx="9" cy="15" r="4.5" fill="#f48fb1"/>' +
+          '<circle cx="16" cy="16" r="4.8" fill="#ffd54f" stroke="#f57f17" stroke-width="1.4"/>',
+          size
+        );
+      case 'home':
+        return wrap('<path d="M5 16L16 6l11 10v10a1 1 0 01-1 1h-6v-7h-8v7H6a1 1 0 01-1-1V16z" fill="currentColor"/>', size);
+      case 'capsule':
+        return wrap(
+          '<circle cx="16" cy="16" r="12" fill="#4fc3f7" stroke="#0277bd" stroke-width="2.2"/>' +
+          '<path d="M4 16h24" stroke="#0277bd" stroke-width="2.4"/>' +
+          '<path d="M4 16a12 12 0 0024 0z" fill="#fff59d" stroke="#0277bd" stroke-width="2.2"/>' +
+          '<circle cx="16" cy="16" r="3.8" fill="#ffffff" stroke="#0277bd" stroke-width="2"/>',
+          size
+        );
+      case 'drive':
+        return wrap(
+          '<rect x="7" y="9" width="18" height="14" rx="5" fill="' + (tint || '#4dd0e1') + '" stroke="#263238" stroke-width="2"/>' +
+          '<circle cx="16" cy="16" r="4" fill="#ffffff" opacity="0.85"/>',
+          size
+        );
+      case 'doctor':
+        return wrap(
+          '<rect x="6" y="7" width="20" height="21" rx="3.5" fill="#fffdf8" stroke="#0277bd" stroke-width="2"/>' +
+          '<rect x="11" y="4" width="10" height="5" rx="2" fill="#4fc3f7" stroke="#0277bd" stroke-width="1.6"/>' +
+          '<rect x="14" y="12.5" width="4" height="10" rx="1" fill="#ef5350"/>' +
+          '<rect x="11" y="15.5" width="10" height="4" rx="1" fill="#ef5350"/>',
+          size
+        );
+      case 'helper':
+        return wrap(
+          '<circle cx="16" cy="11" r="5.5" fill="' + (tint || '#2196f3') + '" stroke="#1e293b" stroke-width="1.8"/>' +
+          '<path d="M7 26C7 20 11 17 16 17C21 17 25 20 25 26" fill="' + (tint || '#2196f3') + '" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round"/>' +
+          '<polygon points="24,5 25.4,8 28.5,8.3 26.2,10.3 26.9,13.4 24,11.8 21.1,13.4 21.8,10.3 19.5,8.3 22.6,8" fill="#ffd54f" stroke="#b8860b" stroke-width="1"/>',
+          size
+        );
+      case 'pointer':
+        return wrap(
+          '<path d="M12 13V7a2 2 0 114 0v6h2a2 2 0 114 0v1h1.5a2 2 0 114 0v6a7 7 0 01-7 7h-5a6 6 0 01-6-6v-6a2 2 0 112.5-2z" fill="#ffffff" stroke="#243b53" stroke-width="2" stroke-linejoin="round"/>',
+          size
+        );
+      case 'alert':
+        return wrap(
+          '<rect x="13" y="4" width="6" height="16" rx="3" fill="#56f014" stroke="#1b5e20" stroke-width="1.8"/>' +
+          '<circle cx="16" cy="25.5" r="3.4" fill="#56f014" stroke="#1b5e20" stroke-width="1.8"/>',
+          size
+        );
+      case 'download':
+        return wrap('<path d="M16 5v14M10 13l6 6 6-6M6 26h20" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>', size);
+      case 'trash':
+        return wrap('<path d="M6 9h20M12 9V5h8v4M8 9l1.5 18h13L24 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>', size);
+      case 'bag':
+        return wrap('<rect x="6" y="10" width="20" height="17" rx="4" fill="#ffca28" stroke="#c77c02" stroke-width="2"/><path d="M11 10V8a5 5 0 0110 0v2" fill="none" stroke="#c77c02" stroke-width="2.4"/>', size);
+      case 'hero':
+        return wrap('<ellipse cx="16" cy="16" rx="11" ry="5" fill="none" stroke="#ffd54f" stroke-width="4"/>', size);
+      case 'dark':
+        return wrap('<polygon points="16,4 23,16 16,28 9,16" fill="#ff1744" stroke="#7b1fa2" stroke-width="2.2"/>', size);
+      case 'neutral':
+        return wrap('<circle cx="16" cy="16" r="8" fill="#ffeb3b" stroke="#f57f17" stroke-width="2.2"/>', size);
+      default:
+        return wrap('<circle cx="16" cy="16" r="9" fill="#4dd0e1"/>', size);
+    }
+  }
+
+  function puzzleShape(shapeId, size) {
+    if (shapeId.indexOf('hat_') === 0) return hat(shapeId.slice(4), size);
+    if (shapeId === 'egg_blue') return egg('#42a5f5', '#1565c0', size);
+    if (shapeId === 'egg_pink') return egg('#f06292', '#ad1457', size);
+    if (['berry', 'garden_fruit', 'star_fruit', 'heart_fruit'].indexOf(shapeId) >= 0) return fruit(shapeId, size);
+    return ui(shapeId, size);
+  }
+
+  root.ChaoPlayIcons = {
+    coin: coin,
+    stat: stat,
+    fruit: fruit,
+    egg: egg,
+    animal: animal,
+    hat: hat,
+    ui: ui,
+    puzzleShape: puzzleShape,
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,35 @@
+{
+  "id": "./",
+  "name": "Chao Play",
+  "short_name": "Chao Play",
+  "description": "Raise adorable Chao in a bright 3D garden! Solve addition, trace letters A to Z, play puzzles, win cups, and collect silly hats.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#a8e6ff",
+  "theme_color": "#4fc3f7",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["games", "kids", "education"],
+  "icons": [
+    {
+      "src": "./public/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./public/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./public/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
