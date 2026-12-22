@@ -24,6 +24,7 @@ const PRECACHE_ASSETS = [
   'js/pupModels.js?v=18',
   'js/factoryScene.js?v=18',
   'js/app.js?v=18',
+  '../../shared/save-tracker.js',
   "/models/paw-patrol/chase.glb",
   "/models/paw-patrol/marshall.glb",
   "/models/paw-patrol/skye.glb",

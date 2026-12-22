@@ -11,6 +11,19 @@
     main { width:min(980px,calc(100% - 32px)); margin:auto; padding:64px 0; }
     h1 { margin:0 0 8px; font-size:clamp(2.2rem,6vw,3.8rem); letter-spacing:-.04em; }
     header p { margin:0; color:#48657d; font-size:1.1rem; }
+    header { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:18px; }
+    .sync-card { display:flex; flex-direction:column; gap:8px; min-width:min(100%,290px); padding:14px 16px; border:2px solid #c5e1f1; border-radius:18px; background:rgba(255,255,255,.92); box-shadow:0 8px 20px rgba(24,84,115,.08); }
+    .sync-top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .sync-title { font-size:.95rem; font-weight:800; color:#17324d; }
+    .sync-badge { font-size:.78rem; font-weight:800; padding:3px 9px; border-radius:999px; border:1.5px solid #cbd5e1; background:#f8fafc; color:#475569; white-space:nowrap; }
+    .sync-badge.is-connected { background:#e8f5e9; border-color:#66bb6a; color:#1b5e20; }
+    .sync-badge.is-warn { background:#fff8e1; border-color:#ffb74d; color:#92400e; }
+    .sync-actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .sync-btn { min-height:40px; padding:7px 14px; border:0; border-radius:12px; background:#0277bd; color:#fff; font:inherit; font-size:.9rem; font-weight:800; cursor:pointer; }
+    .sync-btn.is-soft { background:#e1f0f8; color:#17324d; }
+    .sync-btn:disabled { opacity:.55; cursor:not-allowed; }
+    .sync-note { margin:0; font-size:.8rem; line-height:1.35; color:#526b80; }
+    .hidden { display:none !important; }
     .games { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); gap:20px; margin-top:32px; }
     .game-card { display:flex; flex-direction:column; min-height:290px; padding:24px; border:2px solid #c5e1f1; border-radius:24px; background:rgba(255,255,255,.92); box-shadow:0 10px 28px rgba(24,84,115,.12); }
     .game-icon { display:grid; place-items:center; width:76px; height:76px; margin-bottom:18px; border-radius:22px; background:#e1f7e8; font-size:2.7rem; }
@@ -18,10 +31,29 @@
     .game-card p { margin:0 0 22px; color:#526b80; line-height:1.55; }
     .game-card a { display:inline-flex; align-items:center; justify-content:center; margin-top:auto; min-height:48px; padding:10px 18px; border-radius:14px; color:white; background:#0277bd; font-weight:800; text-decoration:none; }
   </style>
+  <script src="./shared/save-tracker.js"></script>
+  <script defer src="./js/cloud-sync.js"></script>
 </head>
 <body>
   <main>
-    <header><h1>Games</h1><p>Pick a game and have some fun!</p></header>
+    <header>
+      <div>
+        <h1>Games</h1>
+        <p>Pick a game and have some fun!</p>
+      </div>
+      <section id="hub-cloud-sync" class="sync-card" aria-label="Cloud Backup">
+        <div class="sync-top">
+          <span class="sync-title">Cloud Backup</span>
+          <span class="sync-badge is-local" data-sync-status>Local saves only</span>
+        </div>
+        <div class="sync-actions">
+          <button type="button" class="sync-btn" data-sync-signin>Sign in with Google</button>
+          <button type="button" class="sync-btn hidden" data-sync-now>Sync Now</button>
+          <button type="button" class="sync-btn is-soft hidden" data-sync-signout>Sign Out</button>
+        </div>
+        <p class="sync-note hidden" data-sync-note></p>
+      </section>
+    </header>
     <section class="games" aria-label="Available games">
       <article class="game-card">
         <div class="game-icon" aria-hidden="true">🐶🍦</div>

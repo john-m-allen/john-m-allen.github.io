@@ -6,6 +6,10 @@
   var SAVE_VERSION = 1;
 
   var VALID_GRADES = ['E', 'D', 'C', 'B', 'A', 'S'];
+  var VALID_EXPRESSIONS = [
+    'big_smile', 'medium_smile', 'small_smile', 'neutral',
+    'sad', 'surprised', 'confused', 'wink',
+  ];
 
   function rollStarterGrade() {
     var r = Math.random();
@@ -17,7 +21,11 @@
     return 'S';
   }
 
-  function createStarterChao(id, name, colorId, presetGrades) {
+  function rollExpression() {
+    return VALID_EXPRESSIONS[Math.floor(Math.random() * VALID_EXPRESSIONS.length) % VALID_EXPRESSIONS.length];
+  }
+
+  function createStarterChao(id, name, colorId, presetGrades, expression) {
     var grades = presetGrades || {
       swim: rollStarterGrade(),
       fly: rollStarterGrade(),
@@ -25,17 +33,19 @@
       power: rollStarterGrade(),
       stamina: rollStarterGrade(),
     };
+    var expr = VALID_EXPRESSIONS.indexOf(expression) >= 0 ? expression : rollExpression();
     return {
       id: id,
       name: name,
       colorId: colorId,
-      alignment: 'neutral', // 'neutral' | 'hero' (Angelic) | 'dark' (Demon)
-      alignmentScore: 0, // positive = hero/angelic, negative = dark/demon
+      expression: expr,
+      alignment: 'neutral',
+      alignmentScore: 0,
       evolved: false,
-      statLean: null, // 'swim' | 'fly' | 'run' | 'power' | 'stamina' | null
-      mood: 85, // 0..100
-      belly: 85, // 0..100
-      stamina: 100, // 0..100 current energy bar
+      statLean: null,
+      mood: 85,
+      belly: 85,
+      stamina: 100,
       stats: {
         swim: { level: 1, xp: 0 },
         fly: { level: 1, xp: 0 },
@@ -75,23 +85,24 @@
           run: 'A',
           power: 'C',
           stamina: 'B',
-        }),
+        }, 'big_smile'),
       ],
       eggs: [
-        { id: 'egg-1', colorId: 'pink', slotIndex: 0, inheritedGrades: null },
+        // Starter egg starts ready to hatch (>60s old)
+        { id: 'egg-1', colorId: 'pink', slotIndex: 0, laidAtMs: 0, inheritedGrades: null },
       ],
       inventory: {
         fruits: { berry: 2, garden_fruit: 0, star_fruit: 0, heart_fruit: 0 },
         animals: { bunny: 0, bear: 0, penguin: 0, dragon: 0, boar: 0, seal: 0, peacock: 0, cheetah: 0 },
         drives: { swim: 0, fly: 0, run: 0, power: 0, stamina: 0 },
       },
-      daycare: [], // Up to 20 stored Chao
+      daycare: [],
       ownedHats: [],
       unlockedHelpers: ['sonic'],
       activeHelperId: 'sonic',
       wonCups: [],
       pendingEvolutionIds: [],
-      activeJob: null, // { jobId, chaoId, startedAtMs, durationSec, completed }
+      activeJob: null,
       learning: {
         nextExerciseIndex: 0,
         recentLetters: [],
@@ -99,7 +110,6 @@
       },
       settings: {
         soundMuted: false,
-        voiceEnabled: true,
       },
     };
   }
@@ -129,11 +139,15 @@
   }
 
   function sanitizeChao(raw, idx) {
+    var expr = (typeof raw.expression === 'string' && VALID_EXPRESSIONS.indexOf(raw.expression) >= 0)
+      ? raw.expression
+      : undefined;
     var base = createStarterChao(
       typeof raw.id === 'string' && raw.id ? raw.id : 'chao-' + (idx + 1),
       typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 16) : 'Pip',
       typeof raw.colorId === 'string' ? raw.colorId : 'classic',
-      raw.grades ? sanitizeGrades(raw.grades) : undefined
+      raw.grades ? sanitizeGrades(raw.grades) : undefined,
+      expr
     );
     var align = raw.alignment === 'hero' || raw.alignment === 'dark' ? raw.alignment : 'neutral';
     base.alignment = align;
@@ -179,7 +193,6 @@
     if (Array.isArray(raw.chao) && raw.chao.length > 0) {
       var allSan = raw.chao.map(sanitizeChao);
       out.chao = allSan.slice(0, 5);
-      // Overflow from older saves safely tucked into Daycare
       if (allSan.length > 5) {
         var extra = allSan.slice(5);
         extra.forEach(function (ec) {
@@ -189,10 +202,12 @@
     }
     if (Array.isArray(raw.eggs)) {
       out.eggs = raw.eggs.slice(0, 6).map(function (e, i) {
+        var laid = Number(e.laidAtMs);
         return {
           id: typeof e.id === 'string' && e.id ? e.id : 'egg-' + (i + 1),
           colorId: typeof e.colorId === 'string' && e.colorId ? e.colorId : 'classic',
           slotIndex: Math.floor(clampNum(e.slotIndex, 0, 5, i)),
+          laidAtMs: Number.isFinite(laid) && laid >= 0 ? laid : 0,
           inheritedGrades: e.inheritedGrades ? sanitizeGrades(e.inheritedGrades) : null,
         };
       });
@@ -216,7 +231,6 @@
     if (Array.isArray(raw.unlockedHelpers)) {
       out.unlockedHelpers = Array.from(new Set(raw.unlockedHelpers.filter(function (x) { return typeof x === 'string'; })));
     }
-    // Always keep Sonic unlocked from the start so there is always a helper available
     if (out.unlockedHelpers.indexOf('sonic') < 0) {
       out.unlockedHelpers.unshift('sonic');
     }
@@ -258,9 +272,7 @@
     }
     if (raw.settings && typeof raw.settings === 'object') {
       out.settings.soundMuted = Boolean(raw.settings.soundMuted);
-      out.settings.voiceEnabled = raw.settings.voiceEnabled !== false;
     }
-    // Intentionally omits any difficulty-mode or guide-style save flags.
     return out;
   }
 
@@ -297,6 +309,8 @@
   var api = {
     SAVE_KEY: SAVE_KEY,
     SAVE_VERSION: SAVE_VERSION,
+    VALID_EXPRESSIONS: VALID_EXPRESSIONS,
+    rollExpression: rollExpression,
     createStarterChao: createStarterChao,
     createDefaultSave: createDefaultSave,
     migrateSave: migrateSave,

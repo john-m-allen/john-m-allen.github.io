@@ -14,7 +14,7 @@
     <meta property="og:title" content="Chao Play" />
     <meta
       property="og:description"
-      content="A cheerful top-down 3D Chao garden PWA with animated races, helpers, doctor chart, breeding, and learning games."
+      content="A cheerful top-down 3D Chao garden PWA with animated races, karate arena, sky flight, helpers, doctor chart, breeding, and learning games."
     />
     <meta property="og:type" content="website" />
     <meta name="theme-color" content="#0ed122" />
@@ -26,33 +26,33 @@
     <link rel="apple-touch-icon" href="./public/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
-    <link rel="stylesheet" href="./styles.css?v=5" />
+    <script src="../../shared/save-tracker.js"></script>
+    <link rel="stylesheet" href="./styles.css?v=7" />
 
     <!-- Vendor Three.js (zero build step, offline-ready) -->
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
 
     <!-- Chao Play Modular Architecture -->
-    <script defer src="./js/data/catalog.js?v=5"></script>
-    <script defer src="./js/storage/storage.js?v=5"></script>
-    <script defer src="./js/economy/economy.js?v=5"></script>
-    <script defer src="./js/learning-games/addition.js?v=2"></script>
-    <script defer src="./js/learning-games/trace-letter.js?v=2"></script>
-    <script defer src="./js/learning-games/puzzles.js?v=2"></script>
-    <script defer src="./js/help-wanted/helpWanted.js?v=5"></script>
-    <script defer src="./js/competitions/competitions.js?v=2"></script>
-    <script defer src="./js/shop/shop.js?v=5"></script>
-    <script defer src="./js/audio/audioSynth.js?v=2"></script>
-    <script defer src="./js/audio/voice.js?v=2"></script>
-    <script defer src="./js/ui/icons.js?v=2"></script>
-    <script defer src="./js/ui/settingsDrawer.js?v=2"></script>
-    <script defer src="./js/chao-model/attachments.js?v=4"></script>
-    <script defer src="./js/chao-model/loader.js?v=5"></script>
-    <script defer src="./js/scene/garden.js?v=5"></script>
-    <script defer src="./js/scene/raceScene.js?v=3"></script>
-    <script defer src="./js/scene/miniScene.js?v=5"></script>
-    <script defer src="./js/ui/uiOverlays.js?v=5"></script>
-    <script defer src="./js/app.js?v=5"></script>
+    <script defer src="./js/data/catalog.js?v=7"></script>
+    <script defer src="./js/storage/storage.js?v=7"></script>
+    <script defer src="./js/economy/economy.js?v=7"></script>
+    <script defer src="./js/learning-games/addition.js?v=7"></script>
+    <script defer src="./js/learning-games/trace-letter.js?v=7"></script>
+    <script defer src="./js/learning-games/puzzles.js?v=7"></script>
+    <script defer src="./js/help-wanted/helpWanted.js?v=7"></script>
+    <script defer src="./js/competitions/competitions.js?v=7"></script>
+    <script defer src="./js/shop/shop.js?v=7"></script>
+    <script defer src="./js/audio/audioSynth.js?v=7"></script>
+    <script defer src="./js/audio/voice.js?v=7"></script>
+    <script defer src="./js/ui/icons.js?v=7"></script>
+    <script defer src="./js/chao-model/attachments.js?v=7"></script>
+    <script defer src="./js/chao-model/loader.js?v=7"></script>
+    <script defer src="./js/scene/garden.js?v=7"></script>
+    <script defer src="./js/scene/raceScene.js?v=7"></script>
+    <script defer src="./js/scene/miniScene.js?v=7"></script>
+    <script defer src="./js/ui/uiOverlays.js?v=7"></script>
+    <script defer src="./js/app.js?v=7"></script>
   </head>
   <body>
     <div id="cp-shell" class="cp-shell">
@@ -85,13 +85,13 @@
         Offline Mode
       </div>
 
-      <!-- Toast Announcement (Evolution hatch, Helper pet, etc.) -->
+      <!-- Toast Announcement -->
       <div id="cp-toast" class="cp-toast hidden" role="status" aria-live="polite"></div>
 
-      <!-- Top-Left Compact Controls (Settings Gear + Active Job Pill + Active Helper Pill) -->
+      <!-- Top-Left Compact Controls (Sound On/Off Toggle + Active Helper Pill) -->
       <header class="cp-hud-top">
         <div class="cp-hud-left">
-          <button type="button" id="cp-btn-gear" class="cp-gear-btn" data-testid="btn-settings" aria-label="Settings"></button>
+          <button type="button" id="cp-btn-sound" class="cp-sound-btn" data-testid="btn-sound" aria-label="Sound On"></button>
           <button type="button" id="cp-hud-job-pill" class="cp-pill cp-job-pill hidden" data-testid="hud-job-pill" aria-label="Help Wanted job status"></button>
           <button type="button" id="cp-hud-helper-pill" class="cp-pill cp-helper-pill hidden" data-testid="hud-helper-pill" aria-label="Active Helper"></button>
         </div>
@@ -103,17 +103,17 @@
       <!-- Sonic Advance Left-Docked On-Screen Shop Panel (Over the Live Garden!) -->
       <aside id="cp-shop-panel" class="cp-adv-shop hidden" data-testid="shop-panel" aria-label="Chao Garden Shop"></aside>
 
-      <!-- Bottom Action Dock (>= 64px tap targets) -->
+      <!-- Bottom Action Dock (6 clearly labeled buttons) -->
       <nav class="cp-dock" aria-label="Garden actions">
-        <button type="button" id="cp-dock-learn" class="cp-dock-btn is-learn" data-testid="dock-learn"></button>
         <button type="button" id="cp-dock-jobs" class="cp-dock-btn is-jobs" data-testid="dock-jobs"></button>
         <button type="button" id="cp-dock-cups" class="cp-dock-btn is-cups" data-testid="dock-cups"></button>
         <button type="button" id="cp-dock-shop" class="cp-dock-btn is-shop" data-testid="dock-shop"></button>
+        <button type="button" id="cp-dock-daycare" class="cp-dock-btn is-daycare" data-testid="dock-daycare"></button>
         <button type="button" id="cp-dock-doctor" class="cp-dock-btn is-doctor" data-testid="dock-doctor"></button>
         <button type="button" id="cp-dock-care" class="cp-dock-btn is-care" data-testid="dock-care"></button>
       </nav>
 
-      <!-- Shared Modal Overlay (Learning, Jobs, Cups + Live 3D Race, Doctor Health Chart, Care, Shrine, Hatch, Settings) -->
+      <!-- Shared Modal Overlay -->
       <div id="cp-modal" class="cp-modal hidden" data-testid="cp-modal" role="dialog" aria-modal="true" aria-labelledby="cp-modal-title">
         <div id="cp-modal-card" class="cp-modal-card">
           <div class="cp-modal-head">

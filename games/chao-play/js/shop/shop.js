@@ -1,4 +1,4 @@
-/* Chao Play — Garden Shop (Gold-only purchases & Cup-unlock gating) */
+/* Chao Play — Garden Shop (Gold-only purchases, Storage Bin delivery & updated 4x8 Cup unlocks) */
 (function (root) {
   'use strict';
 
@@ -34,9 +34,9 @@
     if (!h) return false;
     if (!h.unlockRule) return true;
     var unlocks = Economy.getUnlockState(save);
-    if (h.unlockRule === 'beginner_1') return unlocks.beginnerWins >= 1;
-    if (h.unlockRule === 'intermediate_1') return unlocks.intermediateWins >= 1;
-    if (h.unlockRule === 'intermediate_2') return unlocks.intermediateWins >= 2;
+    if (h.unlockRule === 'beginner_1') return unlocks.totalWins >= 1;
+    if (h.unlockRule === 'intermediate_1') return unlocks.totalWins >= 2;
+    if (h.unlockRule === 'intermediate_2') return unlocks.totalWins >= 4;
     if (h.unlockRule === 'all_star') return unlocks.blackEggUnlocked;
     if (h.unlockRule === 'master_grand_prix') return unlocks.rainbowEggUnlocked;
     return false;
@@ -57,15 +57,15 @@
         unlockLabel: h.unlockLabel,
         desc: h.id === 'cardboard_box'
           ? 'A classic brown box that slips right over your Chao eyes!'
-          : 'A silly garden hat for your Chao to wear proudly!',
+          : 'A silly garden hat stored in your Storage Bin!',
       };
     });
     var eggs = Object.keys(Catalog.CHAO_COLORS).map(function (id) {
       var c = Catalog.CHAO_COLORS[id];
       var unlockLabel = c.unlockCup === 'all_star'
-        ? 'All-Star Cup'
+        ? 'Win Lv 6 Cup'
         : c.unlockCup === 'master_grand_prix'
-          ? 'Master GP'
+          ? 'Win Lv 8 Cup'
           : '';
       return {
         id: c.id,
@@ -77,7 +77,7 @@
         unlocked: isEggUnlocked(save, id),
         owned: false,
         unlockLabel: unlockLabel,
-        desc: 'Hatches a cheerful ' + c.name + ' Chao in your nest!',
+        desc: 'Hatches a cheerful ' + c.name + ' Chao after 60 seconds in the nest!',
       };
     });
     var fruits = Object.keys(Catalog.FRUITS).map(function (id) {
@@ -136,7 +136,7 @@
     return { ok: true, hat: hat };
   }
 
-  function buyEgg(save, colorId) {
+  function buyEgg(save, colorId, nowMs) {
     var c = Catalog.CHAO_COLORS[colorId];
     if (!c) return { ok: false, reason: 'invalid' };
     if (!isEggUnlocked(save, colorId)) return { ok: false, reason: 'locked' };
@@ -147,6 +147,7 @@
       id: 'egg-' + (save.nextId++),
       colorId: colorId,
       slotIndex: save.eggs.length,
+      laidAtMs: Number.isFinite(nowMs) ? nowMs : Date.now(),
       inheritedGrades: null,
     };
     save.eggs.push(egg);

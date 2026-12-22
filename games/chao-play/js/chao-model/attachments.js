@@ -1,4 +1,4 @@
-/* Chao Play — Procedural SA2-Style Animal Parts (5 Anchor Slots), Silly Hats & Evolution Emotion Ball */
+/* Chao Play — Procedural SA2-Style Animal Parts, Silly Hats, Cup Outfits & Evolution Emotion Ball */
 (function (root) {
   'use strict';
 
@@ -172,19 +172,15 @@
         g.add(gem);
       }
     } else if (hatId === 'cardboard_box') {
-      // SA2-style cardboard box slipped DOWN over the Chao's head & eyes with two dark eye cutouts & ear flaps!
       var boxMat = stdMat(0xb88f54, 0.94, 0.02);
       var boxDarkMat = stdMat(0x8e6b3a, 0.96, 0.01);
       var seamMat = stdMat(0xcbb086, 0.85, 0.01);
       var holeMat = new THREE.MeshBasicMaterial({ color: 0x0b0a08 });
-      // Hollow-feeling slightly flared front/back/sides body centered around the eyes (local y = 0)
       var box = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.72, 0.74), boxMat);
       box.position.set(0, 0.06, 0.04);
       box.castShadow = true;
-      // Subtle top center fold crease & slight lip
       var topLip = new THREE.Mesh(new THREE.BoxGeometry(0.77, 0.028, 0.05), seamMat);
       topLip.position.set(0, 0.425, 0.04);
-      // Angled open ear-like side flaps sticking outward like SA2!
       var flapGeo = new THREE.BoxGeometry(0.20, 0.30, 0.028);
       var flapL = new THREE.Mesh(flapGeo, boxMat);
       flapL.position.set(-0.44, -0.01, 0.04);
@@ -194,10 +190,8 @@
       flapR.position.set(0.44, -0.01, 0.04);
       flapR.rotation.z = -0.26;
       flapR.rotation.y = -0.22;
-      // Inner shadow band right under the box rim
       var rimUnder = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.022, 0.70), boxDarkMat);
       rimUnder.position.set(0, -0.30, 0.04);
-      // Two crisp circular dark eye cutouts on the +Z front face aligned over the Chao's eyes
       var eyeRimMat = stdMat(0x7c5a2c, 0.92, 0.01);
       [-0.165, 0.165].forEach(function (ex) {
         var rim = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.015, 7, 18), eyeRimMat);
@@ -206,7 +200,6 @@
         hole.position.set(ex, -0.06, 0.416);
         g.add(rim, hole);
       });
-      // Slight side vertical crease lines for handcrafted cardboard feel
       [-0.31, 0.31].forEach(function (cx) {
         var crease = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.44, 0.015), boxDarkMat);
         crease.position.set(cx, 0.02, 0.318);
@@ -308,18 +301,108 @@
     return g.children.length > 0 ? g : null;
   }
 
-  // ---- Evolution Emotion Ball (Neutral sphere, Angelic golden Halo, Demon spiky diamond) ----
-  function buildEmotionBall(alignment) {
+  // ---- Cup Outfits (Track Uniform, Swim Goggles, Karate Gi) ----
+  function buildCupOutfitMesh(kind) {
+    if (!kind) return null;
     var g = new THREE.Group();
-    g.name = 'emotion_ball_' + alignment;
+    g.name = 'cup_outfit_' + kind;
 
-    if (alignment === 'hero') {
+    if (kind === 'track') {
+      var red = stdMat(0xe53935, 0.65);
+      var white = stdMat(0xffffff, 0.6);
+      var gold = stdMat(0xffca28, 0.45);
+      // Track headband around forehead
+      var band = new THREE.Mesh(new THREE.TorusGeometry(0.325, 0.036, 8, 24), red);
+      band.rotation.x = Math.PI * 0.5;
+      band.position.set(0, 0.88, 0.01);
+      g.add(band);
+      // Little flowing headband tails at back
+      [-0.06, 0.06].forEach(function (sx) {
+        var tail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.02), red);
+        tail.position.set(sx, 0.84, -0.34);
+        tail.rotation.x = 0.55;
+        tail.rotation.z = sx * 2.5;
+        g.add(tail);
+      });
+      // Track jersey wrap on torso
+      var jersey = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.275, 0.30, 16, 1, true), red);
+      jersey.position.set(0, 0.33, 0.0);
+      var stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.258, 0.075, 16, 1, true), white);
+      stripe.position.set(0, 0.34, 0.0);
+      var badge = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 0.02), gold);
+      badge.position.set(0, 0.35, 0.255);
+      g.add(jersey, stripe, badge);
+    } else if (kind === 'swim') {
+      var gogBand = stdMat(0x0288d1, 0.45);
+      var rim = stdMat(0xffd54f, 0.35);
+      var lens = stdMat(0xb3e5fc, 0.12, 0.2, 0x4fc3f7, 0.35);
+      var strap = new THREE.Mesh(new THREE.TorusGeometry(0.328, 0.024, 8, 22), gogBand);
+      strap.rotation.x = Math.PI * 0.5;
+      strap.position.set(0, 0.86, 0.01);
+      g.add(strap);
+      [-0.11, 0.11].forEach(function (ex) {
+        var r = new THREE.Mesh(new THREE.TorusGeometry(0.086, 0.019, 8, 18), rim);
+        r.position.set(ex, 0.86, 0.305);
+        var l = new THREE.Mesh(new THREE.CircleGeometry(0.079, 16), lens);
+        l.position.set(ex, 0.86, 0.312);
+        g.add(r, l);
+      });
+      // Cute floaty swim ring around waist
+      var floatRing = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.07, 10, 22), stdMat(0xff7043, 0.42));
+      floatRing.rotation.x = Math.PI * 0.5;
+      floatRing.position.set(0, 0.25, 0);
+      var floatStripe = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.072, 10, 12, Math.PI * 0.5), stdMat(0xffffff, 0.45));
+      floatStripe.rotation.x = Math.PI * 0.5;
+      floatStripe.position.set(0, 0.25, 0);
+      g.add(floatRing, floatStripe);
+    } else if (kind === 'karate') {
+      var giMat = stdMat(0xf8f9fa, 0.85);
+      var beltMat = stdMat(0x212121, 0.65);
+      var bandRed = stdMat(0xd32f2f, 0.72);
+      // Crisp white karate gi tunic wrapped around torso
+      var tunic = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.305, 0.36, 16), giMat);
+      tunic.position.set(0, 0.32, 0);
+      // V-collar lapels on front
+      var lapelL = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.05), giMat);
+      lapelL.position.set(-0.075, 0.39, 0.228);
+      lapelL.rotation.z = -0.38;
+      var lapelR = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.28, 0.05), giMat);
+      lapelR.position.set(0.075, 0.39, 0.228);
+      lapelR.rotation.z = 0.38;
+      // Black belt & front knot tails!
+      var belt = new THREE.Mesh(new THREE.TorusGeometry(0.268, 0.036, 8, 20), beltMat);
+      belt.rotation.x = Math.PI * 0.5;
+      belt.position.set(0, 0.27, 0);
+      var knot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.05), beltMat);
+      knot.position.set(0, 0.27, 0.285);
+      var bTailL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 0.025), beltMat);
+      bTailL.position.set(-0.045, 0.18, 0.29);
+      bTailL.rotation.z = 0.22;
+      var bTailR = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 0.025), beltMat);
+      bTailR.position.set(0.045, 0.18, 0.29);
+      bTailR.rotation.z = -0.22;
+      // Martial arts headband
+      var hband = new THREE.Mesh(new THREE.TorusGeometry(0.328, 0.034, 8, 24), bandRed);
+      hband.rotation.x = Math.PI * 0.5;
+      hband.position.set(0, 0.88, 0.01);
+      g.add(tunic, lapelL, lapelR, belt, knot, bTailL, bTailR, hband);
+    }
+
+    return g.children.length > 0 ? g : null;
+  }
+
+  // ---- Evolution Emotion Ball (Halo ONLY on evolved Kind Chao!) ----
+  function buildEmotionBall(alignment, evolved) {
+    var g = new THREE.Group();
+    g.name = 'emotion_ball_' + alignment + (evolved ? '_evo' : '');
+
+    if (evolved && alignment === 'hero') {
       var haloMat = stdMat(0xffe066, 0.22, 0.72, 0xffca28, 0.65);
       var halo = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.036, 8, 22), haloMat);
       halo.rotation.x = Math.PI * 0.5;
       var inner = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), stdMat(0xffffff, 0.2, 0.1, 0xfff59d, 0.8));
       g.add(halo, inner);
-    } else if (alignment === 'dark') {
+    } else if (evolved && alignment === 'dark') {
       var darkMat = stdMat(0xff1744, 0.28, 0.38, 0xd500f9, 0.65);
       var spike = new THREE.Mesh(new THREE.OctahedronGeometry(0.145, 0), darkMat);
       spike.scale.set(0.82, 1.48, 0.82);
@@ -328,6 +411,7 @@
       mini.rotation.x = Math.PI * 0.45;
       g.add(mini);
     } else {
+      // Plain yellow sphere bobble for ALL unevolved Chao & Neutral evolved Chao
       var dotMat = stdMat(0xffeb3b, 0.32, 0.12, 0xfdd835, 0.34);
       var sphere = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), dotMat);
       g.add(sphere);
@@ -384,7 +468,6 @@
         g.add(wing);
       });
     } else {
-      // Neutral shiny sparkle sash ring around waist
       var ring = new THREE.Mesh(
         new THREE.TorusGeometry(0.28, 0.025, 6, 18),
         stdMat(0x4dd0e1, 0.3, 0.35, 0x80deea, 0.4)
@@ -397,7 +480,6 @@
     return g.children.length > 0 ? g : null;
   }
 
-  // ---- Evolution Cocoon Egg (glowing pulsing shell for automatic Lv 5 evolution!) ----
   function buildCocoonMesh(alignment) {
     var g = new THREE.Group();
     g.name = 'evo_cocoon_' + alignment;
@@ -439,6 +521,7 @@
   root.ChaoPlayAttachments = {
     buildAnimalSlotMesh: buildAnimalSlotMesh,
     buildHatMesh: buildHatMesh,
+    buildCupOutfitMesh: buildCupOutfitMesh,
     buildEmotionBall: buildEmotionBall,
     buildEvolutionAccents: buildEvolutionAccents,
     buildCocoonMesh: buildCocoonMesh,

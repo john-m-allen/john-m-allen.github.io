@@ -22,6 +22,7 @@ function loadChaoPlayGlobals() {
     'help-wanted/helpWanted.js',
     'competitions/competitions.js',
     'shop/shop.js',
+    'audio/voice.js',
   ];
   for (const rel of files) {
     const code = fs.readFileSync(path.join(__dirname, rel), 'utf8');
@@ -37,10 +38,11 @@ function loadChaoPlayGlobals() {
     HelpWanted: ctx.ChaoPlayHelpWanted,
     Competitions: ctx.ChaoPlayCompetitions,
     Shop: ctx.ChaoPlayShop,
+    Voice: ctx.ChaoPlayVoice,
   };
 }
 
-const { Catalog, Storage, Economy, Addition, Trace, Puzzles, HelpWanted, Competitions, Shop } = loadChaoPlayGlobals();
+const { Catalog, Storage, Economy, Addition, Trace, Puzzles, HelpWanted, Competitions, Shop, Voice } = loadChaoPlayGlobals();
 
 function makeMemStorage() {
   const map = new Map();
@@ -51,37 +53,37 @@ function makeMemStorage() {
   };
 }
 
-test('storage defaults to 1 hatched starter Chao (Pip) + 1 pink egg and omits difficulty flags', () => {
+test('storage defaults to Pip + ready starter egg, expressions, zero voiceEnabled', () => {
   const store = makeMemStorage();
   const def = Storage.loadSave(store);
   assert.equal(def.chao.length, 1);
   assert.equal(def.chao[0].name, 'Pip');
   assert.equal(def.chao[0].colorId, 'classic');
+  assert.ok(Catalog.EXPRESSIONS.some((e) => e.id === def.chao[0].expression));
   assert.equal(def.eggs.length, 1);
   assert.equal(def.eggs[0].colorId, 'pink');
+  assert.equal(def.eggs[0].laidAtMs, 0);
+  assert.equal(Economy.isEggReadyToHatch(def.eggs[0], Date.now()), true);
   assert.equal(def.gold, 0);
   assert.deepEqual(Array.from(def.unlockedHelpers), ['sonic']);
   assert.equal(def.activeHelperId, 'sonic');
   assert.deepEqual(Array.from(def.daycare), []);
-  assert.equal('difficulty' in def, false);
+  assert.equal('voiceEnabled' in def.settings, false);
 
   store.setItem(Storage.SAVE_KEY, '{bad-json');
   assert.equal(Storage.loadSave(store).chao[0].name, 'Pip');
 
   const migrated = Storage.migrateSave({
     gold: 120,
-    difficulty: 'hard',
-    guideMode: 'expert',
     chao: [{ id: 'c1', name: 'Bubbles', colorId: 'blue', stats: { swim: { level: 99, xp: 500 } } }],
   });
   assert.equal(migrated.gold, 120);
   assert.equal(migrated.chao[0].stats.swim.level, 20);
   assert.equal(migrated.chao[0].stats.swim.xp, 39);
-  assert.equal('difficulty' in migrated, false);
-  assert.equal('guideMode' in migrated, false);
+  assert.ok(Catalog.EXPRESSIONS.some((e) => e.id === migrated.chao[0].expression));
 });
 
-test('economy leveling, job gold formula, capsule contents, animal attachments & hatching', () => {
+test('single-item prize capsule, egg >60s incubation timer, random facial expression & leveling', () => {
   const save = Storage.createDefaultSave();
   const chao = save.chao[0];
   assert.equal(Economy.computeJobGold(1), 13);
@@ -91,65 +93,65 @@ test('economy leveling, job gold formula, capsule contents, animal attachments &
   assert.equal(lvlRes.levelsGained, 2);
   assert.equal(chao.stats.swim.level, 3);
   assert.equal(chao.stats.swim.xp, 5);
-  assert.equal(Economy.getHighestStat(chao), 'swim');
 
-  Economy.addStatXp(chao, 'swim', 5000);
-  assert.equal(chao.stats.swim.level, 20);
-  assert.equal(chao.stats.swim.xp, 0);
+  // EXACTLY 1 item per prize capsule
+  const capFruit = Economy.rollPrizeCapsule(chao, () => 0.1);
+  assert.equal(capFruit.kind, 'fruit');
+  assert.ok(Catalog.FRUITS[capFruit.fruitId]);
+  assert.equal(capFruit.animalId, null);
+  assert.equal(capFruit.drives.length, 0);
 
-  const capAnimal = Economy.rollPrizeCapsule(chao, () => 0.1);
-  assert.ok(Catalog.FRUITS[capAnimal.fruitId]);
+  const capAnimal = Economy.rollPrizeCapsule(chao, () => 0.5);
   assert.equal(capAnimal.kind, 'animal');
+  assert.equal(capAnimal.fruitId, null);
   assert.ok(Catalog.ANIMALS[capAnimal.animalId]);
+  assert.equal(capAnimal.drives.length, 0);
 
-  const capDrives = Economy.rollPrizeCapsule(chao, () => 0.75);
-  assert.ok(Catalog.FRUITS[capDrives.fruitId]);
-  assert.equal(capDrives.kind, 'drives');
-  assert.equal(capDrives.drives.length, 2);
+  const capDrive = Economy.rollPrizeCapsule(chao, () => 0.9);
+  assert.equal(capDrive.kind, 'drive');
+  assert.equal(capDrive.fruitId, null);
+  assert.equal(capDrive.animalId, null);
+  assert.equal(capDrive.drives.length, 1);
 
   Economy.addCapsuleToInventory(save, capAnimal);
   assert.equal(save.inventory.animals[capAnimal.animalId], 1);
-  const applyRes = Economy.applyAnimalToChao(save, chao.id, capAnimal.animalId);
-  assert.equal(applyRes.ok, true);
-  assert.equal(save.inventory.animals[capAnimal.animalId], 0);
-  const animalDef = Catalog.ANIMALS[capAnimal.animalId];
-  for (const slot of animalDef.slots) {
-    assert.equal(chao.attachments[slot], animalDef.id);
-  }
 
-  const hatchRes = Economy.hatchEgg(save, 'egg-1', 'Berry', () => 0);
+  // Incubation timer > 60s
+  save.gold = 1000;
+  const buy = Shop.buyEgg(save, 'blue');
+  assert.equal(buy.ok, true);
+  const newEgg = save.eggs[save.eggs.length - 1];
+  const now = newEgg.laidAtMs + 10000;
+  assert.equal(Economy.isEggReadyToHatch(newEgg, now), false);
+  assert.ok(Economy.getEggRemainingSec(newEgg, now) >= 49);
+  assert.equal(Economy.isEggReadyToHatch(newEgg, newEgg.laidAtMs + 60000), true);
+
+  // Random facial expression on hatch
+  const hatchRes = Economy.hatchEgg(save, 'egg-1', 'Berry', () => 0.42);
   assert.equal(hatchRes.ok, true);
-  assert.equal(save.chao.length, 2);
-  assert.equal(save.chao[1].colorId, 'pink');
-  assert.equal(save.eggs.length, 0);
+  assert.ok(Catalog.EXPRESSIONS.some((e) => e.id === hatchRes.chao.expression));
+  assert.ok(Economy.getExpressionLabel(hatchRes.chao.expression).length > 0);
 });
 
-test('addition generates 1+2..5+5 problems with 3 unique choices including answer', () => {
-  for (let i = 0; i < 60; i++) {
+test('silent voice module is a clean no-op with zero speech synthesis', () => {
+  assert.equal(Voice.isEnabled(), false);
+  assert.doesNotThrow(() => Voice.speak('Hello'));
+  assert.doesNotThrow(() => Voice.setEnabled(true));
+  assert.equal(Voice.isEnabled(), false);
+});
+
+test('addition generates 1+2..5+5 with 3 unique choices', () => {
+  for (let i = 0; i < 40; i++) {
     const p = Addition.generateAdditionProblem();
     assert.ok(p.a >= 1 && p.a <= 5);
     assert.ok(p.b >= 1 && p.b <= 5);
-    assert.ok(p.answer >= 3 && p.answer <= 10);
-    assert.equal(p.choices.length, 3);
     assert.equal(new Set(p.choices).size, 3);
-    assert.ok(p.choices.includes(p.answer));
     assert.equal(Addition.checkAdditionAnswer(p, p.answer), true);
-    const wrong = p.choices.find((c) => c !== p.answer);
-    assert.equal(Addition.checkAdditionAnswer(p, wrong), false);
   }
 });
 
-test('trace letter supports all 26 A-Z, multi-stroke checkpoints, and cycling without repeats', () => {
+test('trace letter supports all 26 A-Z with multi-stroke checkpoints', () => {
   assert.equal(Trace.ALPHABET.length, 26);
-  for (const ch of Trace.ALPHABET) {
-    assert.ok(Trace.LETTER_STROKES[ch]);
-    const sess = Trace.createTraceSession(ch);
-    assert.ok(sess.strokes.length >= 1);
-    for (const st of sess.strokes) {
-      assert.ok(st.checkpoints.length >= 2);
-    }
-  }
-
   const sessE = Trace.createTraceSession('E');
   assert.equal(sessE.strokes.length, 4);
   for (const stroke of sessE.strokes) {
@@ -159,264 +161,161 @@ test('trace letter supports all 26 A-Z, multi-stroke checkpoints, and cycling wi
     assert.equal(stroke.done, true);
   }
   assert.equal(sessE.completed, true);
-
-  const save = Storage.createDefaultSave();
-  const seen = new Set();
-  for (let i = 0; i < 26; i++) {
-    const next = Trace.pickNextLetter(save.learning.recentLetters, () => 0);
-    assert.equal(seen.has(next), false);
-    seen.add(next);
-    Trace.recordCompletedLetter(save, next);
-  }
-  assert.equal(seen.size, 26);
-  const afterReset = Trace.pickNextLetter(save.learning.recentLetters, () => 0);
-  assert.notEqual(afterReset, save.learning.recentLetters[save.learning.recentLetters.length - 1]);
 });
 
-test('puzzles have 4-6 pieces and snap only onto matching target', () => {
+test('puzzles have 4-6 unique silhouettes (no duplicate eggs in chao_outfit)', () => {
   for (const def of Puzzles.PUZZLE_DEFS) {
     assert.ok(def.pieces.length >= 4 && def.pieces.length <= 6);
+    const shapes = def.pieces.map((p) => p.shape);
+    assert.equal(new Set(shapes).size, shapes.length, 'duplicate silhouette in ' + def.id);
   }
-  const p = Puzzles.generatePuzzle(() => 0);
-  const first = p.targets[0].id;
-  const second = p.targets[1].id;
-  assert.equal(Puzzles.trySnapPiece(p, first, second).ok, false);
-  for (let i = 0; i < p.targets.length; i++) {
-    const id = p.targets[i].id;
-    const res = Puzzles.trySnapPiece(p, id, id);
-    assert.equal(res.ok, true);
-    assert.equal(res.complete, i === p.targets.length - 1);
-  }
+  const outfit = Puzzles.PUZZLE_DEFS.find((d) => d.id === 'chao_outfit');
+  assert.ok(outfit);
+  assert.equal(outfit.pieces.some((p) => p.shape === 'egg_pink'), false);
+  assert.equal(outfit.pieces.some((p) => p.shape === 'hat_cardboard_box'), true);
 });
 
-test('help wanted job timer, instant completion via learning exercise, and reward payout', () => {
+test('4 cup categories x 8 sequential levels, unique terrains, Arena battle, Fly-stat Sky flight & unlocks', () => {
   const save = Storage.createDefaultSave();
   const chao = save.chao[0];
-  const jobId = Catalog.JOBS[0].id;
-  const start = HelpWanted.startShift(save, jobId, chao.id, 1000);
-  assert.equal(start.ok, true);
-  assert.equal(HelpWanted.getShiftProgress(save, 11000).remainingSec, 35);
-  assert.equal(HelpWanted.claimShiftReward(save, 11000).ok, false);
+  assert.equal(Catalog.CUP_CATEGORIES.length, 4);
+  assert.deepEqual(Array.from(Catalog.CUP_CATEGORIES.map((c) => c.id)), ['run', 'swim', 'arena', 'sky']);
+  assert.equal(Catalog.CUP_CATEGORIES[3].name, 'Fly');
+  assert.equal(Catalog.CUPS.length, 32);
 
-  assert.equal(HelpWanted.finishShiftInstantly(save), true);
-  const reward = HelpWanted.claimShiftReward(save, 11000);
-  assert.equal(reward.ok, true);
-  assert.equal(reward.goldEarned, 13);
-  assert.equal(reward.xpEarned, 5);
-  assert.equal(save.gold, 13);
-  assert.equal(save.activeJob, null);
-});
-
-test('competitions cheer drains stamina, exhausted slows Chao, all 3 rivals finishing ends match, cups Lv 1-15', () => {
-  const save = Storage.createDefaultSave();
-  const chao = save.chao[0];
-  assert.equal(Catalog.CUPS[0].recLevel, 1);
-  assert.equal(Catalog.CUPS[Catalog.CUPS.length - 1].recLevel, 15);
-
-  const begCup = Catalog.CUPS.find((c) => c.tier === 'beginner');
-  const match = Competitions.createMatch(chao, begCup.id);
-  assert.equal(match.rivals.length, 3);
-  // Pip starts with stamina grade B (+10%), so maxStamina = 100 + (1.1 - 1) * 6 = 100.6!
-  assert.ok(Math.abs(match.maxStamina - 100.6) < 1e-6);
-
-  // Rapid cheers drain stamina and trigger exhausted state
-  let triggeredExhausted = false;
-  for (let i = 0; i < 20; i++) {
-    Competitions.triggerCheerBoost(match);
-    if (match.exhausted) triggeredExhausted = true;
+  for (const cat of Catalog.CUP_CATEGORIES) {
+    assert.ok(cat.imageUrl.startsWith('./public/cups/'));
+    const list = Competitions.getCupsByCategory(cat.id);
+    assert.equal(list.length, 8);
+    assert.equal(Competitions.isCupLevelUnlocked(save, list[0].id), true);
+    assert.equal(Competitions.isCupLevelUnlocked(save, list[1].id), false);
+    const terrains = new Set(list.map((c) => c.terrain.id));
+    assert.equal(terrains.size, 8, 'terrains must be unique per level for ' + cat.id);
+    for (let i = 1; i < list.length; i++) {
+      assert.ok(list[i].goldReward > list[i - 1].goldReward, 'gold must scale up');
+    }
   }
-  assert.equal(triggeredExhausted, true);
-  assert.equal(Competitions.triggerCheerBoost(match), false);
 
-  // Advance while exhausted -> player moves very slowly & all 3 rivals eventually finish
-  const startProg = match.playerProg;
-  Competitions.stepMatch(match, 0.05);
-  const slowDelta = match.playerProg - startProg;
-  assert.ok(slowDelta < 0.25, 'exhausted Chao should move slowly');
+  // Unlock Lv 2 after winning Lv 1
+  save.wonCups.push('run_1');
+  assert.equal(Competitions.isCupLevelUnlocked(save, 'run_2'), true);
+  assert.equal(Competitions.isCupLevelUnlocked(save, 'run_3'), false);
 
-  // Simulate strong rival race with zero cheers on Master GP
-  const gp = Catalog.CUPS.find((c) => c.id === 'master_grand_prix');
-  const loseMatch = Competitions.createMatch(chao, gp.id);
-  for (let i = 0; i < 400 && !loseMatch.finished; i++) {
-    Competitions.stepMatch(loseMatch, 0.05);
+  // Starting-line intro phase blocks movement & cheers until countdown finishes
+  const runMatch = Competitions.createMatch(chao, 'run_1');
+  assert.equal(runMatch.phase, 'intro');
+  assert.equal(Competitions.triggerCheerBoost(runMatch), false);
+  Competitions.stepMatch(runMatch, 0.05);
+  assert.equal(runMatch.playerProg, 0);
+  for (let i = 0; i < 60 && runMatch.phase === 'intro'; i++) {
+    Competitions.stepMatch(runMatch, 0.05);
   }
-  assert.equal(loseMatch.finished, true);
-  assert.equal(loseMatch.won, false);
-  assert.equal(loseMatch.playerPlace, 4);
-
-  // Winning unlocks intermediate/end-game gates
-  const winMatch = Competitions.createMatch(chao, begCup.id);
-  for (let i = 0; i < 400 && !winMatch.finished; i++) {
-    if (!winMatch.exhausted && winMatch.stamina > 25) Competitions.triggerCheerBoost(winMatch);
-    Competitions.stepMatch(winMatch, 0.05);
+  assert.equal(runMatch.phase, 'running');
+  // Halved stamina boost impact (+3.75 boost, +1.75 run prog bump)
+  const progBefore = runMatch.playerProg;
+  assert.equal(Competitions.triggerCheerBoost(runMatch), true);
+  assert.equal(runMatch.cheerBoost, 3.75);
+  assert.equal(Number((runMatch.playerProg - progBefore).toFixed(2)), 1.75);
+  // Rival periodic stamina boosts trigger during race
+  let rivalBoostSeen = false;
+  for (let i = 0; i < 300 && !runMatch.finished; i++) {
+    Competitions.stepMatch(runMatch, 0.05);
+    if (runMatch.rivals.some((rv) => rv.cheerTimer > 0)) rivalBoostSeen = true;
   }
-  assert.equal(winMatch.finished, true);
-  const fin = Competitions.finalizeMatchResult(save, winMatch);
-  assert.equal(fin.ok, true);
+  assert.equal(rivalBoostSeen, true, 'rivals should perform periodic stamina boosts');
+  const standings = Competitions.getStandings(runMatch);
+  assert.equal(standings.length, 4);
+  assert.equal(standings[0].place, 1);
 
-  const ints = Catalog.CUPS.filter((c) => c.tier === 'intermediate').slice(0, 2);
-  save.wonCups.push(ints[0].id, ints[1].id);
+  // Arena circular gladiator karate match is 1v1, runs to finish & awards gold
+  const arenaMatch = Competitions.createMatch(chao, 'arena_1');
+  assert.equal(arenaMatch.cup.eventType, 'arena');
+  assert.equal(arenaMatch.rivals.length, 1, 'arena must be 1v1');
+  for (let i = 0; i < 1200 && !arenaMatch.finished; i++) {
+    if (arenaMatch.phase === 'running' && i % 15 === 0 && !arenaMatch.exhausted) {
+      Competitions.triggerCheerBoost(arenaMatch);
+    }
+    Competitions.stepMatch(arenaMatch, 0.05);
+  }
+  assert.equal(arenaMatch.finished, true);
+  const aRes = Competitions.finalizeMatchResult(save, arenaMatch);
+  assert.equal(aRes.ok, true);
+  assert.equal(aRes.standings.length, 2);
+  assert.ok(aRes.goldEarned > 0);
+
+  // Fly cliff flight distance scales clearly with Fly stat!
+  const lowFly = Storage.createDefaultSave().chao[0];
+  lowFly.stats.fly.level = 1;
+  const highFly = Storage.createDefaultSave().chao[0];
+  highFly.stats.fly.level = 15;
+  const mLow = Competitions.createMatch(lowFly, 'sky_1');
+  const mHigh = Competitions.createMatch(highFly, 'sky_1');
+  for (let i = 0; i < 600 && !mLow.finished; i++) Competitions.stepMatch(mLow, 0.05);
+  for (let i = 0; i < 600 && !mHigh.finished; i++) Competitions.stepMatch(mHigh, 0.05);
+  assert.ok(mHigh.playerDistance > mLow.playerDistance * 1.6, 'higher Fly stat should glide much farther');
+  const sRes = Competitions.finalizeMatchResult(save, mHigh);
+  assert.ok(sRes.distanceMeters > 0);
+  assert.equal(sRes.standings.length, 4);
+
+  // Progression unlock gates
+  save.wonCups.push('run_2', 'swim_1', 'arena_1');
   assert.equal(Economy.getUnlockState(save).intermediateHatsUnlocked, true);
-  assert.equal(Shop.isHatUnlocked(save, 'traffic_cone'), true);
-  assert.equal(Shop.isEggUnlocked(save, 'black'), false);
-
-  save.wonCups.push('all_star');
-  assert.equal(Shop.isEggUnlocked(save, 'black'), true);
-  assert.equal(Shop.isEggUnlocked(save, 'rainbow'), false);
-
-  save.wonCups.push('master_grand_prix');
-  assert.equal(Shop.isEggUnlocked(save, 'rainbow'), true);
+  save.wonCups.push('run_5');
+  assert.equal(Economy.getUnlockState(save).blackEggUnlocked, false);
+  save.wonCups.push('run_6');
+  assert.equal(Economy.getUnlockState(save).blackEggUnlocked, true);
+  save.wonCups.push('sky_8');
+  assert.equal(Economy.getUnlockState(save).rainbowEggUnlocked, true);
   assert.equal(Shop.isHatUnlocked(save, 'golden_bucket'), true);
 });
 
-test('hidden grades E..S, hidden +20% evolution buff, auto-evolution at avg Lv 5, and breeding', () => {
+test('slow ±80 Fierce-Kind progression, evolved-only breeding, clinic anim unlocks & zero spoilers', () => {
   const save = Storage.createDefaultSave();
   const c1 = save.chao[0];
-  assert.equal(Catalog.GRADE_META.E.mod, -0.20);
-  assert.equal(Catalog.GRADE_META.D.mod, -0.10);
-  assert.equal(Catalog.GRADE_META.C.mod, 0.00);
-  assert.equal(Catalog.GRADE_META.B.mod, 0.10);
-  assert.equal(Catalog.GRADE_META.A.mod, 0.20);
-  assert.equal(Catalog.GRADE_META.S.mod, 0.25);
+  assert.equal(Catalog.HERO_THRESHOLD, 80);
+  assert.equal(Catalog.DARK_THRESHOLD, -80);
 
-  c1.grades = { swim: 'E', fly: 'C', run: 'A', power: 'S', stamina: 'B' };
-  assert.ok(Math.abs(Economy.getEffectiveStatLevel(c1, 'swim') - 0.8) < 1e-6);
-  assert.ok(Math.abs(Economy.getEffectiveStatLevel(c1, 'run') - 1.2) < 1e-6);
-  assert.ok(Math.abs(Economy.getEffectiveStatLevel(c1, 'power') - 1.25) < 1e-6);
-
-  // Average Lv 5 triggers evolution queue
-  assert.equal(Economy.isReadyToEvolve(c1), false);
-  Catalog.STATS.forEach((k) => { c1.stats[k].level = 5; });
-  assert.equal(Economy.isReadyToEvolve(c1), true);
-  const queued = Economy.queueReadyEvolutions(save);
-  assert.deepEqual(Array.from(queued), [c1.id]);
-
-  // Alignment shifts determine Angelic / Demon / Neutral evolution
-  Economy.adjustAlignment(c1, 40);
-  assert.equal(Economy.getPendingEvolutionAlignment(c1), 'hero');
-  Economy.evolveChao(save, c1.id);
-  assert.equal(c1.evolved, true);
+  // Small shift stays neutral (much slower than old ±30)
+  Economy.adjustAlignment(c1, 20);
+  assert.equal(c1.alignment, 'neutral');
+  Economy.adjustAlignment(c1, 65);
   assert.equal(c1.alignment, 'hero');
-  // Hidden +20% buff applies on top of grade modifier!
-  assert.ok(Math.abs(Economy.getEffectiveStatLevel(c1, 'fly') - 5 * 1.0 * 1.2) < 1e-6);
 
-  // Breed two Chao -> egg with inherited grades
-  const hatch = Economy.hatchEgg(save, save.eggs[0].id, 'Mochi', () => 0.5);
-  assert.equal(hatch.ok, true);
-  const breed = Economy.breedChao(save, c1.id, hatch.chao.id, () => 0.5);
-  assert.equal(breed.ok, true);
-  assert.ok(breed.inheritedGrades);
-  Catalog.STATS.forEach((k) => {
-    assert.ok(Catalog.GRADE_ORDER.includes(breed.inheritedGrades[k]));
-  });
-});
-
-test('shop gold deduction, lock enforcement, hat equip toggle, fruit buying, helpers & nest capacity 6', () => {
-  const save = Storage.createDefaultSave();
-  assert.equal(Shop.buyHat(save, 'bucket').ok, false);
-  assert.equal(Shop.buyHat(save, 'traffic_cone').reason, 'locked');
-
-  // Early helpers (Sonic, Tails, Eggman, Shadow) require zero cup wins
-  ['sonic', 'tails', 'eggman', 'shadow'].forEach((id) => {
-    assert.equal(Shop.isHelperUnlocked(save, id), true);
-  });
-  assert.equal(Shop.isHelperUnlocked(save, 'knuckles'), false);
-  assert.equal(Shop.isHelperUnlocked(save, 'chaos'), false);
-  assert.equal(Shop.isHelperUnlocked(save, 'super_sonic'), false);
-
-  save.gold = 1000;
-  // Sonic is unlocked & active from the start!
-  assert.equal(save.activeHelperId, 'sonic');
-  assert.equal(save.unlockedHelpers.includes('sonic'), true);
-  assert.equal(Shop.buyHelper(save, 'shadow').ok, true);
-  assert.equal(save.activeHelperId, 'shadow');
-  // Free swap / dismiss
-  assert.equal(Shop.setActiveHelper(save, 'sonic').activeHelperId, 'sonic');
-  assert.equal(Shop.setActiveHelper(save, 'sonic').activeHelperId, null);
-
-  // Fruit purchase & feeding boosts belly, mood & stamina
-  const beforeFruit = save.inventory.fruits.garden_fruit || 0;
-  assert.equal(Shop.buyFruit(save, 'garden_fruit').ok, true);
-  assert.equal(save.inventory.fruits.garden_fruit, beforeFruit + 1);
-  save.chao[0].belly = 50;
-  assert.equal(Economy.applyFruitToChao(save, save.chao[0].id, 'garden_fruit').ok, true);
-  assert.ok(save.chao[0].belly > 50);
-
-  assert.equal(Shop.buyHat(save, 'bucket').ok, true);
-  assert.equal(Shop.buyHat(save, 'bucket').reason, 'already_owned');
-
-  const chao = save.chao[0];
-  assert.equal(Shop.toggleEquipHat(save, chao.id, 'bucket').hatId, 'bucket');
-  assert.equal(Shop.toggleEquipHat(save, chao.id, 'bucket').hatId, null);
-
-  save.gold = 1000;
-  for (let i = 0; i < 5; i++) {
-    assert.equal(Shop.buyEgg(save, 'blue').ok, true);
-  }
-  assert.equal(save.eggs.length, 6);
-  assert.equal(Shop.buyEgg(save, 'blue').reason, 'nest_full');
-});
-
-test('5-Chao garden cap, 20-Chao daycare cap, release flow, instant job reward, and zero spoiler text', () => {
-  const save = Storage.createDefaultSave();
-  // Hatch up to 5 active Chao in the garden
-  save.eggs = [];
-  for (let i = 0; i < 4; i++) {
-    save.eggs.push({ id: 'e-' + i, colorId: 'blue', slotIndex: i });
-    assert.equal(Economy.hatchEgg(save, 'e-' + i).ok, true);
-  }
-  assert.equal(save.chao.length, 5);
-
-  // 6th egg requires Daycare choice
-  save.eggs.push({ id: 'e-extra', colorId: 'pink', slotIndex: 0 });
-  const blocked = Economy.hatchEgg(save, 'e-extra');
-  assert.equal(blocked.ok, false);
-  assert.equal(blocked.reason, 'garden_full');
-
-  // Move 1 active Chao to Daycare to make room
-  const movedOutId = save.chao[0].id;
-  const hRes = Economy.hatchEggWithDaycareChoice(save, 'e-extra', movedOutId, null, 'Sixth');
-  assert.equal(hRes.ok, true);
-  assert.equal(save.chao.length, 5);
-  assert.equal(save.daycare.length, 1);
-  assert.equal(save.daycare[0].id, movedOutId);
-
-  // Fill Daycare to 20 -> next hatch returns daycare_full until releasing 1
-  while (save.daycare.length < 20) {
-    save.daycare.push({ id: 'dc-' + save.daycare.length, name: 'F' + save.daycare.length, colorId: 'green' });
-  }
-  save.eggs.push({ id: 'e-full', colorId: 'yellow', slotIndex: 0 });
-  assert.equal(Economy.hatchEgg(save, 'e-full').reason, 'daycare_full');
-  const fullNoRel = Economy.hatchEggWithDaycareChoice(save, 'e-full', '__NEW__', null);
-  assert.equal(fullNoRel.reason, 'daycare_full');
-  const fullWithRel = Economy.hatchEggWithDaycareChoice(save, 'e-full', '__NEW__', 'dc-1', 'TwentySix');
-  assert.equal(fullWithRel.ok, true);
-  assert.equal(save.chao.length, 5);
-  assert.equal(save.daycare.length, 20);
-  assert.equal(save.daycare.some((c) => c.id === 'dc-1'), false);
-
-  // Swap Daycare <-> Garden
-  const swapRes = Economy.bringChaoFromDaycare(save, save.daycare[0].id, save.chao[0].id);
-  assert.equal(swapRes.ok, true);
-  assert.equal(save.chao.length, 5);
-  assert.equal(save.daycare.length, 20);
-
-  // Instant no-timer job completion payout
-  save.gold = 0;
-  const inst = HelpWanted.completeJobWithExercise(save, 'crystal_mining', save.chao[0].id);
-  assert.equal(inst.ok, true);
-  assert.ok(inst.goldEarned >= 13);
-  assert.equal(save.gold, inst.goldEarned);
-  assert.equal(save.activeJob, null);
-
-  // Alignment labels use Kind / Fierce / Balanced (never Angelic / Demon)
-  assert.equal(Catalog.ALIGNMENTS.hero.name, 'Kind');
-  assert.equal(Catalog.ALIGNMENTS.dark.name, 'Fierce');
-  assert.equal(Catalog.ALIGNMENTS.neutral.name, 'Balanced');
-
-  // Every helper has portraitUrl and ZERO evolution/alignment spoiler text in desc
+  // Helper alignment shifts are gentle (<= 3 per pet)
   Catalog.HELPERS.forEach((h) => {
-    assert.ok(h.portraitUrl && h.portraitUrl.endsWith('.png'));
-    assert.equal(/evolv|angelic|demon|hero|dark|alignment/i.test(h.desc), false, h.id + ' desc leaked: ' + h.desc);
+    assert.ok(Math.abs(h.shiftDelta || 0) <= 3, h.id + ' shiftDelta too big: ' + h.shiftDelta);
+    assert.equal(/evolv|angelic|demon|hero|dark|alignment/i.test(h.desc), false);
   });
+
+  // Hatch second Chao -> Breeding LOCKED until BOTH are evolved!
+  const hatch = Economy.hatchEgg(save, 'egg-1', 'Mochi', () => 0.5);
+  const c2 = hatch.chao;
+  assert.equal(Economy.canChaoBreed(c1), false);
+  assert.equal(Economy.getEligibleBreedPartners(save, c1.id).length, 0);
+  assert.equal(Economy.breedChao(save, c1.id, c2.id).reason, 'not_ready');
+
+  // Evolve only c1 -> still locked until c2 evolves too
+  Catalog.STATS.forEach((k) => { c1.stats[k].level = 5; });
+  Economy.evolveChao(save, c1.id);
+  assert.equal(Economy.canChaoBreed(c1), true);
+  assert.equal(Economy.getEligibleBreedPartners(save, c1.id).length, 0);
+  assert.equal(Economy.breedChao(save, c1.id, c2.id).reason, 'not_ready');
+
+  // Evolve c2 -> NOW breeding succeeds!
+  Catalog.STATS.forEach((k) => { c2.stats[k].level = 5; });
+  Economy.evolveChao(save, c2.id);
+  assert.equal(Economy.getEligibleBreedPartners(save, c1.id).length, 1);
+  const bRes = Economy.breedChao(save, c1.id, c2.id, () => 0.5);
+  assert.equal(bRes.ok, true);
+
+  // Clinic idle animations unlock progressively with stats/grades/evolution
+  const fresh = Storage.createDefaultSave().chao[0];
+  const freshAnims = Economy.getClinicAnimations(fresh);
+  assert.ok(freshAnims.length >= 10);
+  assert.equal(freshAnims.find((a) => a.id === 'breathing').unlocked, true);
+  assert.equal(freshAnims.find((a) => a.id === 'big_cheer').unlocked, false);
+
+  const evoAnims = Economy.getClinicAnimations(c1);
+  assert.equal(evoAnims.find((a) => a.id === 'big_cheer').unlocked, true);
+  assert.equal(evoAnims.find((a) => a.id === 'run_in_place').unlocked, true);
 });

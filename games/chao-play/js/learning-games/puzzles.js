@@ -1,4 +1,4 @@
-/* Chao Play — Learning Game 3: Chao-Themed 4-6 Piece Drag-and-Drop Puzzles */
+/* Chao Play — Learning Game 3: Chao-Themed 4-6 Piece Drag-and-Drop Puzzles (All Unique Silhouettes) */
 (function (root) {
   'use strict';
 
@@ -6,7 +6,6 @@
     {
       id: 'garden_shapes',
       title: 'Garden Shapes',
-      voice: 'Match the shapes to the shadows!',
       pieces: [
         { id: 'star', label: 'Star', shape: 'star', color: '#ffca28' },
         { id: 'heart', label: 'Heart', shape: 'heart', color: '#ec407a' },
@@ -17,7 +16,6 @@
     {
       id: 'chao_snacks',
       title: 'Fruit Basket',
-      voice: 'Put each fruit in its matching spot!',
       pieces: [
         { id: 'berry', label: 'Berry', shape: 'berry', color: '#ec407a' },
         { id: 'apple', label: 'Apple', shape: 'garden_fruit', color: '#66bb6a' },
@@ -29,20 +27,18 @@
     {
       id: 'chao_outfit',
       title: 'Silly Hat Parade',
-      voice: 'Match the silly hats and eggs!',
       pieces: [
         { id: 'bucket', label: 'Bucket', shape: 'hat_bucket', color: '#90a4ae' },
         { id: 'crown', label: 'Crown', shape: 'hat_tiny_crown', color: '#ffd54f' },
         { id: 'duck', label: 'Duck', shape: 'hat_rubber_ducky', color: '#ffeb3b' },
         { id: 'cone', label: 'Cone', shape: 'hat_traffic_cone', color: '#ff6f00' },
-        { id: 'egg_b', label: 'Blue', shape: 'egg_blue', color: '#42a5f5' },
-        { id: 'egg_p', label: 'Pink', shape: 'egg_pink', color: '#f06292' },
+        { id: 'egg_b', label: 'Egg', shape: 'egg_blue', color: '#42a5f5' },
+        { id: 'box', label: 'Box', shape: 'hat_cardboard_box', color: '#c8a165' },
       ],
     },
     {
       id: 'chao_sky',
       title: 'Pond and Sky',
-      voice: 'Match each picture to its shadow!',
       pieces: [
         { id: 'cloud', label: 'Cloud', shape: 'cloud', color: '#81d4fa' },
         { id: 'sun', label: 'Sun', shape: 'sun', color: '#ffca28' },
@@ -71,7 +67,6 @@
     return {
       id: def.id,
       title: def.title,
-      voice: def.voice,
       targets: def.pieces.slice(),
       tray: shuffleArray(def.pieces, rng),
       placedIds: [],

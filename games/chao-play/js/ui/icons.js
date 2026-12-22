@@ -308,6 +308,13 @@
         );
       case 'home':
         return wrap('<path d="M5 16L16 6l11 10v10a1 1 0 01-1 1h-6v-7h-8v7H6a1 1 0 01-1-1V16z" fill="currentColor"/>', size);
+      case 'daycare':
+        return wrap(
+          '<path d="M4 15.5L16 5l12 10.5v1.5H4z" fill="#ab47bc" stroke="#6a1b9a" stroke-width="1.8" stroke-linejoin="round"/>' +
+          '<rect x="7" y="15.5" width="18" height="12" rx="2.5" fill="#f3e5f5" stroke="#6a1b9a" stroke-width="1.8"/>' +
+          '<path d="M16 25c0 0-5-3.2-5-6.2a2.6 2.6 0 015-1.1 2.6 2.6 0 015 1.1c0 3-5 6.2-5 6.2z" fill="#ec407a" stroke="#880e4f" stroke-width="1.2" stroke-linejoin="round"/>',
+          size
+        );
       case 'capsule':
         return wrap(
           '<circle cx="16" cy="16" r="12" fill="#4fc3f7" stroke="#0277bd" stroke-width="2.2"/>' +
@@ -354,6 +361,14 @@
         return wrap('<path d="M6 9h20M12 9V5h8v4M8 9l1.5 18h13L24 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>', size);
       case 'bag':
         return wrap('<rect x="6" y="10" width="20" height="17" rx="4" fill="#ffca28" stroke="#c77c02" stroke-width="2"/><path d="M11 10V8a5 5 0 0110 0v2" fill="none" stroke="#c77c02" stroke-width="2.4"/>', size);
+      case 'storage':
+        return wrap(
+          '<rect x="5" y="12" width="22" height="15" rx="3" fill="#ffca28" stroke="#8d5524" stroke-width="2.2"/>' +
+          '<path d="M4 12l2.5-5.5h19L28 12z" fill="#ff8a65" stroke="#8d5524" stroke-width="2.2" stroke-linejoin="round"/>' +
+          '<rect x="13" y="13.5" width="6" height="5" rx="1.4" fill="#fff8e1" stroke="#8d5524" stroke-width="1.8"/>' +
+          '<line x1="6" y1="22" x2="26" y2="22" stroke="#d9822b" stroke-width="1.6"/>',
+          size
+        );
       case 'hero':
         return wrap('<ellipse cx="16" cy="16" rx="11" ry="5" fill="none" stroke="#ffd54f" stroke-width="4"/>', size);
       case 'dark':

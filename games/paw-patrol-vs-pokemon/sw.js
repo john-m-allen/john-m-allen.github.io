@@ -40,6 +40,7 @@ const PRECACHE_ASSETS = [
   'js/unitModels.js?v=28',
   'js/battleScene.js?v=28',
   'js/app.js?v=28',
+  '../../shared/save-tracker.js',
   '../pokemon-park-3d/js/species.js',
   '../pokemon-park-3d/js/rules.js',
   '../pokemon-park-3d/js/textures.js',

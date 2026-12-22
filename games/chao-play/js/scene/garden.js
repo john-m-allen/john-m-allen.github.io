@@ -1,8 +1,9 @@
-/* Chao Play — Sonic Advance Top-Down 3D Chao Garden Scene */
+/* Chao Play — Sonic Advance Top-Down 3D Chao Garden (Obstacles, Pond Swim, Climbable Rock, Storage Bin, Separation, Helper Delivery) */
 (function (root) {
   'use strict';
 
   var Catalog = root.ChaoPlayCatalog;
+  var Economy = root.ChaoPlayEconomy;
   var ModelLoader = root.ChaoPlayModelLoader;
 
   function detectSoftwareGl() {
@@ -33,26 +34,17 @@
     });
   }
 
-  // Iconic Sonic Advance bright two-tone checkered green grass texture!
   function createCheckeredGrassTexture() {
     var c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
+    c.width = 128; c.height = 128;
     var ctx = c.getContext('2d');
-    ctx.fillStyle = '#0ed122';
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.fillStyle = '#05ba18';
-    ctx.fillRect(0, 0, 64, 64);
-    ctx.fillRect(64, 64, 64, 64);
-    // Tiny subtle grass highlight pixels for handcrafted GBA charm
+    ctx.fillStyle = '#0ed122'; ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = '#05ba18'; ctx.fillRect(0, 0, 64, 64); ctx.fillRect(64, 64, 64, 64);
     ctx.fillStyle = 'rgba(130, 255, 118, 0.22)';
-    ctx.fillRect(10, 14, 8, 4);
-    ctx.fillRect(80, 28, 10, 4);
-    ctx.fillRect(28, 88, 8, 4);
-    ctx.fillRect(96, 102, 10, 4);
+    ctx.fillRect(10, 14, 8, 4); ctx.fillRect(80, 28, 10, 4);
+    ctx.fillRect(28, 88, 8, 4); ctx.fillRect(96, 102, 10, 4);
     var tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(16, 16);
     tex.magFilter = THREE.NearestFilter;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -62,27 +54,20 @@
 
   function createDirtTexture() {
     var c = document.createElement('canvas');
-    c.width = 64;
-    c.height = 64;
+    c.width = 64; c.height = 64;
     var ctx = c.getContext('2d');
-    ctx.fillStyle = '#9e7c0e';
-    ctx.fillRect(0, 0, 64, 64);
-    ctx.fillStyle = '#b48f16';
-    ctx.fillRect(0, 0, 32, 32);
-    ctx.fillRect(32, 32, 32, 32);
+    ctx.fillStyle = '#9e7c0e'; ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#b48f16'; ctx.fillRect(0, 0, 32, 32); ctx.fillRect(32, 32, 32, 32);
     var tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(4, 4);
-    tex.magFilter = THREE.NearestFilter;
+    tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 4); tex.magFilter = THREE.NearestFilter;
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
   function createAwningTexture() {
     var c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 64;
+    c.width = 128; c.height = 64;
     var ctx = c.getContext('2d');
     for (var i = 0; i < 8; i++) {
       ctx.fillStyle = i % 2 === 0 ? '#ff705e' : '#fff5e1';
@@ -93,19 +78,15 @@
     return tex;
   }
 
-  // Soft rounded leafy cluster tree matching Sonic Advance Tiny Chao Garden perimeter
   function buildAdvanceTree(scale, tint) {
     var g = new THREE.Group();
     var trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.9, 8), makeMat(0x7c502c, 0.92));
-    trunk.position.y = 0.45;
-    trunk.castShadow = true;
+    trunk.position.y = 0.45; trunk.castShadow = true;
     var leafDark = makeMat(tint || 0x0b7f4a, 0.85);
     var leafMid = makeMat(0x13a05d, 0.82);
     var leafHi = makeMat(0x28c174, 0.78);
     var c1 = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 8), leafDark);
-    c1.scale.set(1.15, 0.78, 1.05);
-    c1.position.y = 1.15;
-    c1.castShadow = true;
+    c1.scale.set(1.15, 0.78, 1.05); c1.position.y = 1.15; c1.castShadow = true;
     var c2 = new THREE.Mesh(new THREE.SphereGeometry(0.7, 9, 7), leafMid);
     c2.position.set(-0.55, 1.28, 0.35);
     var c3 = new THREE.Mesh(new THREE.SphereGeometry(0.68, 9, 7), leafMid);
@@ -131,7 +112,7 @@
   function buildEggMesh(eggData) {
     var colorDef = Catalog.CHAO_COLORS[eggData.colorId] || Catalog.CHAO_COLORS.classic;
     var g = new THREE.Group();
-    g.userData = { kind: 'egg', eggId: eggData.id, colorId: eggData.colorId };
+    g.userData = { kind: 'egg', eggId: eggData.id, colorId: eggData.colorId, eggData: eggData };
     var shellMat = new THREE.MeshStandardMaterial({
       color: colorDef.isRainbow ? '#ff80ab' : colorDef.primary,
       roughness: colorDef.isObsidian ? 0.28 : 0.42,
@@ -141,8 +122,7 @@
     });
     var shell = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), shellMat);
     shell.scale.set(0.95, 1.24, 0.95);
-    shell.position.y = 0.36;
-    shell.castShadow = true;
+    shell.position.y = 0.36; shell.castShadow = true;
     shell.userData = g.userData;
     g.add(shell);
 
@@ -154,8 +134,17 @@
       g.add(dot);
     });
 
+    // Subtle glowing ring under egg once it is READY (>60s) to hatch!
+    var readyRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.036, 7, 22),
+      new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.0 })
+    );
+    readyRing.rotation.x = Math.PI * 0.5;
+    readyRing.position.y = 0.06;
+    g.add(readyRing);
+
     var hit = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.52, 0.52, 1.05, 8),
+      new THREE.CylinderGeometry(0.55, 0.55, 1.1, 8),
       new THREE.MeshBasicMaterial({ visible: false })
     );
     hit.position.y = 0.45;
@@ -163,6 +152,7 @@
     g.add(hit);
 
     g.userData.shellMat = shellMat;
+    g.userData.readyRing = readyRing;
     g.userData.isRainbow = Boolean(colorDef.isRainbow);
     return g;
   }
@@ -174,16 +164,11 @@
     }
     var isSoftwareGl = probe.isSoftwareGl;
 
-    var renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'default',
-      alpha: false,
-    });
+    var renderer = new THREE.WebGLRenderer({ antialias: !isSoftwareGl, powerPreference: 'default', alpha: false });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.04;
-    var pr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.75);
-    renderer.setPixelRatio(pr);
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     canvasMount.innerHTML = '';
@@ -196,7 +181,6 @@
     var camPanX = 0;
     var camPanZ = 0;
 
-    // Bright cheerful daylight 3-point rig
     var hemi = new THREE.HemisphereLight(0xf6fff5, 0x3b8c2a, 1.25);
     hemi.position.set(0, 24, 0);
     scene.add(hemi);
@@ -206,14 +190,10 @@
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(1024, 1024);
-      keyLight.shadow.camera.left = -13;
-      keyLight.shadow.camera.right = 13;
-      keyLight.shadow.camera.top = 13;
-      keyLight.shadow.camera.bottom = -13;
-      keyLight.shadow.camera.near = 2;
-      keyLight.shadow.camera.far = 42;
-      keyLight.shadow.bias = -0.0012;
-      keyLight.shadow.normalBias = 0.04;
+      keyLight.shadow.camera.left = -16; keyLight.shadow.camera.right = 16;
+      keyLight.shadow.camera.top = 16; keyLight.shadow.camera.bottom = -16;
+      keyLight.shadow.camera.near = 2; keyLight.shadow.camera.far = 48;
+      keyLight.shadow.bias = -0.0012; keyLight.shadow.normalBias = 0.04;
     }
     scene.add(keyLight);
 
@@ -222,119 +202,133 @@
     scene.add(rimLight);
 
     // ---- Sonic Advance Checkered Grass Ground ----
-    var grassTex = createCheckeredGrassTexture();
     var groundMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(46, 42),
-      new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.96, metalness: 0.0 })
+      new THREE.PlaneGeometry(58, 56),
+      new THREE.MeshStandardMaterial({ map: createCheckeredGrassTexture(), roughness: 0.96, metalness: 0.0 })
     );
     groundMesh.rotation.x = -Math.PI * 0.5;
     groundMesh.receiveShadow = true;
     groundMesh.userData = { kind: 'ground' };
     scene.add(groundMesh);
 
-    // ---- Warm Dirt Patch (top-right corner, matching Ref Image 1!) ----
-    var dirtTex = createDirtTexture();
-    var dirtMat = new THREE.MeshStandardMaterial({ map: dirtTex, roughness: 0.98 });
-    var dirtMain = new THREE.Mesh(new THREE.CircleGeometry(3.5, 16), dirtMat);
-    dirtMain.rotation.x = -Math.PI * 0.5;
-    dirtMain.scale.set(1.25, 0.88, 1);
-    dirtMain.position.set(3.2, 0.012, -3.5);
+    var dirtMat = new THREE.MeshStandardMaterial({ map: createDirtTexture(), roughness: 0.98 });
+    var dirtMain = new THREE.Mesh(new THREE.CircleGeometry(3.6, 16), dirtMat);
+    dirtMain.rotation.x = -Math.PI * 0.5; dirtMain.scale.set(1.25, 0.88, 1); dirtMain.position.set(2.4, 0.012, -6.5);
     scene.add(dirtMain);
     var dirtSub = new THREE.Mesh(new THREE.CircleGeometry(2.1, 14), dirtMat);
-    dirtSub.rotation.x = -Math.PI * 0.5;
-    dirtSub.position.set(5.4, 0.018, -2.1);
+    dirtSub.rotation.x = -Math.PI * 0.5; dirtSub.position.set(5.1, 0.018, -5.2);
     scene.add(dirtSub);
 
-    // ---- Blue Swimming Pond with Warm Sand Rim (bottom-left, matching Ref Image 1!) ----
+    // ---- Blue Swimming Pond (center: -4.3, 3.05) ----
     var pondGroup = new THREE.Group();
     pondGroup.position.set(-4.3, 0, 3.05);
-    var pondSand = new THREE.Mesh(
-      new THREE.CircleGeometry(3.35, 24),
-      makeMat(0xa88514, 0.95)
-    );
-    pondSand.rotation.x = -Math.PI * 0.5;
-    pondSand.scale.set(1.18, 0.92, 1);
-    pondSand.position.y = 0.014;
+    var pondSand = new THREE.Mesh(new THREE.CircleGeometry(3.35, 24), makeMat(0xa88514, 0.95));
+    pondSand.rotation.x = -Math.PI * 0.5; pondSand.scale.set(1.18, 0.92, 1); pondSand.position.y = 0.014;
     var pondWater = new THREE.Mesh(
       new THREE.CircleGeometry(2.95, 24),
       new THREE.MeshStandardMaterial({ color: 0x1e95d6, roughness: 0.2, metalness: 0.08 })
     );
-    pondWater.rotation.x = -Math.PI * 0.5;
-    pondWater.scale.set(1.16, 0.88, 1);
-    pondWater.position.y = 0.025;
+    pondWater.rotation.x = -Math.PI * 0.5; pondWater.scale.set(1.16, 0.88, 1); pondWater.position.y = 0.025;
     pondGroup.add(pondSand, pondWater);
-
-    // Little lily pads in pond
     [[-1.0, -0.5], [1.1, 0.4]].forEach(function (lp, i) {
       var pad = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 12, 1, false, 0.25, Math.PI * 1.85), makeMat(0x52c44d, 0.72));
-      pad.position.set(lp[0], 0.05, lp[1]);
-      pad.rotation.y = i * 2.1;
+      pad.position.set(lp[0], 0.05, lp[1]); pad.rotation.y = i * 2.1;
       pondGroup.add(pad);
     });
     scene.add(pondGroup);
 
-    // Little blossoms on the checkered meadow
-    var petalW = makeMat(0xffffff, 0.7);
-    var petalY = makeMat(0xffd54f, 0.6);
-    var petalP = makeMat(0xf48fb1, 0.68);
-    [[-1.4, -2.5], [0.5, 2.3], [2.4, 1.4], [-3.2, -0.4], [1.2, -1.8], [-0.4, 3.6]].forEach(function (fl, fi) {
+    // Blossoms
+    var petalW = makeMat(0xffffff, 0.7), petalY = makeMat(0xffd54f, 0.6), petalP = makeMat(0xf48fb1, 0.68);
+    [[-1.4, 1.5], [2.4, 1.4], [-3.2, -0.4], [1.4, -1.5], [-0.4, 3.8]].forEach(function (fl, fi) {
       var fg = new THREE.Group();
       var pm = fi % 3 === 0 ? petalW : fi % 3 === 1 ? petalP : petalY;
       for (var p = 0; p < 5; p++) {
         var pa = (p / 5) * Math.PI * 2;
         var pet = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), pm);
-        pet.scale.set(1.1, 0.45, 1.1);
-        pet.position.set(Math.cos(pa) * 0.1, 0.06, Math.sin(pa) * 0.1);
+        pet.scale.set(1.1, 0.45, 1.1); pet.position.set(Math.cos(pa) * 0.1, 0.06, Math.sin(pa) * 0.1);
         fg.add(pet);
       }
       var ctr = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), petalY);
-      ctr.position.y = 0.075;
-      fg.add(ctr);
+      ctr.position.y = 0.075; fg.add(ctr);
       fg.position.set(fl[0], 0, fl[1]);
       scene.add(fg);
     });
 
-    // ---- Perimeter Sonic Advance Trees (framing the clearing without blocking landmarks) ----
+    // ---- Solid Obstacle Collision Registry (Buildings + Trees + Storage Bin + Rock; Daycare Building Removed) ----
+    var POND_CFG = { x: -4.3, z: 3.05, swimR: 2.35 };
+    var STORAGE_POS = { x: -2.35, z: -2.25 }; // Just above nest (-2.35, -0.35)
+    var ROCK_CFG = { x: -6.85, z: 5.1, baseR: 1.25, topY: 1.92, glideLandX: -2.1, glideLandZ: 2.75 }; // Bottom-left of pond
+    var OBSTACLES = [
+      { name: 'nest', x: -2.35, z: -0.35, r: 0.92 },
+      { name: 'board', x: 0.2, z: -6.9, r: 1.15 },
+      { name: 'gate', x: 3.55, z: -6.15, r: 1.1 },
+      { name: 'shop', x: 4.15, z: 2.25, r: 1.2 },
+      { name: 'doctor', x: 2.85, z: 4.85, r: 1.22 },
+      { name: 'storage', x: STORAGE_POS.x, z: STORAGE_POS.z, r: 0.82 },
+      { name: 'rock', x: ROCK_CFG.x, z: ROCK_CFG.z, r: 1.08 },
+    ];
+    var WORLD_BOUNDS = { minX: -7.5, maxX: 6.2, minZ: -6.4, maxZ: 6.3 };
+
+    // Perimeter Trees (left & top shifted 3 tiles up; bottom shifted 2 tiles down)
     [
-      [-7.2, -4.4, 1.18, 0x0b7f4a],
-      [-5.9, -4.8, 0.96, 0x109154],
-      [-7.4, -2.0, 1.05, 0x0b7f4a],
-      [-7.6, 0.5, 0.95, 0x109154],
-      [7.2, -4.2, 1.05, 0x0b7f4a],
-      [7.6, -1.6, 0.95, 0x109154],
-      [7.3, 1.8, 1.08, 0x0b7f4a],
-      [6.4, 4.4, 1.0, 0x109154],
-      [-0.8, 5.2, 0.95, 0x0b7f4a],
-      [1.2, 5.3, 0.88, 0x109154],
-      [-2.2, -5.2, 0.9, 0x109154],
+      [-7.2, -7.4, 1.18, 0x0b7f4a], [-5.9, -7.8, 0.96, 0x109154],
+      [-7.4, -5.0, 1.05, 0x0b7f4a], [-7.6, -2.5, 0x109154],
+      [7.2, -7.2, 1.05, 0x0b7f4a], [7.6, -1.6, 0.95, 0x109154],
+      [7.3, 1.8, 1.08, 0x0b7f4a], [6.4, 6.4, 1.0, 0x109154],
+      [-0.8, 7.2, 0.95, 0x0b7f4a], [1.2, 7.3, 0.88, 0x109154],
+      [-2.2, -8.2, 0.9, 0x109154],
     ].forEach(function (t) {
-      var tree = buildAdvanceTree(t[2], t[3]);
+      var treeScale = typeof t[2] === 'number' && t[2] < 3 ? t[2] : 0.95;
+      var treeTint = typeof t[3] === 'number' ? t[3] : t[2];
+      var tree = buildAdvanceTree(treeScale, treeTint);
       tree.position.set(t[0], 0, t[1]);
       scene.add(tree);
+      OBSTACLES.push({ name: 'tree', x: t[0], z: t[1], r: 0.85 * treeScale });
     });
 
-    // ---- 1. Egg Nest (center-left, sunny & clear!) ----
+    // ---- NEW: Sculpted Climbable Rock Cliff (Chao climb up, cheer, leap off & fly!) ----
+    var rockGroup = new THREE.Group();
+    rockGroup.position.set(ROCK_CFG.x, 0, ROCK_CFG.z);
+    var rockBaseMat = makeMat(0x8a8279, 0.94);
+    var rockMidMat = makeMat(0xa0988d, 0.92);
+    var rockTopGrass = makeMat(0x36c749, 0.85);
+    var rBase = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.38, 0.95, 9), rockBaseMat);
+    rBase.position.y = 0.47; rBase.castShadow = true; rBase.receiveShadow = true;
+    var rMid = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 1.08, 0.85, 8), rockMidMat);
+    rMid.position.set(0.05, 1.25, -0.05); rMid.castShadow = true;
+    var rTop = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.86, 0.24, 9), rockTopGrass);
+    rTop.position.set(0.06, 1.78, -0.06); rTop.receiveShadow = true;
+    // Cute stone steps on front-left side inviting Chao to climb up!
+    for (var st = 0; st < 4; st++) {
+      var step = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.34), rockMidMat);
+      step.position.set(-0.88 + st * 0.22, 0.22 + st * 0.42, 0.65 - st * 0.16);
+      step.rotation.y = 0.55;
+      rockGroup.add(step);
+    }
+    rockGroup.add(rBase, rMid, rTop);
+    addTapHitbox(rockGroup, 'rock', 1.35, 2.0);
+    scene.add(rockGroup);
+
+    // ---- 1. Egg Nest ----
     var nestGroup = new THREE.Group();
     nestGroup.position.set(-2.35, 0, -0.35);
     var nestRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.22, 8, 18), makeMat(0xd7a86e, 0.92));
-    nestRing.rotation.x = Math.PI * 0.5;
-    nestRing.position.y = 0.14;
+    nestRing.rotation.x = Math.PI * 0.5; nestRing.position.y = 0.14;
     var nestFloor = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.9, 0.16, 16), makeMat(0xfff3c4, 0.95));
     nestFloor.position.y = 0.08;
     nestGroup.add(nestRing, nestFloor);
     var eggContainer = new THREE.Group();
     nestGroup.add(eggContainer);
-    addTapHitbox(nestGroup, 'nest', 1.35, 1.15);
+    addTapHitbox(nestGroup, 'nest', 1.15, 0.95);
     scene.add(nestGroup);
 
-    // ---- 2. Help Wanted Noticeboard (top-center) ----
+    // ---- 2. Help Wanted Noticeboard (moved 3 tiles up) ----
     var boardGroup = new THREE.Group();
-    boardGroup.position.set(0.2, 0, -3.9);
+    boardGroup.position.set(0.2, 0, -6.9);
     var postMat = makeMat(0x8d6e63, 0.88);
     var pL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.65, 8), postMat);
     pL.position.set(-0.78, 0.82, 0);
-    var pR = pL.clone();
-    pR.position.x = 0.78;
+    var pR = pL.clone(); pR.position.x = 0.78;
     var frame = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.15, 0.18), makeMat(0x6d4c41, 0.82));
     frame.position.set(0, 1.35, 0);
     var cork = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.88, 0.2), makeMat(0xdca974, 0.94));
@@ -351,65 +345,54 @@
       new THREE.CylinderGeometry(0.32, 0.32, 0.09, 14),
       makeMat(0xffd54f, 0.25, 0.75, 0xffb300, 0.5)
     );
-    boardBeacon.rotation.x = Math.PI * 0.5;
-    boardBeacon.position.set(0, 2.55, 0.12);
-    boardBeacon.visible = false;
+    boardBeacon.rotation.x = Math.PI * 0.5; boardBeacon.position.set(0, 2.55, 0.12); boardBeacon.visible = false;
     boardGroup.add(boardBeacon);
     addTapHitbox(boardGroup, 'board', 1.5, 2.4);
     scene.add(boardGroup);
 
-    // ---- 3. Competition Gate (top-right on dirt patch!) ----
+    // ---- 3. Competition Gate (moved 3 tiles up) ----
     var gateGroup = new THREE.Group();
-    gateGroup.position.set(3.55, 0, -3.15);
-    gateGroup.rotation.y = -0.3;
+    gateGroup.position.set(3.55, 0, -6.15); gateGroup.rotation.y = -0.3;
     var pillarMat = makeMat(0xffffff, 0.55);
-    var trimMat = makeMat(0xffca28, 0.35, 0.55);
     var gL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.85, 12), pillarMat);
     gL.position.set(-0.98, 0.92, 0);
-    var gR = gL.clone();
-    gR.position.x = 0.98;
+    var gR = gL.clone(); gR.position.x = 0.98;
     var arch = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.18, 10, 22, Math.PI), makeMat(0x29b6f6, 0.45));
     arch.position.set(0, 1.88, 0);
-    var trophyStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.26), trimMat);
+    var trophyStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.26), makeMat(0xffca28, 0.35, 0.55));
     trophyStar.position.set(0, 3.24, 0);
     gateGroup.add(gL, gR, arch, trophyStar);
     addTapHitbox(gateGroup, 'gate', 1.45, 2.7);
     scene.add(gateGroup);
 
-    // ---- 4. Shop Stall (mid-right) ----
+    // ---- 4. Shop Stall (moved 2 tiles down) ----
     var shopGroup = new THREE.Group();
-    shopGroup.position.set(4.15, 0, 0.25);
-    shopGroup.rotation.y = -0.4;
+    shopGroup.position.set(4.15, 0, 2.25); shopGroup.rotation.y = -0.4;
     var counter = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.8, 0.92), makeMat(0xdcb47e, 0.82));
     counter.position.y = 0.4;
     var counterTop = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.12, 1.02), makeMat(0xfff3e0, 0.72));
     counterTop.position.y = 0.84;
     var spL = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 1.78, 8), postMat);
     spL.position.set(-0.86, 0.89, -0.34);
-    var spR = spL.clone();
-    spR.position.x = 0.86;
+    var spR = spL.clone(); spR.position.x = 0.86;
     var awning = new THREE.Mesh(
       new THREE.BoxGeometry(2.25, 0.16, 1.4),
       new THREE.MeshStandardMaterial({ map: createAwningTexture(), roughness: 0.68 })
     );
-    awning.position.set(0, 1.78, 0.04);
-    awning.rotation.x = 0.2;
+    awning.position.set(0, 1.78, 0.04); awning.rotation.x = 0.2;
     shopGroup.add(counter, counterTop, spL, spR, awning);
     addTapHitbox(shopGroup, 'shop', 1.45, 2.2);
     scene.add(shopGroup);
 
-    // ---- 5. Doctor Clinic (bottom-right — Health Chart & Breeding!) ----
+    // ---- 5. Doctor Clinic (moved 2 tiles down) ----
     var docGroup = new THREE.Group();
-    docGroup.position.set(2.85, 0, 2.85);
-    docGroup.rotation.y = -0.2;
+    docGroup.position.set(2.85, 0, 4.85); docGroup.rotation.y = -0.2;
     var clinicBase = new THREE.Mesh(new THREE.BoxGeometry(1.95, 1.15, 1.38), makeMat(0xfffdf8, 0.75));
-    clinicBase.position.y = 0.57;
-    clinicBase.castShadow = true;
+    clinicBase.position.y = 0.57; clinicBase.castShadow = true;
     var clinicRoof = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.28, 1.62), makeMat(0x4fc3f7, 0.58));
     clinicRoof.position.y = 1.24;
     var door = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.68, 0.06), makeMat(0x0288d1, 0.55));
     door.position.set(0, 0.34, 0.7);
-    // Bold red medical cross mounted right on the roof so it reads clearly from top-down!
     var crossMat = makeMat(0xef5350, 0.4);
     var crossH = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.22, 0.24), crossMat);
     crossH.position.set(0, 1.48, 0);
@@ -419,26 +402,24 @@
     addTapHitbox(docGroup, 'doctor', 1.45, 2.1);
     scene.add(docGroup);
 
-    // ---- 6. Cozy Daycare Cabin (top-left edge near trees — stores up to 20 Chao!) ----
-    var shrineGroup = new THREE.Group();
-    shrineGroup.position.set(-4.35, 0, -2.55);
-    shrineGroup.rotation.y = 0.35;
-    var dcBase = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.0, 1.25), makeMat(0xfff3d6, 0.82));
-    dcBase.position.y = 0.5;
-    dcBase.castShadow = true;
-    var dcRoof = new THREE.Mesh(new THREE.ConeGeometry(1.38, 0.72, 4), makeMat(0xffa726, 0.72));
-    dcRoof.position.y = 1.32;
-    dcRoof.rotation.y = Math.PI * 0.25;
-    var dcDoor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.06), makeMat(0x8d6e63, 0.8));
-    dcDoor.position.set(0, 0.31, 0.64);
-    var dcHeart = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), makeMat(0xf06292, 0.45));
-    dcHeart.position.set(0, 1.65, 0);
-    shrineGroup.add(dcBase, dcRoof, dcDoor, dcHeart);
-    var shrineGems = [dcHeart];
-    addTapHitbox(shrineGroup, 'daycare', 1.45, 2.0);
-    scene.add(shrineGroup);
+    // ---- 6. Storage Bin (placed just above the nest; Daycare building removed & moved to dock menu!) ----
+    var binGroup = new THREE.Group();
+    binGroup.position.set(STORAGE_POS.x, 0, STORAGE_POS.z);
+    var binBase = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.68, 0.92), makeMat(0xd99b52, 0.78));
+    binBase.position.y = 0.34; binBase.castShadow = true;
+    var binTrim = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.1, 0.98), makeMat(0x6d4c41, 0.82));
+    binTrim.position.y = 0.66;
+    var binLid = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.18, 0.96), makeMat(0x29b6f6, 0.48));
+    binLid.position.y = 0.78; binLid.castShadow = true;
+    var binLatch = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.12), makeMat(0xffd54f, 0.3, 0.75));
+    binLatch.position.set(0, 0.65, 0.48);
+    var binStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), makeMat(0xffe066, 0.3, 0.6, 0xffca28, 0.35));
+    binStar.position.set(0, 1.25, 0);
+    binGroup.add(binBase, binTrim, binLid, binLatch, binStar);
+    addTapHitbox(binGroup, 'storage', 1.15, 1.55);
+    scene.add(binGroup);
 
-    // ---- Particles & Water Ripples ----
+    // ---- Particles & Ripples ----
     var particles = [];
     var ripples = [];
     var particleGeo = new THREE.SphereGeometry(0.095, 6, 5);
@@ -454,12 +435,8 @@
         m.position.set(x, y, z);
         scene.add(m);
         particles.push({
-          mesh: m,
-          vx: Math.cos(ang) * spd,
-          vy: 2.2 + Math.random() * 2.5,
-          vz: Math.sin(ang) * spd,
-          life: 0.65 + Math.random() * 0.28,
-          maxLife: 0.92,
+          mesh: m, vx: Math.cos(ang) * spd, vy: 2.2 + Math.random() * 2.5, vz: Math.sin(ang) * spd,
+          life: 0.65 + Math.random() * 0.28, maxLife: 0.92,
         });
       }
     }
@@ -467,8 +444,7 @@
     function spawnRipple(x, z) {
       var mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
       var r = new THREE.Mesh(rippleGeo, mat);
-      r.rotation.x = -Math.PI * 0.5;
-      r.position.set(x, 0.04, z);
+      r.rotation.x = -Math.PI * 0.5; r.position.set(x, 0.04, z);
       scene.add(r);
       ripples.push({ mesh: r, life: 0.85, maxLife: 0.85 });
     }
@@ -480,7 +456,8 @@
     var activeHelper = null;
     var activeHelperId = null;
     var helperLoadToken = 0;
-    var cocoonAnim = null; // { chaoId, alignment, elapsed, duration, onComplete }
+    var cocoonAnim = null;
+    var hasBinItems = false;
 
     function syncEggs(eggs) {
       while (eggContainer.children.length > 0) eggContainer.remove(eggContainer.children[0]);
@@ -519,6 +496,14 @@
 
     function syncChao(save) {
       selectedChaoId = save.selectedChaoId;
+      var inv = save.inventory || { fruits: {}, animals: {}, drives: {} };
+      var total = 0;
+      Object.values(inv.fruits || {}).forEach(function (v) { total += v || 0; });
+      Object.values(inv.animals || {}).forEach(function (v) { total += v || 0; });
+      Object.values(inv.drives || {}).forEach(function (v) { total += v || 0; });
+      total += (save.ownedHats || []).length;
+      hasBinItems = total > 0;
+
       var keep = new Set();
       (save.chao || []).forEach(function (c) {
         keep.add(c.id);
@@ -547,49 +532,44 @@
 
     function triggerEvolutionCocoon(chaoId, alignment, onComplete) {
       var actor = chaoActors.get(chaoId);
-      if (!actor) {
-        if (onComplete) onComplete();
-        return;
-      }
-      cocoonAnim = {
-        chaoId: chaoId,
-        alignment: alignment || 'neutral',
-        elapsed: 0,
-        duration: 2.8,
-        onComplete: onComplete,
-      };
+      if (!actor) { if (onComplete) onComplete(); return; }
+      cocoonAnim = { chaoId: chaoId, alignment: alignment || 'neutral', elapsed: 0, duration: 2.8, onComplete: onComplete };
       spawnBurst(actor.group.position.x, 1.0, actor.group.position.z, '#fff59d', 16);
     }
 
     function celebrateChao(chaoId, colorHex) {
-      var a = chaoActors.get(chaoId);
-      if (!a) return;
+      var a = chaoActors.get(chaoId); if (!a) return;
       a.triggerCelebrate();
       spawnBurst(a.group.position.x, 1.0, a.group.position.z, colorHex || '#ffd54f', 14);
     }
 
     function hopChao(chaoId, colorHex) {
-      var a = chaoActors.get(chaoId);
-      if (!a) return;
+      var a = chaoActors.get(chaoId); if (!a) return;
       a.triggerHop(3.2);
       spawnBurst(a.group.position.x, 1.05, a.group.position.z, colorHex || '#ff80ab', 8);
     }
 
     function bonkChao(chaoId) {
-      var a = chaoActors.get(chaoId);
-      if (!a) return;
+      var a = chaoActors.get(chaoId); if (!a) return;
       a.triggerBonk();
       spawnBurst(a.group.position.x, 0.95, a.group.position.z, '#e0e0e0', 10);
     }
 
+    function isDeliveryBusy() {
+      return Boolean(activeHelper && activeHelper.isDeliveryBusy && activeHelper.isDeliveryBusy());
+    }
+
     function queueHelperDelivery(chaoId, kind, itemId, onComplete) {
-      if (!activeHelper || !activeHelper.queueDelivery) {
+      if (!activeHelper || !activeHelper.queueDeliveryFromBin) {
         var directActor = chaoActors.get(chaoId);
         if (directActor && directActor.triggerUseItem) directActor.triggerUseItem(kind);
         if (onComplete) onComplete();
-        return;
+        return true;
       }
-      activeHelper.queueDelivery(chaoId, kind, itemId, function (targetId, dKind, dItemId, tx, tz) {
+      if (activeHelper.isDeliveryBusy()) {
+        return false;
+      }
+      return activeHelper.queueDeliveryFromBin(chaoId, kind, itemId, function (targetId, dKind, dItemId, tx, tz) {
         var targetActor = chaoActors.get(targetId);
         if (targetActor) {
           if (targetActor.triggerUseItem) targetActor.triggerUseItem(dKind);
@@ -601,25 +581,20 @@
       });
     }
 
-    // ---- Sonic Advance Steep Top-Down Camera Framing ----
     function resize() {
       var w = Math.max(1, canvasMount.clientWidth || window.innerWidth);
       var h = Math.max(1, canvasMount.clientHeight || window.innerHeight);
       renderer.setSize(w, h, false);
       var aspect = w / h;
       camera.aspect = aspect;
-      // Offset camera target slightly right on wider viewports so garden centers neatly LEFT of the right-hand stat sidebar!
       var rightOffset = w >= 720 ? (w < 960 ? 2.15 : 1.75) : 0;
-      var distMult = aspect < 0.7 ? 1.65 : aspect < 1.0 ? 1.38 : 1.08;
-      camera.fov = w < h ? 44 : 36;
+      var distMult = aspect < 0.7 ? 1.88 : aspect < 1.0 ? 1.56 : 1.24;
+      camera.fov = w < h ? 46 : 40;
       camera.updateProjectionMatrix();
-      var camY = 14.2 * distMult;
-      var camZ = 8.4 * distMult;
-      camera.position.set(rightOffset + camPanX, camY, camZ + camPanZ);
-      camera.lookAt(rightOffset + camPanX, 0.1, -0.3 + camPanZ);
+      camera.position.set(rightOffset + camPanX, 17.5 * distMult, 10.6 * distMult + camPanZ);
+      camera.lookAt(rightOffset + camPanX - 0.5, 0.1, -0.8 + camPanZ);
     }
 
-    // ---- Pointer Interaction: Tap Chao/Eggs/Landmarks OR Gentle Pan ----
     var raycaster = new THREE.Raycaster();
     var pointerNdc = new THREE.Vector2();
     var dragState = { down: false, startX: 0, startY: 0, lastX: 0, lastY: 0, moved: false };
@@ -644,10 +619,8 @@
 
     renderer.domElement.addEventListener('pointerdown', function (e) {
       dragState.down = true;
-      dragState.startX = e.clientX;
-      dragState.startY = e.clientY;
-      dragState.lastX = e.clientX;
-      dragState.lastY = e.clientY;
+      dragState.startX = e.clientX; dragState.startY = e.clientY;
+      dragState.lastX = e.clientX; dragState.lastY = e.clientY;
       dragState.moved = false;
     });
 
@@ -655,12 +628,11 @@
       if (!dragState.down) return;
       var dx = e.clientX - dragState.lastX;
       var dy = e.clientY - dragState.lastY;
-      dragState.lastX = e.clientX;
-      dragState.lastY = e.clientY;
+      dragState.lastX = e.clientX; dragState.lastY = e.clientY;
       if (Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 10) {
         dragState.moved = true;
-        camPanX = Math.max(-2.6, Math.min(2.6, camPanX - dx * 0.015));
-        camPanZ = Math.max(-2.2, Math.min(2.2, camPanZ - dy * 0.015));
+        camPanX = Math.max(-4.0, Math.min(4.0, camPanX - dx * 0.016));
+        camPanZ = Math.max(-4.8, Math.min(4.4, camPanZ - dy * 0.016));
         resize();
       }
     });
@@ -676,7 +648,6 @@
       }
     });
 
-    // ---- Loop with Software-WebGL afterDraw Pacing ----
     var running = true;
     var rafId = 0;
     var elapsed = 0;
@@ -698,6 +669,48 @@
       rafId = window.setTimeout(poll, 5);
     }
 
+    function separateActors(actorList) {
+      // Chao-Chao separation (skip airborne/climbing Chao)
+      for (var i = 0; i < actorList.length; i++) {
+        var a = actorList[i];
+        if (a.state.climbState) continue;
+        for (var j = i + 1; j < actorList.length; j++) {
+          var b = actorList[j];
+          if (b.state.climbState) continue;
+          var dx = b.group.position.x - a.group.position.x;
+          var dz = b.group.position.z - a.group.position.z;
+          var d = Math.hypot(dx, dz);
+          var minSep = 0.88;
+          if (d > 0.001 && d < minSep) {
+            var push = (minSep - d) * 0.5;
+            a.group.position.x -= (dx / d) * push;
+            a.group.position.z -= (dz / d) * push;
+            b.group.position.x += (dx / d) * push;
+            b.group.position.z += (dz / d) * push;
+          }
+        }
+      }
+      // Helper-Chao separation so Sonic/helper never passes through a Chao!
+      if (activeHelper) {
+        var hp = activeHelper.group.position;
+        for (var k = 0; k < actorList.length; k++) {
+          var c = actorList[k];
+          if (c.state.climbState) continue;
+          var hdx = c.group.position.x - hp.x;
+          var hdz = c.group.position.z - hp.z;
+          var hd = Math.hypot(hdx, hdz);
+          var minH = 0.96;
+          if (hd > 0.001 && hd < minH) {
+            var hpush = (minH - hd) * 0.55;
+            c.group.position.x += (hdx / hd) * hpush;
+            c.group.position.z += (hdz / hd) * hpush;
+            hp.x -= (hdx / hd) * (minH - hd - hpush);
+            hp.z -= (hdz / hd) * (minH - hd - hpush);
+          }
+        }
+      }
+    }
+
     function tick() {
       if (!running) return;
       var nowMs = performance.now();
@@ -705,8 +718,12 @@
       lastMs = nowMs;
       elapsed += dt;
 
+      var env = { obstacles: OBSTACLES, rock: ROCK_CFG, storagePos: STORAGE_POS, bounds: WORLD_BOUNDS, pond: POND_CFG };
       var chaoPositions = [];
+      var actorList = [];
+
       chaoActors.forEach(function (actor, id) {
+        actorList.push(actor);
         if (cocoonAnim && cocoonAnim.chaoId === id) {
           cocoonAnim.elapsed += dt;
           var p = Math.min(1, cocoonAnim.elapsed / cocoonAnim.duration);
@@ -722,24 +739,30 @@
           actor.update(dt, elapsed, id === selectedChaoId, function (sx, sz) {
             spawnRipple(sx, sz);
             if (callbacks && callbacks.onSplash) callbacks.onSplash();
-          });
+          }, env);
         }
         chaoPositions.push({ id: id, x: actor.group.position.x, z: actor.group.position.z });
       });
 
-      // Update active 3D Helper walking over & petting Chao!
       if (activeHelper && !cocoonAnim) {
         activeHelper.update(dt, elapsed, chaoPositions, function (chaoId, helperDef, hx, hz) {
           spawnBurst(hx, 1.0, hz, helperDef.color || '#ffd54f', 10);
           var targetActor = chaoActors.get(chaoId);
           if (targetActor) targetActor.triggerHop(2.5);
           if (callbacks && callbacks.onHelperPet) callbacks.onHelperPet(chaoId, helperDef);
-        });
+        }, env);
       }
 
+      separateActors(actorList);
+
       eggRainbowHue = (eggRainbowHue + dt * 0.25) % 1;
+      var realNow = Date.now();
       eggMeshes.forEach(function (m, i) {
-        m.rotation.z = Math.sin(elapsed * 2.8 + i) * 0.08;
+        var ready = Economy && Economy.isEggReadyToHatch ? Economy.isEggReadyToHatch(m.userData.eggData, realNow) : true;
+        m.rotation.z = Math.sin(elapsed * (ready ? 4.2 : 2.2) + i) * (ready ? 0.12 : 0.05);
+        if (m.userData.readyRing) {
+          m.userData.readyRing.material.opacity = ready ? (0.48 + Math.sin(elapsed * 4.5 + i) * 0.3) : 0;
+        }
         if (m.userData.isRainbow && m.userData.shellMat) {
           m.userData.shellMat.color.setHSL((eggRainbowHue + i * 0.15) % 1, 0.85, 0.68);
         }
@@ -747,9 +770,11 @@
 
       trophyStar.rotation.y += dt * 1.4;
       trophyStar.position.y = 2.95 + Math.sin(elapsed * 2.4) * 0.12;
-      shrineGems.forEach(function (gem, i) {
-        gem.position.y = 1.72 + Math.sin(elapsed * 2.8 + i * 1.2) * 0.08;
-      });
+      binStar.visible = hasBinItems;
+      if (hasBinItems) {
+        binStar.rotation.y += dt * 2.2;
+        binStar.position.y = 1.25 + Math.sin(elapsed * 3.8) * 0.1;
+      }
       boardBeacon.visible = boardBeaconReady;
       if (boardBeaconReady) {
         boardBeacon.rotation.z += dt * 3.2;
@@ -760,14 +785,10 @@
         var p = particles[i];
         p.life -= dt;
         if (p.life <= 0) {
-          scene.remove(p.mesh);
-          p.mesh.material.dispose();
-          particles.splice(i, 1);
+          scene.remove(p.mesh); p.mesh.material.dispose(); particles.splice(i, 1);
         } else {
           p.vy -= 5.8 * dt;
-          p.mesh.position.x += p.vx * dt;
-          p.mesh.position.y += p.vy * dt;
-          p.mesh.position.z += p.vz * dt;
+          p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
           p.mesh.material.opacity = p.life / p.maxLife;
         }
       }
@@ -775,9 +796,7 @@
         var rp = ripples[r];
         rp.life -= dt;
         if (rp.life <= 0) {
-          scene.remove(rp.mesh);
-          rp.mesh.material.dispose();
-          ripples.splice(r, 1);
+          scene.remove(rp.mesh); rp.mesh.material.dispose(); ripples.splice(r, 1);
         } else {
           var prog = 1 - rp.life / rp.maxLife;
           rp.mesh.scale.setScalar(1 + prog * 2.8);
@@ -801,6 +820,7 @@
       celebrateChao: celebrateChao,
       hopChao: hopChao,
       bonkChao: bonkChao,
+      isDeliveryBusy: isDeliveryBusy,
       queueHelperDelivery: queueHelperDelivery,
       triggerEvolutionCocoon: triggerEvolutionCocoon,
       setBoardBeaconReady: function (ready) { boardBeaconReady = Boolean(ready); },

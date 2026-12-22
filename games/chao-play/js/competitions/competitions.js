@@ -1,4 +1,4 @@
-/* Chao Play — Competitions (Race, Goofy Bop Fight, Target Jump / Fly Sprint, All-Star & Master GP) */
+/* Chao Play — Competitions (4 Categories x 8 Levels: Run, Swim, Circular Karate Arena, Cliff Sky Flight) */
 (function (root) {
   'use strict';
 
@@ -9,17 +9,22 @@
     ? require('../economy/economy.js')
     : root.ChaoPlayEconomy;
 
-  var RIVAL_PRESETS = [
-    { name: 'Pebble', colorId: 'red', hatId: null, align: 'neutral' },
-    { name: 'Bubbles', colorId: 'blue', hatId: 'bucket', align: 'hero' },
-    { name: 'Mochi', colorId: 'pink', hatId: 'cardboard_box', align: 'dark' },
-    { name: 'Sunny', colorId: 'yellow', hatId: null, align: 'hero' },
-    { name: 'Leafy', colorId: 'green', hatId: 'bush_branch', align: 'neutral' },
-    { name: 'Obsid', colorId: 'black', hatId: 'tiny_crown', align: 'dark' },
-  ];
-
   function getCupById(cupId) {
     return Catalog.CUPS.find(function (c) { return c.id === cupId; }) || null;
+  }
+
+  function getCupsByCategory(categoryId) {
+    return Catalog.CUPS.filter(function (c) { return c.categoryId === categoryId; })
+      .sort(function (a, b) { return a.level - b.level; });
+  }
+
+  function isCupLevelUnlocked(save, cupId) {
+    var cup = getCupById(cupId);
+    if (!cup) return false;
+    if (cup.level <= 1) return true;
+    var won = (save && Array.isArray(save.wonCups)) ? save.wonCups : [];
+    var prevId = cup.categoryId + '_' + (cup.level - 1);
+    return won.indexOf(prevId) >= 0;
   }
 
   function getChaoEffectiveScore(chao, cup) {
@@ -35,39 +40,80 @@
   }
 
   function getRecommendedStat(chao, cup) {
-    if (!cup) return 'swim';
+    if (!cup) return 'run';
     if (cup.stat === 'all') return Economy.getLowestStat(chao);
     return cup.stat;
   }
 
-  function createMatch(chao, cupId) {
+  function createMatch(chao, cupId, opts) {
     var cup = getCupById(cupId);
     if (!chao || !cup) return null;
+    var options = opts || {};
     var score = getChaoEffectiveScore(chao, cup);
     var stamScore = Economy.getEffectiveStatLevel(chao, 'stamina');
+    var flyScore = Economy.getEffectiveStatLevel(chao, 'fly');
     var recStat = getRecommendedStat(chao, cup);
-
-    // Cups scale smoothly from Lv 1 to Lv 15 (max Chao stat is Lv 20)
     var baseCupLv = Math.max(1, Math.min(15, cup.targetScore || 1));
-    var playerSpeed = 5.4 + Math.min(16, score * 0.85);
-    var maxStamina = 100 + Math.min(100, (stamScore - 1) * 6);
+    var isArena = cup.eventType === 'arena';
 
-    // Build 3 distinct rival Chao racing alongside player
-    var rivals = [0, 1, 2].map(function (i) {
-      var preset = RIVAL_PRESETS[(i + Math.floor(baseCupLv)) % RIVAL_PRESETS.length];
+    var maxStamina = 100 + Math.min(100, (stamScore - 1) * 6);
+    var playerSpeed = 5.6 + Math.min(16, score * 0.85);
+    var presetRivals = Array.isArray(cup.rivals) && cup.rivals.length >= 1 ? cup.rivals : [
+      { name: 'Pebble', colorId: 'red', hatId: null, alignment: 'neutral', evolved: false, expression: 'medium_smile', attachments: {} },
+      { name: 'Bubbles', colorId: 'blue', hatId: 'bucket', alignment: 'hero', evolved: false, expression: 'wink', attachments: {} },
+      { name: 'Mochi', colorId: 'pink', hatId: 'cardboard_box', alignment: 'dark', evolved: false, expression: 'surprised', attachments: {} },
+    ];
+    var rivalCount = isArena ? 1 : 3;
+    var rivalMaxStam = 95 + Math.min(90, (baseCupLv - 1) * 5.5);
+
+    var rivals = presetRivals.slice(0, rivalCount).map(function (preset, i) {
       var bias = i === 0 ? 1.0 : i === 1 ? 0.94 : 0.88;
+      var targetDist = (28 + baseCupLv * 6.4) * bias;
       return {
         id: 'rival-' + (i + 1),
         name: preset.name,
         colorId: preset.colorId,
-        hatId: preset.hatId,
-        alignment: preset.align,
+        hatId: preset.hatId || null,
+        alignment: preset.alignment || 'neutral',
+        evolved: Boolean(preset.evolved),
+        expression: preset.expression || 'medium_smile',
+        attachments: preset.attachments || {},
         prog: 0,
-        speed: (5.2 + Math.min(15, baseCupLv * 0.82)) * bias,
+        speed: (5.3 + Math.min(15, baseCupLv * 0.82)) * bias,
         finished: false,
         finishOrder: 0,
+        // Rival stamina & periodic boost state
+        maxStamina: rivalMaxStam,
+        stamina: rivalMaxStam,
+        exhausted: false,
+        cheerBoost: 0,
+        cheerTimer: 0,
+        boostCd: 1.6 + i * 0.85,
+        // Fly cliff flight distance (meters)
+        distance: 0,
+        targetDistance: targetDist,
+        altitude: 100,
+        vy: 0,
+        vx: 0,
+        landed: false,
+        // Arena 1v1 circular karate state (rival left, player right)
+        x: isArena ? -2.4 : Math.cos(((i + 1) / 4) * Math.PI * 2) * 2.6,
+        z: isArena ? 0 : Math.sin(((i + 1) / 4) * Math.PI * 2) * 2.6,
+        facing: isArena ? Math.PI * 0.5 : (((i + 1) / 4) * Math.PI * 2 + Math.PI),
+        hp: 85 + baseCupLv * 7,
+        maxHp: 85 + baseCupLv * 7,
+        ko: false,
+        atkCd: 0.7 + i * 0.35,
+        hitFlash: 0,
+        knockVx: 0,
+        knockVz: 0,
+        attackPower: (8 + baseCupLv * 0.9) * bias,
       };
     });
+
+    var playerTargetDist = 26 + flyScore * 6.8;
+    var playerMaxHp = 90 + score * 8;
+    var introDuration = options.skipIntro ? 0 : (isArena ? 1.8 : 2.4);
 
     return {
       cup: cup,
@@ -77,36 +123,61 @@
       chaoHatId: chao.hatId || null,
       chaoAlignment: chao.alignment || 'neutral',
       chaoEvolved: Boolean(chao.evolved),
+      chaoExpression: chao.expression || 'big_smile',
       chaoAttachments: chao.attachments || {},
       score: score,
+      flyScore: flyScore,
       stamScore: stamScore,
       recStat: recStat,
+      phase: introDuration > 0 ? 'intro' : 'running',
+      introDuration: introDuration,
+      introTimer: introDuration,
       elapsed: 0,
-      playerProg: 0, // 0..100
+      playerProg: 0,
       playerSpeed: playerSpeed,
       playerFinished: false,
       playerPlace: 0,
       rivals: rivals,
       finishCount: 0,
-      // SA2 Stamina Cheer System!
       maxStamina: maxStamina,
       stamina: maxStamina,
       exhausted: false,
       cheerBoost: 0,
-      cheerTimer: 0, // shows green "!" over Chao
+      cheerTimer: 0,
       cheerCount: 0,
       bopFlash: 0,
+      // Fly cliff flight state
+      skyPhase: 'launch', // 'launch' | 'gliding' | 'landed'
+      playerDistance: 0,
+      playerTargetDist: playerTargetDist,
+      playerAltitude: 100, // 100 = cliff top, 0 = ground
+      playerLanded: false,
+      // Arena 1v1 circular karate state (player right facing left)
+      arenaRadius: 3.9,
+      arenaTimeLimit: 45,
+      playerX: isArena ? 2.4 : 2.6,
+      playerZ: 0,
+      playerFacing: -Math.PI * 0.5,
+      playerHp: playerMaxHp,
+      playerMaxHp: playerMaxHp,
+      playerKo: false,
+      playerAtkCd: 0.45,
+      playerHitFlash: 0,
+      playerKnockVx: 0,
+      playerKnockVz: 0,
+      playerAttackPower: 11 + score * 1.15,
+      arenaHits: [], // ephemeral hit spark events consumed by renderer
       finished: false,
       won: false,
-      // Legacy aliases kept for compatibility
+      // Legacy aliases
       rivalProg: 0,
       rival2Prog: 0,
     };
   }
 
+  // Halved stamina boost impact compared to previous values
   function triggerCheerBoost(match) {
-    if (!match || match.finished || match.playerFinished) return false;
-    // Cheer consumes stamina; if out of stamina, Chao slows down until stamina recovers!
+    if (!match || match.finished || match.playerFinished || match.phase === 'intro') return false;
     var cost = Math.max(10, 18 - Math.min(6, (match.stamScore - 1) * 0.35));
     if (match.stamina <= 0 || match.exhausted) {
       match.exhausted = true;
@@ -114,44 +185,309 @@
       return false;
     }
     match.stamina = Math.max(0, match.stamina - cost);
-    if (match.stamina <= 0.1) {
-      match.exhausted = true;
-    }
-    match.cheerBoost = Math.min(18, match.cheerBoost + 7.5);
-    match.cheerTimer = 0.75;
+    if (match.stamina <= 0.1) match.exhausted = true;
+    match.cheerBoost = Math.min(9, match.cheerBoost + 3.75);
+    match.cheerTimer = 0.78;
     match.cheerCount += 1;
-    if (match.cup.eventType === 'bop') {
-      match.playerProg = Math.min(100, match.playerProg + 5.0 + Math.min(5, match.score * 0.45));
-      match.bopFlash = 0.25;
-    } else {
-      match.playerProg = Math.min(100, match.playerProg + 3.4);
+
+    if (match.cup.eventType === 'arena') {
+      match.bopFlash = 0.3;
+      match.playerAtkCd = Math.min(match.playerAtkCd, 0.2);
+      if (match.arenaHits.length < 8) {
+        match.arenaHits.push({ type: 'cheer', x: match.playerX, z: match.playerZ });
+      }
+      return true;
     }
+
+    if (match.cup.eventType === 'fly_distance') {
+      if (!match.playerLanded) {
+        match.playerAltitude = Math.min(108, match.playerAltitude + 4.75);
+        match.playerDistance += 1.1 + match.flyScore * 0.125;
+      }
+      return true;
+    }
+
+    // Run & Swim race (halved instant bump)
+    match.playerProg = Math.min(100, match.playerProg + 1.75);
     if (match.playerProg >= 100 && !match.playerFinished) {
       match.playerFinished = true;
       match.finishCount += 1;
       match.playerPlace = match.finishCount;
       match.finished = true;
+      match.phase = 'done';
       match.won = match.playerPlace === 1;
     }
     return true;
   }
 
+  function stepRivalStamina(match, rv, step) {
+    var baseCupLv = Math.max(1, Math.min(15, (match.cup && match.cup.targetScore) || 1));
+    rv.cheerBoost = Math.max(0, (rv.cheerBoost || 0) - step * 11.5);
+    rv.cheerTimer = Math.max(0, (rv.cheerTimer || 0) - step);
+    rv.boostCd = Math.max(0, (rv.boostCd || 0) - step);
+
+    var rRegen = rv.exhausted ? 7.2 + baseCupLv * 0.38 : 3.2 + baseCupLv * 0.24;
+    rv.stamina = Math.min(rv.maxStamina, (rv.stamina || 0) + rRegen * step);
+    if (rv.exhausted && rv.stamina >= rv.maxStamina * 0.3) {
+      rv.exhausted = false;
+    }
+
+    // Periodic rival stamina boost (mirroring halved player boost!)
+    var isActive = match.cup.eventType === 'fly_distance' ? !rv.landed : match.cup.eventType === 'arena' ? !rv.ko : !rv.finished;
+    if (isActive && !rv.exhausted && rv.boostCd <= 0) {
+      var cost = Math.max(11, 18 - Math.min(5, baseCupLv * 0.3));
+      if (rv.stamina >= cost + 6) {
+        rv.stamina = Math.max(0, rv.stamina - cost);
+        if (rv.stamina <= 0.1) rv.exhausted = true;
+        rv.cheerBoost = Math.min(9, rv.cheerBoost + 3.75);
+        rv.cheerTimer = 0.72;
+        if (match.cup.eventType === 'fly_distance') {
+          rv.altitude = Math.min(106, rv.altitude + 4.4);
+          rv.distance += 0.95 + baseCupLv * 0.11;
+        } else if (match.cup.eventType === 'arena') {
+          rv.atkCd = Math.min(rv.atkCd, 0.25);
+          if (match.arenaHits && match.arenaHits.length < 10) {
+            match.arenaHits.push({ type: 'cheer', x: rv.x, z: rv.z });
+          }
+        } else {
+          rv.prog = Math.min(100, rv.prog + 1.65);
+        }
+        rv.boostCd = 2.1 + Math.random() * 1.9;
+      } else {
+        rv.boostCd = 1.4;
+      }
+    }
+  }
+
+  function stepSkyMatch(match, step) {
+    // Brief run-up along cliff edge (0.85s), then leap & glide!
+    if (match.elapsed < 0.85) {
+      match.skyPhase = 'launch';
+      var runFrac = match.elapsed / 0.85;
+      match.playerProg = runFrac * 8;
+      match.rivals.forEach(function (rv) { rv.prog = runFrac * 8; });
+      return match;
+    }
+    match.skyPhase = 'gliding';
+
+    if (!match.playerLanded) {
+      var stamMult = match.exhausted ? 0.55 : 1.0;
+      var flyFactor = 1.0 + match.flyScore * 0.14;
+      var horizSpeed = (11.5 * flyFactor * stamMult) + (match.exhausted ? 0 : match.cheerBoost * 0.65);
+      var sinkRate = Math.max(8.5, 22 - Math.min(13, match.flyScore * 0.82));
+      if (match.exhausted) sinkRate *= 1.45;
+      else if (match.cheerBoost > 1) sinkRate *= 0.72;
+      match.playerDistance += horizSpeed * step;
+      match.playerAltitude = Math.max(0, match.playerAltitude - sinkRate * step);
+      match.playerProg = Math.min(100, (match.playerDistance / Math.max(60, match.playerTargetDist * 1.15)) * 100);
+      if (match.playerAltitude <= 0) {
+        match.playerLanded = true;
+        match.playerFinished = true;
+      }
+    }
+
+    var allDone = match.playerLanded;
+    match.rivals.forEach(function (rv, i) {
+      stepRivalStamina(match, rv, step);
+      if (!rv.landed) {
+        var rStamMult = rv.exhausted ? 0.62 : 1.0;
+        var rHoriz = (11.0 + (match.cup.targetScore || 1) * 0.85) * (i === 0 ? 1.0 : i === 1 ? 0.94 : 0.88) * rStamMult
+          + (rv.exhausted ? 0 : rv.cheerBoost * 0.55);
+        var wobble = 1 + Math.sin(match.elapsed * 2.5 + i * 1.8) * 0.08;
+        rv.distance += rHoriz * wobble * step;
+        var rSink = Math.max(9.0, 21.5 - (match.cup.targetScore || 1) * 0.72) * (1 + i * 0.06);
+        if (rv.exhausted) rSink *= 1.3;
+        else if (rv.cheerBoost > 1) rSink *= 0.78;
+        rv.altitude = Math.max(0, rv.altitude - rSink * step);
+        rv.prog = Math.min(100, (rv.distance / Math.max(60, match.playerTargetDist * 1.15)) * 100);
+        if (rv.altitude <= 0) {
+          rv.landed = true;
+          rv.finished = true;
+        } else {
+          allDone = false;
+        }
+      }
+    });
+
+    if (allDone) {
+      var board = [{ isPlayer: true, dist: match.playerDistance }];
+      match.rivals.forEach(function (rv) {
+        board.push({ isPlayer: false, rv: rv, dist: rv.distance });
+      });
+      board.sort(function (a, b) { return b.dist - a.dist; });
+      board.forEach(function (entry, idx) {
+        if (entry.isPlayer) match.playerPlace = idx + 1;
+        else entry.rv.finishOrder = idx + 1;
+      });
+      match.finished = true;
+      match.phase = 'done';
+      match.won = match.playerPlace === 1;
+    }
+    return match;
+  }
+
+  function stepArenaFighter(fighter, allFighters, match, step, isPlayer) {
+    if (fighter.ko) return;
+    fighter.atkCd = Math.max(0, fighter.atkCd - step);
+    fighter.hitFlash = Math.max(0, fighter.hitFlash - step);
+
+    fighter.x += fighter.knockVx * step;
+    fighter.z += fighter.knockVz * step;
+    fighter.knockVx *= Math.pow(0.08, step);
+    fighter.knockVz *= Math.pow(0.08, step);
+
+    var target = null;
+    var bestD = Infinity;
+    for (var i = 0; i < allFighters.length; i++) {
+      var cand = allFighters[i];
+      if (cand === fighter || cand.ko) continue;
+      var dx = cand.x - fighter.x;
+      var dz = cand.z - fighter.z;
+      var d = Math.hypot(dx, dz);
+      if (d < bestD) { bestD = d; target = cand; }
+    }
+
+    if (target) {
+      var tdx = target.x - fighter.x;
+      var tdz = target.z - fighter.z;
+      var dist = Math.max(0.001, Math.hypot(tdx, tdz));
+      fighter.facing = Math.atan2(tdx, tdz);
+
+      var boostActive = isPlayer ? match.cheerBoost > 0.5 : (fighter.cheerBoost || 0) > 0.5;
+      var tired = isPlayer ? match.exhausted : Boolean(fighter.exhausted);
+      var speedBase = isPlayer
+        ? (tired ? 1.1 : 2.1 + (boostActive ? 0.58 : 0))
+        : (tired ? 1.05 : 1.95 + (boostActive ? 0.55 : 0));
+      if (dist > 1.05) {
+        fighter.x += (tdx / dist) * speedBase * step;
+        fighter.z += (tdz / dist) * speedBase * step;
+      } else if (fighter.atkCd <= 0) {
+        var dmg = fighter.atkPower * (boostActive ? 1.19 : 1.0) * (tired ? 0.58 : 1.0);
+        target.hp = Math.max(0, target.hp - dmg);
+        target.hitFlash = 0.25;
+        target.knockVx += (tdx / dist) * 4.0;
+        target.knockVz += (tdz / dist) * 4.0;
+        fighter.atkCd = isPlayer ? (boostActive ? 0.58 : 0.78) : (boostActive ? 0.74 : (0.95 + Math.random() * 0.4));
+        if (match.arenaHits.length < 10) {
+          match.arenaHits.push({ type: 'hit', x: (fighter.x + target.x) * 0.5, z: (fighter.z + target.z) * 0.5, fromPlayer: isPlayer });
+        }
+        if (target.hp <= 0) {
+          target.ko = true;
+        }
+      }
+    }
+
+    var rMax = match.arenaRadius - 0.55;
+    var r = Math.hypot(fighter.x, fighter.z);
+    if (r > rMax) {
+      fighter.x = (fighter.x / r) * rMax;
+      fighter.z = (fighter.z / r) * rMax;
+    }
+  }
+
+  function stepArenaMatch(match, step) {
+    var pObj = {
+      isPlayer: true,
+      x: match.playerX,
+      z: match.playerZ,
+      facing: match.playerFacing,
+      hp: match.playerHp,
+      maxHp: match.playerMaxHp,
+      ko: match.playerKo,
+      atkCd: match.playerAtkCd,
+      hitFlash: match.playerHitFlash,
+      knockVx: match.playerKnockVx,
+      knockVz: match.playerKnockVz,
+      atkPower: match.playerAttackPower,
+    };
+    var all = [pObj].concat(match.rivals.map(function (rv) {
+      rv.atkPower = rv.attackPower;
+      return rv;
+    }));
+
+    match.rivals.forEach(function (rv) { stepRivalStamina(match, rv, step); });
+
+    stepArenaFighter(pObj, all, match, step, true);
+    for (var i = 0; i < match.rivals.length; i++) {
+      stepArenaFighter(match.rivals[i], all, match, step, false);
+    }
+
+    for (var a = 0; a < all.length; a++) {
+      if (all[a].ko) continue;
+      for (var b = a + 1; b < all.length; b++) {
+        if (all[b].ko) continue;
+        var dx = all[b].x - all[a].x;
+        var dz = all[b].z - all[a].z;
+        var d = Math.hypot(dx, dz);
+        var minSep = 0.85;
+        if (d > 0.001 && d < minSep) {
+          var push = (minSep - d) * 0.5;
+          all[a].x -= (dx / d) * push;
+          all[a].z -= (dz / d) * push;
+          all[b].x += (dx / d) * push;
+          all[b].z += (dz / d) * push;
+        }
+      }
+    }
+
+    match.playerX = pObj.x;
+    match.playerZ = pObj.z;
+    match.playerFacing = pObj.facing;
+    match.playerHp = pObj.hp;
+    match.playerKo = pObj.ko;
+    match.playerAtkCd = pObj.atkCd;
+    match.playerHitFlash = pObj.hitFlash;
+    match.playerKnockVx = pObj.knockVx;
+    match.playerKnockVz = pObj.knockVz;
+
+    var aliveRivals = match.rivals.filter(function (rv) { return !rv.ko; }).length;
+    match.playerProg = Math.min(100, (1 - aliveRivals / Math.max(1, match.rivals.length)) * 100);
+
+    if (match.playerKo || aliveRivals === 0 || match.elapsed >= match.arenaTimeLimit) {
+      var board = [{ isPlayer: true, hpRatio: match.playerKo ? -1 : (match.playerHp / match.playerMaxHp) }];
+      match.rivals.forEach(function (rv) {
+        board.push({ isPlayer: false, rv: rv, hpRatio: rv.ko ? -1 : (rv.hp / rv.maxHp) });
+      });
+      board.sort(function (x, y) { return y.hpRatio - x.hpRatio; });
+      board.forEach(function (entry, idx) {
+        if (entry.isPlayer) match.playerPlace = idx + 1;
+        else entry.rv.finishOrder = idx + 1;
+      });
+      match.finished = true;
+      match.phase = 'done';
+      match.won = match.playerPlace === 1;
+    }
+    return match;
+  }
+
   function stepMatch(match, dt) {
     if (!match || match.finished) return match;
     var step = Math.min(0.05, Math.max(0.001, dt || 0.016));
+
+    // Starting-line intro countdown before moving!
+    if (match.phase === 'intro' && match.introTimer > 0) {
+      match.introTimer = Math.max(0, match.introTimer - step);
+      if (match.introTimer <= 0) {
+        match.phase = 'running';
+      }
+      return match;
+    }
+
     match.elapsed += step;
     match.cheerBoost = Math.max(0, match.cheerBoost - step * 11.5);
     match.cheerTimer = Math.max(0, match.cheerTimer - step);
     match.bopFlash = Math.max(0, match.bopFlash - step);
 
-    // Passive stamina trickle & recovery from exhausted state
     var regen = match.exhausted ? 7.5 + match.stamScore * 0.45 : 3.2 + match.stamScore * 0.3;
     match.stamina = Math.min(match.maxStamina, match.stamina + regen * step);
     if (match.exhausted && match.stamina >= match.maxStamina * 0.28) {
       match.exhausted = false;
     }
 
-    // Player progression — moves VERY slowly when out of stamina!
+    if (match.cup.eventType === 'fly_distance') return stepSkyMatch(match, step);
+    if (match.cup.eventType === 'arena') return stepArenaMatch(match, step);
+
+    // Run & Swim race progression
     if (!match.playerFinished) {
       var stamMult = match.exhausted ? 0.36 : (match.stamina < match.maxStamina * 0.2 ? 0.68 : 1.0);
       var effSpeed = (match.playerSpeed * stamMult) + (match.exhausted ? 0 : match.cheerBoost);
@@ -161,17 +497,20 @@
         match.finishCount += 1;
         match.playerPlace = match.finishCount;
         match.finished = true;
+        match.phase = 'done';
         match.won = match.playerPlace === 1;
       }
     }
 
-    // Rival progression (3 rival Chao!)
     var allRivalsDone = true;
     for (var i = 0; i < match.rivals.length; i++) {
       var rv = match.rivals[i];
+      stepRivalStamina(match, rv, step);
       if (!rv.finished) {
+        var rStamMult = rv.exhausted ? 0.44 : (rv.stamina < rv.maxStamina * 0.2 ? 0.72 : 1.0);
         var wobble = 1 + Math.sin(match.elapsed * 2.2 + i * 2.1) * 0.08;
-        rv.prog = Math.min(100, rv.prog + rv.speed * wobble * step);
+        var rEff = (rv.speed * rStamMult * wobble) + (rv.exhausted ? 0 : rv.cheerBoost * 0.85);
+        rv.prog = Math.min(100, rv.prog + rEff * step);
         if (rv.prog >= 100) {
           rv.finished = true;
           match.finishCount += 1;
@@ -184,19 +523,72 @@
     match.rivalProg = match.rivals[0] ? match.rivals[0].prog : 0;
     match.rival2Prog = match.rivals[1] ? match.rivals[1].prog : 0;
 
-    // If ALL other Chao win/finish before player, match ends immediately!
     if (!match.playerFinished && allRivalsDone) {
       match.finished = true;
+      match.phase = 'done';
       match.playerPlace = match.rivals.length + 1;
       match.won = false;
     }
     return match;
   }
 
+  function getStandings(match) {
+    if (!match) return [];
+    var isFly = match.cup && match.cup.eventType === 'fly_distance';
+    var isArena = match.cup && match.cup.eventType === 'arena';
+    var list = [{
+      isPlayer: true,
+      id: match.chaoId,
+      name: match.chaoName,
+      colorId: match.chaoColorId,
+      hatId: match.chaoHatId || null,
+      alignment: match.chaoAlignment || 'neutral',
+      evolved: Boolean(match.chaoEvolved),
+      expression: match.chaoExpression || 'big_smile',
+      attachments: match.chaoAttachments || {},
+      finishOrder: match.playerPlace || 0,
+      sortScore: isFly
+        ? match.playerDistance
+        : isArena
+          ? (match.playerKo ? -1 : (match.playerHp / Math.max(1, match.playerMaxHp)))
+          : match.playerProg,
+    }];
+    (match.rivals || []).forEach(function (rv) {
+      list.push({
+        isPlayer: false,
+        id: rv.id,
+        name: rv.name,
+        colorId: rv.colorId,
+        hatId: rv.hatId || null,
+        alignment: rv.alignment || 'neutral',
+        evolved: Boolean(rv.evolved),
+        expression: rv.expression || 'medium_smile',
+        attachments: rv.attachments || {},
+        finishOrder: rv.finishOrder || 0,
+        sortScore: isFly
+          ? rv.distance
+          : isArena
+            ? (rv.ko ? -1 : (rv.hp / Math.max(1, rv.maxHp)))
+            : rv.prog,
+      });
+    });
+
+    list.sort(function (a, b) {
+      if (a.finishOrder > 0 && b.finishOrder > 0) return a.finishOrder - b.finishOrder;
+      if (a.finishOrder > 0) return -1;
+      if (b.finishOrder > 0) return 1;
+      return b.sortScore - a.sortScore;
+    });
+    list.forEach(function (entry, idx) { entry.place = idx + 1; });
+    return list;
+  }
+
   function finalizeMatchResult(save, match) {
     if (!save || !match || !match.finished) return { ok: false };
     var prevUnlocks = Economy.getUnlockState(save);
     var newlyUnlocked = [];
+    var goldEarned = match.won ? (match.cup.goldReward || 30) : (match.cup.consolationGold || 8);
+    save.gold = (save.gold || 0) + goldEarned;
     if (match.won) {
       if (save.wonCups.indexOf(match.cup.id) < 0) {
         save.wonCups.push(match.cup.id);
@@ -206,29 +598,35 @@
         newlyUnlocked.push('Silly Shop Hats');
       }
       if (!prevUnlocks.blackEggUnlocked && nextUnlocks.blackEggUnlocked) {
-        newlyUnlocked.push('Black Egg & End-Game Helpers');
+        newlyUnlocked.push('Obsidian Egg & Friends');
       }
       if (!prevUnlocks.rainbowEggUnlocked && nextUnlocks.rainbowEggUnlocked) {
-        newlyUnlocked.push('Rainbow Egg & Golden Bucket');
+        newlyUnlocked.push('Rainbow Egg & Gold Bucket');
       }
     }
     return {
       ok: true,
       won: match.won,
-      place: match.playerPlace || (match.won ? 1 : 4),
+      place: match.playerPlace || (match.won ? 1 : (match.rivals.length + 1)),
       cup: match.cup,
       recStat: match.recStat,
+      goldEarned: goldEarned,
+      distanceMeters: match.cup.eventType === 'fly_distance' ? Math.round(match.playerDistance) : null,
+      standings: getStandings(match),
       newlyUnlocked: newlyUnlocked,
     };
   }
 
   var api = {
     getCupById: getCupById,
+    getCupsByCategory: getCupsByCategory,
+    isCupLevelUnlocked: isCupLevelUnlocked,
     getChaoEffectiveScore: getChaoEffectiveScore,
     getRecommendedStat: getRecommendedStat,
     createMatch: createMatch,
     triggerCheerBoost: triggerCheerBoost,
     stepMatch: stepMatch,
+    getStandings: getStandings,
     finalizeMatchResult: finalizeMatchResult,
   };
 

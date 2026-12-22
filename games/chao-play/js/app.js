@@ -1,4 +1,4 @@
-/* Chao Play — Main App Controller, Sonic Advance Stat Sidebar, Shop Panel, Doctor, Daycare, Live Delivery & PWA Wiring */
+/* Chao Play — Main App Controller (Sound On/Off, Storage Bin Delivery, Direct Egg Hatch, 4x8 Cups, Doctor Clinic, Zero Settings/Voice Chrome) */
 (function () {
   'use strict';
 
@@ -10,9 +10,7 @@
   var ModelLoader = window.ChaoPlayModelLoader;
   var Icons = window.ChaoPlayIcons;
   var Audio = window.ChaoPlayAudio;
-  var Voice = window.ChaoPlayVoice;
   var Overlays = window.ChaoPlayOverlays;
-  var Settings = window.ChaoPlaySettingsDrawer;
   var Shop = window.ChaoPlayShop;
 
   var errorBox = document.getElementById('cp-error-overlay');
@@ -29,15 +27,8 @@
   });
 
   var save = Storage.loadSave();
-  Audio.setMuted(save.settings.soundMuted);
-  Voice.setEnabled(save.settings.voiceEnabled);
+  Audio.setMuted(Boolean(save.settings && save.settings.soundMuted));
 
-  var isStandalone = Boolean(
-    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
-    window.navigator.standalone === true
-  );
-  var deferredInstallPrompt = null;
-  var confirmReset = false;
   var modalCleanup = null;
   var wakeLockSentinel = null;
   var gardenScene = null;
@@ -50,11 +41,11 @@
     toast: document.getElementById('cp-toast'),
     hudJobPill: document.getElementById('cp-hud-job-pill'),
     hudHelperPill: document.getElementById('cp-hud-helper-pill'),
-    btnGear: document.getElementById('cp-btn-gear'),
-    btnLearn: document.getElementById('cp-dock-learn'),
+    btnSound: document.getElementById('cp-btn-sound'),
     btnJobs: document.getElementById('cp-dock-jobs'),
     btnCups: document.getElementById('cp-dock-cups'),
     btnShop: document.getElementById('cp-dock-shop'),
+    btnDaycare: document.getElementById('cp-dock-daycare'),
     btnDoctor: document.getElementById('cp-dock-doctor'),
     btnCare: document.getElementById('cp-dock-care'),
     modal: document.getElementById('cp-modal'),
@@ -66,15 +57,24 @@
     loadingOverlay: document.getElementById('cp-loading'),
   };
 
-  // Inject custom inline SVG icons (zero emojis!)
-  el.btnGear.innerHTML = Icons.ui('gear', 28);
-  el.modalClose.innerHTML = Icons.ui('close', 26);
-  el.btnLearn.innerHTML = Icons.ui('pencil', 26) + '<span>Learn</span>';
-  el.btnJobs.innerHTML = Icons.ui('board', 26) + '<span>Jobs</span>';
-  el.btnCups.innerHTML = Icons.ui('trophy', 26) + '<span>Cups</span>';
-  el.btnShop.innerHTML = Icons.ui('shop', 26) + '<span>Shop</span>';
-  el.btnDoctor.innerHTML = Icons.ui('doctor', 26) + '<span>Doctor</span>';
-  el.btnCare.innerHTML = Icons.ui('heart', 26) + '<span>Chao</span>';
+  function renderSoundButton() {
+    if (!el.btnSound) return;
+    var muted = Boolean(save.settings && save.settings.soundMuted);
+    el.btnSound.classList.toggle('is-muted', muted);
+    el.btnSound.setAttribute('aria-label', muted ? 'Sound Off' : 'Sound On');
+    el.btnSound.innerHTML = Icons.ui(muted ? 'sound_off' : 'sound_on', 22) +
+      '<span>' + (muted ? 'Sound Off' : 'Sound On') + '</span>';
+  }
+
+  // Inject crisp inline SVG icons + clear short labels (ZERO emojis!)
+  renderSoundButton();
+  el.modalClose.innerHTML = Icons.ui('close', 24);
+  el.btnJobs.innerHTML = Icons.ui('board', 24) + '<span>Jobs</span>';
+  el.btnCups.innerHTML = Icons.ui('trophy', 24) + '<span>Cups</span>';
+  el.btnShop.innerHTML = Icons.ui('shop', 24) + '<span>Shop</span>';
+  el.btnDaycare.innerHTML = Icons.ui('daycare', 24) + '<span>Daycare</span>';
+  el.btnDoctor.innerHTML = Icons.ui('doctor', 24) + '<span>Doctor</span>';
+  el.btnCare.innerHTML = Icons.ui('heart', 24) + '<span>Chao</span>';
 
   function showToast(text, colorHex) {
     if (!el.toast) return;
@@ -96,7 +96,6 @@
     return html + '</div>';
   }
 
-  // Sonic Advance Right-Edge Stat Sidebar (No evolution indicators, no hidden grades!)
   function renderStatSidebar() {
     if (!el.statSidebar) return;
     var active = save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
@@ -149,8 +148,7 @@
 
   function updateHud() {
     renderStatSidebar();
-
-    // No countdown timer pill for jobs (completing the random game awards gold immediately!)
+    renderSoundButton();
     if (el.hudJobPill) el.hudJobPill.classList.add('hidden');
     if (gardenScene) gardenScene.setBoardBeaconReady(false);
 
@@ -184,7 +182,6 @@
       modalCleanup();
       modalCleanup = null;
     }
-    confirmReset = false;
     el.modal.classList.add('hidden');
     el.modalCard.classList.remove('is-wide');
     el.modalBody.innerHTML = '';
@@ -197,6 +194,10 @@
     el.modalCard.classList.toggle('is-wide', Boolean(wide));
     el.modal.classList.remove('hidden');
     renderFn(el.modalBody);
+  }
+
+  function isDeliveryBusy() {
+    return Boolean(gardenScene && gardenScene.isDeliveryBusy && gardenScene.isDeliveryBusy());
   }
 
   // Hidden automatic evolution — cheerful silent cocoon glow with ZERO spoilers!
@@ -232,17 +233,25 @@
     }
   }
 
-  // Live animated helper delivery right inside the 3D garden!
+  // Live animated helper delivery FROM Storage Bin TO Chao (single-delivery lock!)
   function deliverItemLive(chaoId, kind, itemId) {
+    if (isDeliveryBusy()) {
+      showToast('Helper is busy right now!', '#ffb74d');
+      Audio.playGentleTry();
+      return;
+    }
     var chao = save.chao.find(function (c) { return c.id === chaoId; }) || save.chao[0];
     if (!chao) return;
     var helperDef = (Catalog.HELPERS || []).find(function (h) { return h.id === save.activeHelperId; }) || { name: 'Helper', color: '#ffd54f' };
     var itemLabel = kind === 'fruit'
       ? ((Catalog.FRUITS[itemId] && Catalog.FRUITS[itemId].name) || 'snack')
-      : ((Catalog.HATS[itemId] && Catalog.HATS[itemId].name) || 'hat');
+      : kind === 'animal'
+        ? ((Catalog.ANIMALS[itemId] && Catalog.ANIMALS[itemId].name) || 'pet')
+        : kind === 'drive'
+          ? ((Catalog.STAT_META[itemId] && Catalog.STAT_META[itemId].label + ' Drive') || 'drive')
+          : ((Catalog.HATS[itemId] && Catalog.HATS[itemId].name) || 'hat');
 
-    showToast(helperDef.name + ' is bringing ' + itemLabel + ' to ' + chao.name + '!', helperDef.color);
-    Voice.speak(helperDef.name + ' is bringing ' + itemLabel + '!');
+    showToast(helperDef.name + ' is fetching ' + itemLabel + '!', helperDef.color);
 
     var applyDeliveredItem = function () {
       var target = save.chao.find(function (c) { return c.id === chaoId; });
@@ -252,24 +261,42 @@
         if (fr && fr.ok) {
           if (fr.levelUp) Audio.playLevelUp();
           else Audio.playChime();
-          showToast(target.name + ' ate the ' + itemLabel + '!', '#66bb6a');
-          Voice.speak('Yum! ' + target.name + ' loved the ' + itemLabel + '!');
+          showToast(target.name + ' ate ' + itemLabel + '!', '#66bb6a');
+        }
+      } else if (kind === 'animal') {
+        var ar = Economy.applyAnimalToChao(save, chaoId, itemId);
+        if (ar && ar.ok) {
+          if (ar.levelUps > 0) Audio.playLevelUp();
+          else Audio.playChime();
+          showToast(target.name + ' met ' + itemLabel + '!', '#66bb6a');
+        }
+      } else if (kind === 'drive') {
+        var dr = Economy.applyDriveToChao(save, chaoId, itemId);
+        if (dr && dr.ok) {
+          if (dr.levelUp) Audio.playLevelUp();
+          else Audio.playChime();
+          showToast(target.name + ' powered up!', '#4fc3f7');
         }
       } else if (kind === 'hat') {
         if (target.hatId !== itemId) {
           Shop.toggleEquipHat(save, chaoId, itemId);
         }
         Audio.playChime();
-        showToast(target.name + ' put on the ' + itemLabel + '!', '#ffd54f');
-        Voice.speak(target.name + ' looks so silly in the ' + itemLabel + '!');
+        showToast(target.name + ' wore ' + itemLabel + '!', '#ffd54f');
       }
       persist();
-      if (gardenScene) gardenScene.syncChao(save);
+      if (gardenScene) {
+        gardenScene.syncChao(save);
+        gardenScene.celebrateChao(chaoId, '#ffd54f');
+      }
       checkAutoEvolution();
     };
 
     if (gardenScene && gardenScene.queueHelperDelivery) {
-      gardenScene.queueHelperDelivery(chaoId, kind, itemId, applyDeliveredItem);
+      var accepted = gardenScene.queueHelperDelivery(chaoId, kind, itemId, applyDeliveredItem);
+      if (!accepted) {
+        showToast('Helper is busy right now!', '#ffb74d');
+      }
     } else {
       applyDeliveredItem();
     }
@@ -279,6 +306,8 @@
     return {
       save: save,
       onPersist: persist,
+      onToast: showToast,
+      isDeliveryBusy: isDeliveryBusy,
       onSyncGarden: function () { if (gardenScene) gardenScene.syncChao(save); },
       onCelebrate: function (id, col) { if (gardenScene) gardenScene.celebrateChao(id, col); },
       onHop: function (id, col) { if (gardenScene) gardenScene.hopChao(id, col); },
@@ -292,6 +321,7 @@
       onStartJobGame: function (jobId) { openLearnModal(jobId); },
       onOpenCare: function () { openCareModal(); },
       onOpenShop: function () { openShopPanel('fruits'); },
+      onOpenStorage: function () { openStorageModal(); },
       onOpenCups: function () { openCupsModal(); },
       onOpenDoctor: function () { openDoctorModal(); },
       onExerciseComplete: function (_mode, jobId) {
@@ -301,7 +331,6 @@
           jobReward = HelpWanted.completeJobWithExercise(save, jobId, active.id);
           if (jobReward && jobReward.ok) {
             Audio.playCoin();
-            Voice.speak('Awesome! You earned ' + jobReward.goldEarned + ' gold coins!');
           }
         } else if (save.activeJob) {
           jobReward = HelpWanted.completeJobWithExercise(save);
@@ -329,7 +358,7 @@
 
   function openLearnModal(jobId) {
     var mode = pickRandomLearnMode();
-    var title = 'Learn & Play';
+    var title = 'Play & Earn';
     if (jobId) {
       var job = Catalog.JOBS.find(function (j) { return j.id === jobId; });
       if (job) title = job.name;
@@ -347,8 +376,14 @@
 
   function openCupsModal() {
     openModal('Chao Cups', function (body) {
-      Overlays.renderCompetitionsModal(body, makeCtx());
+      Overlays.renderCompetitionsModal(body, makeCtx(), null);
     }, true);
+  }
+
+  function openStorageModal() {
+    openModal('Storage Bin', function (body) {
+      Overlays.renderStorageModal(body, makeCtx(), 'all');
+    });
   }
 
   function openDoctorModal() {
@@ -369,68 +404,47 @@
     });
   }
 
-  function openHatchModal() {
-    openModal('Egg Nest', function (body) {
-      Overlays.renderHatchModal(body, makeCtx());
+  function openWelcomeHatchedModal(chao, sentToDaycare) {
+    openModal('New Chao!', function (body) {
+      Overlays.renderWelcomeHatchedModal(body, chao, sentToDaycare, makeCtx());
     });
   }
 
-  function openSettingsModal() {
-    openModal('Settings', function (body) {
-      function paint() {
-        Settings.renderSettingsContent(body, {
-          soundMuted: save.settings.soundMuted,
-          voiceEnabled: save.settings.voiceEnabled,
-          isStandalone: isStandalone,
-          canInstall: Boolean(deferredInstallPrompt),
-          confirmReset: confirmReset,
-        }, {
-          onToggleSound: function () {
-            save.settings.soundMuted = !save.settings.soundMuted;
-            Audio.setMuted(save.settings.soundMuted);
-            if (!save.settings.soundMuted) Audio.playTap();
-            persist();
-            paint();
-          },
-          onToggleVoice: function () {
-            save.settings.voiceEnabled = !save.settings.voiceEnabled;
-            Voice.setEnabled(save.settings.voiceEnabled);
-            if (save.settings.voiceEnabled) Voice.speak('Voice is on!');
-            persist();
-            paint();
-          },
-          onToggleFullscreen: function () {
-            try {
-              if (document.fullscreenElement) {
-                document.exitFullscreen().catch(function () {});
-              } else if (document.documentElement.requestFullscreen) {
-                document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
-              }
-            } catch {}
-          },
-          onInstallApp: function () {
-            if (!deferredInstallPrompt) return;
-            deferredInstallPrompt.prompt();
-            deferredInstallPrompt.userChoice.then(function () {
-              deferredInstallPrompt = null;
-              paint();
-            }).catch(function () {});
-          },
-          onResetStep1: function () { confirmReset = true; paint(); },
-          onResetCancel: function () { confirmReset = false; paint(); },
-          onResetConfirm: function () {
-            Storage.clearSave();
-            save = Storage.createDefaultSave();
-            Audio.setMuted(save.settings.soundMuted);
-            Voice.setEnabled(save.settings.voiceEnabled);
-            if (gardenScene) gardenScene.syncChao(save);
-            updateHud();
-            closeModal();
-          },
-        });
+  // Direct Egg Tap: >=60s hatches immediately to Welcome 3D view (Daycare picker only if 5 Chao already!)
+  function handleDirectEggTap(eggId) {
+    if (!save.eggs || save.eggs.length === 0) {
+      showToast('Nest is empty! Buy an egg in Shop.', '#4dd0e1');
+      return;
+    }
+    var egg = (eggId && save.eggs.find(function (e) { return e.id === eggId; })) || save.eggs[0];
+    if (!egg) return;
+    var now = Date.now();
+    if (Economy.isEggReadyToHatch && !Economy.isEggReadyToHatch(egg, now)) {
+      var secs = Economy.getEggRemainingSec ? Economy.getEggRemainingSec(egg, now) : 60;
+      Audio.playGentleTry();
+      showToast('Warming up! ' + secs + 's left', '#ffb74d');
+      return;
+    }
+    var res = Economy.hatchEgg(save, egg.id);
+    if (res.ok) {
+      Audio.playHatchPop();
+      persist();
+      if (gardenScene) {
+        gardenScene.syncChao(save);
+        gardenScene.celebrateChao(res.chao.id, '#ff80ab');
       }
-      paint();
-    });
+      openWelcomeHatchedModal(res.chao, null);
+    } else if (res.reason === 'daycare_full') {
+      Audio.playTap();
+      openModal('Daycare Full', function (body) {
+        Overlays.renderDaycareChoiceModal(body, egg.id, true, makeCtx());
+      });
+    } else if (res.reason === 'garden_full') {
+      Audio.playTap();
+      openModal('Garden Full', function (body) {
+        Overlays.renderDaycareChoiceModal(body, egg.id, false, makeCtx());
+      });
+    }
   }
 
   function requestWakeLock() {
@@ -448,11 +462,16 @@
     if (!wakeLockSentinel) requestWakeLock();
   }, { once: true });
 
-  el.btnGear.addEventListener('click', function () { Audio.playTap(); openSettingsModal(); });
+  el.btnSound.addEventListener('click', function () {
+    save.settings = save.settings || {};
+    save.settings.soundMuted = !save.settings.soundMuted;
+    Audio.setMuted(save.settings.soundMuted);
+    if (!save.settings.soundMuted) Audio.playTap();
+    persist();
+  });
   el.modalClose.addEventListener('click', function () { Audio.playTap(); closeModal(); });
   el.hudJobPill.addEventListener('click', function () { Audio.playTap(); openJobsModal(); });
   el.hudHelperPill.addEventListener('click', function () { Audio.playTap(); openShopPanel('helpers'); });
-  el.btnLearn.addEventListener('click', function () { Audio.playTap(); openLearnModal(null); });
   el.btnJobs.addEventListener('click', function () { Audio.playTap(); openJobsModal(); });
   el.btnCups.addEventListener('click', function () { Audio.playTap(); openCupsModal(); });
   el.btnShop.addEventListener('click', function () {
@@ -460,6 +479,7 @@
     if (el.shopPanel && !el.shopPanel.classList.contains('hidden')) closeShopPanel();
     else openShopPanel('fruits');
   });
+  el.btnDaycare.addEventListener('click', function () { Audio.playTap(); openDaycareModal(); });
   el.btnDoctor.addEventListener('click', function () { Audio.playTap(); openDoctorModal(); });
   el.btnCare.addEventListener('click', function () { Audio.playTap(); openCareModal(); });
 
@@ -472,11 +492,6 @@
   window.addEventListener('online', syncOnline);
   window.addEventListener('offline', syncOnline);
   syncOnline();
-
-  window.addEventListener('beforeinstallprompt', function (e) {
-    e.preventDefault();
-    deferredInstallPrompt = e;
-  });
 
   window.setInterval(function () {
     updateHud();
@@ -494,7 +509,6 @@
         onHelperPet: function (chaoId, helperDef) {
           var ch = save.chao.find(function (c) { return c.id === chaoId; });
           if (!ch) return;
-          // Alignment shifts silently underneath with zero visible spoiler text!
           if (helperDef.shiftDelta) Economy.adjustAlignment(ch, helperDef.shiftDelta);
           ch.mood = Math.min(100, (ch.mood || 85) + 3);
           persist();
@@ -504,14 +518,16 @@
         onWorldTap: function (hit) {
           Audio.unlock();
           if (hit.kind === 'egg' || hit.kind === 'nest') {
-            Audio.playTap();
-            openHatchModal();
+            handleDirectEggTap(hit.eggId || null);
           } else if (hit.kind === 'board') {
             Audio.playTap();
             openJobsModal();
           } else if (hit.kind === 'shop') {
             Audio.playTap();
             openShopPanel('fruits');
+          } else if (hit.kind === 'storage') {
+            Audio.playTap();
+            openStorageModal();
           } else if (hit.kind === 'gate') {
             Audio.playTap();
             openCupsModal();
@@ -525,9 +541,9 @@
             save.selectedChaoId = hit.chaoId;
             var ch = save.chao.find(function (c) { return c.id === hit.chaoId; });
             if (ch) {
-              Economy.adjustAlignment(ch, 3);
+              // Much slower Fierce-Kind progression!
+              Economy.adjustAlignment(ch, 0.35);
               ch.mood = Math.min(100, (ch.mood || 85) + 2);
-              Voice.speak(ch.name + ' is happy!');
             }
             Audio.playPet();
             gardenScene.hopChao(hit.chaoId, '#ff80ab');

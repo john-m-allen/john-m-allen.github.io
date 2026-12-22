@@ -1,4 +1,4 @@
-/* Chao Play — Interactive UI Overlays (Forced Random Games + 3D Activity Stage, Capsule, Jobs, Competitions, Shop, Care, Daycare, Doctor, Hatch) */
+/* Chao Play — Interactive UI Overlays (Cups 4x8, Storage Bin Delivery, Doctor Clinic w/ Anim Unlocks & 3D Thumbnails, Welcome 3D Close-Up, Forced Learning Games) */
 (function (root) {
   'use strict';
 
@@ -9,11 +9,11 @@
   var Puzzles = root.ChaoPlayPuzzles;
   var Competitions = root.ChaoPlayCompetitions;
   var Shop = root.ChaoPlayShop;
+  var ModelLoader = root.ChaoPlayModelLoader;
   var RaceScene = root.ChaoPlayRaceScene;
   var MiniScene = root.ChaoPlayMiniScene;
   var Icons = root.ChaoPlayIcons;
   var Audio = root.ChaoPlayAudio;
-  var Voice = root.ChaoPlayVoice;
 
   function renderConfetti(host) {
     var box = document.createElement('div');
@@ -36,24 +36,58 @@
     return save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
   }
 
+  function getActiveHelperName(save) {
+    var h = save.activeHelperId
+      ? (Catalog.HELPERS || []).find(function (x) { return x.id === save.activeHelperId; })
+      : null;
+    return h ? h.name : 'Helper';
+  }
+
+  function chaoThumbHtml(chao, size) {
+    var sz = size || 32;
+    var url = (ModelLoader && ModelLoader.renderChaoSnapshotDataUrl)
+      ? ModelLoader.renderChaoSnapshotDataUrl(chao)
+      : '';
+    if (url) {
+      return '<img class="cp-chao-thumb" src="' + url + '" alt="' + chao.name + '" width="' + sz + '" height="' + sz + '" draggable="false" />';
+    }
+    var cd = Catalog.CHAO_COLORS[chao.colorId] || Catalog.CHAO_COLORS.classic;
+    return Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, sz);
+  }
+
   function getJobBadgeLabel(jobId) {
     if (!jobId) return 'Play Time!';
     var job = Catalog.JOBS.find(function (j) { return j.id === jobId; });
     return job ? job.name : 'Play Time!';
   }
 
-  // ---- 1. Forced Random Learning Mini-Game w/ Live 3D Activity Window Above! ----
+  function getStorageItemLabel(kind, itemId) {
+    if (kind === 'fruit' && Catalog.FRUITS[itemId]) return Catalog.FRUITS[itemId].name;
+    if (kind === 'animal' && Catalog.ANIMALS[itemId]) return Catalog.ANIMALS[itemId].name;
+    if (kind === 'drive' && Catalog.STAT_META[itemId]) return Catalog.STAT_META[itemId].label + ' Drive';
+    if (kind === 'hat' && Catalog.HATS[itemId]) return Catalog.HATS[itemId].name;
+    return 'Item';
+  }
+
+  function getStorageItemIcon(kind, itemId, sz) {
+    if (kind === 'fruit') return Icons.fruit(itemId, sz);
+    if (kind === 'animal') return Icons.animal(itemId, sz);
+    if (kind === 'drive') return Icons.ui('drive', sz, (Catalog.STAT_META[itemId] && Catalog.STAT_META[itemId].color) || '#4dd0e1');
+    if (kind === 'hat') return Icons.hat(itemId, sz);
+    return Icons.ui('star', sz);
+  }
+
+  // ---- 1. Forced Random Learning Mini-Game w/ Live 3D Activity Window Above ----
   function renderLearningModal(body, mode, ctx, jobId) {
     var save = ctx.save;
     var activeChao = getActiveChao(save);
     var activeTab = mode || 'addition';
 
-    // NO tab switcher! Forced single random game per attempt, live 3D Chao activity diorama above!
     body.innerHTML =
       '<div class="cp-learn-split">' +
       '<div class="cp-activity-wrap">' +
       '<div class="cp-activity-stage" id="cp-activity-stage" data-testid="activity-stage"></div>' +
-      '<div class="cp-activity-badge">' + (activeChao ? activeChao.name : 'Chao') + ' · ' + getJobBadgeLabel(jobId) + '</div>' +
+      '<div class="cp-activity-badge">' + (activeChao ? activeChao.name : 'Chao') + ' - ' + getJobBadgeLabel(jobId) + '</div>' +
       '</div>' +
       '<div id="cp-learn-stage" class="cp-learn-stage" data-testid="learn-stage"></div>' +
       '</div>';
@@ -78,7 +112,6 @@
 
     if (activeTab === 'addition') {
       var prob = Addition.generateAdditionProblem();
-      Voice.speak(prob.promptText);
       var showHint = false;
 
       function paintAdd() {
@@ -100,7 +133,7 @@
           '<span class="cp-eq-box">?</span>' +
           '</div>' +
           '<button type="button" class="cp-btn cp-btn-soft cp-hint-btn" id="cp-toggle-hint">' +
-          Icons.fruit(prob.hintFruit, 22) + '<span>' + (showHint ? 'Hide Hint' : 'Peek Hint') + '</span></button>' +
+          Icons.fruit(prob.hintFruit, 22) + '<span>' + (showHint ? 'Hide Hint' : 'Show Hint') + '</span></button>' +
           hintHtml +
           '<div class="cp-choice-row">' +
           prob.choices.map(function (c) {
@@ -120,13 +153,11 @@
             if (Addition.checkAdditionAnswer(prob, val)) {
               btn.classList.add('is-right');
               Audio.playChime();
-              Voice.speak('Yes! ' + prob.a + ' plus ' + prob.b + ' is ' + prob.answer + '!');
               renderConfetti(body);
               window.setTimeout(function () { ctx.onExerciseComplete('addition', jobId || null); }, 650);
             } else {
               btn.classList.add('is-try');
               Audio.playGentleTry();
-              Voice.speak('Try again! Peek at the fruits if you want.');
               showHint = true;
               window.setTimeout(paintAdd, 450);
             }
@@ -140,22 +171,17 @@
     if (activeTab === 'trace') {
       var letter = TraceLetter.pickNextLetter(save.learning.recentLetters);
       var session = TraceLetter.createTraceSession(letter);
-      Voice.speak('Trace the letter ' + letter + '! ' + session.sound + '.');
 
       stage.innerHTML =
         '<div class="cp-trace-head">' +
         '<span class="cp-trace-letter-pill">' + letter + '</span>' +
-        '<button type="button" class="cp-btn cp-btn-soft cp-icon-mini" id="cp-trace-speak" aria-label="Say letter">' + Icons.ui('voice', 24) + '</button>' +
+        '<span class="cp-trace-prompt">Trace ' + letter + '</span>' +
         '<span class="cp-trace-step" id="cp-trace-step">1 / ' + session.strokes.length + '</span>' +
         '</div>' +
         '<div class="cp-trace-wrap" id="cp-trace-wrap">' +
         '<svg id="cp-trace-svg" class="cp-trace-svg" viewBox="0 0 100 100" aria-hidden="true"></svg>' +
         '<canvas id="cp-trace-canvas" class="cp-trace-canvas" width="320" height="320"></canvas>' +
         '</div>';
-
-      stage.querySelector('#cp-trace-speak').addEventListener('click', function () {
-        Voice.speak('Trace the letter ' + letter + '! ' + session.sound + '.');
-      });
 
       var svg = stage.querySelector('#cp-trace-svg');
       var canvas = stage.querySelector('#cp-trace-canvas');
@@ -228,7 +254,6 @@
           drawing = false;
           TraceLetter.recordCompletedLetter(save, letter);
           Audio.playChime();
-          Voice.speak('Great job! You traced ' + letter + '!');
           renderConfetti(body);
           window.setTimeout(function () { ctx.onExerciseComplete('trace', jobId || null); }, 750);
         }
@@ -250,15 +275,14 @@
       return;
     }
 
-    // ---- Puzzle Game (4-6 Piece Drag-and-Drop / Tap-to-Snap!) ----
+    // ---- Puzzle Game (Drag or Tap to Match Unique Silhouettes) ----
     var puzzle = Puzzles.generatePuzzle();
     var selectedPieceId = null;
-    Voice.speak(puzzle.voice);
 
     function paintPuzzle() {
       var targetsHtml = puzzle.targets.map(function (t) {
         var done = puzzle.placedIds.indexOf(t.id) >= 0;
-        return '<button type="button" class="cp-pz-slot ' + (done ? 'is-done' : '') + '" data-target="' + t.id + '">' +
+        return '<button type="button" class="cp-pz-slot ' + (done ? 'is-done' : '') + '" data-target="' + t.id + '" aria-label="' + t.label + ' slot">' +
           '<div class="cp-pz-art ' + (done ? '' : 'is-shadow') + '">' + Icons.puzzleShape(t.shape, 46) + '</div>' +
           '</button>';
       }).join('');
@@ -266,7 +290,7 @@
       var trayHtml = puzzle.tray.map(function (p) {
         var done = puzzle.placedIds.indexOf(p.id) >= 0;
         if (done) return '<div class="cp-pz-piece is-used"></div>';
-        return '<button type="button" class="cp-pz-piece ' + (selectedPieceId === p.id ? 'is-selected' : '') + '" data-piece="' + p.id + '">' +
+        return '<button type="button" class="cp-pz-piece ' + (selectedPieceId === p.id ? 'is-selected' : '') + '" data-piece="' + p.id + '" aria-label="' + p.label + '">' +
           Icons.puzzleShape(p.shape, 46) +
           '</button>';
       }).join('');
@@ -284,7 +308,6 @@
           paintPuzzle();
           if (res.complete) {
             Audio.playChime();
-            Voice.speak('Puzzle complete! Awesome job!');
             renderConfetti(body);
             window.setTimeout(function () { ctx.onExerciseComplete('puzzle', jobId || null); }, 700);
           }
@@ -342,17 +365,17 @@
     paintPuzzle();
   }
 
-  // ---- 2. Prize Capsule Burst Modal (Shows Instant Job Reward Automatically!) ----
+  // ---- 2. Prize Capsule Modal (EXACTLY 1 Item + Gold Coins -> Saved to Storage Bin!) ----
   function renderCapsuleModal(body, capsule, ctx) {
     var opened = false;
     function paint() {
       if (!opened) {
         body.innerHTML =
           '<div class="cp-capsule-stage">' +
-          '<button type="button" class="cp-capsule-tap" id="cp-cap-btn">' + Icons.ui('capsule', 124) + '</button>' +
+          '<button type="button" class="cp-capsule-tap" id="cp-cap-btn" data-testid="capsule-open-btn">' + Icons.ui('capsule', 124) + '</button>' +
           '<div class="cp-big-label">Tap to Open!</div>' +
           (ctx.jobReward && ctx.jobReward.ok
-            ? '<div class="cp-pill-note">' + Icons.coin(22) + '<span>+' + ctx.jobReward.goldEarned + ' Gold · +' + ctx.jobReward.xpEarned + ' XP!</span></div>'
+            ? '<div class="cp-pill-note">' + Icons.coin(22) + '<span>+' + ctx.jobReward.goldEarned + ' Gold</span></div>'
             : '') +
           '</div>';
         body.querySelector('#cp-cap-btn').addEventListener('click', function () {
@@ -364,35 +387,35 @@
           paint();
         });
       } else {
-        var fDef = Catalog.FRUITS[capsule.fruitId];
-        var rewardsHtml = '<div class="cp-loot-item">' + Icons.fruit(capsule.fruitId, 52) + '<span>' + fDef.name + '</span></div>';
-        if (capsule.animalId) {
-          var aDef = Catalog.ANIMALS[capsule.animalId];
-          rewardsHtml += '<div class="cp-loot-item">' + Icons.animal(capsule.animalId, 52) + '<span>' + aDef.name + '</span></div>';
-        } else {
-          capsule.drives.forEach(function (st) {
-            rewardsHtml += '<div class="cp-loot-item">' + Icons.ui('drive', 52, Catalog.STAT_META[st].color) + '<span>' + Catalog.STAT_META[st].label + ' +10</span></div>';
-          });
-        }
+        var lootKind = capsule.kind || (capsule.fruitId ? 'fruit' : capsule.animalId ? 'animal' : 'drive');
+        var lootId = capsule.itemId || capsule.fruitId || capsule.animalId || capsule.driveStat || (capsule.drives && capsule.drives[0]);
+        var rewardHtml = '<div class="cp-loot-item" data-testid="capsule-single-item">' +
+          getStorageItemIcon(lootKind, lootId, 60) +
+          '<strong>' + getStorageItemLabel(lootKind, lootId) + '</strong>' +
+          '<span class="cp-loot-sub">Sent to Storage Bin</span>' +
+          '</div>';
         var jobNote = ctx.jobReward && ctx.jobReward.ok
-          ? '<div class="cp-pill-note">' + Icons.coin(22) + '<span>+' + ctx.jobReward.goldEarned + ' Gold · ' + ctx.jobReward.job.name + ' Done!</span></div>'
+          ? '<div class="cp-pill-note">' + Icons.coin(22) + '<span>+' + ctx.jobReward.goldEarned + ' Gold</span></div>'
           : '';
         body.innerHTML =
           '<div class="cp-capsule-stage">' +
-          '<div class="cp-loot-row">' + rewardsHtml + '</div>' +
+          '<div class="cp-loot-row">' + rewardHtml + '</div>' +
           jobNote +
           '<div class="cp-action-row">' +
-          '<button type="button" class="cp-btn cp-btn-primary" id="cp-cap-give">' + Icons.ui('bag', 24) + '<span>Give to Chao</span></button>' +
+          '<button type="button" class="cp-btn cp-btn-primary" id="cp-cap-bin">' + Icons.ui('storage', 24) + '<span>Open Bin</span></button>' +
           '<button type="button" class="cp-btn cp-btn-soft" id="cp-cap-ok">Done</button>' +
           '</div></div>';
-        body.querySelector('#cp-cap-give').addEventListener('click', ctx.onOpenCare);
+        body.querySelector('#cp-cap-bin').addEventListener('click', function () {
+          if (ctx.onOpenStorage) ctx.onOpenStorage();
+          else ctx.onClose();
+        });
         body.querySelector('#cp-cap-ok').addEventListener('click', ctx.onClose);
       }
     }
     paint();
   }
 
-  // ---- 3. Help Wanted Board Modal (Instant No-Timer Jobs -> Random Activity Game!) ----
+  // ---- 3. Help Wanted Board Modal (Short Clear Labels) ----
   function renderHelpWantedModal(body, ctx) {
     var save = ctx.save;
     var activeChao = getActiveChao(save);
@@ -403,44 +426,80 @@
       return '<button type="button" class="cp-job-card" data-job="' + j.id + '" style="border-color:' + j.color + '">' +
         Icons.stat(j.stat, 48) +
         '<strong>' + j.name + '</strong>' +
-        '<span class="cp-job-reward">' + Icons.coin(20) + gold + ' · +5 XP</span>' +
+        '<span class="cp-job-reward">' + Icons.coin(20) + gold + ' Gold + 1 Item</span>' +
         '</button>';
     }).join('');
 
     body.innerHTML =
-      '<div class="cp-sub-label">Pick a job for <strong>' + activeChao.name + '</strong> — play a game to earn gold right away!</div>' +
+      '<div class="cp-sub-label">Pick a job for <strong>' + activeChao.name + '</strong>!</div>' +
       '<div class="cp-job-grid">' + jobsHtml + '</div>';
 
     body.querySelectorAll('[data-job]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var jid = btn.getAttribute('data-job');
         Audio.playTap();
-        if (ctx.onStartJobGame) {
-          ctx.onStartJobGame(jid);
-        } else if (ctx.onOpenLearn) {
-          ctx.onOpenLearn(jid);
-        }
+        if (ctx.onStartJobGame) ctx.onStartJobGame(jid);
       });
     });
   }
 
-  // ---- 4. Competitions Modal (Cups Lv 1..15 & Live Animated 3D Race using Chao .glb!) ----
-  function renderCompetitionsModal(body, ctx) {
+  // ---- 4. Chao Cups Redesign (EXACTLY 4 Category Buttons -> 8 Sequential Levels -> Live 3D Events) ----
+  function renderCompetitionsModal(body, ctx, selectedCategoryId) {
     var save = ctx.save;
     var activeChao = getActiveChao(save);
-    var cupsHtml = Catalog.CUPS.map(function (cup) {
+
+    if (!selectedCategoryId) {
+      var cats = Catalog.CUP_CATEGORIES || [];
+      var cardsHtml = cats.map(function (cat) {
+        var levelCups = Competitions.getCupsByCategory(cat.id);
+        var cleared = levelCups.filter(function (c) { return save.wonCups.indexOf(c.id) >= 0; }).length;
+        return '<button type="button" class="cp-cup-cat-card" data-cup-cat="' + cat.id + '" data-testid="cup-cat-' + cat.id + '" style="border-color:' + cat.color + ';background:' + cat.accent + '">' +
+          '<div class="cp-cup-cat-img-wrap">' +
+          '<img class="cp-cup-cat-img" src="' + cat.imageUrl + '" alt="' + cat.name + '" draggable="false" />' +
+          '</div>' +
+          '<strong class="cp-cup-cat-name">' + cat.name + '</strong>' +
+          '<span class="cp-cup-cat-sub">' + cat.subtitle + '</span>' +
+          '<span class="cp-cup-cat-prog">' + Icons.ui('trophy', 16) + cleared + ' / 8</span>' +
+          '</button>';
+      }).join('');
+
+      body.innerHTML = '<div class="cp-cup-cat-grid" data-testid="cup-cat-grid">' + cardsHtml + '</div>';
+      body.querySelectorAll('[data-cup-cat]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          Audio.playTap();
+          renderCompetitionsModal(body, ctx, btn.getAttribute('data-cup-cat'));
+        });
+      });
+      return;
+    }
+
+    var cat = (Catalog.CUP_CATEGORIES || []).find(function (c) { return c.id === selectedCategoryId; });
+    var cups = Competitions.getCupsByCategory(selectedCategoryId);
+    var levelsHtml = cups.map(function (cup) {
       var won = save.wonCups.indexOf(cup.id) >= 0;
-      var themeLabel = cup.trackTheme === 'mushroom' ? 'Mushroom' : cup.trackTheme === 'pond' ? 'Pond' : cup.trackTheme === 'cloud' ? 'Sky' : cup.trackTheme === 'arena' ? 'Arena' : 'Meadow';
-      return '<button type="button" class="cp-cup-card ' + (won ? 'is-won' : '') + '" data-cup="' + cup.id + '" style="border-color:' + cup.color + '">' +
-        '<div class="cp-cup-top">' + Icons.ui('trophy', 28) + (cup.stat === 'all' ? Icons.ui('star', 22) : Icons.stat(cup.stat, 22)) + '</div>' +
-        '<strong>' + cup.name + '</strong>' +
-        '<span class="cp-cup-meta">' + (won ? 'Won! · ' : '') + 'Lv.' + cup.recLevel + ' · ' + themeLabel + '</span>' +
-        '<span class="cp-cup-reward">' + cup.rewardText + '</span>' +
+      var unlocked = Competitions.isCupLevelUnlocked(save, cup.id);
+      return '<button type="button" class="cp-cup-lv-card ' + (won ? 'is-won' : '') + ' ' + (!unlocked ? 'is-locked' : '') + '" data-cup="' + cup.id + '" data-testid="cup-lv-' + cup.id + '"' + (!unlocked ? ' disabled' : '') + ' style="border-color:' + (unlocked ? cup.color : '#cbd5e1') + '">' +
+        '<div class="cp-cup-lv-top">' +
+        '<span class="cp-cup-lv-num">Lv. ' + cup.level + '</span>' +
+        (won ? Icons.ui('trophy', 22) : (!unlocked ? Icons.ui('lock', 20) : Icons.stat(cup.stat, 22))) +
+        '</div>' +
+        '<strong class="cp-cup-lv-name">' + (cup.terrain && cup.terrain.name ? cup.terrain.name : cup.name) + '</strong>' +
+        '<span class="cp-cup-lv-gold">' + Icons.coin(18) + ' ' + cup.goldReward + '</span>' +
+        '<span class="cp-cup-lv-tag">' + (won ? 'Won!' : unlocked ? 'Play' : 'Win Lv.' + (cup.level - 1)) + '</span>' +
         '</button>';
     }).join('');
+
     body.innerHTML =
-      '<div class="cp-sub-label">Racing with <strong>' + activeChao.name + '</strong> · Max Stat Lv.20 · Cups Lv.1–15</div>' +
-      '<div class="cp-cup-grid">' + cupsHtml + '</div>';
+      '<div class="cp-cup-lv-head">' +
+      '<button type="button" class="cp-btn cp-btn-soft cp-cup-back" id="cp-cup-back">' + Icons.ui('close', 20) + '<span>Back</span></button>' +
+      '<div class="cp-cup-lv-title"><strong>' + (cat ? cat.name : 'Cups') + ' Cups</strong><span>' + activeChao.name + '</span></div>' +
+      '</div>' +
+      '<div class="cp-cup-lv-grid" data-testid="cup-lv-grid">' + levelsHtml + '</div>';
+
+    body.querySelector('#cp-cup-back').addEventListener('click', function () {
+      Audio.playTap();
+      renderCompetitionsModal(body, ctx, null);
+    });
 
     body.querySelectorAll('[data-cup]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -448,7 +507,6 @@
         var match = Competitions.createMatch(activeChao, cupId);
         if (!match) return;
         Audio.playTap();
-        Voice.speak(match.cup.name + '! Tap Cheer to boost ' + activeChao.name + '!');
         runLiveMatch(body, match, ctx);
       });
     });
@@ -462,27 +520,56 @@
   }
 
   function runLiveMatch(body, match, ctx) {
-    var isBop = match.cup.eventType === 'bop';
+    var eventType = match.cup.eventType || 'race';
+    var isArena = eventType === 'arena';
+    var isSky = eventType === 'fly_distance';
+    var actionLabel = isArena ? 'BOP!' : isSky ? 'FLAP!' : 'CHEER!';
+
+    var extraHudHtml = '';
+    if (isArena) {
+      extraHudHtml =
+        '<div class="cp-arena-hp-strip' + (match.rivals.length === 1 ? ' is-1v1' : '') + '" id="cp-arena-hp">' +
+        '<div class="cp-hp-chip is-player"><span>' + match.chaoName + '</span><div class="cp-hp-bar"><div class="cp-hp-fill" id="cp-hp-p" style="width:100%"></div></div></div>' +
+        match.rivals.map(function (rv, idx) {
+          return '<div class="cp-hp-chip"><span>' + rv.name + '</span><div class="cp-hp-bar"><div class="cp-hp-fill is-rival" id="cp-hp-r' + idx + '" style="width:100%"></div></div></div>';
+        }).join('') +
+        '</div>';
+    } else if (isSky) {
+      extraHudHtml =
+        '<div class="cp-sky-hud">' +
+        '<div class="cp-sky-stat"><span>Distance</span><strong id="cp-sky-dist">0 m</strong></div>' +
+        '<div class="cp-sky-alt-wrap"><span>Height</span><div class="cp-hp-bar"><div class="cp-hp-fill is-sky" id="cp-sky-alt" style="width:100%"></div></div></div>' +
+        '</div>';
+    }
+
     body.innerHTML =
-      '<div class="cp-race-stage">' +
+      '<div class="cp-race-stage" data-event="' + eventType + '">' +
       '<div class="cp-race-hud">' +
       '<div class="cp-sa2-stamina-wrap">' +
-      '<div class="cp-sa2-stamina-label"><span>' + match.cup.name + '</span><strong>STAMINA</strong></div>' +
-      '<div class="cp-sa2-stamina-bar"><div class="cp-sa2-stamina-fill" id="cp-stam-fill" style="width:100%"></div><div class="cp-sa2-stamina-low" id="cp-stam-low" style="width:20%"></div></div>' +
+      '<div class="cp-sa2-stamina-label"><span>' + (match.cup.terrain && match.cup.terrain.name ? match.cup.terrain.name : match.cup.name) + '</span><strong>' + (isArena ? 'ENERGY' : 'STAMINA') + '</strong></div>' +
+      '<div class="cp-sa2-stamina-bar"><div class="cp-sa2-stamina-fill" id="cp-stam-fill" style="width:100%"></div><div class="cp-sa2-stamina-low" style="width:20%"></div></div>' +
       '</div>' +
-      '<div class="cp-place-badge" id="cp-place-badge">1st</div>' +
+      '<div class="cp-place-badge" id="cp-place-badge">' + (isArena ? '45s' : '1st') + '</div>' +
       '</div>' +
+      extraHudHtml +
+      '<div class="cp-race-canvas-wrap">' +
       '<div class="cp-race-canvas" id="cp-race-canvas"></div>' +
+      '<div class="cp-race-countdown hidden" id="cp-race-countdown" data-testid="race-countdown"></div>' +
+      '</div>' +
       '<div class="cp-race-controls">' +
-      '<button type="button" class="cp-btn cp-btn-cheer" id="cp-cheer-btn">' + Icons.ui(isBop ? 'bonk' : 'alert', 34) + '<span id="cp-cheer-label">' + (isBop ? 'BOP!' : 'CHEER!') + '</span></button>' +
+      '<button type="button" class="cp-btn cp-btn-cheer" id="cp-cheer-btn" data-testid="btn-cheer">' + Icons.ui(isArena ? 'bonk' : isSky ? 'cloud' : 'alert', 34) + '<span id="cp-cheer-label">' + actionLabel + '</span></button>' +
       '</div>' +
       '</div>';
 
     var raceMount = body.querySelector('#cp-race-canvas');
+    var countdownEl = body.querySelector('#cp-race-countdown');
     var stamFill = body.querySelector('#cp-stam-fill');
     var placeBadge = body.querySelector('#cp-place-badge');
     var cheerBtn = body.querySelector('#cp-cheer-btn');
     var cheerLabel = body.querySelector('#cp-cheer-label');
+    var skyDistEl = body.querySelector('#cp-sky-dist');
+    var skyAltEl = body.querySelector('#cp-sky-alt');
+    var hpPlayerEl = body.querySelector('#cp-hp-p');
 
     var race3d = null;
     try {
@@ -495,23 +582,60 @@
 
     var timerId = 0;
 
+    var goFlashTimer = 0;
+
     function refreshRaceUi() {
+      var isIntro = match.phase === 'intro';
       var pct = Math.max(0, Math.min(100, (match.stamina / match.maxStamina) * 100));
       if (stamFill) {
         stamFill.style.width = pct + '%';
         stamFill.classList.toggle('is-exhausted', Boolean(match.exhausted));
       }
       if (cheerBtn) {
-        cheerBtn.classList.toggle('is-tired', Boolean(match.exhausted));
+        cheerBtn.classList.toggle('is-tired', Boolean(match.exhausted || isIntro));
+        cheerBtn.disabled = isIntro;
       }
       if (cheerLabel) {
-        cheerLabel.textContent = match.exhausted ? 'Tired...' : (isBop ? 'BOP!' : 'CHEER!');
+        cheerLabel.textContent = isIntro ? 'Get Ready!' : (match.exhausted ? 'Tired...' : actionLabel);
       }
-      var ahead = 0;
-      for (var i = 0; i < (match.rivals || []).length; i++) {
-        if (match.rivals[i].prog > match.playerProg) ahead += 1;
+      if (countdownEl) {
+        if (isIntro) {
+          var num = Math.max(1, Math.ceil((match.introTimer || 0) * (3 / Math.max(0.1, match.introDuration || 2.4))));
+          countdownEl.textContent = String(num);
+          countdownEl.classList.remove('hidden', 'is-go');
+        } else if (goFlashTimer > 0) {
+          countdownEl.textContent = 'GO!';
+          countdownEl.classList.remove('hidden');
+          countdownEl.classList.add('is-go');
+        } else {
+          countdownEl.classList.add('hidden');
+          countdownEl.classList.remove('is-go');
+        }
       }
-      if (placeBadge) placeBadge.textContent = formatPlace(ahead + 1);
+
+      if (isArena) {
+        var leftSec = Math.max(0, Math.ceil((match.arenaTimeLimit || 45) - match.elapsed));
+        if (placeBadge) placeBadge.textContent = leftSec + 's';
+        if (hpPlayerEl) hpPlayerEl.style.width = Math.max(0, Math.round((match.playerHp / match.playerMaxHp) * 100)) + '%';
+        match.rivals.forEach(function (rv, idx) {
+          var elR = body.querySelector('#cp-hp-r' + idx);
+          if (elR) elR.style.width = Math.max(0, Math.round((rv.hp / rv.maxHp) * 100)) + '%';
+        });
+      } else if (isSky) {
+        if (skyDistEl) skyDistEl.textContent = Math.round(match.playerDistance) + ' m';
+        if (skyAltEl) skyAltEl.style.width = Math.max(0, Math.min(100, match.playerAltitude)) + '%';
+        var better = 0;
+        for (var j = 0; j < match.rivals.length; j++) {
+          if (match.rivals[j].distance > match.playerDistance) better += 1;
+        }
+        if (placeBadge) placeBadge.textContent = formatPlace(better + 1);
+      } else {
+        var ahead = 0;
+        for (var i = 0; i < (match.rivals || []).length; i++) {
+          if (match.rivals[i].prog > match.playerProg) ahead += 1;
+        }
+        if (placeBadge) placeBadge.textContent = formatPlace(ahead + 1);
+      }
     }
 
     cheerBtn.addEventListener('click', function () {
@@ -538,7 +662,14 @@
 
     function tickMatch() {
       if (!document.body.contains(cheerBtn)) { cleanupRace(); return; }
+      var wasIntro = match.phase === 'intro';
       Competitions.stepMatch(match, 0.05);
+      if (wasIntro && match.phase === 'running') {
+        goFlashTimer = 0.65;
+        Audio.playChime();
+      } else if (goFlashTimer > 0) {
+        goFlashTimer = Math.max(0, goFlashTimer - 0.05);
+      }
       refreshRaceUi();
       if (match.finished) {
         cleanupRace();
@@ -547,27 +678,62 @@
         if (res.won) {
           renderConfetti(body);
           Audio.playCheer();
-          Voice.speak(match.chaoName + ' won the ' + match.cup.name + '!');
           ctx.onCelebrate(match.chaoId, '#ffd54f');
         } else {
           Audio.playGentleTry();
-          Voice.speak('Good try! Placed ' + formatPlace(res.place) + '. Train ' + Catalog.STAT_META[res.recStat].label + ' and play again!');
         }
         var unlockNote = res.newlyUnlocked.length
-          ? '<div class="cp-pill-note">' + Icons.ui('star', 22) + '<span>Unlocked: ' + res.newlyUnlocked.join(', ') + '</span></div>'
+          ? '<div class="cp-pill-note">' + Icons.ui('star', 22) + '<span>New in Shop: ' + res.newlyUnlocked.join(', ') + '</span></div>'
           : '';
+        var distNote = res.distanceMeters !== null
+          ? '<div class="cp-pill-note">' + Icons.stat('fly', 22) + '<span>Flew ' + res.distanceMeters + ' m!</span></div>'
+          : '';
+        var topStandings = (res.standings || []).slice(0, 3);
+        var podiumLabelsHtml = topStandings.map(function (st) {
+          var cls = st.place === 1 ? 'is-first' : st.place === 2 ? 'is-second' : 'is-third';
+          return '<div class="cp-podium-chip ' + cls + (st.isPlayer ? ' is-me' : '') + '">' +
+            '<strong>' + formatPlace(st.place) + '</strong>' +
+            '<span>' + st.name + '</span>' +
+            '</div>';
+        }).join('');
+
         body.innerHTML =
-          '<div class="cp-center-col">' +
-          Icons.ui(res.won ? 'trophy' : 'star', 74) +
-          '<div class="cp-big-label">' + (res.won ? 'First Place!' : formatPlace(res.place) + ' Place') + '</div>' +
-          (res.won ? unlockNote : '<div class="cp-pill-note">' + Icons.stat(res.recStat, 24) + '<span>Boost ' + Catalog.STAT_META[res.recStat].label + ' or Stamina!</span></div>') +
+          '<div class="cp-podium-stage" data-testid="podium-stage">' +
+          '<div class="cp-podium-head">' +
+          '<div class="cp-big-label">' + (res.won ? '1st Place!' : formatPlace(res.place) + ' Place') + '</div>' +
+          '<div class="cp-podium-notes">' +
+          distNote +
+          '<div class="cp-pill-note">' + Icons.coin(22) + '<span>+' + res.goldEarned + ' Gold</span></div>' +
+          (res.won ? unlockNote : '<div class="cp-pill-note">' + Icons.stat(res.recStat, 22) + '<span>Boost ' + Catalog.STAT_META[res.recStat].label + '</span></div>') +
+          '</div></div>' +
+          '<div class="cp-podium-canvas" id="cp-podium-canvas"></div>' +
+          '<div class="cp-podium-labels">' + podiumLabelsHtml + '</div>' +
           '<div class="cp-action-row">' +
-          '<button type="button" class="cp-btn cp-btn-primary" id="cp-match-back">Cups</button>' +
-          (!res.won ? '<button type="button" class="cp-btn cp-btn-soft" id="cp-match-train">' + Icons.ui('pencil', 22) + '<span>Train</span></button>' : '') +
+          '<button type="button" class="cp-btn cp-btn-primary" id="cp-match-back">Levels</button>' +
+          '<button type="button" class="cp-btn cp-btn-soft" id="cp-match-cats">Cups</button>' +
           '</div></div>';
-        body.querySelector('#cp-match-back').addEventListener('click', function () { renderCompetitionsModal(body, ctx); });
-        var tr = body.querySelector('#cp-match-train');
-        if (tr) tr.addEventListener('click', function () { ctx.onOpenLearn(); });
+
+        var podMount = body.querySelector('#cp-podium-canvas');
+        var podScene = null;
+        try {
+          if (RaceScene && RaceScene.createPodiumScene) {
+            podScene = RaceScene.createPodiumScene(podMount, topStandings, match.cup.categoryId);
+          }
+        } catch (err) {
+          console.warn('3D podium scene fallback:', err);
+        }
+        ctx.setCleanup(function () {
+          if (podScene) { podScene.dispose(); podScene = null; }
+        });
+
+        body.querySelector('#cp-match-back').addEventListener('click', function () {
+          if (podScene) { podScene.dispose(); podScene = null; }
+          renderCompetitionsModal(body, ctx, match.cup.categoryId);
+        });
+        body.querySelector('#cp-match-cats').addEventListener('click', function () {
+          if (podScene) { podScene.dispose(); podScene = null; }
+          renderCompetitionsModal(body, ctx, null);
+        });
         return;
       }
       timerId = window.setTimeout(tickMatch, 50);
@@ -576,11 +742,10 @@
     timerId = window.setTimeout(tickMatch, 50);
   }
 
-  // ---- 5. Sonic Advance Left-Docked Shop Panel (Real Helper Face Portraits + Live Delivery!) ----
+  // ---- 5. Sonic Advance Left-Docked Shop Panel (Purchases Go To Storage Bin!) ----
   function renderShopPanel(panelEl, ctx, initialTab, initialItemId) {
     var save = ctx.save;
     var cat = Shop.getShopCatalog(save);
-    var activeChao = getActiveChao(save);
     var tab = initialTab || 'fruits';
     var list = tab === 'fruits' ? cat.fruits : tab === 'hats' ? cat.hats : tab === 'eggs' ? cat.eggs : cat.helpers;
     var selId = initialItemId && list.some(function (it) { return it.id === initialItemId; }) ? initialItemId : (list[0] ? list[0].id : null);
@@ -609,9 +774,9 @@
       var priceStr = !it.unlocked
         ? Icons.ui('lock', 14) + ' ' + it.unlockLabel
         : it.kind === 'helper' && it.owned
-          ? (it.active ? 'ON' : 'Use')
+          ? (it.active ? 'ON' : 'Pick')
           : it.kind === 'hat' && it.owned
-            ? (activeChao.hatId === it.id ? 'ON' : 'Wear')
+            ? 'In Bin'
             : String(it.price);
       return '<button type="button" class="cp-adv-row ' + (isSel ? 'is-selected' : '') + ' ' + (!it.unlocked ? 'is-locked' : '') + '" data-item="' + it.id + '">' +
         '<span class="cp-adv-row-icon ' + (!it.unlocked ? 'is-silhouette' : '') + '">' + itemIcon(it, 40) + '</span>' +
@@ -623,15 +788,17 @@
     var btnLabel = 'Buy';
     var btnClass = 'cp-adv-buy-btn';
     var btnDisabled = false;
+    var showOpenBin = false;
     if (selItem) {
       if (!selItem.unlocked) {
-        btnLabel = 'Need ' + selItem.unlockLabel;
+        btnLabel = selItem.unlockLabel;
         btnDisabled = true;
       } else if (selItem.kind === 'hat' && selItem.owned) {
-        btnLabel = activeChao.hatId === selItem.id ? 'Take Off' : 'Wear Hat';
+        btnLabel = 'Open Bin';
         btnClass += ' is-owned';
+        showOpenBin = true;
       } else if (selItem.kind === 'helper' && selItem.owned) {
-        btnLabel = selItem.active ? 'Active' : 'Set Active';
+        btnLabel = selItem.active ? 'Active' : 'Use Helper';
         btnClass += ' is-owned';
         if (selItem.active) btnDisabled = true;
       } else if (save.gold < selItem.price) {
@@ -650,16 +817,13 @@
           : '<div class="cp-adv-stat-grid">' +
             '<div><span>Md</span><b>' + fmtDelta(selItem.moodBoost) + '</b></div>' +
             '<div><span>Bl</span><b>' + fmtDelta(selItem.bellyBoost) + '</b></div>' +
-            '<div><span>Sw</span><b>---</b></div>' +
-            '<div><span>Fl</span><b>---</b></div>' +
-            '<div><span>Ru</span><b>---</b></div>' +
-            '<div><span>Po</span><b>---</b></div>' +
             '<div><span>St</span><b>' + fmtDelta(selItem.staminaBoost) + '</b></div>' +
+            '<div><span>Bin</span><b>' + (selItem.kind === 'fruit' ? (save.inventory.fruits[selItem.id] || 0) : selItem.kind === 'hat' ? (selItem.owned ? '1' : '0') : '-') + '</b></div>' +
             '</div>') +
         '</div>' +
         '<div class="cp-adv-desc">' +
         '<strong>' + selItem.name + '</strong>' +
-        '<p>' + (selItem.desc || '') + '</p>' +
+        '<p>' + (selItem.desc || (selItem.kind === 'hat' || selItem.kind === 'fruit' ? 'Saves to Storage Bin!' : '')) + '</p>' +
         '</div>' +
         '<button type="button" class="' + btnClass + '" id="cp-adv-action" ' + (btnDisabled ? 'disabled' : '') + '>' + btnLabel + '</button>' +
         '</div>'
@@ -675,7 +839,8 @@
       '</div>' +
       '<button type="button" class="cp-adv-close" id="cp-adv-close" aria-label="Close Shop">' + Icons.ui('close', 22) + '</button>' +
       '</div>' +
-      '<div class="cp-adv-gold-bar">' + Icons.coin(20) + '<strong class="tabular-nums">x ' + save.gold + '</strong></div>' +
+      '<div class="cp-adv-gold-bar">' + Icons.coin(20) + '<strong class="tabular-nums">x ' + save.gold + '</strong>' +
+      '<button type="button" class="cp-adv-bin-jump" id="cp-adv-bin-btn">' + Icons.ui('storage', 18) + '<span>Bin</span></button></div>' +
       '<div class="cp-adv-shop-body">' +
       '<div class="cp-adv-list">' + rowsHtml + '</div>' +
       previewHtml +
@@ -684,6 +849,11 @@
     panelEl.querySelector('#cp-adv-close').addEventListener('click', function () {
       Audio.playTap();
       if (ctx.onCloseShopPanel) ctx.onCloseShopPanel();
+    });
+    panelEl.querySelector('#cp-adv-bin-btn').addEventListener('click', function () {
+      Audio.playTap();
+      if (ctx.onCloseShopPanel) ctx.onCloseShopPanel();
+      if (ctx.onOpenStorage) ctx.onOpenStorage();
     });
     panelEl.querySelectorAll('[data-shoptab]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -701,57 +871,37 @@
     var actBtn = panelEl.querySelector('#cp-adv-action');
     if (actBtn && selItem) {
       actBtn.addEventListener('click', function () {
+        if (showOpenBin) {
+          Audio.playTap();
+          if (ctx.onCloseShopPanel) ctx.onCloseShopPanel();
+          if (ctx.onOpenStorage) ctx.onOpenStorage();
+          return;
+        }
         if (selItem.kind === 'fruit') {
           var rf = Shop.buyFruit(save, selItem.id);
           if (rf.ok) {
             Audio.playCoin();
             ctx.onPersist();
-            // Close shop & watch the active helper walk over holding the fruit and deliver it live!
-            if (ctx.onCloseShopPanel) ctx.onCloseShopPanel();
-            if (ctx.onDeliverItem) {
-              ctx.onDeliverItem(activeChao.id, 'fruit', selItem.id);
-              return;
-            }
+            if (ctx.onToast) ctx.onToast(selItem.name + ' sent to Storage Bin!', '#ffca28');
           } else {
             Audio.playGentleTry();
           }
         } else if (selItem.kind === 'hat') {
-          if (selItem.owned) {
-            var wasOn = activeChao.hatId === selItem.id;
-            if (wasOn) {
-              Shop.toggleEquipHat(save, activeChao.id, selItem.id);
-              Audio.playTap();
-              ctx.onPersist();
-              ctx.onSyncGarden();
-            } else {
-              Audio.playTap();
-              if (ctx.onCloseShopPanel) ctx.onCloseShopPanel();
-              if (ctx.onDeliverItem) {
-                ctx.onDeliverItem(activeChao.id, 'hat', selItem.id);
-                return;
-              }
-            }
+          var rh = Shop.buyHat(save, selItem.id);
+          if (rh.ok) {
+            Audio.playCoin();
+            ctx.onPersist();
+            if (ctx.onToast) ctx.onToast(selItem.name + ' sent to Storage Bin!', '#ffca28');
           } else {
-            var rh = Shop.buyHat(save, selItem.id);
-            if (rh.ok) {
-              Audio.playCoin();
-              ctx.onPersist();
-              if (ctx.onCloseShopPanel) ctx.onCloseShopPanel();
-              if (ctx.onDeliverItem) {
-                ctx.onDeliverItem(activeChao.id, 'hat', selItem.id);
-                return;
-              }
-            } else {
-              Audio.playGentleTry();
-            }
+            Audio.playGentleTry();
           }
         } else if (selItem.kind === 'egg') {
           var re = Shop.buyEgg(save, selItem.id);
           if (re.ok) {
             Audio.playCoin();
-            Voice.speak('A new egg is in the nest!');
             ctx.onPersist();
             ctx.onSyncGarden();
+            if (ctx.onToast) ctx.onToast('New egg in the nest!', '#4dd0e1');
           } else Audio.playGentleTry();
         } else if (selItem.kind === 'helper') {
           if (selItem.owned) {
@@ -765,10 +915,9 @@
             var rhp = Shop.buyHelper(save, selItem.id);
             if (rhp.ok) {
               Audio.playCoin();
-              Voice.speak(selItem.name + ' joined the garden!');
               ctx.onPersist();
               ctx.onSyncGarden();
-              ctx.onCelebrate(activeChao.id, selItem.color);
+              if (ctx.onToast) ctx.onToast(selItem.name + ' joined the garden!', selItem.color);
             } else Audio.playGentleTry();
           }
         }
@@ -781,18 +930,152 @@
     renderShopPanel(body, ctx, 'fruits', null);
   }
 
-  // ---- 6. Chao Care, Stats, Pet/Bonk, Inventory Feeding & Daycare Button ----
+  // ---- 6. Storage Bin Modal (All Fruits, Animals, Drives & Hats -> Helper Walks From Bin & Delivers!) ----
+  function renderStorageModal(body, ctx, initialFilter) {
+    var save = ctx.save;
+    var filter = initialFilter || 'all';
+    var activeChao = getActiveChao(save);
+    var targetChaoId = activeChao ? activeChao.id : null;
+    var selectedItem = null; // { kind, id }
+
+    function collectEntries() {
+      var list = [];
+      if (filter === 'all' || filter === 'fruits') {
+        Object.keys(save.inventory.fruits || {}).forEach(function (fid) {
+          var q = save.inventory.fruits[fid];
+          if (q > 0) list.push({ kind: 'fruit', id: fid, qty: q, name: getStorageItemLabel('fruit', fid) });
+        });
+      }
+      if (filter === 'all' || filter === 'animals') {
+        Object.keys(save.inventory.animals || {}).forEach(function (aid) {
+          var q = save.inventory.animals[aid];
+          if (q > 0) list.push({ kind: 'animal', id: aid, qty: q, name: getStorageItemLabel('animal', aid) });
+        });
+      }
+      if (filter === 'all' || filter === 'drives') {
+        Object.keys(save.inventory.drives || {}).forEach(function (st) {
+          var q = save.inventory.drives[st];
+          if (q > 0) list.push({ kind: 'drive', id: st, qty: q, name: getStorageItemLabel('drive', st) });
+        });
+      }
+      if (filter === 'all' || filter === 'hats') {
+        (save.ownedHats || []).forEach(function (hid) {
+          list.push({ kind: 'hat', id: hid, qty: 1, name: getStorageItemLabel('hat', hid) });
+        });
+      }
+      return list;
+    }
+
+    function paint() {
+      var entries = collectEntries();
+      var busy = ctx.isDeliveryBusy ? ctx.isDeliveryBusy() : false;
+      var helperName = getActiveHelperName(save);
+      var targetChao = save.chao.find(function (c) { return c.id === targetChaoId; }) || getActiveChao(save);
+      if (selectedItem && !entries.some(function (e) { return e.kind === selectedItem.kind && e.id === selectedItem.id; })) {
+        selectedItem = null;
+      }
+      if (!selectedItem && entries.length > 0) selectedItem = { kind: entries[0].kind, id: entries[0].id };
+
+      var tabsHtml = ['all', 'fruits', 'animals', 'drives', 'hats'].map(function (t) {
+        var label = t === 'all' ? 'All' : t === 'fruits' ? 'Fruit' : t === 'animals' ? 'Pets' : t === 'drives' ? 'Drives' : 'Hats';
+        return '<button type="button" class="cp-bin-tab ' + (filter === t ? 'is-active' : '') + '" data-bin-tab="' + t + '">' + label + '</button>';
+      }).join('');
+
+      var gridHtml = entries.length === 0
+        ? '<div class="cp-empty-note" style="text-align:center;padding:18px 0">Storage Bin is empty! Buy snacks or finish a job.</div>'
+        : '<div class="cp-bin-grid">' + entries.map(function (it) {
+            var isSel = selectedItem && selectedItem.kind === it.kind && selectedItem.id === it.id;
+            var wearing = it.kind === 'hat' && targetChao && targetChao.hatId === it.id;
+            return '<button type="button" class="cp-bin-item ' + (isSel ? 'is-selected' : '') + ' ' + (wearing ? 'is-wearing' : '') + '" data-bin-item="' + it.kind + ':' + it.id + '">' +
+              getStorageItemIcon(it.kind, it.id, 42) +
+              '<span class="cp-bin-name">' + it.name + '</span>' +
+              (it.kind !== 'hat' ? '<span class="cp-inv-qty">' + it.qty + '</span>' : (wearing ? '<span class="cp-bin-on">ON</span>' : '')) +
+              '</button>';
+          }).join('') + '</div>';
+
+      var chaoPickHtml = '<div class="cp-chao-switcher">' + save.chao.map(function (c) {
+        return '<button type="button" class="cp-chao-chip ' + (targetChao && c.id === targetChao.id ? 'is-active' : '') + '" data-bin-chao="' + c.id + '">' +
+          chaoThumbHtml(c, 28) + '<span>' + c.name + '</span></button>';
+      }).join('') + '</div>';
+
+      var actionHtml = '';
+      if (selectedItem && targetChao) {
+        var isAlreadyWorn = selectedItem.kind === 'hat' && targetChao.hatId === selectedItem.id;
+        if (isAlreadyWorn) {
+          actionHtml = '<button type="button" class="cp-btn cp-btn-soft" id="cp-bin-send" data-testid="btn-bin-send">Take Off Hat</button>';
+        } else {
+          actionHtml = '<button type="button" class="cp-btn cp-btn-primary" id="cp-bin-send" data-testid="btn-bin-send"' + (busy ? ' disabled' : '') + '>' +
+            Icons.ui('storage', 22) + '<span>' + (busy ? helperName + ' is Busy!' : 'Send ' + helperName + ' to ' + targetChao.name) + '</span></button>';
+        }
+      }
+
+      body.innerHTML =
+        (busy ? '<div class="cp-pill-note" style="align-self:center">' + helperName + ' is carrying an item right now!</div>' : '') +
+        '<div class="cp-bin-tabs">' + tabsHtml + '</div>' +
+        gridHtml +
+        '<div class="cp-sec-title">Give To</div>' +
+        chaoPickHtml +
+        '<div class="cp-action-row">' + actionHtml + '</div>';
+
+      body.querySelectorAll('[data-bin-tab]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          Audio.playTap();
+          filter = btn.getAttribute('data-bin-tab');
+          paint();
+        });
+      });
+      body.querySelectorAll('[data-bin-item]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var parts = btn.getAttribute('data-bin-item').split(':');
+          selectedItem = { kind: parts[0], id: parts[1] };
+          Audio.playTap();
+          paint();
+        });
+      });
+      body.querySelectorAll('[data-bin-chao]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          targetChaoId = btn.getAttribute('data-bin-chao');
+          Audio.playTap();
+          paint();
+        });
+      });
+      var sendBtn = body.querySelector('#cp-bin-send');
+      if (sendBtn && selectedItem && targetChao) {
+        sendBtn.addEventListener('click', function () {
+          if (selectedItem.kind === 'hat' && targetChao.hatId === selectedItem.id) {
+            Shop.toggleEquipHat(save, targetChao.id, selectedItem.id);
+            Audio.playTap();
+            ctx.onPersist();
+            ctx.onSyncGarden();
+            paint();
+            return;
+          }
+          if (ctx.isDeliveryBusy && ctx.isDeliveryBusy()) {
+            Audio.playGentleTry();
+            paint();
+            return;
+          }
+          Audio.playTap();
+          ctx.onClose();
+          if (ctx.onDeliverItem) {
+            ctx.onDeliverItem(targetChao.id, selectedItem.kind, selectedItem.id);
+          }
+        });
+      }
+    }
+    paint();
+  }
+
+  // ---- 7. Chao Care Modal (3D Model Thumbnails, Short Labeled Buttons, Slow Fierce-Kind Shifts) ----
   function renderCareModal(body, ctx) {
     var save = ctx.save;
     var chao = getActiveChao(save);
-    var cDef = Catalog.CHAO_COLORS[chao.colorId] || Catalog.CHAO_COLORS.classic;
     var daycareCount = Array.isArray(save.daycare) ? save.daycare.length : 0;
     var maxDaycare = Catalog.MAX_DAYCARE_CHAO || 20;
 
     var chaoSwitcher = save.chao.map(function (c) {
-      var cd = Catalog.CHAO_COLORS[c.colorId] || Catalog.CHAO_COLORS.classic;
       return '<button type="button" class="cp-chao-chip ' + (c.id === chao.id ? 'is-active' : '') + '" data-chao="' + c.id + '">' +
-        Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 24) + '<span>' + c.name + '</span></button>';
+        chaoThumbHtml(c, 28) + '<span>' + c.name + '</span></button>';
     }).join('');
 
     var statsHtml = Catalog.STATS.map(function (k) {
@@ -804,59 +1087,29 @@
         '<div class="cp-stat-bar"><div class="cp-stat-fill" style="width:' + pct + '%;background:' + Catalog.STAT_META[k].color + '"></div></div></div></div>';
     }).join('');
 
-    var itemsHtml = '';
-    Object.keys(save.inventory.fruits).forEach(function (fid) {
-      var qty = save.inventory.fruits[fid];
-      if (qty > 0) {
-        itemsHtml += '<button type="button" class="cp-inv-btn" data-give="fruit:' + fid + '">' + Icons.fruit(fid, 38) + '<span class="cp-inv-qty">' + qty + '</span></button>';
-      }
-    });
-    Object.keys(save.inventory.animals).forEach(function (aid) {
-      var qty = save.inventory.animals[aid];
-      if (qty > 0) {
-        itemsHtml += '<button type="button" class="cp-inv-btn" data-give="animal:' + aid + '">' + Icons.animal(aid, 38) + '<span class="cp-inv-qty">' + qty + '</span></button>';
-      }
-    });
-    Object.keys(save.inventory.drives).forEach(function (st) {
-      var qty = save.inventory.drives[st];
-      if (qty > 0) {
-        itemsHtml += '<button type="button" class="cp-inv-btn" data-give="drive:' + st + '">' + Icons.ui('drive', 38, Catalog.STAT_META[st].color) + '<span class="cp-inv-qty">' + qty + '</span></button>';
-      }
-    });
-    if (!itemsHtml) {
-      itemsHtml = '<div class="cp-empty-note">Play a Learning Game for prizes!</div>';
-    }
-
-    var hatsHtml = '';
-    if (save.ownedHats.length > 0) {
-      hatsHtml = '<div class="cp-sec-title">Hats</div><div class="cp-inv-row">' +
-        save.ownedHats.map(function (hid) {
-          var on = chao.hatId === hid;
-          return '<button type="button" class="cp-inv-btn ' + (on ? 'is-equipped' : '') + '" data-wear="' + hid + '">' + Icons.hat(hid, 38) + '</button>';
-        }).join('') + '</div>';
-    }
-
     body.innerHTML =
       '<div class="cp-chao-switcher">' + chaoSwitcher + '</div>' +
       '<div class="cp-care-head">' +
-      Icons.egg(cDef.isRainbow ? 'rainbow' : cDef.primary, cDef.eggSpot, 42) +
-      '<div><strong>' + chao.name + '</strong><div class="cp-care-align">Garden ' + save.chao.length + '/' + (Catalog.MAX_ACTIVE_CHAO || 5) + '</div></div>' +
+      chaoThumbHtml(chao, 48) +
+      '<div><strong>' + chao.name + '</strong><div class="cp-care-align">Garden ' + save.chao.length + '/' + (Catalog.MAX_ACTIVE_CHAO || 5) + ' - ' + Economy.getExpressionLabel(chao.expression) + '</div></div>' +
       '<div class="cp-care-btns">' +
-      '<button type="button" class="cp-mini-act is-pet" id="cp-act-pet" aria-label="Pet Chao">' + Icons.ui('heart', 28) + '</button>' +
-      '<button type="button" class="cp-mini-act is-bonk" id="cp-act-bonk" aria-label="Goofy Bonk">' + Icons.ui('bonk', 28) + '</button>' +
+      '<button type="button" class="cp-mini-act is-pet" id="cp-act-pet" aria-label="Pet Chao">' + Icons.ui('heart', 24) + '<span>Pet</span></button>' +
+      '<button type="button" class="cp-mini-act is-bonk" id="cp-act-bonk" aria-label="Bonk Chao">' + Icons.ui('bonk', 24) + '<span>Bonk</span></button>' +
       '</div></div>' +
       '<div class="cp-stats-list">' + statsHtml + '</div>' +
-      '<div class="cp-sec-title">Tap to Give</div><div class="cp-inv-row">' + itemsHtml + '</div>' +
-      hatsHtml +
       '<div class="cp-action-row" style="margin-top:4px">' +
+      '<button type="button" class="cp-btn cp-btn-primary" id="cp-care-bin">' + Icons.ui('storage', 22) + '<span>Storage Bin</span></button>' +
       '<button type="button" class="cp-btn cp-btn-soft" id="cp-open-daycare" data-testid="btn-open-daycare">' + Icons.ui('heart', 22) + '<span>Daycare (' + daycareCount + '/' + maxDaycare + ')</span></button>' +
       '</div>';
 
+    body.querySelector('#cp-care-bin').addEventListener('click', function () {
+      Audio.playTap();
+      if (ctx.onOpenStorage) ctx.onOpenStorage();
+    });
     body.querySelector('#cp-open-daycare').addEventListener('click', function () {
       Audio.playTap();
       renderDaycareModal(body, ctx);
     });
-
     body.querySelectorAll('[data-chao]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         save.selectedChaoId = btn.getAttribute('data-chao');
@@ -867,7 +1120,7 @@
       });
     });
     body.querySelector('#cp-act-pet').addEventListener('click', function () {
-      Economy.adjustAlignment(chao, 8);
+      Economy.adjustAlignment(chao, 2);
       chao.mood = Math.min(100, chao.mood + 4);
       Audio.playPet();
       ctx.onPersist();
@@ -876,47 +1129,16 @@
       renderCareModal(body, ctx);
     });
     body.querySelector('#cp-act-bonk').addEventListener('click', function () {
-      Economy.adjustAlignment(chao, -8);
+      Economy.adjustAlignment(chao, -2);
       Audio.playBonk();
       ctx.onPersist();
       ctx.onBonk(chao.id);
       ctx.onSyncGarden();
       renderCareModal(body, ctx);
     });
-    body.querySelectorAll('[data-give]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var parts = btn.getAttribute('data-give').split(':');
-        var res = null;
-        if (parts[0] === 'fruit') res = Economy.applyFruitToChao(save, chao.id, parts[1]);
-        else if (parts[0] === 'animal') res = Economy.applyAnimalToChao(save, chao.id, parts[1]);
-        else if (parts[0] === 'drive') res = Economy.applyDriveToChao(save, chao.id, parts[1]);
-        if (res && res.ok) {
-          if (res.levelUp || res.levelUps > 0) Audio.playLevelUp();
-          else Audio.playChime();
-          ctx.onPersist();
-          ctx.onSyncGarden();
-          ctx.onCelebrate(chao.id, parts[0] === 'drive' ? Catalog.STAT_META[parts[1]].color : '#ffd54f');
-          if (res.readyToEvolve && ctx.onTriggerEvolution) {
-            ctx.onClose();
-            ctx.onTriggerEvolution(chao.id);
-            return;
-          }
-          renderCareModal(body, ctx);
-        }
-      });
-    });
-    body.querySelectorAll('[data-wear]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        Shop.toggleEquipHat(save, chao.id, btn.getAttribute('data-wear'));
-        Audio.playTap();
-        ctx.onPersist();
-        ctx.onSyncGarden();
-        renderCareModal(body, ctx);
-      });
-    });
   }
 
-  // ---- 7. Daycare Storage Manager (Up to 20 Chao, Swap w/ Garden & Release) ----
+  // ---- 8. Daycare Storage Manager (Up to 20 Chao, 3D Model Thumbnails) ----
   function renderDaycareModal(body, ctx) {
     var save = ctx.save;
     if (!Array.isArray(save.daycare)) save.daycare = [];
@@ -929,15 +1151,14 @@
       if (pendingSwapId) {
         var target = save.daycare.find(function (c) { return c.id === pendingSwapId; });
         var gardenChoices = save.chao.map(function (c) {
-          var cd = Catalog.CHAO_COLORS[c.colorId] || Catalog.CHAO_COLORS.classic;
           return '<button type="button" class="cp-daycare-card" data-swap-out="' + c.id + '">' +
-            Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 44) +
+            chaoThumbHtml(c, 48) +
             '<strong>' + c.name + '</strong>' +
-            '<span>Send to Daycare</span></button>';
+            '<span>Move to Daycare</span></button>';
         }).join('');
         body.innerHTML =
-          '<div class="cp-big-label" style="text-align:center">Garden is Full (' + maxActive + '/' + maxActive + ')</div>' +
-          '<div class="cp-sub-label">Pick which Chao moves to Daycare so <strong>' + (target ? target.name : '') + '</strong> can play!</div>' +
+          '<div class="cp-big-label" style="text-align:center">Garden Full (' + maxActive + '/' + maxActive + ')</div>' +
+          '<div class="cp-sub-label">Swap a Chao so <strong>' + (target ? target.name : '') + '</strong> can play!</div>' +
           '<div class="cp-daycare-grid">' + gardenChoices + '</div>' +
           '<div class="cp-action-row"><button type="button" class="cp-btn cp-btn-soft" id="cp-dc-cancel">Back</button></div>';
         body.querySelector('#cp-dc-cancel').addEventListener('click', function () { pendingSwapId = null; paint(); });
@@ -957,21 +1178,20 @@
       }
 
       var cardsHtml = save.daycare.map(function (c) {
-        var cd = Catalog.CHAO_COLORS[c.colorId] || Catalog.CHAO_COLORS.classic;
         var isConfirm = pendingReleaseId === c.id;
         return '<div class="cp-daycare-card">' +
-          Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 42) +
+          chaoThumbHtml(c, 48) +
           '<strong>' + c.name + '</strong>' +
           '<div class="cp-dc-actions">' +
           '<button type="button" class="cp-dc-btn is-bring" data-bring="' + c.id + '">Bring</button>' +
-          '<button type="button" class="cp-dc-btn is-rel ' + (isConfirm ? 'is-confirm' : '') + '" data-rel="' + c.id + '">' + (isConfirm ? 'Confirm?' : 'Release') + '</button>' +
+          '<button type="button" class="cp-dc-btn is-rel ' + (isConfirm ? 'is-confirm' : '') + '" data-rel="' + c.id + '">' + (isConfirm ? 'Sure?' : 'Release') + '</button>' +
           '</div></div>';
       }).join('');
 
       body.innerHTML =
-        '<div class="cp-sub-label">Daycare: <strong>' + save.daycare.length + ' / ' + maxDaycare + '</strong> · Garden: <strong>' + save.chao.length + ' / ' + maxActive + '</strong></div>' +
+        '<div class="cp-sub-label">Daycare: <strong>' + save.daycare.length + ' / ' + maxDaycare + '</strong> - Garden: <strong>' + save.chao.length + ' / ' + maxActive + '</strong></div>' +
         (save.daycare.length === 0
-          ? '<div class="cp-center-col"><div class="cp-empty-note">Daycare is empty! When your garden has 5 Chao and you hatch another, extra friends stay cozy here.</div></div>'
+          ? '<div class="cp-center-col"><div class="cp-empty-note">Daycare is empty!</div></div>'
           : '<div class="cp-daycare-grid">' + cardsHtml + '</div>') +
         '<div class="cp-action-row"><button type="button" class="cp-btn cp-btn-soft" id="cp-dc-back">My Chao</button></div>';
 
@@ -1017,54 +1237,66 @@
     paint();
   }
 
-  // ---- 8. Doctor Health Chart Modal (Face-On Live 3D Chao Preview, Fierce/Kind, Letter Grades ONLY — NO %!) ----
+  // ---- 9. Doctor Clinic Modal (~25% Height 3D Preview, 3D Model Switcher Thumbnails, Unlockable Idle Anims, Evolved-Only Breeding!) ----
   function renderDoctorModal(body, ctx) {
     var save = ctx.save;
     var chao = getActiveChao(save);
     var alignPct = Math.round(((chao.alignmentScore || 0) + 100) / 2);
+    var anims = Economy.getClinicAnimations ? Economy.getClinicAnimations(chao) : [];
+    var currentAnim = anims.length ? anims[0].id : 'breathing';
 
     var chaoSwitcher = save.chao.map(function (c) {
-      var cd = Catalog.CHAO_COLORS[c.colorId] || Catalog.CHAO_COLORS.classic;
       return '<button type="button" class="cp-chao-chip ' + (c.id === chao.id ? 'is-active' : '') + '" data-doc-chao="' + c.id + '">' +
-        Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 22) + '<span>' + c.name + '</span></button>';
+        chaoThumbHtml(c, 30) + '<span>' + c.name + '</span></button>';
     }).join('');
 
-    // Hidden grade boost mechanic: show ONLY the letter grade (E, D, C, B, A, S) — ZERO % numbers!
+    // Hidden grade boost mechanic: show ONLY the letter grade (E..S) — ZERO % numbers!
     var gradeRows = Catalog.STATS.map(function (k) {
       var gId = (chao.grades && chao.grades[k]) || 'C';
       var gm = Catalog.GRADE_META[gId] || Catalog.GRADE_META.C;
       return '<div class="cp-doc-grade-row">' +
-        Icons.stat(k, 28) +
+        Icons.stat(k, 26) +
         '<span class="cp-doc-stat-name">' + Catalog.STAT_META[k].label + '</span>' +
         '<span class="cp-doc-lv">Lv.' + chao.stats[k].level + '</span>' +
         '<span class="cp-grade-badge" style="color:' + gm.color + ';background:' + gm.bg + ';border-color:' + gm.color + '">' + gId + '</span>' +
         '</div>';
     }).join('');
 
-    var canBreed = save.chao.length >= 2 && save.eggs.length < 6;
-    var mateOptions = save.chao.filter(function (c) { return c.id !== chao.id; });
-    var breedHtml = canBreed
+    var animChipsHtml = anims.map(function (a) {
+      return '<button type="button" class="cp-anim-chip ' + (a.id === currentAnim ? 'is-active' : '') + ' ' + (!a.unlocked ? 'is-locked' : '') + '" data-anim="' + a.id + '"' + (!a.unlocked ? ' disabled' : '') + ' title="' + (a.unlocked ? a.label : 'Locked') + '">' +
+        (!a.unlocked ? Icons.ui('lock', 13) : Icons.ui('star', 13)) +
+        '<span>' + a.label + '</span>' +
+        '</button>';
+    }).join('');
+
+    // Breeding ONLY unlocked when selected Chao AND partner are both evolved (ZERO evolution spoilers!)
+    var eligibleMates = Economy.getEligibleBreedPartners ? Economy.getEligibleBreedPartners(save, chao.id) : [];
+    var nestFull = save.eggs.length >= 6;
+    var breedHtml = (!nestFull && eligibleMates.length > 0)
       ? '<div class="cp-doc-breed-box">' +
         '<div class="cp-sec-title">Breed With</div>' +
         '<div class="cp-inv-row">' +
-        mateOptions.map(function (m) {
-          var md = Catalog.CHAO_COLORS[m.colorId] || Catalog.CHAO_COLORS.classic;
+        eligibleMates.map(function (m) {
           return '<button type="button" class="cp-btn cp-btn-soft" data-breed="' + m.id + '">' +
-            Icons.egg(md.isRainbow ? 'rainbow' : md.primary, md.eggSpot, 26) + '<span>' + chao.name + ' + ' + m.name + '</span></button>';
+            chaoThumbHtml(m, 28) + '<span>' + chao.name + ' + ' + m.name + '</span></button>';
         }).join('') +
         '</div></div>'
-      : '<div class="cp-empty-note">' + (save.eggs.length >= 6 ? 'Egg nest is full (6/6).' : 'Hatch a second Chao to breed together!') + '</div>';
+      : '<div class="cp-empty-note" data-testid="breed-locked-note">' + (nestFull ? 'Egg nest is full (6/6).' : 'Grow together to unlock!') + '</div>';
 
     body.innerHTML =
-      '<div class="cp-chao-switcher">' + chaoSwitcher + '</div>' +
-      '<div class="cp-doc-header">' +
-      '<div class="cp-doc-preview" id="cp-doc-preview" data-testid="doctor-chao-preview" aria-label="' + chao.name + ' 3D preview"></div>' +
-      '<div><strong>' + chao.name + ' Health Chart</strong>' +
+      '<div class="cp-chao-switcher" data-testid="doctor-switcher">' + chaoSwitcher + '</div>' +
+      '<div class="cp-doc-stage-card">' +
+      '<div class="cp-doc-preview-lg" id="cp-doc-preview" data-testid="doctor-chao-preview" aria-label="' + chao.name + ' 3D preview"></div>' +
+      '<div class="cp-doc-vitals-col">' +
+      '<strong>' + chao.name + '</strong>' +
+      '<span class="cp-doc-mood-tag">' + Economy.getExpressionLabel(chao.expression) + '</span>' +
       '<div class="cp-doc-vitals">' +
       '<div><span>Mood</span><strong>' + Math.round(chao.mood || 85) + '%</strong></div>' +
       '<div><span>Belly</span><strong>' + Math.round(chao.belly || 85) + '%</strong></div>' +
       '<div><span>Stamina</span><strong>' + Math.round(chao.stamina || 100) + '%</strong></div>' +
       '</div></div></div>' +
+      '<div class="cp-sec-title">Idle Moves</div>' +
+      '<div class="cp-anim-strip" data-testid="doctor-anim-strip">' + animChipsHtml + '</div>' +
       '<div class="cp-doc-align-bar"><span class="is-dark">Fierce</span><div class="cp-align-track"><div class="cp-align-pin" style="left:' + alignPct + '%"></div></div><span class="is-hero">Kind</span></div>' +
       '<div class="cp-sec-title">Stat Grades</div>' +
       '<div class="cp-doc-grades">' + gradeRows + '</div>' +
@@ -1074,7 +1306,7 @@
     var docPreview = null;
     try {
       if (MiniScene && MiniScene.createDoctorPreview) {
-        docPreview = MiniScene.createDoctorPreview(previewMount, chao);
+        docPreview = MiniScene.createDoctorPreview(previewMount, chao, currentAnim);
       }
     } catch (err) {
       console.warn('Doctor 3D preview fallback:', err);
@@ -1086,6 +1318,18 @@
       }
     };
     ctx.setCleanup(cleanupDoc);
+
+    body.querySelectorAll('[data-anim]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var modeId = btn.getAttribute('data-anim');
+        Audio.playTap();
+        body.querySelectorAll('[data-anim]').forEach(function (b) { b.classList.remove('is-active'); });
+        btn.classList.add('is-active');
+        if (docPreview && docPreview.setAnimationMode) {
+          docPreview.setAnimationMode(modeId);
+        }
+      });
+    });
 
     body.querySelectorAll('[data-doc-chao]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -1104,7 +1348,6 @@
         var res = Economy.breedChao(save, chao.id, mateId);
         if (res.ok) {
           Audio.playLevelUp();
-          Voice.speak('A new baby egg is in the nest!');
           renderConfetti(body);
           ctx.onPersist();
           ctx.onSyncGarden();
@@ -1117,98 +1360,106 @@
     });
   }
 
-  // ---- 9. Egg Hatch Modal (5-Chao Garden Cap -> Daycare Picker -> Release Picker at 20!) ----
-  function renderHatchModal(body, ctx) {
+  // ---- 10. Welcome Hatched Modal (Live Close-Up 3D Model View Replacing Egg SVG!) ----
+  function renderWelcomeHatchedModal(body, chao, sentToDaycare, ctx) {
+    renderConfetti(body);
+    var note = sentToDaycare
+      ? (sentToDaycare.id === chao.id
+        ? chao.name + ' moved to Daycare!'
+        : sentToDaycare.name + ' moved to Daycare to make room!')
+      : 'Say hello to ' + chao.name + '!';
+    body.innerHTML =
+      '<div class="cp-welcome-stage">' +
+      '<div class="cp-welcome-preview" id="cp-welcome-preview" data-testid="welcome-chao-preview"></div>' +
+      '<div class="cp-big-label">Welcome ' + chao.name + '!</div>' +
+      '<div class="cp-pill-note">' + Economy.getExpressionLabel(chao.expression) + '</div>' +
+      '<div class="cp-sub-label">' + note + '</div>' +
+      '<button type="button" class="cp-btn cp-btn-primary" id="cp-hatch-done">Play!</button>' +
+      '</div>';
+
+    var mount = body.querySelector('#cp-welcome-preview');
+    var welcome3d = null;
+    try {
+      if (MiniScene && MiniScene.createWelcomePreview) {
+        welcome3d = MiniScene.createWelcomePreview(mount, chao);
+      } else if (MiniScene && MiniScene.createDoctorPreview) {
+        welcome3d = MiniScene.createDoctorPreview(mount, chao, 'big_cheer');
+      }
+    } catch (err) {
+      console.warn('Welcome 3D preview fallback:', err);
+    }
+    ctx.setCleanup(function () {
+      if (welcome3d) {
+        welcome3d.dispose();
+        welcome3d = null;
+      }
+    });
+    body.querySelector('#cp-hatch-done').addEventListener('click', ctx.onClose);
+  }
+
+  // ---- 11. Daycare / Release Picker When Hatching an Egg Into a Full Garden ----
+  function renderDaycareChoiceModal(body, eggId, needRelease, ctx) {
     var save = ctx.save;
-    if (!Array.isArray(save.daycare)) save.daycare = [];
     var maxActive = Catalog.MAX_ACTIVE_CHAO || 5;
     var maxDaycare = Catalog.MAX_DAYCARE_CHAO || 20;
 
-    if (!save.eggs || save.eggs.length === 0) {
-      body.innerHTML =
-        '<div class="cp-center-col">' +
-        Icons.ui('shop', 64) +
-        '<div class="cp-big-label">Nest is Empty</div>' +
-        '<button type="button" class="cp-btn cp-btn-primary" id="cp-hatch-shop">Visit Shop</button>' +
-        '</div>';
-      body.querySelector('#cp-hatch-shop').addEventListener('click', ctx.onOpenShop);
-      return;
-    }
-
-    function showHatchedSuccess(chao, sentToDaycare) {
+    function finishHatch(res) {
+      if (!res || !res.ok) {
+        Audio.playGentleTry();
+        return;
+      }
       Audio.playHatchPop();
-      Voice.speak('Hello ' + chao.name + '!');
-      renderConfetti(body);
       ctx.onPersist();
       ctx.onSyncGarden();
-      if (!sentToDaycare || sentToDaycare.id !== chao.id) {
-        ctx.onCelebrate(chao.id, '#ff80ab');
+      if (!res.sentToDaycare || res.sentToDaycare.id !== res.chao.id) {
+        ctx.onCelebrate(res.chao.id, '#ff80ab');
       }
-      var note = sentToDaycare
-        ? (sentToDaycare.id === chao.id
-          ? chao.name + ' is resting cozily in Daycare!'
-          : sentToDaycare.name + ' moved to Daycare to make room for ' + chao.name + '!')
-        : 'Visit the Doctor Clinic to check ' + chao.name + '!';
-      body.innerHTML =
-        '<div class="cp-center-col">' +
-        Icons.egg((Catalog.CHAO_COLORS[chao.colorId] || Catalog.CHAO_COLORS.classic).primary, '#fff', 82) +
-        '<div class="cp-big-label">Welcome ' + chao.name + '!</div>' +
-        '<div class="cp-sub-label">' + note + '</div>' +
-        '<button type="button" class="cp-btn cp-btn-primary" id="cp-hatch-done">Play!</button>' +
-        '</div>';
-      body.querySelector('#cp-hatch-done').addEventListener('click', ctx.onClose);
+      renderWelcomeHatchedModal(body, res.chao, res.sentToDaycare, ctx);
     }
 
-    function showDaycarePicker(eggId, releaseDaycareId) {
+    function showDaycarePicker(releaseDaycareId) {
       var cards = save.chao.map(function (c) {
-        var cd = Catalog.CHAO_COLORS[c.colorId] || Catalog.CHAO_COLORS.classic;
         return '<button type="button" class="cp-daycare-card" data-dc-pick="' + c.id + '">' +
-          Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 44) +
+          chaoThumbHtml(c, 48) +
           '<strong>' + c.name + '</strong>' +
-          '<span>Send to Daycare</span></button>';
+          '<span>Move to Daycare</span></button>';
       }).join('');
       cards += '<button type="button" class="cp-daycare-card is-newborn" data-dc-pick="__NEW__">' +
         Icons.ui('star', 44, '#ff7043') +
         '<strong>New Baby</strong>' +
-        '<span>Send to Daycare</span></button>';
+        '<span>Move to Daycare</span></button>';
 
       body.innerHTML =
         '<div class="cp-big-label" style="text-align:center">Garden Full (' + maxActive + '/' + maxActive + ')</div>' +
-        '<div class="cp-sub-label">Pick which Chao goes to Daycare to make room!</div>' +
+        '<div class="cp-sub-label">Pick which Chao moves to Daycare!</div>' +
         '<div class="cp-daycare-grid">' + cards + '</div>' +
         '<div class="cp-action-row"><button type="button" class="cp-btn cp-btn-soft" id="cp-hatch-cancel">Cancel</button></div>';
 
-      body.querySelector('#cp-hatch-cancel').addEventListener('click', function () { renderHatchModal(body, ctx); });
+      body.querySelector('#cp-hatch-cancel').addEventListener('click', ctx.onClose);
       body.querySelectorAll('[data-dc-pick]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var pickId = btn.getAttribute('data-dc-pick');
-          var res = Economy.hatchEggWithDaycareChoice(save, eggId, pickId, releaseDaycareId);
-          if (res.ok) {
-            showHatchedSuccess(res.chao, res.sentToDaycare);
-          } else {
-            Audio.playGentleTry();
-          }
+          finishHatch(Economy.hatchEggWithDaycareChoice(save, eggId, pickId, releaseDaycareId));
         });
       });
     }
 
-    function showReleasePicker(eggId) {
+    if (needRelease) {
       var confirmId = null;
       function paintRel() {
         var cards = save.daycare.map(function (c) {
-          var cd = Catalog.CHAO_COLORS[c.colorId] || Catalog.CHAO_COLORS.classic;
           var isC = confirmId === c.id;
           return '<button type="button" class="cp-daycare-card ' + (isC ? 'is-release-confirm' : '') + '" data-rel-pick="' + c.id + '">' +
-            Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 40) +
+            chaoThumbHtml(c, 44) +
             '<strong>' + c.name + '</strong>' +
-            '<span class="cp-release-label">' + (isC ? 'Tap to Release' : 'Release') + '</span></button>';
+            '<span class="cp-release-label">' + (isC ? 'Tap Again' : 'Release') + '</span></button>';
         }).join('');
         body.innerHTML =
           '<div class="cp-big-label" style="text-align:center">Daycare Full (' + maxDaycare + '/' + maxDaycare + ')</div>' +
-          '<div class="cp-sub-label">Pick 1 Chao from Daycare to release and make room.</div>' +
+          '<div class="cp-sub-label">Pick 1 Chao to release and make room.</div>' +
           '<div class="cp-daycare-grid">' + cards + '</div>' +
           '<div class="cp-action-row"><button type="button" class="cp-btn cp-btn-soft" id="cp-rel-cancel">Cancel</button></div>';
-        body.querySelector('#cp-rel-cancel').addEventListener('click', function () { renderHatchModal(body, ctx); });
+        body.querySelector('#cp-rel-cancel').addEventListener('click', ctx.onClose);
         body.querySelectorAll('[data-rel-pick]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             var rid = btn.getAttribute('data-rel-pick');
@@ -1219,35 +1470,43 @@
               return;
             }
             Audio.playTap();
-            showDaycarePicker(eggId, rid);
+            showDaycarePicker(rid);
           });
         });
       }
       paintRel();
+      return;
     }
 
-    var eggsHtml = save.eggs.map(function (e) {
-      var cDef = Catalog.CHAO_COLORS[e.colorId] || Catalog.CHAO_COLORS.classic;
-      return '<button type="button" class="cp-egg-tap" data-hatch="' + e.id + '">' +
-        Icons.egg(cDef.isRainbow ? 'rainbow' : cDef.primary, cDef.eggSpot, 78) +
-        '<span>' + (e.inheritedGrades ? 'Baby Egg!' : 'Tap to Hatch!') + '</span></button>';
-    }).join('');
-    body.innerHTML = '<div class="cp-egg-grid">' + eggsHtml + '</div>';
-    body.querySelectorAll('[data-hatch]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var eid = btn.getAttribute('data-hatch');
-        var res = Economy.hatchEgg(save, eid);
-        if (res.ok) {
-          showHatchedSuccess(res.chao, null);
-        } else if (res.reason === 'daycare_full') {
-          Audio.playTap();
-          showReleasePicker(eid);
-        } else if (res.reason === 'garden_full') {
-          Audio.playTap();
-          showDaycarePicker(eid, null);
-        }
-      });
-    });
+    showDaycarePicker(null);
+  }
+
+  // Legacy wrapper for any direct call
+  function renderHatchModal(body, ctx) {
+    var save = ctx.save;
+    if (!save.eggs || !save.eggs.length) {
+      body.innerHTML =
+        '<div class="cp-center-col">' +
+        Icons.ui('shop', 64) +
+        '<div class="cp-big-label">Nest is Empty</div>' +
+        '<button type="button" class="cp-btn cp-btn-primary" id="cp-hatch-shop">Visit Shop</button>' +
+        '</div>';
+      body.querySelector('#cp-hatch-shop').addEventListener('click', ctx.onOpenShop);
+      return;
+    }
+    var egg = save.eggs[0];
+    var res = Economy.hatchEgg(save, egg.id);
+    if (res.ok) {
+      Audio.playHatchPop();
+      ctx.onPersist();
+      ctx.onSyncGarden();
+      ctx.onCelebrate(res.chao.id, '#ff80ab');
+      renderWelcomeHatchedModal(body, res.chao, null, ctx);
+    } else if (res.reason === 'daycare_full') {
+      renderDaycareChoiceModal(body, egg.id, true, ctx);
+    } else if (res.reason === 'garden_full') {
+      renderDaycareChoiceModal(body, egg.id, false, ctx);
+    }
   }
 
   root.ChaoPlayOverlays = {
@@ -1257,10 +1516,13 @@
     renderCompetitionsModal: renderCompetitionsModal,
     renderShopPanel: renderShopPanel,
     renderShopModal: renderShopModal,
+    renderStorageModal: renderStorageModal,
     renderCareModal: renderCareModal,
     renderDaycareModal: renderDaycareModal,
     renderDoctorModal: renderDoctorModal,
     renderShrineModal: renderDaycareModal,
+    renderWelcomeHatchedModal: renderWelcomeHatchedModal,
+    renderDaycareChoiceModal: renderDaycareChoiceModal,
     renderHatchModal: renderHatchModal,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
