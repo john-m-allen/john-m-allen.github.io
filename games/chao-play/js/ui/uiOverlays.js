@@ -373,7 +373,7 @@
       if (!opened) {
         body.innerHTML =
           '<div class="cp-capsule-stage">' +
-          '<button type="button" class="cp-capsule-tap" id="cp-cap-btn" data-testid="capsule-open-btn">' + Icons.ui('capsule', 124) + '</button>' +
+          '<button type="button" class="cp-capsule-tap" id="cp-cap-btn" data-testid="capsule-open-btn">' + Icons.ui('chest', 136) + '</button>' +
           '<div class="cp-big-label">Tap to Open!</div>' +
           (ctx.jobReward && ctx.jobReward.ok
             ? '<div class="cp-pill-note">' + Icons.coin(22) + '<span>+' + ctx.jobReward.goldEarned + ' Gold</span></div>'

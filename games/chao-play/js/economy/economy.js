@@ -246,12 +246,39 @@
     return STATS[Math.floor(rng() * STATS.length) % STATS.length];
   }
 
-  // Job prize capsule awards EXACTLY 1 item (along with gold coins from Help Wanted)
-  function rollPrizeCapsule(chao, rngFn) {
+  function getJobRewardPool(jobId, goldEarned) {
+    var genericFruits = Object.keys(Catalog.FRUITS);
+    var genericDrives = STATS.slice();
+    var jp = (jobId && Catalog.JOB_REWARD_POOLS) ? Catalog.JOB_REWARD_POOLS[jobId] : null;
+    if (!jp) {
+      return {
+        fruits: genericFruits,
+        drives: genericDrives,
+        commonAnimals: Object.keys(Catalog.ANIMALS).filter(function (id) { return !Catalog.ANIMALS[id].rare; }),
+        rareAnimal: null,
+        rareUnlocked: false,
+      };
+    }
+    var rareUnlocked = Number(goldEarned) >= 30 && Boolean(jp.rareAnimal);
+    return {
+      fruits: genericFruits,
+      drives: genericDrives,
+      commonAnimals: jp.commonAnimals.slice(),
+      rareAnimal: jp.rareAnimal || null,
+      rareUnlocked: rareUnlocked,
+    };
+  }
+
+  // Job prize capsule awards EXACTLY 1 item from generic pool (fruits/drives) + activity-exclusive animals (rare at 30+ gold!)
+  function rollPrizeCapsule(chao, rngFn, jobId, goldEarned) {
     var rng = rngFn || Math.random;
     var r = rng();
-    if (r < 0.34) {
-      var fruitKeys = Object.keys(Catalog.FRUITS);
+    var poolInfo = getJobRewardPool(jobId, goldEarned);
+    var fruitCutoff = jobId ? 0.30 : 0.34;
+    var animalCutoff = jobId ? 0.72 : 0.67;
+
+    if (r < fruitCutoff) {
+      var fruitKeys = poolInfo.fruits;
       var fruitId = fruitKeys[Math.floor(rng() * fruitKeys.length) % fruitKeys.length];
       return {
         kind: 'fruit',
@@ -262,14 +289,21 @@
         drives: [],
       };
     }
-    if (r < 0.67) {
-      var targetStat = pickBiasedStat(chao, rng);
-      var allAnimals = Object.keys(Catalog.ANIMALS);
-      var matching = allAnimals.filter(function (id) {
-        return Catalog.ANIMALS[id].primaryStat === targetStat;
-      });
-      var pool = matching.length ? matching : allAnimals;
-      var animalId = pool[Math.floor(rng() * pool.length) % pool.length];
+    if (r < animalCutoff) {
+      var animalId = null;
+      if (poolInfo.rareUnlocked && poolInfo.rareAnimal && rng() < 0.25) {
+        animalId = poolInfo.rareAnimal;
+      } else if (jobId && poolInfo.commonAnimals.length > 0) {
+        animalId = poolInfo.commonAnimals[Math.floor(rng() * poolInfo.commonAnimals.length) % poolInfo.commonAnimals.length];
+      } else {
+        var targetStat = pickBiasedStat(chao, rng);
+        var commonAll = poolInfo.commonAnimals;
+        var matching = commonAll.filter(function (id) {
+          return Catalog.ANIMALS[id] && Catalog.ANIMALS[id].primaryStat === targetStat;
+        });
+        var pickPool = matching.length ? matching : commonAll;
+        animalId = pickPool[Math.floor(rng() * pickPool.length) % pickPool.length];
+      }
       return {
         kind: 'animal',
         itemId: animalId,
@@ -279,7 +313,9 @@
         drives: [],
       };
     }
-    var driveStat = pickBiasedStat(chao, rng);
+    var driveStat = (jobId && Catalog.JOB_REWARD_POOLS && Catalog.JOB_REWARD_POOLS[jobId] && rng() < 0.5)
+      ? Catalog.JOB_REWARD_POOLS[jobId].stat
+      : pickBiasedStat(chao, rng);
     return {
       kind: 'drive',
       itemId: driveStat,
@@ -315,7 +351,8 @@
     return { ok: true, statId: statId, xp: 10, levelUp: res.levelsGained > 0, newLevel: res.newLevel, readyToEvolve: isReadyToEvolve(chao) };
   }
 
-  function applyAnimalToChao(save, chaoId, animalId) {
+  function applyAnimalToChao(save, chaoId, animalId, rngFn) {
+    var rng = rngFn || Math.random;
     var animal = Catalog.ANIMALS[animalId];
     var chao = save.chao.find(function (c) { return c.id === chaoId; });
     if (!animal || !chao || (save.inventory.animals[animalId] || 0) <= 0) {
@@ -324,9 +361,18 @@
     save.inventory.animals[animalId] -= 1;
     var r1 = addStatXp(chao, animal.primaryStat, animal.primaryXp);
     var r2 = addStatXp(chao, animal.secondaryStat, animal.secondaryXp);
-    animal.slots.forEach(function (slot) {
-      chao.attachments[slot] = animal.id;
-    });
+    if (!chao.attachments || typeof chao.attachments !== 'object') {
+      chao.attachments = { head: null, body: null, hands: null, feet: null, tail: null };
+    }
+    // 1/5 (20%) chance per animal to change 1 aspect slot (overwriting existing part in that slot!)
+    var changedSlot = null;
+    var modSlots = Array.isArray(animal.modifiers) && animal.modifiers.length > 0
+      ? animal.modifiers
+      : ['head', 'body', 'tail'];
+    if (rng() < 0.2) {
+      changedSlot = modSlots[Math.floor(rng() * modSlots.length) % modSlots.length];
+      chao.attachments[changedSlot] = animal.id;
+    }
     chao.mood = Math.min(100, (chao.mood || 80) + 4);
     return {
       ok: true,
@@ -335,6 +381,7 @@
       primaryXp: animal.primaryXp,
       secondaryStat: animal.secondaryStat,
       secondaryXp: animal.secondaryXp,
+      changedSlot: changedSlot,
       levelUps: (r1.levelsGained > 0 ? 1 : 0) + (r2.levelsGained > 0 ? 1 : 0),
       readyToEvolve: isReadyToEvolve(chao),
     };
@@ -466,7 +513,7 @@
         stamina: { level: 1, xp: 0 },
       },
       grades: grades,
-      attachments: { ears: null, forehead: null, arms: null, feet: null, back: null },
+      attachments: { head: null, body: null, hands: null, feet: null, tail: null },
       hatId: null,
       homePos: {
         x: Math.max(-4.0, Math.min(4.0, Math.cos(angle) * dist)),
@@ -603,6 +650,7 @@
     getLowestStat: getLowestStat,
     getHighestStat: getHighestStat,
     computeJobGold: computeJobGold,
+    getJobRewardPool: getJobRewardPool,
     rollPrizeCapsule: rollPrizeCapsule,
     addCapsuleToInventory: addCapsuleToInventory,
     applyFruitToChao: applyFruitToChao,

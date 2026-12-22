@@ -122,6 +122,70 @@ test('single-item prize capsule, egg >60s incubation timer, random facial expres
   Economy.addCapsuleToInventory(save, capAnimal);
   assert.equal(save.inventory.animals[capAnimal.animalId], 1);
 
+  // Activity-exclusive animal pools + rare unlock at >= 30 gold
+  assert.deepEqual(Array.from(Catalog.ANIMAL_SLOTS), ['head', 'body', 'hands', 'feet', 'tail']);
+  assert.equal(Object.keys(Catalog.ANIMALS).length, 16);
+  const swimPoolLow = Economy.getJobRewardPool('underwater_treasure', 15);
+  assert.equal(swimPoolLow.rareUnlocked, false);
+  assert.deepEqual(Array.from(swimPoolLow.commonAnimals), ['dolphin', 'otter', 'frog']);
+  assert.equal(swimPoolLow.rareAnimal, 'mermaid');
+  const swimPoolHigh = Economy.getJobRewardPool('underwater_treasure', 30);
+  assert.equal(swimPoolHigh.rareUnlocked, true);
+
+  // Below 30 gold: animal rolls MUST stay within activity's common animals (never rare!)
+  for (let s = 0; s < 10; s++) {
+    const seq = [0.5, 0.99];
+    let idx = 0;
+    const roll = Economy.rollPrizeCapsule(chao, () => seq[idx++ % seq.length], 'crystal_mining', 29);
+    assert.equal(roll.kind, 'animal');
+    assert.ok(['mole', 'beetle', 'gopher'].includes(roll.animalId), 'rare dragon must stay locked below 30 gold');
+  }
+  // At >= 30 gold: rare animal unlocks for each activity!
+  const expectedRares = {
+    underwater_treasure: 'mermaid',
+    crystal_mining: 'dragon',
+    berry_harvest: 'rainbow_unicorn',
+    cloud_delivery: 'phoenix',
+  };
+  Object.entries(expectedRares).forEach(([jobId, rareId]) => {
+    const seq = [0.5, 0.05]; // bucket = animal (0.5), rare roll < 0.25 (0.05)
+    let idx = 0;
+    const roll = Economy.rollPrizeCapsule(chao, () => seq[idx++ % seq.length], jobId, 30);
+    assert.equal(roll.kind, 'animal');
+    assert.equal(roll.animalId, rareId, jobId + ' should award rare ' + rareId + ' at 30+ gold');
+  });
+
+  // 1/5 (20%) chance to apply exactly 1 aesthetic modifier across 5 slots (and overwrite same slot!)
+  const modChao = Storage.createDefaultSave().chao[0];
+  const modSave = Storage.createDefaultSave();
+  modSave.chao = [modChao];
+  modSave.inventory.animals.dolphin = 2;
+  modSave.inventory.animals.dragon = 1;
+  const noChange = Economy.applyAnimalToChao(modSave, modChao.id, 'dolphin', () => 0.5);
+  assert.equal(noChange.ok, true);
+  assert.equal(noChange.changedSlot, null, 'rng=0.5 should NOT trigger 1/5 aesthetic modifier');
+  assert.equal(Object.values(modChao.attachments).filter(Boolean).length, 0);
+  // Trigger modifier with rng=0.1 -> first slot of dolphin ('head')
+  const seqHit = [0.1, 0.0];
+  let hitIdx = 0;
+  const didChange = Economy.applyAnimalToChao(modSave, modChao.id, 'dolphin', () => seqHit[hitIdx++]);
+  assert.equal(didChange.changedSlot, 'head');
+  assert.equal(modChao.attachments.head, 'dolphin');
+  // Overwrite 'head' with dragon
+  let ovIdx = 0;
+  const over = Economy.applyAnimalToChao(modSave, modChao.id, 'dragon', () => seqHit[ovIdx++]);
+  assert.equal(over.changedSlot, 'head');
+  assert.equal(modChao.attachments.head, 'dragon');
+
+  // Legacy attachment migration (ears/forehead->head, back->body, arms->hands)
+  const legMigrated = Storage.migrateSave({
+    chao: [{ id: 'leg1', name: 'Oldie', attachments: { ears: 'bunny', back: 'dragon', arms: 'penguin', feet: 'seal' } }],
+  });
+  assert.equal(legMigrated.chao[0].attachments.head, 'bunny');
+  assert.equal(legMigrated.chao[0].attachments.body, 'dragon');
+  assert.equal(legMigrated.chao[0].attachments.hands, 'penguin');
+  assert.equal(legMigrated.chao[0].attachments.feet, 'seal');
+
   // Incubation timer > 60s
   save.gold = 1000;
   const buy = Shop.buyEgg(save, 'blue');

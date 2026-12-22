@@ -13,6 +13,143 @@
   var faceTexCache = Object.create(null);
   var snapshotCache = Object.create(null);
 
+  var HAT_LAYOUT = {
+    cardboard_box: { y: 0.62, z: 0.05, ballY: 1.42, coversEyes: true },
+    bucket: { y: 0.69, z: 0.02, ballY: 1.50, coversEyes: true },
+    golden_bucket: { y: 0.69, z: 0.02, ballY: 1.50, coversEyes: true },
+    flower_pot: { y: 0.69, z: 0.02, ballY: 1.72, coversEyes: true },
+    traffic_cone: { y: 0.64, z: 0.02, ballY: 1.70, coversEyes: true },
+  };
+
+  function getHatLayout(hatId) {
+    if (!hatId) return { y: 1.07, z: 0.01, ballY: 1.44, coversEyes: false };
+    return HAT_LAYOUT[hatId] || { y: 1.07, z: 0.01, ballY: 1.62, coversEyes: false };
+  }
+
+  // Dynamic 5-bone auto-skinning for static T-pose Dr. Eggman GLB so his arms drop naturally & limbs walk!
+  function autoSkinEggman(modelClone) {
+    try {
+      modelClone.updateMatrixWorld(true);
+      var srcMeshes = [];
+      modelClone.traverse(function (c) {
+        if (c.isMesh && c.geometry && c.geometry.attributes && c.geometry.attributes.position) {
+          srcMeshes.push(c);
+        }
+      });
+      if (!srcMeshes.length || !THREE.SkinnedMesh || !THREE.Skeleton || !THREE.Bone) return null;
+
+      // Measure normalized Y-up actor bounds across all transformed vertices
+      var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      var vTmp = new THREE.Vector3();
+      for (var mi = 0; mi < srcMeshes.length; mi++) {
+        var sm = srcMeshes[mi];
+        var pa = sm.geometry.attributes.position;
+        for (var vi = 0; vi < pa.count; vi++) {
+          vTmp.set(pa.getX(vi), pa.getY(vi), pa.getZ(vi)).applyMatrix4(sm.matrixWorld);
+          if (vTmp.x < minX) minX = vTmp.x;
+          if (vTmp.x > maxX) maxX = vTmp.x;
+          if (vTmp.y < minY) minY = vTmp.y;
+          if (vTmp.y > maxY) maxY = vTmp.y;
+          if (vTmp.z < minZ) minZ = vTmp.z;
+          if (vTmp.z > maxZ) maxZ = vTmp.z;
+        }
+      }
+      var H = maxY - minY;
+      if (!isFinite(H) || H < 0.2) return null;
+      var midX = (minX + maxX) * 0.5;
+      var midZ = (minZ + maxZ) * 0.5;
+
+      // Create 5-bone humanoid skeleton centered in normalized space
+      var hips = new THREE.Bone(); hips.name = 'Egg_Hips'; hips.position.set(0, 0.44 * H, 0);
+      var armL = new THREE.Bone(); armL.name = 'Egg_UpperArmL'; armL.position.set(0.18 * H, 0.30 * H, 0);
+      var armR = new THREE.Bone(); armR.name = 'Egg_UpperArmR'; armR.position.set(-0.18 * H, 0.30 * H, 0);
+      var legL = new THREE.Bone(); legL.name = 'Egg_ThighL'; legL.position.set(0.09 * H, -0.02 * H, 0);
+      var legR = new THREE.Bone(); legR.name = 'Egg_ThighR'; legR.position.set(-0.09 * H, -0.02 * H, 0);
+      hips.add(armL, armR, legL, legR);
+
+      var bones = [hips, armL, armR, legL, legR];
+      var skeleton = new THREE.Skeleton(bones);
+
+      // Bake each static mesh into normalized actor space & assign smooth bone weights
+      var skinnedMeshes = [];
+      var nMat = new THREE.Matrix3();
+      var nTmp = new THREE.Vector3();
+      for (var i = 0; i < srcMeshes.length; i++) {
+        var orig = srcMeshes[i];
+        var geo = orig.geometry.clone();
+        var pAttr = geo.attributes.position;
+        var nAttr = geo.attributes.normal;
+        nMat.getNormalMatrix(orig.matrixWorld);
+        var vCount = pAttr.count;
+        var skinIndices = new Uint16Array(vCount * 4);
+        var skinWeights = new Float32Array(vCount * 4);
+
+        for (var j = 0; j < vCount; j++) {
+          vTmp.set(pAttr.getX(j), pAttr.getY(j), pAttr.getZ(j)).applyMatrix4(orig.matrixWorld);
+          var vx = vTmp.x - midX;
+          var vy = vTmp.y - minY;
+          var vz = vTmp.z - midZ;
+          pAttr.setXYZ(j, vx, vy, vz);
+          if (nAttr) {
+            nTmp.set(nAttr.getX(j), nAttr.getY(j), nAttr.getZ(j)).applyMatrix3(nMat).normalize();
+            nAttr.setXYZ(j, nTmp.x, nTmp.y, nTmp.z);
+          }
+
+          var ax = Math.abs(vx);
+          var bi = 0, w = 0;
+          if (vy >= 0.58 * H && ax > 0.16 * H) {
+            bi = vx >= 0 ? 1 : 2;
+            w = Math.max(0, Math.min(1, (ax - 0.16 * H) / (0.10 * H)));
+          } else if (vy < 0.39 * H && ax > 0.024 * H) {
+            bi = vx >= 0 ? 3 : 4;
+            w = Math.max(0, Math.min(1, (0.39 * H - vy) / (0.08 * H)));
+          }
+          skinIndices[j * 4] = bi;
+          skinIndices[j * 4 + 1] = 0;
+          skinWeights[j * 4] = bi === 0 ? 1 : w;
+          skinWeights[j * 4 + 1] = bi === 0 ? 0 : (1 - w);
+        }
+        pAttr.needsUpdate = true;
+        if (nAttr) nAttr.needsUpdate = true;
+        geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+        geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+        geo.computeBoundingSphere();
+
+        var mat = orig.material;
+        var skMesh = new THREE.SkinnedMesh(geo, mat);
+        skMesh.castShadow = true;
+        skMesh.receiveShadow = false;
+        skMesh.frustumCulled = false;
+        skinnedMeshes.push(skMesh);
+      }
+
+      // Reset modelClone transform because vertices are now baked in normalized Y-up space
+      while (modelClone.children.length > 0) modelClone.remove(modelClone.children[0]);
+      modelClone.position.set(0, 0, 0);
+      modelClone.rotation.set(0, 0, 0);
+      modelClone.scale.set(1, 1, 1);
+      modelClone.add(hips);
+      for (var si = 0; si < skinnedMeshes.length; si++) {
+        modelClone.add(skinnedMeshes[si]);
+        skinnedMeshes[si].bind(skeleton, skinnedMeshes[si].matrixWorld);
+      }
+      modelClone.updateMatrixWorld(true);
+      // Compute bind inverse matrices in T-pose FIRST, THEN lower arms naturally!
+      skeleton.calculateInverses();
+
+      armL.quaternion.setFromEuler(new THREE.Euler(0, 0, -1.06, 'XYZ'));
+      armR.quaternion.setFromEuler(new THREE.Euler(0, 0, 1.06, 'XYZ'));
+
+      var rest = Object.create(null);
+      for (var ri = 0; ri < bones.length; ri++) rest[bones[ri].uuid] = bones[ri].quaternion.clone();
+      console.info('[ChaoPlay Helper] eggman auto-rigged with 5 bones, meshes:', skinnedMeshes.length);
+      return { hips: hips, upperArmL: armL, upperArmR: armR, thighL: legL, thighR: legR, rest: rest };
+    } catch (err) {
+      console.warn('[ChaoPlay Helper] eggman auto-skin fallback:', err);
+      return null;
+    }
+  }
+
   // Register KHR_materials_pbrSpecularGlossiness plugin on GLTFLoader so Rouge renders in full color!
   function attachSpecGlossPlugin(loader) {
     if (!loader || typeof loader.register !== 'function') return;
@@ -661,16 +798,16 @@
         auraMesh.material.opacity = 0.0;
       }
 
-      // Animal attachments
+      // 5 Animal attachment slots (head, body, hands, feet, tail)
       while (attachGroup.children.length > 0) attachGroup.remove(attachGroup.children[0]);
       var slotOffsets = {
-        ears: [0, 1.02, -0.02],
-        forehead: [0, 0.84, 0.22],
-        arms: [0, 0.48, 0.05],
+        head: [0, 0.96, 0.01],
+        body: [0, 0.50, -0.14],
+        hands: [0, 0.45, 0.04],
         feet: [0, 0.06, 0.06],
-        back: [0, 0.52, -0.14],
+        tail: [0, 0.24, -0.22],
       };
-      ['ears', 'forehead', 'arms', 'feet', 'back'].forEach(function (slot) {
+      ['head', 'body', 'hands', 'feet', 'tail'].forEach(function (slot) {
         var animId = data.attachments && data.attachments[slot];
         if (!animId) return;
         var part = Attachments.buildAnimalSlotMesh(slot, animId);
@@ -688,17 +825,18 @@
         if (om) outfitMount.add(om);
       }
 
-      // Hat slot (cardboard_box slips over eyes)
+      // Hat slot (all 5 SA2-style hats slip down over the Chao's eyes!)
       while (hatMount.children.length > 0) hatMount.remove(hatMount.children[0]);
       if (data.hatId) {
         var hat = Attachments.buildHatMesh(data.hatId);
         if (hat) hatMount.add(hat);
       }
-      hatMount.position.set(0, data.hatId === 'cardboard_box' ? 0.62 : 1.07, data.hatId === 'cardboard_box' ? 0.05 : 0.01);
+      var hatLayout = getHatLayout(data.hatId);
+      hatMount.position.set(0, hatLayout.y, hatLayout.z);
 
-      // Hide face decal cleanly if wearing cardboard box over eyes
+      // Hide face decal cleanly when wearing any over-eyes hat
       if (faceMesh) {
-        faceMesh.visible = data.hatId !== 'cardboard_box';
+        faceMesh.visible = !hatLayout.coversEyes;
       }
 
       // Evolved wings / horns
@@ -711,7 +849,7 @@
       // Emotion ball: HALO ONLY WHEN EVOLVED AND HERO (Kind)!
       while (ballMount.children.length > 0) ballMount.remove(ballMount.children[0]);
       ballMount.add(Attachments.buildEmotionBall(data.alignment || 'neutral', Boolean(data.evolved)));
-      ballMount.position.y = data.hatId === 'cardboard_box' ? 1.42 : data.hatId ? 1.62 : 1.44;
+      ballMount.position.y = hatLayout.ballY;
     }
 
     applyAppearance(chaoData);
@@ -1131,7 +1269,7 @@
       var sqXZ = baseScale * (1 - state.squash * 0.48);
       pivot.scale.set(sqXZ, sqY, sqXZ);
 
-      var baseBallY = chaoData.hatId === 'cardboard_box' ? 1.42 : chaoData.hatId ? 1.62 : 1.44;
+      var baseBallY = getHatLayout(chaoData.hatId).ballY;
       ballMount.position.y = baseBallY + Math.sin(elapsed * 3.4 + state.phase) * 0.065;
       ballMount.rotation.y += dt * (chaoData.alignment === 'dark' ? 2.8 : 1.3);
 
@@ -1200,7 +1338,7 @@
       if (actMode === 'big_cheer') pivot.position.y = Math.abs(Math.sin((elapsed || 0) * 7.2)) * 0.22;
       if (actMode === 'stomp' || actMode === 'grumpy_stomp') pivot.position.y = Math.abs(Math.sin((elapsed || 0) * 8.0)) * 0.08;
 
-      var baseBallY = chaoData.hatId === 'cardboard_box' ? 1.42 : chaoData.hatId ? 1.62 : 1.44;
+      var baseBallY = getHatLayout(chaoData.hatId).ballY;
       ballMount.position.y = baseBallY + Math.sin((elapsed || 0) * 4.2 + state.phase) * 0.055;
       ballMount.rotation.y += (dt || 0.016) * (chaoData.alignment === 'dark' ? 3.2 : 1.4);
       if (state.isRainbow) {
@@ -1338,12 +1476,16 @@
       if (hMesh) { hMesh.scale.setScalar(0.95); g.add(hMesh); return g; }
     }
     if (kind === 'animal') {
+      if (Attachments && Attachments.buildStandaloneAnimalMesh) {
+        var petMesh = Attachments.buildStandaloneAnimalMesh(itemId);
+        petMesh.scale.setScalar(0.58);
+        petMesh.position.y = -0.18;
+        g.add(petMesh);
+        return g;
+      }
       var aDef = (Catalog.ANIMALS && Catalog.ANIMALS[itemId]) || { color: '#7e57c2', accent: '#ffd54f' };
       var body = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshStandardMaterial({ color: aDef.color, roughness: 0.65 }));
-      var earL = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.16, 6), new THREE.MeshStandardMaterial({ color: aDef.accent, roughness: 0.65 }));
-      earL.position.set(-0.12, 0.22, 0); earL.rotation.z = 0.35;
-      var earR = earL.clone(); earR.position.x = 0.12; earR.rotation.z = -0.35;
-      g.add(body, earL, earR);
+      g.add(body);
       return g;
     }
     if (kind === 'drive') {
@@ -1426,29 +1568,78 @@
     };
     var boneRest = Object.create(null);
 
-    modelClone.traverse(function (node) {
-      if (!node.isBone) return;
-      var n = node.name || '';
-      boneRest[node.uuid] = node.quaternion.clone();
-      if (!rig.hips && /hips|pelvis/i.test(n)) rig.hips = node;
-      else if (!rig.spine && /spine1|upper.*spine|chest/i.test(n)) rig.spine = node;
-      else if (!rig.spine && /^spine|[\s_]spine/i.test(n)) rig.spine = node;
-      else if (!rig.head && /^head|[\s_]head/i.test(n)) rig.head = node;
-      else if (!rig.upperArmL && /upper\s*arm.*_l|\bl[\s_]*upper\s*arm|\bleft[\s_]*upper\s*arm|\barm_?l\b|left.*shoulder.*bend|_101$/i.test(n)) rig.upperArmL = node;
-      else if (!rig.upperArmR && /upper\s*arm.*_r|\br[\s_]*upper\s*arm|\bright[\s_]*upper\s*arm|\barm_?r\b|right.*shoulder.*bend|_120$/i.test(n)) rig.upperArmR = node;
-      else if (!rig.foreArmL && /fore\s*arm.*_l|\bl[\s_]*fore\s*arm|\bleft[\s_]*fore\s*arm|elbow.*_l|left.*elbow/i.test(n)) rig.foreArmL = node;
-      else if (!rig.foreArmR && /fore\s*arm.*_r|\br[\s_]*fore\s*arm|\bright[\s_]*fore\s*arm|elbow.*_r|right.*elbow/i.test(n)) rig.foreArmR = node;
-      else if (!rig.thighL && /thigh.*_l|\bl[\s_]*thigh|\bleft[\s_]*thigh|upleg.*_l|_26$/i.test(n)) rig.thighL = node;
-      else if (!rig.thighR && /thigh.*_r|\br[\s_]*thigh|\bright[\s_]*thigh|upleg.*_r|_36$/i.test(n)) rig.thighR = node;
-      else if (!rig.kneeL && /knee.*_l|calf.*_l|\bl[\s_]*calf|\bleft[\s_]*knee|shin.*_l/i.test(n)) rig.kneeL = node;
-      else if (!rig.kneeR && /knee.*_r|calf.*_r|\br[\s_]*calf|\bright[\s_]*knee|shin.*_r/i.test(n)) rig.kneeR = node;
-      else if (!rig.footL && /foot.*_l|\bl[\s_]*foot|\bleft[\s_]*foot/i.test(n)) rig.footL = node;
-      else if (!rig.footR && /foot.*_r|\br[\s_]*foot|\bright[\s_]*foot/i.test(n)) rig.footR = node;
-      else if (/tail|ear|hair|ribbon|wing/i.test(n)) rig.tails.push(node);
-    });
+    if (helperDef.id === 'eggman') {
+      // Dynamic 5-bone auto-skinning for static T-pose Dr. Eggman GLB so his arms drop out of T-pose and limbs walk!
+      var eggRig = autoSkinEggman(modelClone);
+      if (eggRig) {
+        rig.hips = eggRig.hips;
+        rig.upperArmL = eggRig.upperArmL;
+        rig.upperArmR = eggRig.upperArmR;
+        rig.thighL = eggRig.thighL;
+        rig.thighR = eggRig.thighR;
+        Object.keys(eggRig.rest).forEach(function (u) {
+          boneRest[u] = eggRig.rest[u];
+        });
+      }
+    } else {
+      modelClone.traverse(function (node) {
+        if (!node.isBone) return;
+        var n = node.name || '';
+        // Skip duplicate dummy/shadow helper bones (without skipping Shadow himself!)
+        if (/^_?dummy|_dummy_|_shadow_|shadow_dummy|footsteps|foot\s*ik/i.test(n)) return;
+        boneRest[node.uuid] = node.quaternion.clone();
+
+        if (helperDef.id === 'rouge') {
+          if (!rig.thighL && /_06$/.test(n)) rig.thighL = node;
+          else if (!rig.kneeL && /_07$/.test(n)) rig.kneeL = node;
+          else if (!rig.footL && /_08$/.test(n)) rig.footL = node;
+          else if (!rig.thighR && /_010$/.test(n)) rig.thighR = node;
+          else if (!rig.kneeR && /_011$/.test(n)) rig.kneeR = node;
+          else if (!rig.footR && /_012$/.test(n)) rig.footR = node;
+          else if (!rig.upperArmL && /_061$/.test(n)) rig.upperArmL = node;
+          else if (!rig.foreArmL && /_062$/.test(n)) rig.foreArmL = node;
+          else if (!rig.upperArmR && /_083$/.test(n)) rig.upperArmR = node;
+          else if (!rig.foreArmR && /_084$/.test(n)) rig.foreArmR = node;
+        }
+
+        if (!rig.hips && /hips|pelvis/i.test(n)) rig.hips = node;
+        else if (!rig.spine && /spine1|spine_b|upper.*spine|chest|torso\s*2/i.test(n)) rig.spine = node;
+        else if (!rig.spine && /^spine|[\s_]spine/i.test(n)) rig.spine = node;
+        else if (!rig.head && /^head|[\s_]head|_head/i.test(n)) rig.head = node;
+        else if (!rig.upperArmL && /upper\s*arm.*_l|\bl[\s_]*upper\s*arm|\bleft[\s_]*upper\s*arm|l_arm_a|\bleft\s*arm\b|\barm_?l\b|left.*shoulder.*bend|_101$/i.test(n)) rig.upperArmL = node;
+        else if (!rig.upperArmR && /upper\s*arm.*_r|\br[\s_]*upper\s*arm|\bright[\s_]*upper\s*arm|r_arm_a|\bright\s*arm\b|\barm_?r\b|right.*shoulder.*bend|_120$/i.test(n)) rig.upperArmR = node;
+        else if (!rig.foreArmL && /fore\s*arm.*_l|\bl[\s_]*fore\s*arm|\bleft[\s_]*fore\s*arm|l_arm_b|elbow.*_l|left.*elbow/i.test(n)) rig.foreArmL = node;
+        else if (!rig.foreArmR && /fore\s*arm.*_r|\br[\s_]*fore\s*arm|\bright[\s_]*fore\s*arm|r_arm_b|elbow.*_r|right.*elbow/i.test(n)) rig.foreArmR = node;
+        else if (!rig.thighL && /thigh.*_l|\bl[\s_]*thigh|\bleft[\s_]*thigh|l_leg_a|\bleft\s*leg\b|upleg.*_l|_26$/i.test(n)) rig.thighL = node;
+        else if (!rig.thighR && /thigh.*_r|\br[\s_]*thigh|\bright[\s_]*thigh|r_leg_a|\bright\s*leg\b|upleg.*_r|_36$/i.test(n)) rig.thighR = node;
+        else if (!rig.kneeL && /knee.*_l|calf.*_l|\bl[\s_]*calf|l_leg_b|\bleft\s*knee|shin.*_l/i.test(n)) rig.kneeL = node;
+        else if (!rig.kneeR && /knee.*_r|calf.*_r|\br[\s_]*calf|r_leg_b|\bright\s*knee|shin.*_r/i.test(n)) rig.kneeR = node;
+        else if (!rig.footL && /foot.*_l|\bl[\s_]*foot|l_foot_a|\bleft\s*foot/i.test(n)) rig.footL = node;
+        else if (!rig.footR && /foot.*_r|\br[\s_]*foot|r_foot_a|\bright\s*foot/i.test(n)) rig.footR = node;
+        else if (/tail|ear|hair|ribbon|wing|ponytail/i.test(n)) rig.tails.push(node);
+      });
+
+      // Parent-chain fallback for garbled UTF-8 bone names (Knuckles / Rouge)
+      if (!rig.upperArmL && rig.foreArmL && rig.foreArmL.parent && rig.foreArmL.parent.isBone) {
+        rig.upperArmL = rig.foreArmL.parent;
+        if (!boneRest[rig.upperArmL.uuid]) boneRest[rig.upperArmL.uuid] = rig.upperArmL.quaternion.clone();
+      }
+      if (!rig.upperArmR && rig.foreArmR && rig.foreArmR.parent && rig.foreArmR.parent.isBone) {
+        rig.upperArmR = rig.foreArmR.parent;
+        if (!boneRest[rig.upperArmR.uuid]) boneRest[rig.upperArmR.uuid] = rig.upperArmR.quaternion.clone();
+      }
+      if (!rig.thighL && rig.kneeL && rig.kneeL.parent && rig.kneeL.parent.isBone) {
+        rig.thighL = rig.kneeL.parent;
+        if (!boneRest[rig.thighL.uuid]) boneRest[rig.thighL.uuid] = rig.thighL.quaternion.clone();
+      }
+      if (!rig.thighR && rig.kneeR && rig.kneeR.parent && rig.kneeR.parent.isBone) {
+        rig.thighR = rig.kneeR.parent;
+        if (!boneRest[rig.thighR.uuid]) boneRest[rig.thighR.uuid] = rig.thighR.quaternion.clone();
+      }
+    }
 
     var mixer = null;
-    if (templateInfo.animations && templateInfo.animations.length > 0 && THREE.AnimationMixer) {
+    if (helperDef.id !== 'eggman' && templateInfo.animations && templateInfo.animations.length > 0 && THREE.AnimationMixer) {
       var clip = templateInfo.animations.find(function (c) { return /walk|run|idle/i.test(c.name); }) || templateInfo.animations[0];
       if (clip && clip.tracks && clip.tracks.length > 2) {
         mixer = new THREE.AnimationMixer(modelClone);
@@ -1480,7 +1671,12 @@
       if (!bone || !boneRest[bone.uuid]) return;
       tmpEuler.set(rx, ry, rz, 'XYZ');
       tmpQ.setFromEuler(tmpEuler);
-      bone.quaternion.copy(boneRest[bone.uuid]).multiply(tmpQ);
+      // Pre-multiply for Eggman's lowered arms so walk swings pitch cleanly forward/back around world X!
+      if (helperDef.id === 'eggman' && (bone === rig.upperArmL || bone === rig.upperArmR)) {
+        bone.quaternion.copy(tmpQ).multiply(boneRest[bone.uuid]);
+      } else {
+        bone.quaternion.copy(boneRest[bone.uuid]).multiply(tmpQ);
+      }
     }
 
     function resetRig() {
@@ -1520,39 +1716,86 @@
       return true;
     }
 
-    function steerToward(goalX, goalZ, speed, dt, obstacles) {
+    // Continuous multi-angle path evaluator: avoids ALL static buildings/obstacles AND other Chao every frame!
+    var STEER_ANGLES = [0, 0.36, -0.36, 0.75, -0.75, 1.18, -1.18, 1.65, -1.65, 2.15, -2.15, 2.65, -2.65];
+
+    function steerToward(goalX, goalZ, speed, dt, obstacles, avoidChao, ignoreChaoId, bounds, goalObName) {
       var dx = goalX - actor.position.x;
       var dz = goalZ - actor.position.z;
       var dist = Math.hypot(dx, dz);
       if (dist <= 0.01) return dist;
-      var nx = dx / dist;
-      var nz = dz / dist;
+      var baseAng = Math.atan2(dx, dz);
+      var b = bounds || { minX: -5.8, maxX: 5.8, minZ: -3.5, maxZ: 4.1 };
+      var probes = [0.42, 0.88, 1.38];
 
-      // Mild tangent steer around buildings
-      for (var i = 0; i < obstacles.length; i++) {
-        var ob = obstacles[i];
-        var toX = ob.x - actor.position.x;
-        var toZ = ob.z - actor.position.z;
-        var od = Math.hypot(toX, toZ);
-        if (od < ob.r + 1.25 && od > 0.01) {
-          var dot = (toX / od) * nx + (toZ / od) * nz;
-          if (dot > 0.25) {
-            var side = (nx * toZ - nz * toX) >= 0 ? 1 : -1;
-            nx += (-toZ / od) * side * 0.9;
-            nz += (toX / od) * side * 0.9;
-            var nlen = Math.hypot(nx, nz) || 1;
-            nx /= nlen; nz /= nlen;
+      var bestAng = baseAng;
+      var bestScore = -Infinity;
+
+      for (var ai = 0; ai < STEER_ANGLES.length; ai++) {
+        var rel = STEER_ANGLES[ai];
+        var ang = baseAng + rel;
+        var sx = Math.sin(ang);
+        var sz = Math.cos(ang);
+        var score = Math.cos(rel) * 3.8; // Prefer direct route toward goal
+
+        // Smooth heading continuity so helper doesn't jitter side-to-side
+        var hDiff = ang - actor.rotation.y;
+        while (hDiff > Math.PI) hDiff -= Math.PI * 2;
+        while (hDiff < -Math.PI) hDiff += Math.PI * 2;
+        score += Math.cos(hDiff) * 0.38;
+
+        for (var pi = 0; pi < probes.length; pi++) {
+          var pd = Math.min(probes[pi], dist + 0.15);
+          var px = actor.position.x + sx * pd;
+          var pz = actor.position.z + sz * pd;
+          var w = 1.0 - pi * 0.24;
+
+          // Keep inside garden bounds
+          if (px < b.minX + 0.32 || px > b.maxX - 0.32 || pz < b.minZ + 0.32 || pz > b.maxZ - 0.32) {
+            score -= 10.0 * w;
           }
+          // Steer cleanly around ALL buildings & props (allow close approach to the goal building itself!)
+          for (var oi = 0; oi < obstacles.length; oi++) {
+            var ob = obstacles[oi];
+            var isGoalOb = Boolean(goalObName && ob.name === goalObName);
+            var clearR = ob.r + (isGoalOb ? 0.32 : 0.56);
+            var od = Math.hypot(px - ob.x, pz - ob.z);
+            if (od < clearR) {
+              score -= (isGoalOb ? 6.0 : 18.0 + (clearR - od) * 14.0) * w;
+            } else if (!isGoalOb && od < clearR + 0.38) {
+              score -= (clearR + 0.38 - od) * 3.8 * w;
+            }
+          }
+          // Continuously steer around other Chao bystanders!
+          if (avoidChao && avoidChao.length) {
+            for (var ci = 0; ci < avoidChao.length; ci++) {
+              var ch = avoidChao[ci];
+              if (!ch || (ignoreChaoId && ch.id === ignoreChaoId)) continue;
+              var cd = Math.hypot(px - ch.x, pz - ch.z);
+              var chClear = 0.78;
+              if (cd < chClear) {
+                score -= (11.0 + (chClear - cd) * 10.0) * w;
+              } else if (cd < chClear + 0.28) {
+                score -= (chClear + 0.28 - cd) * 2.5 * w;
+              }
+            }
+          }
+        }
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestAng = ang;
         }
       }
 
+      var nx = Math.sin(bestAng);
+      var nz = Math.cos(bestAng);
       actor.position.x += nx * speed * dt;
       actor.position.z += nz * speed * dt;
-      var desiredYaw = Math.atan2(nx, nz);
-      var diff = desiredYaw - actor.rotation.y;
+      var diff = bestAng - actor.rotation.y;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      actor.rotation.y += diff * Math.min(1, dt * 8);
+      actor.rotation.y += diff * Math.min(1, dt * 10);
       return dist;
     }
 
@@ -1597,10 +1840,10 @@
           }
           var binGoalX = bOffX;
           var binGoalZ = bOffZ;
-          var bDist = steerToward(binGoalX, binGoalZ, 3.25, dt, obstacles);
+          var bDist = steerToward(binGoalX, binGoalZ, 3.25, dt, obstacles, chaoList, null, bounds, 'storage');
           var distToBinCenter = Math.hypot(actor.position.x - binPos.x, actor.position.z - binPos.z);
           state.moving = bDist > 0.35;
-          if (bDist <= 0.52 || distToBinCenter <= binSafeR + 0.42) {
+          if (bDist <= 0.62 || distToBinCenter <= binSafeR + 0.55) {
             state.moving = false;
             del.phase = 'pickup';
             del.pauseTimer = 0.55;
@@ -1617,7 +1860,7 @@
         } else if (del.phase === 'to_chao' && targetChao) {
           var cgX = targetChao.x + 0.85;
           var cgZ = targetChao.z + 0.25;
-          var cDist = steerToward(cgX, cgZ, 3.1, dt, obstacles);
+          var cDist = steerToward(cgX, cgZ, 3.1, dt, obstacles, chaoList, targetChao.id, bounds);
           var distToChao = Math.hypot(actor.position.x - targetChao.x, actor.position.z - targetChao.z);
           state.moving = cDist > 0.38;
           deliveryMount.position.y = 0.92 + Math.abs(Math.sin(elapsed * 10)) * 0.08;
@@ -1678,7 +1921,7 @@
             state.wanderZ = Math.max(bounds.minZ + 0.5, Math.min(bounds.maxZ - 0.5, Math.sin(ang) * rad));
           }
         } else {
-          var wd = steerToward(state.wanderX, state.wanderZ, 1.95, dt, obstacles);
+          var wd = steerToward(state.wanderX, state.wanderZ, 1.95, dt, obstacles, chaoList, null, bounds);
           state.moving = wd > 0.36;
           if (wd <= 0.36) {
             // Perform one of the 3 signature Sonic/Helper idle animations!
@@ -1703,6 +1946,24 @@
           if (!state.delivery) {
             state.wanderX = Math.max(bounds.minX + 0.5, Math.min(bounds.maxX - 0.5, ob.x + (odx / od) * (minR + 1.8)));
             state.wanderZ = Math.max(bounds.minZ + 0.5, Math.min(bounds.maxZ - 0.5, ob.z + (odz / od) * (minR + 1.8)));
+          }
+        }
+      }
+
+      // Gentle personal-space separation around bystander Chao during delivery & roaming
+      if (chaoList && chaoList.length) {
+        var ignoreId = (state.delivery && state.delivery.phase === 'to_chao') ? state.delivery.chaoId : null;
+        for (var sci = 0; sci < chaoList.length; sci++) {
+          var sc = chaoList[sci];
+          if (!sc || (ignoreId && sc.id === ignoreId)) continue;
+          var sdx = actor.position.x - sc.x;
+          var sdz = actor.position.z - sc.z;
+          var sd = Math.hypot(sdx, sdz);
+          var minSep = 0.72;
+          if (sd < minSep && sd > 0.001) {
+            var push = (minSep - sd) * 0.42;
+            actor.position.x += (sdx / sd) * push;
+            actor.position.z += (sdz / sd) * push;
           }
         }
       }

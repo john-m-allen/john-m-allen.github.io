@@ -279,7 +279,8 @@
         if (ar && ar.ok) {
           if (ar.levelUps > 0) Audio.playLevelUp();
           else Audio.playChime();
-          showToast(target.name + ' met ' + itemLabel + '!', '#66bb6a');
+          var slotMsg = ar.changedSlot ? (' (' + ar.changedSlot + ' changed!)') : '';
+          showToast(target.name + ' met ' + itemLabel + '!' + slotMsg, '#66bb6a');
         }
       } else if (kind === 'drive') {
         var dr = Economy.applyDriveToChao(save, chaoId, itemId);
@@ -347,13 +348,15 @@
           jobReward = HelpWanted.completeJobWithExercise(save);
         }
         save.learning.exercisesCompleted = (save.learning.exercisesCompleted || 0) + 1;
-        var capsule = Economy.rollPrizeCapsule(active);
+        var earnedJobId = jobId || (jobReward && jobReward.job && jobReward.job.id) || null;
+        var earnedGold = (jobReward && jobReward.ok) ? jobReward.goldEarned : 0;
+        var capsule = Economy.rollPrizeCapsule(active, undefined, earnedJobId, earnedGold);
         persist();
         if (gardenScene) {
           gardenScene.syncChao(save);
           if (active && jobReward && jobReward.ok) gardenScene.celebrateChao(active.id, '#ffd54f');
         }
-        openModal('Prize Capsule!', function (body) {
+        openModal('Treasure Chest!', function (body) {
           var capCtx = makeCtx();
           capCtx.jobReward = jobReward;
           Overlays.renderCapsuleModal(body, capsule, capCtx);

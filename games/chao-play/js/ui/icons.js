@@ -113,16 +113,24 @@
 
   function animal(animalId, size) {
     var map = {
-      bunny: { bg: '#f5f5f5', ac: '#f48fb1', extra: '<ellipse cx="11.5" cy="9" rx="3" ry="7" fill="#f5f5f5" stroke="#5d4037" stroke-width="1.8"/><ellipse cx="20.5" cy="9" rx="3" ry="7" fill="#f5f5f5" stroke="#5d4037" stroke-width="1.8"/><ellipse cx="11.5" cy="9" rx="1.4" ry="4.5" fill="#f48fb1"/><ellipse cx="20.5" cy="9" rx="1.4" ry="4.5" fill="#f48fb1"/>' },
-      bear: { bg: '#8d6e63', ac: '#d7ccc8', extra: '<circle cx="9" cy="10" r="4" fill="#8d6e63" stroke="#4e342e" stroke-width="1.8"/><circle cx="23" cy="10" r="4" fill="#8d6e63" stroke="#4e342e" stroke-width="1.8"/>' },
-      penguin: { bg: '#37474f', ac: '#ffb300', extra: '<polygon points="13,18 19,18 16,23" fill="#ffb300"/>' },
+      dolphin: { bg: '#4fc3f7', ac: '#e1f5fe', extra: '<path d="M16 4 C13 9 13 12 16 12 C19 12 19 9 16 4 Z" fill="#0288d1"/>' },
+      otter: { bg: '#8d6e63', ac: '#efebe9', extra: '<circle cx="9" cy="11" r="3.6" fill="#6d4c41"/><circle cx="23" cy="11" r="3.6" fill="#6d4c41"/>' },
+      frog: { bg: '#66bb6a', ac: '#dcedc8', extra: '<circle cx="11" cy="10" r="4" fill="#66bb6a" stroke="#2e7d32" stroke-width="1.4"/><circle cx="21" cy="10" r="4" fill="#66bb6a" stroke="#2e7d32" stroke-width="1.4"/>' },
+      mermaid: { bg: '#26c6da', ac: '#f48fb1', extra: '<polygon points="10,10 16,4 22,10" fill="#ffd54f" stroke="#b8860b" stroke-width="1.3"/>' },
+      mole: { bg: '#6d4c41', ac: '#f48fb1', extra: '<rect x="10" y="7" width="12" height="5" rx="2" fill="#ffca28"/><circle cx="16" cy="9" r="2.2" fill="#fff59d"/>' },
+      beetle: { bg: '#3949ab', ac: '#ffca28', extra: '<rect x="14.5" y="4" width="3" height="9" rx="1" fill="#ffca28"/><rect x="11" y="4" width="10" height="3" rx="1.2" fill="#ffca28"/>' },
+      gopher: { bg: '#a1887f', ac: '#fff8e1', extra: '<circle cx="9" cy="11" r="3.4" fill="#8d6e63"/><circle cx="23" cy="11" r="3.4" fill="#8d6e63"/><rect x="13" y="23" width="6" height="3.5" rx="1" fill="#ffffff"/>' },
       dragon: { bg: '#7e57c2', ac: '#ffd54f', extra: '<polygon points="9,12 12,4 15,12" fill="#ffd54f" stroke="#4a148c" stroke-width="1.4"/><polygon points="17,12 20,4 23,12" fill="#ffd54f" stroke="#4a148c" stroke-width="1.4"/>' },
-      boar: { bg: '#6d4c41', ac: '#fff8e1', extra: '<polygon points="8,20 11,15 12,21" fill="#fff8e1"/><polygon points="24,20 21,15 20,21" fill="#fff8e1"/>' },
-      seal: { bg: '#90a4ae', ac: '#cfd8dc', extra: '<ellipse cx="16" cy="21" rx="5.5" ry="3.5" fill="#cfd8dc"/>' },
-      peacock: { bg: '#26a69a', ac: '#ffca28', extra: '<circle cx="10" cy="8" r="3" fill="#ffca28"/><circle cx="16" cy="6" r="3" fill="#1e88e5"/><circle cx="22" cy="8" r="3" fill="#ffca28"/>' },
-      cheetah: { bg: '#ffb74d', ac: '#4e342e', extra: '<circle cx="11" cy="14" r="1.4" fill="#4e342e"/><circle cx="21" cy="14" r="1.4" fill="#4e342e"/>' },
+      cheetah: { bg: '#ffb74d', ac: '#4e342e', extra: '<circle cx="10" cy="12" r="2.8" fill="#ffb74d" stroke="#4e342e" stroke-width="1.2"/><circle cx="22" cy="12" r="2.8" fill="#ffb74d" stroke="#4e342e" stroke-width="1.2"/><circle cx="11" cy="15" r="1.4" fill="#4e342e"/><circle cx="21" cy="15" r="1.4" fill="#4e342e"/>' },
+      pony: { bg: '#f48fb1', ac: '#ffd54f', extra: '<polygon points="9,12 11,5 15,11" fill="#f48fb1"/><polygon points="23,12 21,5 17,11" fill="#f48fb1"/><circle cx="16" cy="9" r="3" fill="#ffd54f"/>' },
+      husky: { bg: '#607d8b', ac: '#eceff1', extra: '<polygon points="8,13 10,4 15,12" fill="#455a64"/><polygon points="24,13 22,4 17,12" fill="#455a64"/>' },
+      rainbow_unicorn: { bg: '#ffffff', ac: '#ff80ab', extra: '<polygon points="14,11 16,2 18,11" fill="#ff80ab"/><polygon points="8,13 10,6 14,12" fill="#ffffff" stroke="#ab47bc" stroke-width="1.2"/><polygon points="24,13 22,6 18,12" fill="#ffffff" stroke="#ab47bc" stroke-width="1.2"/>' },
+      eagle: { bg: '#6d4c41', ac: '#ffb300', extra: '<path d="M8 14 Q16 4 24 14 Z" fill="#ffffff"/><polygon points="13,18 19,18 16,23" fill="#ffb300"/>' },
+      duck: { bg: '#ffee58', ac: '#ff8f00', extra: '<rect x="12" y="19" width="8" height="3.8" rx="1.8" fill="#ff8f00"/>' },
+      cardinal: { bg: '#e53935', ac: '#212121', extra: '<polygon points="12,11 16,3 20,11" fill="#e53935"/><polygon points="13,18 19,18 16,22" fill="#ff7043"/>' },
+      phoenix: { bg: '#ff6d00', ac: '#ffea00', extra: '<polygon points="10,12 16,3 22,12" fill="#ffea00"/><polygon points="13,18 19,18 16,22" fill="#ffea00"/>' },
     };
-    var d = map[animalId] || map.bunny;
+    var d = map[animalId] || map.dolphin;
     return wrap(
       d.extra +
       '<circle cx="16" cy="18" r="8.5" fill="' + d.bg + '" stroke="#37474f" stroke-width="1.8"/>' +
@@ -321,6 +329,18 @@
           '<path d="M4 16h24" stroke="#0277bd" stroke-width="2.4"/>' +
           '<path d="M4 16a12 12 0 0024 0z" fill="#fff59d" stroke="#0277bd" stroke-width="2.2"/>' +
           '<circle cx="16" cy="16" r="3.8" fill="#ffffff" stroke="#0277bd" stroke-width="2"/>',
+          size
+        );
+      case 'chest':
+        return wrap(
+          '<path d="M4 14C4 9.5 7.5 7 12 7H20C24.5 7 28 9.5 28 14V16H4V14Z" fill="#a1622a" stroke="#532e0f" stroke-width="2" stroke-linejoin="round"/>' +
+          '<rect x="4" y="15" width="24" height="12" rx="2.5" fill="#c77d36" stroke="#532e0f" stroke-width="2" stroke-linejoin="round"/>' +
+          '<rect x="8" y="7.5" width="3.2" height="19" fill="#ffd54f" stroke="#8a5a00" stroke-width="1"/>' +
+          '<rect x="20.8" y="7.5" width="3.2" height="19" fill="#ffd54f" stroke="#8a5a00" stroke-width="1"/>' +
+          '<path d="M4 15.5H28" stroke="#532e0f" stroke-width="2.2"/>' +
+          '<rect x="13" y="13" width="6" height="6.5" rx="1.5" fill="#ffe066" stroke="#7c4d00" stroke-width="1.6"/>' +
+          '<circle cx="16" cy="15.8" r="1.2" fill="#532e0f"/>' +
+          '<path d="M8.5 11C10.5 9.8 12.2 9.4 14 9.4" stroke="#f3cfa2" stroke-width="1.6" stroke-linecap="round" opacity="0.7"/>',
           size
         );
       case 'drive':

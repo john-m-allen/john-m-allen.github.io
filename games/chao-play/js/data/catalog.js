@@ -136,15 +136,40 @@
     },
   };
 
+  var ANIMAL_SLOTS = ['head', 'body', 'hands', 'feet', 'tail'];
+
+  // 16 Exclusive Activity Animals (3 common + 1 rare per activity; each has 3-5 aesthetic modifiers across head/body/hands/feet/tail)
   var ANIMALS = {
-    bunny: { id: 'bunny', name: 'Bunny', primaryStat: 'run', primaryXp: 12, secondaryStat: 'swim', secondaryXp: 6, slots: ['ears'], color: '#f5f5f5', accent: '#f48fb1' },
-    bear: { id: 'bear', name: 'Bear', primaryStat: 'power', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, slots: ['ears'], color: '#8d6e63', accent: '#d7ccc8' },
-    penguin: { id: 'penguin', name: 'Penguin', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'fly', secondaryXp: 6, slots: ['forehead', 'arms'], color: '#37474f', accent: '#ffb300' },
-    dragon: { id: 'dragon', name: 'Dragon', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, slots: ['ears', 'back'], color: '#7e57c2', accent: '#ffd54f' },
-    boar: { id: 'boar', name: 'Boar', primaryStat: 'power', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, slots: ['forehead'], color: '#6d4c41', accent: '#fff8e1' },
-    seal: { id: 'seal', name: 'Seal', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, slots: ['feet'], color: '#90a4ae', accent: '#cfd8dc' },
-    peacock: { id: 'peacock', name: 'Peacock', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'swim', secondaryXp: 6, slots: ['back'], color: '#26a69a', accent: '#ffca28' },
-    cheetah: { id: 'cheetah', name: 'Cheetah', primaryStat: 'run', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, slots: ['feet'], color: '#ffb74d', accent: '#4e342e' },
+    // Treasure Swim (Swim) — Common: Dolphin, Otter, Frog | Rare (30+ Gold): Mermaid
+    dolphin: { id: 'dolphin', name: 'Dolphin', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'fly', secondaryXp: 6, jobId: 'underwater_treasure', rare: false, modifiers: ['head', 'body', 'feet', 'tail'], color: '#4fc3f7', accent: '#e1f5fe' },
+    otter: { id: 'otter', name: 'Otter', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, jobId: 'underwater_treasure', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#8d6e63', accent: '#efebe9' },
+    frog: { id: 'frog', name: 'Frog', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, jobId: 'underwater_treasure', rare: false, modifiers: ['head', 'body', 'hands', 'feet'], color: '#66bb6a', accent: '#c8e6c9' },
+    mermaid: { id: 'mermaid', name: 'Mermaid', primaryStat: 'swim', primaryXp: 18, secondaryStat: 'fly', secondaryXp: 8, jobId: 'underwater_treasure', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#26c6da', accent: '#f48fb1' },
+
+    // Crystal Mine (Power) — Common: Mole, Beetle, Gopher | Rare (30+ Gold): Dragon
+    mole: { id: 'mole', name: 'Mole', primaryStat: 'power', primaryXp: 12, secondaryStat: 'stamina', secondaryXp: 6, jobId: 'crystal_mining', rare: false, modifiers: ['head', 'hands', 'feet', 'tail'], color: '#6d4c41', accent: '#f8bbd0' },
+    beetle: { id: 'beetle', name: 'Beetle', primaryStat: 'power', primaryXp: 12, secondaryStat: 'fly', secondaryXp: 6, jobId: 'crystal_mining', rare: false, modifiers: ['head', 'body', 'hands', 'feet'], color: '#3949ab', accent: '#ffca28' },
+    gopher: { id: 'gopher', name: 'Gopher', primaryStat: 'power', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, jobId: 'crystal_mining', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#a1887f', accent: '#fff8e1' },
+    dragon: { id: 'dragon', name: 'Dragon', primaryStat: 'power', primaryXp: 18, secondaryStat: 'fly', secondaryXp: 8, jobId: 'crystal_mining', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#7e57c2', accent: '#ffd54f' },
+
+    // Berry Dash (Run) — Common: Cheetah, Pony, Husky | Rare (30+ Gold): Rainbow Unicorn
+    cheetah: { id: 'cheetah', name: 'Cheetah', primaryStat: 'run', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, jobId: 'berry_harvest', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ffb74d', accent: '#4e342e' },
+    pony: { id: 'pony', name: 'Pony', primaryStat: 'run', primaryXp: 12, secondaryStat: 'stamina', secondaryXp: 6, jobId: 'berry_harvest', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#f48fb1', accent: '#ffd54f' },
+    husky: { id: 'husky', name: 'Husky', primaryStat: 'run', primaryXp: 12, secondaryStat: 'swim', secondaryXp: 6, jobId: 'berry_harvest', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#78909c', accent: '#eceff1' },
+    rainbow_unicorn: { id: 'rainbow_unicorn', name: 'Rainbow Unicorn', primaryStat: 'run', primaryXp: 18, secondaryStat: 'fly', secondaryXp: 8, jobId: 'berry_harvest', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ff80ab', accent: '#64ffda' },
+
+    // Cloud Mail (Fly) — Common: Eagle, Duck, Cardinal | Rare (30+ Gold): Phoenix
+    eagle: { id: 'eagle', name: 'Eagle', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, jobId: 'cloud_delivery', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#795548', accent: '#ffd54f' },
+    duck: { id: 'duck', name: 'Duck', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'swim', secondaryXp: 6, jobId: 'cloud_delivery', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ffee58', accent: '#ff8f00' },
+    cardinal: { id: 'cardinal', name: 'Cardinal', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, jobId: 'cloud_delivery', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#e53935', accent: '#212121' },
+    phoenix: { id: 'phoenix', name: 'Phoenix', primaryStat: 'fly', primaryXp: 18, secondaryStat: 'power', secondaryXp: 8, jobId: 'cloud_delivery', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ff6d00', accent: '#ffea00' },
+  };
+
+  var JOB_REWARD_POOLS = {
+    underwater_treasure: { stat: 'swim', commonAnimals: ['dolphin', 'otter', 'frog'], rareAnimal: 'mermaid' },
+    crystal_mining: { stat: 'power', commonAnimals: ['mole', 'beetle', 'gopher'], rareAnimal: 'dragon' },
+    berry_harvest: { stat: 'run', commonAnimals: ['cheetah', 'pony', 'husky'], rareAnimal: 'rainbow_unicorn' },
+    cloud_delivery: { stat: 'fly', commonAnimals: ['eagle', 'duck', 'cardinal'], rareAnimal: 'phoenix' },
   };
 
   var FRUITS = {
@@ -270,10 +295,10 @@
       var animalPool = lv <= 2
         ? [{}, {}, {}]
         : lv <= 4
-          ? [{ ears: 'bunny' }, {}, { back: 'peacock' }]
+          ? [{ head: 'otter' }, {}, { tail: 'cardinal' }]
           : lv <= 6
-            ? [{ ears: 'bear', feet: 'cheetah' }, { ears: 'dragon' }, { forehead: 'penguin', arms: 'penguin' }]
-            : [{ ears: 'dragon', back: 'dragon', feet: 'cheetah' }, { ears: 'bunny', back: 'peacock', feet: 'seal' }, { forehead: 'boar', ears: 'bear', feet: 'cheetah' }];
+            ? [{ head: 'husky', feet: 'cheetah' }, { head: 'dragon' }, { head: 'duck', body: 'dolphin' }]
+            : [{ head: 'dragon', body: 'dragon', tail: 'dragon' }, { head: 'mermaid', body: 'eagle', tail: 'mermaid' }, { head: 'rainbow_unicorn', body: 'phoenix', feet: 'cheetah' }];
       var exprPool = [
         ['medium_smile', 'small_smile', 'neutral'],
         ['big_smile', 'wink', 'small_smile'],
@@ -299,7 +324,7 @@
           alignment: alignPool[r],
           evolved: evolvedFlags[r],
           expression: exprPool[r],
-          attachments: Object.assign({ ears: null, forehead: null, arms: null, feet: null, back: null }, animalPool[r]),
+          attachments: Object.assign({ head: null, body: null, hands: null, feet: null, tail: null }, animalPool[r]),
         };
       });
 
@@ -390,6 +415,8 @@
     EXPRESSIONS: EXPRESSIONS,
     CHAO_COLORS: CHAO_COLORS,
     ANIMALS: ANIMALS,
+    ANIMAL_SLOTS: ANIMAL_SLOTS,
+    JOB_REWARD_POOLS: JOB_REWARD_POOLS,
     FRUITS: FRUITS,
     HATS: HATS,
     JOBS: JOBS,

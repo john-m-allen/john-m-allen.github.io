@@ -61,11 +61,11 @@
         stamina: VALID_GRADES.indexOf(grades.stamina) >= 0 ? grades.stamina : 'C',
       },
       attachments: {
-        ears: null,
-        forehead: null,
-        arms: null,
+        head: null,
+        body: null,
+        hands: null,
         feet: null,
-        back: null,
+        tail: null,
       },
       hatId: null,
       homePos: { x: -1.1, z: 0.9 },
@@ -93,7 +93,12 @@
       ],
       inventory: {
         fruits: { berry: 2, garden_fruit: 0, star_fruit: 0, heart_fruit: 0 },
-        animals: { bunny: 0, bear: 0, penguin: 0, dragon: 0, boar: 0, seal: 0, peacock: 0, cheetah: 0 },
+        animals: {
+          dolphin: 0, otter: 0, frog: 0, mermaid: 0,
+          mole: 0, beetle: 0, gopher: 0, dragon: 0,
+          cheetah: 0, pony: 0, husky: 0, rainbow_unicorn: 0,
+          eagle: 0, duck: 0, cardinal: 0, phoenix: 0,
+        },
         drives: { swim: 0, fly: 0, run: 0, power: 0, stamina: 0 },
       },
       daycare: [],
@@ -165,10 +170,20 @@
       base.stats.stamina = sanitizeStat(raw.stats.stamina);
     }
     if (raw.attachments && typeof raw.attachments === 'object') {
-      ['ears', 'forehead', 'arms', 'feet', 'back'].forEach(function (slot) {
+      ['head', 'body', 'hands', 'feet', 'tail'].forEach(function (slot) {
         var v = raw.attachments[slot];
         base.attachments[slot] = typeof v === 'string' && v ? v : null;
       });
+      // Migrate legacy slot keys softly
+      if (!base.attachments.head && (raw.attachments.ears || raw.attachments.forehead)) {
+        base.attachments.head = raw.attachments.ears || raw.attachments.forehead;
+      }
+      if (!base.attachments.body && raw.attachments.back) {
+        base.attachments.body = raw.attachments.back;
+      }
+      if (!base.attachments.hands && raw.attachments.arms) {
+        base.attachments.hands = raw.attachments.arms;
+      }
     }
     base.hatId = typeof raw.hatId === 'string' && raw.hatId ? raw.hatId : null;
     if (raw.homePos && typeof raw.homePos === 'object') {
