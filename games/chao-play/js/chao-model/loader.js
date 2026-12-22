@@ -1567,11 +1567,40 @@
         var targetChao = (chaoList || []).find(function (c) { return c.id === del.chaoId; }) || (chaoList && chaoList[0]) || null;
 
         if (del.phase === 'to_bin') {
-          var binGoalX = binPos.x - 0.95;
-          var binGoalZ = binPos.z + 0.15;
+          var binOb = null;
+          for (var boi = 0; boi < obstacles.length; boi++) {
+            if (obstacles[boi].name === 'storage') { binOb = obstacles[boi]; break; }
+          }
+          var binSafeR = (binOb ? binOb.r : 0.82) + 0.52 + 0.26; // Outside obstacle pushback radius!
+          var bOffX = binPos.x + binSafeR * 0.96;
+          var bOffZ = binPos.z + binSafeR * 0.28;
+          // If the storage bin pickup spot overlaps another obstacle, try opposite/south side
+          var candidates = [
+            { x: binPos.x + binSafeR * 0.96, z: binPos.z + binSafeR * 0.28 },
+            { x: binPos.x, z: binPos.z + binSafeR },
+            { x: binPos.x - binSafeR * 0.96, z: binPos.z + binSafeR * 0.28 },
+            { x: binPos.x, z: binPos.z - binSafeR },
+          ];
+          var bestDist = Infinity;
+          for (var bci = 0; bci < candidates.length; bci++) {
+            var cand = candidates[bci];
+            if (cand.x < bounds.minX + 0.3 || cand.x > bounds.maxX - 0.3 || cand.z < bounds.minZ + 0.3 || cand.z > bounds.maxZ - 0.3) continue;
+            var blocked = false;
+            for (var coi = 0; coi < obstacles.length; coi++) {
+              var cob = obstacles[coi];
+              if (cob.name === 'storage') continue;
+              if (Math.hypot(cand.x - cob.x, cand.z - cob.z) < cob.r + 0.58) { blocked = true; break; }
+            }
+            if (blocked) continue;
+            var cdToH = Math.hypot(cand.x - actor.position.x, cand.z - actor.position.z);
+            if (cdToH < bestDist) { bestDist = cdToH; bOffX = cand.x; bOffZ = cand.z; }
+          }
+          var binGoalX = bOffX;
+          var binGoalZ = bOffZ;
           var bDist = steerToward(binGoalX, binGoalZ, 3.25, dt, obstacles);
+          var distToBinCenter = Math.hypot(actor.position.x - binPos.x, actor.position.z - binPos.z);
           state.moving = bDist > 0.35;
-          if (bDist <= 0.38) {
+          if (bDist <= 0.52 || distToBinCenter <= binSafeR + 0.42) {
             state.moving = false;
             del.phase = 'pickup';
             del.pauseTimer = 0.55;
@@ -1589,10 +1618,11 @@
           var cgX = targetChao.x + 0.85;
           var cgZ = targetChao.z + 0.25;
           var cDist = steerToward(cgX, cgZ, 3.1, dt, obstacles);
+          var distToChao = Math.hypot(actor.position.x - targetChao.x, actor.position.z - targetChao.z);
           state.moving = cDist > 0.38;
           deliveryMount.position.y = 0.92 + Math.abs(Math.sin(elapsed * 10)) * 0.08;
           deliveryMount.rotation.y += dt * 2.2;
-          if (cDist <= 0.42) {
+          if (cDist <= 0.52 || distToChao <= 1.38) {
             state.moving = false;
             del.phase = 'handoff';
             del.pauseTimer = 0.55;

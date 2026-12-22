@@ -166,10 +166,10 @@
   };
 
   var JOBS = [
-    { id: 'underwater_treasure', name: 'Treasure Swim', stat: 'swim', xpReward: 5, durationSec: 45, color: '#29b6f6', icon: 'job_swim' },
-    { id: 'crystal_mining', name: 'Crystal Mine', stat: 'power', xpReward: 5, durationSec: 45, color: '#ff7043', icon: 'job_power' },
-    { id: 'berry_harvest', name: 'Berry Dash', stat: 'run', xpReward: 5, durationSec: 45, color: '#66bb6a', icon: 'job_run' },
-    { id: 'cloud_delivery', name: 'Cloud Mail', stat: 'fly', xpReward: 5, durationSec: 45, color: '#ab47bc', icon: 'job_fly' },
+    { id: 'underwater_treasure', name: 'Treasure Swim', stat: 'swim', xpReward: 5, durationSec: 45, color: '#29b6f6', icon: 'job_swim', imageUrl: './public/jobs/underwater_treasure.png' },
+    { id: 'crystal_mining', name: 'Crystal Mine', stat: 'power', xpReward: 5, durationSec: 45, color: '#ff7043', icon: 'job_power', imageUrl: './public/jobs/crystal_mining.png' },
+    { id: 'berry_harvest', name: 'Berry Dash', stat: 'run', xpReward: 5, durationSec: 45, color: '#66bb6a', icon: 'job_run', imageUrl: './public/jobs/berry_harvest.png' },
+    { id: 'cloud_delivery', name: 'Cloud Mail', stat: 'fly', xpReward: 5, durationSec: 45, color: '#ab47bc', icon: 'job_fly', imageUrl: './public/jobs/cloud_delivery.png' },
   ];
 
   // 4 Cup Categories shown on main Cups screen using real base chao.glb portraits

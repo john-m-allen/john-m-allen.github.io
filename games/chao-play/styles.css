@@ -686,6 +686,10 @@ body {
   gap: 12px;
 }
 
+.cp-job-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .cp-job-card,
 .cp-cup-card,
 .cp-shop-card {
@@ -701,6 +705,30 @@ body {
   color: var(--ink);
   cursor: pointer;
   text-align: center;
+}
+
+.cp-job-img-wrap {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  max-height: 125px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid rgba(36, 59, 83, 0.12);
+  background: #e0f7fa;
+}
+
+.cp-job-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cp-bin-item-img {
+  object-fit: contain;
+  display: block;
+  border-radius: 10px;
+  pointer-events: none;
 }
 
 .cp-cup-card.is-won { background: #fffde7; }
@@ -1064,14 +1092,19 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 14px;
-  padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) 14px;
+  gap: 10px;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) 14px;
   background: #fff3d6;
   border-left: 6px dotted #ff9a76;
   box-shadow: -6px 0 20px rgba(36, 59, 83, 0.16);
 }
 
+.cp-sb-left {
+  display: contents;
+}
+
 .cp-sb-name-wrap {
+  order: 1;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1079,7 +1112,7 @@ body {
 
 .cp-sb-name {
   width: 100%;
-  min-height: 40px;
+  min-height: 38px;
   padding: 4px 10px;
   border-radius: 12px;
   border: 3px solid #d97742;
@@ -1091,16 +1124,46 @@ body {
   text-align: center;
 }
 
+.cp-sb-photo-wrap {
+  order: 2;
+  width: 100%;
+  height: 98px;
+  border-radius: 16px;
+  border: 3px solid #64b5f6;
+  background: linear-gradient(180deg, #dff3ff 0%, #f5fcff 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.cp-sb-photo {
+  width: 92px;
+  height: 92px;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+
+.cp-sb-vital {
+  order: 3;
+}
+
 .cp-sb-stats {
+  order: 4;
   display: flex;
   flex-direction: column;
   gap: 7px;
+  width: 100%;
 }
 
 .cp-sb-row {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  width: 100%;
+  min-width: 0;
 }
 
 .cp-sb-label {
@@ -1119,8 +1182,9 @@ body {
 
 .cp-bead-row {
   display: grid;
-  grid-template-columns: repeat(10, 1fr);
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 2px;
+  width: 100%;
 }
 
 .cp-bead {
@@ -1135,16 +1199,17 @@ body {
 }
 
 .cp-sb-gold {
+  order: 5;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   margin-top: auto;
   padding: 8px 10px;
   border-radius: 14px;
   background: #ffe8ad;
   border: 3px solid #e09f2d;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 900;
   color: #5c2808;
 }
@@ -1174,43 +1239,87 @@ body {
   }
 }
 
-/* On narrow phones (390x844), compact cream stat bar sits neatly on top-right so garden stays huge! */
+/* On narrow phones (390x844), crisp 2-column top-right stat screen:
+ * Left column = name, Chao photo, gold; Right column = all 5 equal-length stats */
 @media (max-width: 719px) {
   .cp-stat-sidebar {
     top: var(--safe-t);
     right: 10px;
     bottom: auto;
-    left: 82px;
+    left: 112px;
     width: auto;
-    padding: 6px 10px;
+    padding: 7px 9px;
     border-left: none;
     border: 3px dotted #ff9a76;
     border-radius: 16px;
-    gap: 4px;
-    flex-direction: row;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: 78px minmax(0, 1fr);
+    gap: 8px;
     align-items: center;
   }
-  .cp-sb-name-wrap { width: auto; }
-  .cp-sb-name { min-height: 30px; font-size: 13px; padding: 2px 8px; }
+  .cp-sb-left {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 0;
+  }
+  .cp-sb-name-wrap { width: 100%; }
+  .cp-sb-name {
+    min-height: 24px;
+    font-size: 11px;
+    padding: 1px 4px;
+    border-width: 2px;
+    border-radius: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cp-sb-photo-wrap {
+    width: 100%;
+    height: 54px;
+    border-width: 2px;
+    border-radius: 10px;
+  }
+  .cp-sb-photo {
+    width: 50px;
+    height: 50px;
+  }
+  .cp-sb-photo-wrap svg {
+    width: 34px;
+    height: 34px;
+  }
   .cp-sb-vital { display: none; }
   .cp-sb-stats {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 4px 8px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
     width: 100%;
+    min-width: 0;
   }
-  .cp-sb-row { flex: 1 1 28%; min-width: 74px; }
-  .cp-sb-label { font-size: 10px; }
-  .cp-sb-lv { font-size: 10px; }
+  .cp-sb-row {
+    width: 100%;
+    min-width: 0;
+    gap: 1px;
+  }
+  .cp-sb-label { font-size: 10px; line-height: 1.1; }
+  .cp-sb-lv { font-size: 9.5px; }
+  .cp-bead-row {
+    width: 100%;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 1.5px;
+  }
   .cp-bead { height: 6px; border-width: 1px; }
   .cp-sb-gold {
-    margin-left: auto;
-    padding: 2px 8px;
-    font-size: 13px;
+    margin-top: 0;
+    width: 100%;
+    padding: 2px 4px;
+    font-size: 11px;
     border-width: 2px;
+    border-radius: 8px;
+    gap: 3px;
   }
-  .cp-sb-gold svg { width: 16px; height: 16px; }
+  .cp-sb-gold svg { width: 13px; height: 13px; flex-shrink: 0; }
   .cp-hud-left {
     flex-direction: column;
     align-items: flex-start;
@@ -2466,14 +2575,19 @@ body {
 /* Mobile 390px polish */
 @media (max-width: 719px) {
   .cp-sound-btn {
-    min-height: 44px;
-    padding: 5px 8px;
-    font-size: 11px;
-    gap: 4px;
+    width: 56px;
+    height: 46px;
+    min-height: 46px;
+    padding: 0;
+    justify-content: center;
+    gap: 0;
     border-radius: 14px;
   }
+  .cp-sound-btn span {
+    display: none;
+  }
   .cp-stat-sidebar {
-    left: 118px;
+    left: 86px;
   }
   .cp-dock {
     gap: 3px;

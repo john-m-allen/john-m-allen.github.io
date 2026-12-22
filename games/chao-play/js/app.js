@@ -114,14 +114,25 @@
         '</div>';
     }).join('');
 
+    var chaoPhotoUrl = (ModelLoader && ModelLoader.renderChaoSnapshotDataUrl)
+      ? ModelLoader.renderChaoSnapshotDataUrl(active)
+      : '';
+    var cd = Catalog.CHAO_COLORS[active.colorId] || Catalog.CHAO_COLORS.classic;
+    var photoHtml = chaoPhotoUrl
+      ? '<img class="cp-sb-photo" src="' + chaoPhotoUrl + '" alt="' + active.name + '" draggable="false" />'
+      : Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 48);
+
     el.statSidebar.innerHTML =
+      '<div class="cp-sb-left">' +
       '<div class="cp-sb-name-wrap">' +
       '<button type="button" class="cp-sb-name" id="cp-sb-switch" data-testid="hud-chao-name">' + active.name + '</button>' +
       '</div>' +
+      '<div class="cp-sb-photo-wrap" data-testid="hud-chao-photo">' + photoHtml + '</div>' +
+      '<div class="cp-sb-gold" data-testid="hud-gold">' + Icons.coin(22) + '<strong class="tabular-nums">x ' + Math.round(save.gold || 0) + '</strong></div>' +
+      '</div>' +
       '<div class="cp-sb-row cp-sb-vital"><div class="cp-sb-label"><span>Mood</span></div>' + renderBeads(moodBeads, '#f06292') + '</div>' +
       '<div class="cp-sb-row cp-sb-vital"><div class="cp-sb-label"><span>Belly</span></div>' + renderBeads(bellyBeads, '#ffa726') + '</div>' +
-      '<div class="cp-sb-stats">' + statRows + '</div>' +
-      '<div class="cp-sb-gold" data-testid="hud-gold">' + Icons.coin(24) + '<strong class="tabular-nums">x ' + Math.round(save.gold || 0) + '</strong></div>';
+      '<div class="cp-sb-stats">' + statRows + '</div>';
 
     var swBtn = el.statSidebar.querySelector('#cp-sb-switch');
     if (swBtn) {

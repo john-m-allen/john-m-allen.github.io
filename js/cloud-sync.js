@@ -5,7 +5,7 @@
   'use strict';
 
   // ---- SINGLE PLACEHOLDER CONFIG (Replace with your Google Cloud OAuth 2.0 Web Client ID) ----
-  var GOOGLE_CLIENT_ID = 'REPLACE_WITH_YOUR_WEB_CLIENT_ID.apps.googleusercontent.com';
+  var GOOGLE_CLIENT_ID = '889702864853-rc008k5b120iillkbf67b8pbf7v4ad0k.apps.googleusercontent.com';
   var REDIRECT_URI = (typeof window !== 'undefined' && window.location && window.location.origin)
     ? window.location.origin + '/'
     : '/';

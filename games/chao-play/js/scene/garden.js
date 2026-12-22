@@ -588,7 +588,7 @@
       var aspect = w / h;
       camera.aspect = aspect;
       var rightOffset = w >= 720 ? (w < 960 ? 2.15 : 1.75) : 0;
-      var distMult = aspect < 0.7 ? 1.88 : aspect < 1.0 ? 1.56 : 1.24;
+      var distMult = (aspect < 0.7 ? 1.88 : aspect < 1.0 ? 1.56 : 1.24) * 0.75;
       camera.fov = w < h ? 46 : 40;
       camera.updateProjectionMatrix();
       camera.position.set(rightOffset + camPanX, 17.5 * distMult, 10.6 * distMult + camPanZ);

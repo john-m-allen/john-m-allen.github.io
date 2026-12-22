@@ -70,11 +70,12 @@
   }
 
   function getStorageItemIcon(kind, itemId, sz) {
-    if (kind === 'fruit') return Icons.fruit(itemId, sz);
-    if (kind === 'animal') return Icons.animal(itemId, sz);
-    if (kind === 'drive') return Icons.ui('drive', sz, (Catalog.STAT_META[itemId] && Catalog.STAT_META[itemId].color) || '#4dd0e1');
-    if (kind === 'hat') return Icons.hat(itemId, sz);
-    return Icons.ui('star', sz);
+    var s = sz || 42;
+    if (kind === 'fruit' || kind === 'animal' || kind === 'drive' || kind === 'hat') {
+      var label = getStorageItemLabel(kind, itemId);
+      return '<img class="cp-bin-item-img" src="./public/items/' + kind + '_' + itemId + '.png" alt="' + label + '" width="' + s + '" height="' + s + '" draggable="false" />';
+    }
+    return Icons.ui('star', s);
   }
 
   // ---- 1. Forced Random Learning Mini-Game w/ Live 3D Activity Window Above ----
@@ -415,28 +416,49 @@
     paint();
   }
 
-  // ---- 3. Help Wanted Board Modal (Short Clear Labels) ----
+  // ---- 3. Help Wanted Board Modal (Chao Selector + Activity Photos + Stat/Grade-Adjusted Gold) ----
   function renderHelpWantedModal(body, ctx) {
     var save = ctx.save;
     var activeChao = getActiveChao(save);
 
+    var chaoSwitcher = save.chao.map(function (c) {
+      return '<button type="button" class="cp-chao-chip ' + (c.id === activeChao.id ? 'is-active' : '') + '" data-job-chao="' + c.id + '">' +
+        chaoThumbHtml(c, 30) + '<span>' + c.name + '</span></button>';
+    }).join('');
+
     var jobsHtml = Catalog.JOBS.map(function (j) {
       var stLv = (activeChao.stats[j.stat] && activeChao.stats[j.stat].level) || 1;
-      var gold = Economy.computeJobGold(stLv);
+      var stGrade = (activeChao.grades && activeChao.grades[j.stat]) || 'C';
+      var gold = Economy.computeJobGold(stLv, stGrade);
+      var artHtml = j.imageUrl
+        ? '<div class="cp-job-img-wrap"><img class="cp-job-img" src="' + j.imageUrl + '" alt="' + j.name + '" draggable="false" /></div>'
+        : Icons.stat(j.stat, 48);
       return '<button type="button" class="cp-job-card" data-job="' + j.id + '" style="border-color:' + j.color + '">' +
-        Icons.stat(j.stat, 48) +
+        artHtml +
         '<strong>' + j.name + '</strong>' +
         '<span class="cp-job-reward">' + Icons.coin(20) + gold + ' Gold + 1 Item</span>' +
         '</button>';
     }).join('');
 
     body.innerHTML =
+      '<div class="cp-chao-switcher" data-testid="jobs-switcher">' + chaoSwitcher + '</div>' +
       '<div class="cp-sub-label">Pick a job for <strong>' + activeChao.name + '</strong>!</div>' +
       '<div class="cp-job-grid">' + jobsHtml + '</div>';
+
+    body.querySelectorAll('[data-job-chao]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        save.selectedChaoId = btn.getAttribute('data-job-chao');
+        Audio.playTap();
+        ctx.onPersist();
+        ctx.onSyncGarden();
+        renderHelpWantedModal(body, ctx);
+      });
+    });
 
     body.querySelectorAll('[data-job]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var jid = btn.getAttribute('data-job');
+        save.selectedChaoId = activeChao.id;
         Audio.playTap();
         if (ctx.onStartJobGame) ctx.onStartJobGame(jid);
       });
@@ -549,7 +571,7 @@
       '<div class="cp-sa2-stamina-label"><span>' + (match.cup.terrain && match.cup.terrain.name ? match.cup.terrain.name : match.cup.name) + '</span><strong>' + (isArena ? 'ENERGY' : 'STAMINA') + '</strong></div>' +
       '<div class="cp-sa2-stamina-bar"><div class="cp-sa2-stamina-fill" id="cp-stam-fill" style="width:100%"></div><div class="cp-sa2-stamina-low" style="width:20%"></div></div>' +
       '</div>' +
-      '<div class="cp-place-badge" id="cp-place-badge">' + (isArena ? '45s' : '1st') + '</div>' +
+      '<div class="cp-place-badge" id="cp-place-badge">' + (isArena ? '90s' : '1st') + '</div>' +
       '</div>' +
       extraHudHtml +
       '<div class="cp-race-canvas-wrap">' +
@@ -614,7 +636,7 @@
       }
 
       if (isArena) {
-        var leftSec = Math.max(0, Math.ceil((match.arenaTimeLimit || 45) - match.elapsed));
+        var leftSec = Math.max(0, Math.ceil((match.arenaTimeLimit || 90) - match.elapsed));
         if (placeBadge) placeBadge.textContent = leftSec + 's';
         if (hpPlayerEl) hpPlayerEl.style.width = Math.max(0, Math.round((match.playerHp / match.playerMaxHp) * 100)) + '%';
         match.rivals.forEach(function (rv, idx) {
@@ -1237,13 +1259,11 @@
     paint();
   }
 
-  // ---- 9. Doctor Clinic Modal (~25% Height 3D Preview, 3D Model Switcher Thumbnails, Unlockable Idle Anims, Evolved-Only Breeding!) ----
+  // ---- 9. Doctor Clinic Modal (~25% Height 3D Preview, 3D Model Switcher Thumbnails, Stat Grades, Hidden Evolution & Idle Moves) ----
   function renderDoctorModal(body, ctx) {
     var save = ctx.save;
     var chao = getActiveChao(save);
     var alignPct = Math.round(((chao.alignmentScore || 0) + 100) / 2);
-    var anims = Economy.getClinicAnimations ? Economy.getClinicAnimations(chao) : [];
-    var currentAnim = anims.length ? anims[0].id : 'breathing';
 
     var chaoSwitcher = save.chao.map(function (c) {
       return '<button type="button" class="cp-chao-chip ' + (c.id === chao.id ? 'is-active' : '') + '" data-doc-chao="' + c.id + '">' +
@@ -1262,13 +1282,6 @@
         '</div>';
     }).join('');
 
-    var animChipsHtml = anims.map(function (a) {
-      return '<button type="button" class="cp-anim-chip ' + (a.id === currentAnim ? 'is-active' : '') + ' ' + (!a.unlocked ? 'is-locked' : '') + '" data-anim="' + a.id + '"' + (!a.unlocked ? ' disabled' : '') + ' title="' + (a.unlocked ? a.label : 'Locked') + '">' +
-        (!a.unlocked ? Icons.ui('lock', 13) : Icons.ui('star', 13)) +
-        '<span>' + a.label + '</span>' +
-        '</button>';
-    }).join('');
-
     // Breeding ONLY unlocked when selected Chao AND partner are both evolved (ZERO evolution spoilers!)
     var eligibleMates = Economy.getEligibleBreedPartners ? Economy.getEligibleBreedPartners(save, chao.id) : [];
     var nestFull = save.eggs.length >= 6;
@@ -1281,7 +1294,7 @@
             chaoThumbHtml(m, 28) + '<span>' + chao.name + ' + ' + m.name + '</span></button>';
         }).join('') +
         '</div></div>'
-      : '<div class="cp-empty-note" data-testid="breed-locked-note">' + (nestFull ? 'Egg nest is full (6/6).' : 'Grow together to unlock!') + '</div>';
+      : (nestFull ? '<div class="cp-empty-note" data-testid="breed-locked-note">Egg nest is full (6/6).</div>' : '');
 
     body.innerHTML =
       '<div class="cp-chao-switcher" data-testid="doctor-switcher">' + chaoSwitcher + '</div>' +
@@ -1289,14 +1302,11 @@
       '<div class="cp-doc-preview-lg" id="cp-doc-preview" data-testid="doctor-chao-preview" aria-label="' + chao.name + ' 3D preview"></div>' +
       '<div class="cp-doc-vitals-col">' +
       '<strong>' + chao.name + '</strong>' +
-      '<span class="cp-doc-mood-tag">' + Economy.getExpressionLabel(chao.expression) + '</span>' +
       '<div class="cp-doc-vitals">' +
       '<div><span>Mood</span><strong>' + Math.round(chao.mood || 85) + '%</strong></div>' +
       '<div><span>Belly</span><strong>' + Math.round(chao.belly || 85) + '%</strong></div>' +
       '<div><span>Stamina</span><strong>' + Math.round(chao.stamina || 100) + '%</strong></div>' +
       '</div></div></div>' +
-      '<div class="cp-sec-title">Idle Moves</div>' +
-      '<div class="cp-anim-strip" data-testid="doctor-anim-strip">' + animChipsHtml + '</div>' +
       '<div class="cp-doc-align-bar"><span class="is-dark">Fierce</span><div class="cp-align-track"><div class="cp-align-pin" style="left:' + alignPct + '%"></div></div><span class="is-hero">Kind</span></div>' +
       '<div class="cp-sec-title">Stat Grades</div>' +
       '<div class="cp-doc-grades">' + gradeRows + '</div>' +
@@ -1306,7 +1316,7 @@
     var docPreview = null;
     try {
       if (MiniScene && MiniScene.createDoctorPreview) {
-        docPreview = MiniScene.createDoctorPreview(previewMount, chao, currentAnim);
+        docPreview = MiniScene.createDoctorPreview(previewMount, chao, 'breathing');
       }
     } catch (err) {
       console.warn('Doctor 3D preview fallback:', err);
@@ -1318,18 +1328,6 @@
       }
     };
     ctx.setCleanup(cleanupDoc);
-
-    body.querySelectorAll('[data-anim]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var modeId = btn.getAttribute('data-anim');
-        Audio.playTap();
-        body.querySelectorAll('[data-anim]').forEach(function (b) { b.classList.remove('is-active'); });
-        btn.classList.add('is-active');
-        if (docPreview && docPreview.setAnimationMode) {
-          docPreview.setAnimationMode(modeId);
-        }
-      });
-    });
 
     body.querySelectorAll('[data-doc-chao]').forEach(function (btn) {
       btn.addEventListener('click', function () {

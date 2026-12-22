@@ -57,7 +57,7 @@
     var isArena = cup.eventType === 'arena';
 
     var maxStamina = 100 + Math.min(100, (stamScore - 1) * 6);
-    var playerSpeed = 5.6 + Math.min(16, score * 0.85);
+    var playerSpeed = (5.6 + Math.min(16, score * 0.85)) * 0.5;
     var presetRivals = Array.isArray(cup.rivals) && cup.rivals.length >= 1 ? cup.rivals : [
       { name: 'Pebble', colorId: 'red', hatId: null, alignment: 'neutral', evolved: false, expression: 'medium_smile', attachments: {} },
       { name: 'Bubbles', colorId: 'blue', hatId: 'bucket', alignment: 'hero', evolved: false, expression: 'wink', attachments: {} },
@@ -79,15 +79,17 @@
         expression: preset.expression || 'medium_smile',
         attachments: preset.attachments || {},
         prog: 0,
-        speed: (5.3 + Math.min(15, baseCupLv * 0.82)) * bias,
+        speed: (5.3 + Math.min(15, baseCupLv * 0.82)) * bias * 0.5,
         finished: false,
         finishOrder: 0,
-        // Rival stamina & periodic boost state
+        // Rival stamina & periodic boost state (smooth scurry burst, zero teleporting!)
         maxStamina: rivalMaxStam,
         stamina: rivalMaxStam,
         exhausted: false,
         cheerBoost: 0,
         cheerTimer: 0,
+        cheerScurryDist: 0,
+        cheerScurryAlt: 0,
         boostCd: 1.6 + i * 0.85,
         // Fly cliff flight distance (meters)
         distance: 0,
@@ -107,7 +109,7 @@
         hitFlash: 0,
         knockVx: 0,
         knockVz: 0,
-        attackPower: (8 + baseCupLv * 0.9) * bias,
+        attackPower: (8 + baseCupLv * 0.9) * bias * 0.5,
       };
     });
 
@@ -144,6 +146,8 @@
       exhausted: false,
       cheerBoost: 0,
       cheerTimer: 0,
+      cheerScurryDist: 0,
+      cheerScurryAlt: 0,
       cheerCount: 0,
       bopFlash: 0,
       // Fly cliff flight state
@@ -154,7 +158,7 @@
       playerLanded: false,
       // Arena 1v1 circular karate state (player right facing left)
       arenaRadius: 3.9,
-      arenaTimeLimit: 45,
+      arenaTimeLimit: 90,
       playerX: isArena ? 2.4 : 2.6,
       playerZ: 0,
       playerFacing: -Math.PI * 0.5,
@@ -165,7 +169,7 @@
       playerHitFlash: 0,
       playerKnockVx: 0,
       playerKnockVz: 0,
-      playerAttackPower: 11 + score * 1.15,
+      playerAttackPower: (11 + score * 1.15) * 0.5,
       arenaHits: [], // ephemeral hit spark events consumed by renderer
       finished: false,
       won: false,
@@ -175,7 +179,7 @@
     };
   }
 
-  // Halved stamina boost impact compared to previous values
+  // Smooth straining scurry cheer boost (NO instant teleport — same total movement gain over ~0.8s!)
   function triggerCheerBoost(match) {
     if (!match || match.finished || match.playerFinished || match.phase === 'intro') return false;
     var cost = Math.max(10, 18 - Math.min(6, (match.stamScore - 1) * 0.35));
@@ -187,7 +191,7 @@
     match.stamina = Math.max(0, match.stamina - cost);
     if (match.stamina <= 0.1) match.exhausted = true;
     match.cheerBoost = Math.min(9, match.cheerBoost + 3.75);
-    match.cheerTimer = 0.78;
+    match.cheerTimer = 0.85;
     match.cheerCount += 1;
 
     if (match.cup.eventType === 'arena') {
@@ -201,22 +205,14 @@
 
     if (match.cup.eventType === 'fly_distance') {
       if (!match.playerLanded) {
-        match.playerAltitude = Math.min(108, match.playerAltitude + 4.75);
-        match.playerDistance += 1.1 + match.flyScore * 0.125;
+        match.cheerScurryAlt = Math.min(14, (match.cheerScurryAlt || 0) + 4.75);
+        match.cheerScurryDist = Math.min(10, (match.cheerScurryDist || 0) + (1.1 + match.flyScore * 0.125));
       }
       return true;
     }
 
-    // Run & Swim race (halved instant bump)
-    match.playerProg = Math.min(100, match.playerProg + 1.75);
-    if (match.playerProg >= 100 && !match.playerFinished) {
-      match.playerFinished = true;
-      match.finishCount += 1;
-      match.playerPlace = match.finishCount;
-      match.finished = true;
-      match.phase = 'done';
-      match.won = match.playerPlace === 1;
-    }
+    // Run & Swim race: queue smooth scurry burst instead of instant teleport
+    match.cheerScurryDist = Math.min(7.5, (match.cheerScurryDist || 0) + 1.75);
     return true;
   }
 
@@ -232,7 +228,7 @@
       rv.exhausted = false;
     }
 
-    // Periodic rival stamina boost (mirroring halved player boost!)
+    // Periodic rival stamina boost (smooth scurry, zero teleporting!)
     var isActive = match.cup.eventType === 'fly_distance' ? !rv.landed : match.cup.eventType === 'arena' ? !rv.ko : !rv.finished;
     if (isActive && !rv.exhausted && rv.boostCd <= 0) {
       var cost = Math.max(11, 18 - Math.min(5, baseCupLv * 0.3));
@@ -240,23 +236,31 @@
         rv.stamina = Math.max(0, rv.stamina - cost);
         if (rv.stamina <= 0.1) rv.exhausted = true;
         rv.cheerBoost = Math.min(9, rv.cheerBoost + 3.75);
-        rv.cheerTimer = 0.72;
+        rv.cheerTimer = 0.82;
         if (match.cup.eventType === 'fly_distance') {
-          rv.altitude = Math.min(106, rv.altitude + 4.4);
-          rv.distance += 0.95 + baseCupLv * 0.11;
+          rv.cheerScurryAlt = Math.min(14, (rv.cheerScurryAlt || 0) + 4.4);
+          rv.cheerScurryDist = Math.min(10, (rv.cheerScurryDist || 0) + (0.95 + baseCupLv * 0.11));
         } else if (match.cup.eventType === 'arena') {
           rv.atkCd = Math.min(rv.atkCd, 0.25);
           if (match.arenaHits && match.arenaHits.length < 10) {
             match.arenaHits.push({ type: 'cheer', x: rv.x, z: rv.z });
           }
         } else {
-          rv.prog = Math.min(100, rv.prog + 1.65);
+          rv.cheerScurryDist = Math.min(7.5, (rv.cheerScurryDist || 0) + 1.65);
         }
-        rv.boostCd = 2.1 + Math.random() * 1.9;
+        rv.boostCd = 2.6 + Math.random() * 2.2;
       } else {
-        rv.boostCd = 1.4;
+        rv.boostCd = 1.6;
       }
     }
+  }
+
+  function drainScurry(obj, key, step) {
+    var pool = obj[key] || 0;
+    if (pool <= 0.0001) { obj[key] = 0; return 0; }
+    var take = pool <= 0.02 ? pool : Math.min(pool, pool * Math.min(1, step * 5.2));
+    obj[key] = Math.max(0, pool - take);
+    return take;
   }
 
   function stepSkyMatch(match, step) {
@@ -273,12 +277,14 @@
     if (!match.playerLanded) {
       var stamMult = match.exhausted ? 0.55 : 1.0;
       var flyFactor = 1.0 + match.flyScore * 0.14;
-      var horizSpeed = (11.5 * flyFactor * stamMult) + (match.exhausted ? 0 : match.cheerBoost * 0.65);
-      var sinkRate = Math.max(8.5, 22 - Math.min(13, match.flyScore * 0.82));
+      var horizSpeed = (11.5 * flyFactor * stamMult * 0.5) + (match.exhausted ? 0 : match.cheerBoost * 0.325);
+      var sinkRate = Math.max(8.5, 22 - Math.min(13, match.flyScore * 0.82)) * 0.5;
       if (match.exhausted) sinkRate *= 1.45;
       else if (match.cheerBoost > 1) sinkRate *= 0.72;
-      match.playerDistance += horizSpeed * step;
-      match.playerAltitude = Math.max(0, match.playerAltitude - sinkRate * step);
+      var scurryDist = match.exhausted ? 0 : drainScurry(match, 'cheerScurryDist', step);
+      var scurryAlt = match.exhausted ? 0 : drainScurry(match, 'cheerScurryAlt', step);
+      match.playerDistance += horizSpeed * step + scurryDist;
+      match.playerAltitude = Math.max(0, Math.min(108, match.playerAltitude - sinkRate * step + scurryAlt));
       match.playerProg = Math.min(100, (match.playerDistance / Math.max(60, match.playerTargetDist * 1.15)) * 100);
       if (match.playerAltitude <= 0) {
         match.playerLanded = true;
@@ -291,14 +297,16 @@
       stepRivalStamina(match, rv, step);
       if (!rv.landed) {
         var rStamMult = rv.exhausted ? 0.62 : 1.0;
-        var rHoriz = (11.0 + (match.cup.targetScore || 1) * 0.85) * (i === 0 ? 1.0 : i === 1 ? 0.94 : 0.88) * rStamMult
-          + (rv.exhausted ? 0 : rv.cheerBoost * 0.55);
+        var rHoriz = (11.0 + (match.cup.targetScore || 1) * 0.85) * (i === 0 ? 1.0 : i === 1 ? 0.94 : 0.88) * rStamMult * 0.5
+          + (rv.exhausted ? 0 : rv.cheerBoost * 0.275);
         var wobble = 1 + Math.sin(match.elapsed * 2.5 + i * 1.8) * 0.08;
-        rv.distance += rHoriz * wobble * step;
-        var rSink = Math.max(9.0, 21.5 - (match.cup.targetScore || 1) * 0.72) * (1 + i * 0.06);
+        var rScurryDist = rv.exhausted ? 0 : drainScurry(rv, 'cheerScurryDist', step);
+        var rScurryAlt = rv.exhausted ? 0 : drainScurry(rv, 'cheerScurryAlt', step);
+        rv.distance += rHoriz * wobble * step + rScurryDist;
+        var rSink = Math.max(9.0, 21.5 - (match.cup.targetScore || 1) * 0.72) * (1 + i * 0.06) * 0.5;
         if (rv.exhausted) rSink *= 1.3;
         else if (rv.cheerBoost > 1) rSink *= 0.78;
-        rv.altitude = Math.max(0, rv.altitude - rSink * step);
+        rv.altitude = Math.max(0, Math.min(106, rv.altitude - rSink * step + rScurryAlt));
         rv.prog = Math.min(100, (rv.distance / Math.max(60, match.playerTargetDist * 1.15)) * 100);
         if (rv.altitude <= 0) {
           rv.landed = true;
@@ -487,11 +495,12 @@
     if (match.cup.eventType === 'fly_distance') return stepSkyMatch(match, step);
     if (match.cup.eventType === 'arena') return stepArenaMatch(match, step);
 
-    // Run & Swim race progression
+    // Run & Swim race progression (smooth scurry burst replaces instant cheer teleport!)
     if (!match.playerFinished) {
       var stamMult = match.exhausted ? 0.36 : (match.stamina < match.maxStamina * 0.2 ? 0.68 : 1.0);
       var effSpeed = (match.playerSpeed * stamMult) + (match.exhausted ? 0 : match.cheerBoost);
-      match.playerProg = Math.min(100, match.playerProg + effSpeed * step);
+      var pScurry = match.exhausted ? 0 : drainScurry(match, 'cheerScurryDist', step);
+      match.playerProg = Math.min(100, match.playerProg + effSpeed * step + pScurry);
       if (match.playerProg >= 100) {
         match.playerFinished = true;
         match.finishCount += 1;
@@ -510,7 +519,8 @@
         var rStamMult = rv.exhausted ? 0.44 : (rv.stamina < rv.maxStamina * 0.2 ? 0.72 : 1.0);
         var wobble = 1 + Math.sin(match.elapsed * 2.2 + i * 2.1) * 0.08;
         var rEff = (rv.speed * rStamMult * wobble) + (rv.exhausted ? 0 : rv.cheerBoost * 0.85);
-        rv.prog = Math.min(100, rv.prog + rEff * step);
+        var rScurry = rv.exhausted ? 0 : drainScurry(rv, 'cheerScurryDist', step);
+        rv.prog = Math.min(100, rv.prog + rEff * step + rScurry);
         if (rv.prog >= 100) {
           rv.finished = true;
           match.finishCount += 1;

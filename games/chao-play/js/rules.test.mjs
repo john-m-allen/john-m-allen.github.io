@@ -86,8 +86,14 @@ test('storage defaults to Pip + ready starter egg, expressions, zero voiceEnable
 test('single-item prize capsule, egg >60s incubation timer, random facial expression & leveling', () => {
   const save = Storage.createDefaultSave();
   const chao = save.chao[0];
-  assert.equal(Economy.computeJobGold(1), 13);
-  assert.equal(Economy.computeJobGold(5), 25);
+  assert.equal(Economy.computeJobGold(1, 'C'), 11);
+  assert.equal(Economy.computeJobGold(1, 'A'), 13);
+  assert.equal(Economy.computeJobGold(1, 'E'), 8);
+  assert.equal(Economy.computeJobGold(1, 'D'), 9);
+  assert.equal(Economy.computeJobGold(1, 'B'), 12);
+  assert.equal(Economy.computeJobGold(1, 'S'), 13);
+  assert.equal(Economy.computeJobGold(20, 'S'), 37);
+  assert.equal(Economy.computeJobGold(5, 'C'), 15);
 
   const lvlRes = Economy.addStatXp(chao, 'swim', 85);
   assert.equal(lvlRes.levelsGained, 2);
@@ -211,27 +217,31 @@ test('4 cup categories x 8 sequential levels, unique terrains, Arena battle, Fly
     Competitions.stepMatch(runMatch, 0.05);
   }
   assert.equal(runMatch.phase, 'running');
-  // Halved stamina boost impact (+3.75 boost, +1.75 run prog bump)
+  // Smooth non-teleporting cheer boost queues scurry movement instead of jumping instantly
   const progBefore = runMatch.playerProg;
   assert.equal(Competitions.triggerCheerBoost(runMatch), true);
   assert.equal(runMatch.cheerBoost, 3.75);
-  assert.equal(Number((runMatch.playerProg - progBefore).toFixed(2)), 1.75);
-  // Rival periodic stamina boosts trigger during race
+  assert.equal(runMatch.playerProg, progBefore, 'cheer must NOT teleport player forward instantly');
+  assert.equal(Number(runMatch.cheerScurryDist.toFixed(2)), 1.75);
+  // Rival periodic stamina boosts trigger during race (with doubled duration, allow up to 900 steps)
   let rivalBoostSeen = false;
-  for (let i = 0; i < 300 && !runMatch.finished; i++) {
+  for (let i = 0; i < 900 && !runMatch.finished; i++) {
     Competitions.stepMatch(runMatch, 0.05);
     if (runMatch.rivals.some((rv) => rv.cheerTimer > 0)) rivalBoostSeen = true;
   }
+  assert.equal(runMatch.finished, true, 'run race should finish cleanly');
+  assert.ok(runMatch.elapsed >= 18, 'doubled run cup duration should take noticeably longer');
   assert.equal(rivalBoostSeen, true, 'rivals should perform periodic stamina boosts');
   const standings = Competitions.getStandings(runMatch);
   assert.equal(standings.length, 4);
   assert.equal(standings[0].place, 1);
 
-  // Arena circular gladiator karate match is 1v1, runs to finish & awards gold
+  // Arena circular gladiator karate match is 1v1, doubled time limit (90s), runs to finish & awards gold
   const arenaMatch = Competitions.createMatch(chao, 'arena_1');
   assert.equal(arenaMatch.cup.eventType, 'arena');
   assert.equal(arenaMatch.rivals.length, 1, 'arena must be 1v1');
-  for (let i = 0; i < 1200 && !arenaMatch.finished; i++) {
+  assert.equal(arenaMatch.arenaTimeLimit, 90);
+  for (let i = 0; i < 2400 && !arenaMatch.finished; i++) {
     if (arenaMatch.phase === 'running' && i % 15 === 0 && !arenaMatch.exhausted) {
       Competitions.triggerCheerBoost(arenaMatch);
     }
@@ -250,8 +260,8 @@ test('4 cup categories x 8 sequential levels, unique terrains, Arena battle, Fly
   highFly.stats.fly.level = 15;
   const mLow = Competitions.createMatch(lowFly, 'sky_1');
   const mHigh = Competitions.createMatch(highFly, 'sky_1');
-  for (let i = 0; i < 600 && !mLow.finished; i++) Competitions.stepMatch(mLow, 0.05);
-  for (let i = 0; i < 600 && !mHigh.finished; i++) Competitions.stepMatch(mHigh, 0.05);
+  for (let i = 0; i < 1200 && !mLow.finished; i++) Competitions.stepMatch(mLow, 0.05);
+  for (let i = 0; i < 1200 && !mHigh.finished; i++) Competitions.stepMatch(mHigh, 0.05);
   assert.ok(mHigh.playerDistance > mLow.playerDistance * 1.6, 'higher Fly stat should glide much farther');
   const sRes = Competitions.finalizeMatchResult(save, mHigh);
   assert.ok(sRes.distanceMeters > 0);

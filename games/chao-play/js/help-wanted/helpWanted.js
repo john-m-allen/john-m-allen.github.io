@@ -63,7 +63,8 @@
     }
     var statId = prog.job.stat;
     var statLevel = (prog.chao.stats[statId] && prog.chao.stats[statId].level) || 1;
-    var goldEarned = Economy.computeJobGold(statLevel);
+    var statGrade = (prog.chao.grades && prog.chao.grades[statId]) || 'C';
+    var goldEarned = Economy.computeJobGold(statLevel, statGrade);
     var xpEarned = prog.job.xpReward || 5;
     var xpRes = Economy.addStatXp(prog.chao, statId, xpEarned);
     save.gold = (save.gold || 0) + goldEarned;

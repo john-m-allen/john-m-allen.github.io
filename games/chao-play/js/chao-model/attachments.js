@@ -129,17 +129,24 @@
           g.add(wg);
         });
       } else if (animalId === 'peacock') {
-        var teal = stdMat(0x26a69a, 0.65);
-        var eyeGold = stdMat(0xffca28, 0.4, 0.3);
-        var eyeBlue = stdMat(0x1e88e5, 0.45);
+        var teal = stdMat(0x26a69a, 0.62);
+        var eyeGold = stdMat(0xffca28, 0.38, 0.3);
+        var eyeBlue = stdMat(0x1e88e5, 0.42);
+        var fan = new THREE.Group();
+        fan.position.set(0, 0.02, -0.30);
+        fan.rotation.x = -0.26;
         for (var i = -2; i <= 2; i++) {
-          var feather = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.34, 0.03), teal);
-          feather.position.set(i * 0.095, 0.12 - Math.abs(i) * 0.03, -0.12);
-          feather.rotation.z = -i * 0.28;
-          var orb = new THREE.Mesh(new THREE.SphereGeometry(0.038, 6, 6), i % 2 === 0 ? eyeGold : eyeBlue);
-          orb.position.set(i * 0.135, 0.24 - Math.abs(i) * 0.045, -0.105);
-          g.add(feather, orb);
+          var ang = -i * 0.38;
+          var feather = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.54, 0.032), teal);
+          feather.position.set(i * 0.145, 0.27 - Math.abs(i) * 0.045, 0);
+          feather.rotation.z = ang;
+          var orb = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 8), i % 2 === 0 ? eyeGold : eyeBlue);
+          orb.position.set(i * 0.22, 0.46 - Math.abs(i) * 0.072, -0.02);
+          var dot = new THREE.Mesh(new THREE.SphereGeometry(0.027, 6, 6), i % 2 === 0 ? eyeBlue : eyeGold);
+          dot.position.set(i * 0.22, 0.46 - Math.abs(i) * 0.072, -0.068);
+          fan.add(feather, orb, dot);
         }
+        g.add(fan);
       }
     }
 

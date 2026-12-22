@@ -233,9 +233,11 @@
     return best;
   }
 
-  function computeJobGold(statLevel) {
+  function computeJobGold(statLevel, gradeId) {
     var lv = Math.max(1, Math.floor(Number(statLevel) || 1));
-    return 10 + 3 * lv;
+    var gm = gradeId && Catalog.GRADE_META ? Catalog.GRADE_META[gradeId] : null;
+    var mult = gm && typeof gm.mult === 'number' ? gm.mult : 1.0;
+    return Math.floor((10 + lv) * mult);
   }
 
   function pickBiasedStat(chao, rngFn) {

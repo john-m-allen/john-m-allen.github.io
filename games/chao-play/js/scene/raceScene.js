@@ -360,16 +360,18 @@
           var ev = match.arenaHits.pop();
           spawnHitSpark(ev.x, 0.72, ev.z, ev.type === 'cheer' ? '#56f014' : ev.fromPlayer ? '#ffca28' : '#ff5252');
         }
-        var pRoll = match.playerHitFlash > 0 ? Math.sin(elapsed * 45) * 0.35 : 0;
+        var pBoostA = match.cheerTimer > 0 && !match.exhausted;
+        var pRoll = match.playerHitFlash > 0 ? Math.sin(elapsed * 45) * 0.35 : (pBoostA ? Math.sin(elapsed * 24) * 0.14 : 0);
         var pMode = match.playerKo ? 'breathing' : 'fight';
-        playerActor.setManualPose(match.playerX, match.playerKo ? -0.1 : 0, match.playerZ, match.playerFacing, match.playerKo ? 0 : 0.06, match.playerKo ? 1.2 : 0.1, pRoll, dt, elapsed, pMode);
-        updateExcl(exclMark, match.cheerTimer > 0 && !match.exhausted, 0);
+        playerActor.setManualPose(match.playerX, match.playerKo ? -0.1 : 0, match.playerZ, match.playerFacing, match.playerKo ? 0 : (pBoostA ? Math.abs(Math.sin(elapsed * 20)) * 0.12 : 0.06), match.playerKo ? 1.2 : (pBoostA ? 0.24 : 0.1), pRoll, dt, pBoostA ? elapsed * 1.45 : elapsed, pMode);
+        updateExcl(exclMark, pBoostA, 0);
 
         rivalActors.forEach(function (entry, i) {
           var rv = entry.data;
-          var rRoll = rv.hitFlash > 0 ? Math.sin(elapsed * 45) * 0.35 : 0;
-          entry.actor.setManualPose(rv.x, rv.ko ? -0.1 : 0, rv.z, rv.facing, rv.ko ? 0 : 0.05, rv.ko ? 1.2 : 0.1, rRoll, dt, elapsed, rv.ko ? 'breathing' : 'fight');
-          updateExcl(entry.exclMark, rv.cheerTimer > 0 && !rv.exhausted && !rv.ko, i + 1);
+          var rBoostA = rv.cheerTimer > 0 && !rv.exhausted && !rv.ko;
+          var rRoll = rv.hitFlash > 0 ? Math.sin(elapsed * 45) * 0.35 : (rBoostA ? Math.sin(elapsed * 24 + i) * 0.12 : 0);
+          entry.actor.setManualPose(rv.x, rv.ko ? -0.1 : 0, rv.z, rv.facing, rv.ko ? 0 : (rBoostA ? Math.abs(Math.sin(elapsed * 20)) * 0.1 : 0.05), rv.ko ? 1.2 : (rBoostA ? 0.22 : 0.1), rRoll, dt, rBoostA ? elapsed * 1.4 : elapsed, rv.ko ? 'breathing' : 'fight');
+          updateExcl(entry.exclMark, rBoostA, i + 1);
         });
 
         camera.position.set(0, 7.2, 8.8);
@@ -381,8 +383,9 @@
           : (cliffEdgeX + match.playerDistance * 0.55);
         var py = match.skyPhase === 'launch' ? 6.55 : (0.1 + (match.playerAltitude / 100) * 6.45);
         var pMode = match.skyPhase === 'launch' ? 'run' : (match.playerLanded ? 'breathing' : 'fly');
-        playerActor.setManualPose(px, py, laneZ[0], Math.PI * 0.5, 0, match.playerLanded ? 0 : 0.25, Math.sin(elapsed * 6) * 0.08, dt, elapsed, pMode);
-        updateExcl(exclMark, match.cheerTimer > 0 && !match.exhausted, 0);
+        var pFlyBoost = match.cheerTimer > 0 && !match.exhausted && !match.playerLanded;
+        playerActor.setManualPose(px, py, laneZ[0], Math.PI * 0.5, pFlyBoost ? Math.abs(Math.sin(elapsed * 20)) * 0.08 : 0, match.playerLanded ? 0 : (pFlyBoost ? 0.4 : 0.25), Math.sin(elapsed * (pFlyBoost ? 18 : 6)) * (pFlyBoost ? 0.14 : 0.08), dt, pFlyBoost ? elapsed * 1.65 : elapsed, pMode);
+        updateExcl(exclMark, pFlyBoost, 0);
 
         rivalActors.forEach(function (entry, i) {
           var rv = entry.data;
@@ -390,8 +393,9 @@
             ? (-11.4 + (match.elapsed / 0.85) * 1.9)
             : (cliffEdgeX + rv.distance * 0.55);
           var ry = match.skyPhase === 'launch' ? 6.55 : (0.1 + (rv.altitude / 100) * 6.45);
-          entry.actor.setManualPose(rx, ry, laneZ[i + 1], Math.PI * 0.5, 0, rv.landed ? 0 : 0.22, Math.sin(elapsed * 5 + i) * 0.07, dt, elapsed, match.skyPhase === 'launch' ? 'run' : (rv.landed ? 'breathing' : 'fly'));
-          updateExcl(entry.exclMark, rv.cheerTimer > 0 && !rv.exhausted && !rv.landed, i + 1);
+          var rFlyBoost = rv.cheerTimer > 0 && !rv.exhausted && !rv.landed;
+          entry.actor.setManualPose(rx, ry, laneZ[i + 1], Math.PI * 0.5, rFlyBoost ? Math.abs(Math.sin(elapsed * 19 + i)) * 0.07 : 0, rv.landed ? 0 : (rFlyBoost ? 0.36 : 0.22), Math.sin(elapsed * (rFlyBoost ? 17 : 5) + i) * (rFlyBoost ? 0.13 : 0.07), dt, rFlyBoost ? elapsed * 1.55 : elapsed, match.skyPhase === 'launch' ? 'run' : (rv.landed ? 'breathing' : 'fly'));
+          updateExcl(entry.exclMark, rFlyBoost, i + 1);
         });
 
         camera.position.set(px - 1.5, Math.max(4.0, py + 2.8), 11.2);
@@ -401,18 +405,27 @@
         var px2 = startX + (match.playerProg / 100) * (endX - startX);
         var py2 = isSwim ? -0.22 : 0;
         var mode2 = isSwim ? 'swim' : 'run';
-        var pBob2 = isSwim ? Math.sin(elapsed * 6) * 0.05 : Math.abs(Math.sin(elapsed * (match.cheerTimer > 0 ? 15 : 9))) * (match.exhausted ? 0.04 : 0.14);
-        var pPitch2 = isSwim ? 0.42 : (match.cheerTimer > 0 ? 0.24 : 0.14);
-        playerActor.setManualPose(px2, py2, laneZ[0], Math.PI * 0.5, pBob2, pPitch2, 0, dt, elapsed, mode2);
-        updateExcl(exclMark, match.cheerTimer > 0 && !match.exhausted, 0);
+        var pBoost2 = match.cheerTimer > 0 && !match.exhausted;
+        var pBob2 = isSwim
+          ? Math.sin(elapsed * (pBoost2 ? 16 : 6)) * (pBoost2 ? 0.08 : 0.05)
+          : Math.abs(Math.sin(elapsed * (pBoost2 ? 22 : 9))) * (match.exhausted ? 0.04 : (pBoost2 ? 0.16 : 0.12));
+        var pPitch2 = isSwim ? (pBoost2 ? 0.56 : 0.42) : (pBoost2 ? 0.38 : 0.14);
+        var pRoll2 = pBoost2 ? Math.sin(elapsed * 26) * 0.15 : 0;
+        var pAnimT = pBoost2 ? elapsed * 1.75 : (match.exhausted ? elapsed * 0.55 : elapsed);
+        playerActor.setManualPose(px2, py2, laneZ[0], Math.PI * 0.5, pBob2, pPitch2, pRoll2, dt, pAnimT, mode2);
+        updateExcl(exclMark, pBoost2, 0);
 
         rivalActors.forEach(function (entry, i) {
           var rv = entry.data;
           var rx2 = startX + (rv.prog / 100) * (endX - startX);
           var rBoost = rv.cheerTimer > 0 && !rv.exhausted;
-          var rBob = isSwim ? Math.sin(elapsed * 5.5 + i) * 0.05 : Math.abs(Math.sin(elapsed * (rBoost ? 14 : 8.6) + i)) * 0.12;
-          var rPitch = isSwim ? 0.42 : (rBoost ? 0.24 : 0.14);
-          entry.actor.setManualPose(rx2, py2, laneZ[i + 1], Math.PI * 0.5, rBob, rPitch, 0, dt, elapsed, mode2);
+          var rBob = isSwim
+            ? Math.sin(elapsed * (rBoost ? 15 : 5.5) + i) * (rBoost ? 0.075 : 0.05)
+            : Math.abs(Math.sin(elapsed * (rBoost ? 20 : 8.6) + i)) * (rv.exhausted ? 0.04 : (rBoost ? 0.15 : 0.11));
+          var rPitch = isSwim ? (rBoost ? 0.54 : 0.42) : (rBoost ? 0.34 : 0.14);
+          var rRoll = rBoost ? Math.sin(elapsed * 24 + i) * 0.13 : 0;
+          var rAnimT = rBoost ? elapsed * 1.65 : (rv.exhausted ? elapsed * 0.55 : elapsed);
+          entry.actor.setManualPose(rx2, py2, laneZ[i + 1], Math.PI * 0.5, rBob, rPitch, rRoll, dt, rAnimT, mode2);
           updateExcl(entry.exclMark, rBoost, i + 1);
         });
 
