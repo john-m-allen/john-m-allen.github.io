@@ -14,11 +14,11 @@
   var snapshotCache = Object.create(null);
 
   var HAT_LAYOUT = {
-    cardboard_box: { y: 0.62, z: 0.05, ballY: 1.42, coversEyes: true },
-    bucket: { y: 0.69, z: 0.02, ballY: 1.50, coversEyes: true },
-    golden_bucket: { y: 0.69, z: 0.02, ballY: 1.50, coversEyes: true },
-    flower_pot: { y: 0.69, z: 0.02, ballY: 1.72, coversEyes: true },
-    traffic_cone: { y: 0.64, z: 0.02, ballY: 1.70, coversEyes: true },
+    cardboard_box: { y: 0.44, z: 0.02, ballY: 1.56, coversEyes: true },
+    bucket: { y: 0.48, z: 0.01, ballY: 1.58, coversEyes: true },
+    golden_bucket: { y: 0.48, z: 0.01, ballY: 1.58, coversEyes: true },
+    flower_pot: { y: 0.48, z: 0.01, ballY: 1.76, coversEyes: true },
+    traffic_cone: { y: 0.44, z: 0.01, ballY: 1.76, coversEyes: true },
   };
 
   function getHatLayout(hatId) {
@@ -100,9 +100,9 @@
           if (vy >= 0.58 * H && ax > 0.16 * H) {
             bi = vx >= 0 ? 1 : 2;
             w = Math.max(0, Math.min(1, (ax - 0.16 * H) / (0.10 * H)));
-          } else if (vy < 0.39 * H && ax > 0.024 * H) {
+          } else if (vy < 0.39 * H && (ax > 0.024 * H || vy < 0.28 * H)) {
             bi = vx >= 0 ? 3 : 4;
-            w = Math.max(0, Math.min(1, (0.39 * H - vy) / (0.08 * H)));
+            w = vy < 0.28 * H ? 1 : Math.max(0, Math.min(1, (0.39 * H - vy) / (0.08 * H)));
           }
           skinIndices[j * 4] = bi;
           skinIndices[j * 4 + 1] = 0;
@@ -146,6 +146,249 @@
       return { hips: hips, upperArmL: armL, upperArmR: armR, thighL: legL, thighR: legR, rest: rest };
     } catch (err) {
       console.warn('[ChaoPlay Helper] eggman auto-skin fallback:', err);
+      return null;
+    }
+  }
+
+  // Distance from point p to line segment a-b (used for clean anatomical auto-skinning of unskinned GLBs like Sonic & Tails)
+  function distToSegment(px, py, pz, ax, ay, az, bx, by, bz) {
+    var abx = bx - ax, aby = by - ay, abz = bz - az;
+    var lenSq = abx * abx + aby * aby + abz * abz;
+    var t = lenSq > 1e-8 ? ((px - ax) * abx + (py - ay) * aby + (pz - az) * abz) / lenSq : 0;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    var cx = ax + abx * t - px;
+    var cy = ay + aby * t - py;
+    var cz = az + abz * t - pz;
+    return Math.sqrt(cx * cx + cy * cy + cz * cz);
+  }
+
+  // Auto-skin static-mesh helpers that ship real bone hierarchies WITHOUT SkinnedMeshes (e.g., sonic-hd.glb, tails)
+  function autoSkinFromExistingBones(modelClone, srcRig, helperId) {
+    try {
+      modelClone.updateMatrixWorld(true);
+      var srcMeshes = [];
+      modelClone.traverse(function (c) {
+        if (c.isMesh && c.geometry && c.geometry.attributes && c.geometry.attributes.position) {
+          srcMeshes.push(c);
+        }
+      });
+      if (!srcMeshes.length || !THREE.SkinnedMesh || !THREE.Skeleton || !THREE.Bone) return null;
+
+      var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      var vTmp = new THREE.Vector3();
+      for (var mi = 0; mi < srcMeshes.length; mi++) {
+        var pa = srcMeshes[mi].geometry.attributes.position;
+        var mw = srcMeshes[mi].matrixWorld;
+        for (var vi = 0; vi < pa.count; vi++) {
+          vTmp.set(pa.getX(vi), pa.getY(vi), pa.getZ(vi)).applyMatrix4(mw);
+          if (vTmp.x < minX) minX = vTmp.x;
+          if (vTmp.x > maxX) maxX = vTmp.x;
+          if (vTmp.y < minY) minY = vTmp.y;
+          if (vTmp.y > maxY) maxY = vTmp.y;
+          if (vTmp.z < minZ) minZ = vTmp.z;
+          if (vTmp.z > maxZ) maxZ = vTmp.z;
+        }
+      }
+      var H = maxY - minY;
+      if (!isFinite(H) || H < 0.2) return null;
+      var midX = (minX + maxX) * 0.5;
+      var midZ = (minZ + maxZ) * 0.5;
+
+      function bonePos(b, fx, fy, fz) {
+        if (!b) return new THREE.Vector3(fx * H, fy * H, fz * H);
+        var p = new THREE.Vector3();
+        b.getWorldPosition(p);
+        return new THREE.Vector3(p.x - midX, p.y - minY, p.z - midZ);
+      }
+
+      // Anchor hips/arms/legs at the EXACT real GLB bone world positions (centered in actor space)
+      var pHips = bonePos(srcRig.hips, 0, 0.43, 0);
+      var pArmL = bonePos(srcRig.upperArmL, 0.065, 0.58, 0);
+      var pArmR = bonePos(srcRig.upperArmR, -0.065, 0.58, 0);
+      var pFArmL = bonePos(srcRig.foreArmL, 0.10, 0.50, -0.04);
+      var pFArmR = bonePos(srcRig.foreArmR, -0.10, 0.50, -0.04);
+      var pHandL = bonePos(srcRig.handL, pFArmL.x / H + 0.045, pFArmL.y / H - 0.08, pFArmL.z / H + 0.05);
+      var pHandR = bonePos(srcRig.handR, pFArmR.x / H - 0.045, pFArmR.y / H - 0.08, pFArmR.z / H + 0.05);
+      var pThighL = bonePos(srcRig.thighL, 0.035, 0.43, 0);
+      var pThighR = bonePos(srcRig.thighR, -0.035, 0.43, 0);
+      var pKneeL = bonePos(srcRig.kneeL, 0.06, 0.30, 0);
+      var pKneeR = bonePos(srcRig.kneeR, -0.06, 0.30, 0);
+      var pFootL = bonePos(srcRig.footL, 0.10, 0.14, 0);
+      var pFootR = bonePos(srcRig.footR, -0.10, 0.14, 0);
+      // Extend hands & feet slightly for crisp distal coverage (gloves & shoes)
+      var pHandTipL = pHandL.clone().addScaledVector(pHandL.clone().sub(pFArmL), 0.7);
+      var pHandTipR = pHandR.clone().addScaledVector(pHandR.clone().sub(pFArmR), 0.7);
+      var pToeL = new THREE.Vector3(pFootL.x, Math.max(0.02 * H, pFootL.y - 0.08 * H), pFootL.z + 0.14 * H);
+      var pToeR = new THREE.Vector3(pFootR.x, Math.max(0.02 * H, pFootR.y - 0.08 * H), pFootR.z + 0.14 * H);
+      var pTailBase = srcRig.tails && srcRig.tails.length
+        ? bonePos(srcRig.tails[0], 0, 0.40, -0.08)
+        : new THREE.Vector3(0, pHips.y - 0.02 * H, pHips.z - 0.08 * H);
+
+      // Build clean hierarchical 10-bone skeleton with identity rest orientation in actor space!
+      var hips = new THREE.Bone(); hips.name = 'Auto_Hips'; hips.position.copy(pHips);
+      var armL = new THREE.Bone(); armL.name = 'Auto_UpperArmL'; armL.position.copy(pArmL).sub(pHips);
+      var fArmL = new THREE.Bone(); fArmL.name = 'Auto_ForeArmL'; fArmL.position.copy(pFArmL).sub(pArmL);
+      var armR = new THREE.Bone(); armR.name = 'Auto_UpperArmR'; armR.position.copy(pArmR).sub(pHips);
+      var fArmR = new THREE.Bone(); fArmR.name = 'Auto_ForeArmR'; fArmR.position.copy(pFArmR).sub(pArmR);
+      var legL = new THREE.Bone(); legL.name = 'Auto_ThighL'; legL.position.copy(pThighL).sub(pHips);
+      var kneeL = new THREE.Bone(); kneeL.name = 'Auto_KneeL'; kneeL.position.copy(pKneeL).sub(pThighL);
+      var legR = new THREE.Bone(); legR.name = 'Auto_ThighR'; legR.position.copy(pThighR).sub(pHips);
+      var kneeR = new THREE.Bone(); kneeR.name = 'Auto_KneeR'; kneeR.position.copy(pKneeR).sub(pThighR);
+      var tailB = new THREE.Bone(); tailB.name = 'Auto_Tail'; tailB.position.copy(pTailBase).sub(pHips);
+
+      armL.add(fArmL);
+      armR.add(fArmR);
+      legL.add(kneeL);
+      legR.add(kneeR);
+      hips.add(armL, armR, legL, legR, tailB);
+
+      // Bone indices: 0=hips, 1=armL, 2=fArmL, 3=armR, 4=fArmR, 5=legL, 6=kneeL, 7=legR, 8=kneeR, 9=tail
+      var bones = [hips, armL, fArmL, armR, fArmR, legL, kneeL, legR, kneeR, tailB];
+      var skeleton = new THREE.Skeleton(bones);
+
+      // Reference Y/X/Z boundaries for clean separation of torso, head, quills, and tail
+      var hipsY = Math.min(pThighL.y, pThighR.y);
+      var shoulderY = Math.max(pArmL.y, pArmR.y);
+      var minArmX = Math.min(Math.abs(pArmL.x), Math.abs(pArmR.x));
+      var tailZCutoff = helperId === 'tails' ? (pHips.z - 0.085 * H) : (pHips.z - 0.14 * H);
+
+      var skinnedMeshes = [];
+      var nMat = new THREE.Matrix3();
+      var nTmp = new THREE.Vector3();
+
+      for (var i = 0; i < srcMeshes.length; i++) {
+        var orig = srcMeshes[i];
+        var meshName = orig.name || '';
+        var pinToHead = /eye|mouth|nose|pupil|iris|brow|tooth|teeth|tongue|lash/i.test(meshName);
+        var geo = orig.geometry.clone();
+        var pAttr = geo.attributes.position;
+        var nAttr = geo.attributes.normal;
+        nMat.getNormalMatrix(orig.matrixWorld);
+        var vCount = pAttr.count;
+        var skinIndices = new Uint16Array(vCount * 4);
+        var skinWeights = new Float32Array(vCount * 4);
+
+        for (var j = 0; j < vCount; j++) {
+          vTmp.set(pAttr.getX(j), pAttr.getY(j), pAttr.getZ(j)).applyMatrix4(orig.matrixWorld);
+          var vx = vTmp.x - midX;
+          var vy = vTmp.y - minY;
+          var vz = vTmp.z - midZ;
+          pAttr.setXYZ(j, vx, vy, vz);
+          if (nAttr) {
+            nTmp.set(nAttr.getX(j), nAttr.getY(j), nAttr.getZ(j)).applyMatrix3(nMat).normalize();
+            nAttr.setXYZ(j, nTmp.x, nTmp.y, nTmp.z);
+          }
+
+          var b0 = 0, b1 = 0, w0 = 1, w1 = 0;
+          if (!pinToHead) {
+            var isTailRegion = (vz < tailZCutoff && vy < shoulderY + 0.02 * H);
+            if (isTailRegion && (helperId === 'tails' || (vy < hipsY + 0.03 * H && Math.abs(vx) < 0.08 * H))) {
+              // Keep Tails' iconic twin fluffy tails (and Sonic's small tail) on the wagging tail bone!
+              b0 = 9;
+              var tw = Math.max(0, Math.min(1, (tailZCutoff - vz) / (0.09 * H)));
+              w0 = tw; b1 = 0; w1 = 1 - tw;
+            } else if (vy <= shoulderY + 0.035 * H && vz > pHips.z - 0.16 * H) {
+              // Check distance to left/right arm segments vs torso
+              var dUArmL = distToSegment(vx, vy, vz, pArmL.x, pArmL.y, pArmL.z, pFArmL.x, pFArmL.y, pFArmL.z);
+              var dFArmL = distToSegment(vx, vy, vz, pFArmL.x, pFArmL.y, pFArmL.z, pHandTipL.x, pHandTipL.y, pHandTipL.z);
+              var dUArmR = distToSegment(vx, vy, vz, pArmR.x, pArmR.y, pArmR.z, pFArmR.x, pFArmR.y, pFArmR.z);
+              var dFArmR = distToSegment(vx, vy, vz, pFArmR.x, pFArmR.y, pFArmR.z, pHandTipR.x, pHandTipR.y, pHandTipR.z);
+              var dArmMinL = Math.min(dUArmL, dFArmL);
+              var dArmMinR = Math.min(dUArmR, dFArmR);
+              var dArmMin = Math.min(dArmMinL, dArmMinR);
+
+              var dLegUL = distToSegment(vx, vy, vz, pThighL.x, pThighL.y, pThighL.z, pKneeL.x, pKneeL.y, pKneeL.z);
+              var dLegLL = Math.min(
+                distToSegment(vx, vy, vz, pKneeL.x, pKneeL.y, pKneeL.z, pFootL.x, pFootL.y, pFootL.z),
+                distToSegment(vx, vy, vz, pFootL.x, pFootL.y, pFootL.z, pToeL.x, pToeL.y, pToeL.z)
+              );
+              var dLegUR = distToSegment(vx, vy, vz, pThighR.x, pThighR.y, pThighR.z, pKneeR.x, pKneeR.y, pKneeR.z);
+              var dLegLR = Math.min(
+                distToSegment(vx, vy, vz, pKneeR.x, pKneeR.y, pKneeR.z, pFootR.x, pFootR.y, pFootR.z),
+                distToSegment(vx, vy, vz, pFootR.x, pFootR.y, pFootR.z, pToeR.x, pToeR.y, pToeR.z)
+              );
+              var dLegMinL = Math.min(dLegUL, dLegLL);
+              var dLegMinR = Math.min(dLegUR, dLegLR);
+              var dLegMin = Math.min(dLegMinL, dLegMinR);
+
+              var armRadius = 0.115 * H;
+              var inOuterHand = Math.abs(vx) > 0.088 * H && vy > 0.25 * H && vy < shoulderY + 0.02 * H && vz > -0.14 * H;
+              var outsideTorso = Math.abs(vx) > minArmX * 0.85 || (vy < shoulderY - 0.02 * H && vy > hipsY - 0.22 * H && dArmMin < dLegMin * 0.95);
+              if (inOuterHand || (dArmMin < armRadius && outsideTorso && vy > hipsY - 0.22 * H && dArmMin < dLegMin * 1.25)) {
+                var isLeft = inOuterHand ? (vx >= 0) : (dArmMinL <= dArmMinR);
+                var uIdx = isLeft ? 1 : 3;
+                // Keep the whole arm + gloved hand/fingers solidly attached to its upperArm bone so zero ribbons stretch!
+                var sBlend = vy < shoulderY - 0.03 * H ? 1.0 : Math.max(0.85, Math.min(1, (shoulderY + 0.015 * H - vy) / (0.045 * H)));
+                b0 = uIdx;
+                b1 = 0;
+                w0 = sBlend;
+                w1 = 1 - w0;
+              } else if (vy < hipsY + 0.02 * H && (vz > tailZCutoff)) {
+                var isLegL = vx >= (pThighL.x + pThighR.x) * 0.5;
+                var thIdx = isLegL ? 5 : 7;
+                var knIdx = isLegL ? 6 : 8;
+                var kY = isLegL ? pKneeL.y : pKneeR.y;
+                var hipBlend = Math.max(0, Math.min(1, (hipsY + 0.02 * H - vy) / (0.075 * H)));
+                if (vy < kY + 0.025 * H) {
+                  var kBlend = Math.max(0, Math.min(1, (kY + 0.025 * H - vy) / (0.06 * H)));
+                  b0 = knIdx; b1 = thIdx; w0 = kBlend; w1 = 1 - kBlend;
+                } else {
+                  b0 = thIdx; b1 = 0; w0 = hipBlend; w1 = 1 - hipBlend;
+                }
+              }
+            }
+          }
+
+          var sumW = w0 + w1;
+          if (sumW > 1e-6) { w0 /= sumW; w1 /= sumW; } else { b0 = 0; w0 = 1; b1 = 0; w1 = 0; }
+          skinIndices[j * 4] = b0;
+          skinIndices[j * 4 + 1] = b1;
+          skinWeights[j * 4] = w0;
+          skinWeights[j * 4 + 1] = w1;
+        }
+
+        pAttr.needsUpdate = true;
+        if (nAttr) nAttr.needsUpdate = true;
+        geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+        geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+        geo.computeBoundingSphere();
+
+        var skMesh = new THREE.SkinnedMesh(geo, orig.material);
+        skMesh.name = meshName;
+        skMesh.castShadow = true;
+        skMesh.receiveShadow = false;
+        skMesh.frustumCulled = false;
+        skinnedMeshes.push(skMesh);
+      }
+
+      while (modelClone.children.length > 0) modelClone.remove(modelClone.children[0]);
+      modelClone.position.set(0, 0, 0);
+      modelClone.rotation.set(0, 0, 0);
+      modelClone.scale.set(1, 1, 1);
+      modelClone.add(hips);
+      for (var si = 0; si < skinnedMeshes.length; si++) {
+        modelClone.add(skinnedMeshes[si]);
+        skinnedMeshes[si].bind(skeleton, skinnedMeshes[si].matrixWorld);
+      }
+      modelClone.updateMatrixWorld(true);
+      skeleton.calculateInverses();
+
+      var rest = Object.create(null);
+      for (var ri = 0; ri < bones.length; ri++) rest[bones[ri].uuid] = bones[ri].quaternion.clone();
+      console.info('[ChaoPlay Helper]', helperId, 'auto-skinned from bone positions (10 bones, meshes:', skinnedMeshes.length + ')');
+      return {
+        hips: hips,
+        upperArmL: armL, foreArmL: fArmL,
+        upperArmR: armR, foreArmR: fArmR,
+        thighL: legL, kneeL: kneeL,
+        thighR: legR, kneeR: kneeR,
+        tails: helperId === 'tails' || (srcRig.tails && srcRig.tails.length) ? [tailB] : [],
+        rest: rest,
+        isAutoRig: true,
+      };
+    } catch (err) {
+      console.warn('[ChaoPlay Helper]', helperId, 'auto-skin-from-bones fallback:', err);
       return null;
     }
   }
@@ -205,9 +448,9 @@
 
   function getRecoloredTexture(baseTex, matName, colorDef) {
     if (!baseTex || !baseTex.image || !colorDef) return baseTex;
-    var key = matName + '__' + colorDef.id;
+    var key = matName + '__' + (colorDef.isRainbow ? 'rainbow' : (colorDef.id || colorDef.primary));
     if (recolorTexCache[key]) return recolorTexCache[key];
-    if (colorDef.id === 'classic') return baseTex;
+    if (colorDef.id === 'classic' || (!colorDef.isRainbow && colorDef.primary === '#4dd0e1')) return baseTex;
     try {
       var img = baseTex.image;
       var w = Math.min(256, img.width || 128);
@@ -410,6 +653,21 @@
       ctx.beginPath();
       ctx.arc(128, 114, 30, Math.PI * 0.16, Math.PI * 0.84);
       ctx.stroke();
+    } else if (id === 'singing') {
+      drawCheeks(0.55);
+      drawHappyArcEye(74, 80, 24, 'up');
+      drawHappyArcEye(182, 80, 24, 'up');
+      ctx.fillStyle = '#d84365';
+      ctx.strokeStyle = '#2d1620';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.ellipse(128, 136, 22, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ff80ab';
+      ctx.beginPath();
+      ctx.ellipse(128, 150, 14, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     var tex = new THREE.CanvasTexture(canvas);
@@ -618,6 +876,16 @@
     ballMount.position.set(0, 1.48, 0.01);
     pivot.add(ballMount);
 
+    var classPropMount = new THREE.Group();
+    classPropMount.name = 'chao_class_prop_mount';
+    pivot.add(classPropMount);
+
+    var thoughtMount = new THREE.Group();
+    thoughtMount.name = 'chao_thought_mount';
+    thoughtMount.position.set(0, 1.24, 0.05);
+    thoughtMount.visible = false;
+    pivot.add(thoughtMount);
+
     var cocoonMount = new THREE.Group();
     cocoonMount.name = 'chao_cocoon_mount';
     cocoonMount.visible = false;
@@ -753,7 +1021,7 @@
     }
 
     function applyAppearance(data) {
-      var colorDef = Catalog.CHAO_COLORS[data.colorId] || Catalog.CHAO_COLORS.classic;
+      var colorDef = Catalog.resolveColorData ? Catalog.resolveColorData(data) : (Catalog.CHAO_COLORS[data.colorId] || Catalog.CHAO_COLORS.classic);
       var alignDef = Catalog.ALIGNMENTS[data.alignment] || Catalog.ALIGNMENTS.neutral;
       tintedMaterials = [];
 
@@ -854,10 +1122,11 @@
 
     applyAppearance(chaoData);
 
+    var initColorDef = Catalog.resolveColorData ? Catalog.resolveColorData(chaoData) : (Catalog.CHAO_COLORS[chaoData.colorId] || Catalog.CHAO_COLORS.classic);
     var state = {
       id: chaoData.id,
       colorId: chaoData.colorId,
-      isRainbow: Boolean(Catalog.CHAO_COLORS[chaoData.colorId] && Catalog.CHAO_COLORS[chaoData.colorId].isRainbow),
+      isRainbow: Boolean(initColorDef && initColorDef.isRainbow),
       phase: Math.random() * Math.PI * 2,
       targetX: chaoData.homePos ? chaoData.homePos.x : 0,
       targetZ: chaoData.homePos ? chaoData.homePos.z : 1,
@@ -876,11 +1145,125 @@
       hue: Math.random(),
       currentMode: 'idle',
       moving: false,
+      smoothSpeed: 0,
+      walkPhase: Math.random() * Math.PI * 2,
+      gaitWeight: 0,
+      prevX: chaoData.homePos ? chaoData.homePos.x : 0,
+      prevZ: chaoData.homePos ? chaoData.homePos.z : 1,
+      handoff: null, // { phase: 'face'|'dance'|'eat', timer, totalTimeout, helperX, helperZ, isFruit, onCrumb, nextCrumbTimer }
+      classReaction: null, // { phase: 'dance'|'think'|'class', timer, classId }
+      activeClassPropId: null,
+      classFxCooldown: 0,
+      singFaceActive: false,
+      idleClassCooldown: 7 + Math.random() * 10,
       stuckTimer: 0,
       stuckX: chaoData.homePos ? chaoData.homePos.x : 0,
       stuckZ: chaoData.homePos ? chaoData.homePos.z : 1,
     };
     actor.position.set(state.targetX, 0, state.targetZ);
+
+    function setClassPropVisible(classId) {
+      if (state.activeClassPropId === classId) return;
+      while (classPropMount.children.length > 0) classPropMount.remove(classPropMount.children[0]);
+      state.activeClassPropId = classId || null;
+      if (classId && Attachments && Attachments.buildClassroomProp) {
+        var prop = Attachments.buildClassroomProp(classId);
+        if (prop) classPropMount.add(prop);
+      }
+      var wantsSing = classId === 'choir';
+      if (faceMat && wantsSing !== state.singFaceActive) {
+        state.singFaceActive = wantsSing;
+        faceMat.map = getFaceTexture(wantsSing ? 'singing' : (chaoData.expression || 'medium_smile'));
+        faceMat.needsUpdate = true;
+      }
+    }
+
+    function setThoughtVisible(show, elapsed) {
+      if (show) {
+        if (thoughtMount.children.length === 0 && Attachments && Attachments.createThoughtBubble) {
+          thoughtMount.add(Attachments.createThoughtBubble());
+        }
+        thoughtMount.visible = true;
+        thoughtMount.position.y = 1.24 + Math.sin((elapsed || 0) * 5.2) * 0.04;
+      } else {
+        thoughtMount.visible = false;
+      }
+    }
+
+    function applyClassPose(classId, t) {
+      resetLimbs();
+      var s = Math.sin(t);
+      var c = Math.cos(t);
+      if (classId === 'band') {
+        if (limbPivots.armL) { limbPivots.armL.rotation.x = -1.25; limbPivots.armL.rotation.z = 0.25; }
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.25; limbPivots.armR.rotation.z = -0.25; }
+        if (limbPivots.head) { limbPivots.head.rotation.x = -0.14 + Math.sin(t * 2) * 0.06; limbPivots.head.rotation.z = s * 0.1; }
+        if (limbPivots.footL) limbPivots.footL.rotation.x = Math.max(0, s) * 0.35;
+        if (limbPivots.footR) limbPivots.footR.rotation.x = Math.max(0, -s) * 0.35;
+      } else if (classId === 'archeology') {
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -0.95 + s * 0.72; limbPivots.armR.rotation.z = 0.15; }
+        if (limbPivots.armL) limbPivots.armL.rotation.z = -0.35;
+        if (limbPivots.head) limbPivots.head.rotation.x = 0.26 + Math.max(0, s) * 0.12;
+      } else if (classId === 'choir') {
+        if (limbPivots.armL) { limbPivots.armL.rotation.x = -0.95; limbPivots.armL.rotation.z = 0.2; }
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -0.95; limbPivots.armR.rotation.z = -0.2; }
+        if (limbPivots.head) { limbPivots.head.rotation.x = -0.18 + Math.sin(t * 1.4) * 0.08; limbPivots.head.rotation.z = s * 0.12; }
+        if (limbPivots.tail) limbPivots.tail.rotation.y = s * 0.3;
+      } else if (classId === 'pe') {
+        var lift = (s + 1) * 0.5;
+        if (limbPivots.armL) { limbPivots.armL.rotation.x = -1.1 - lift * 0.45; limbPivots.armL.rotation.z = -0.25; }
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.1 - lift * 0.45; limbPivots.armR.rotation.z = 0.25; }
+        if (limbPivots.footL) limbPivots.footL.rotation.z = -lift * 0.22;
+        if (limbPivots.footR) limbPivots.footR.rotation.z = lift * 0.22;
+      } else if (classId === 'drama') {
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.15; limbPivots.armR.rotation.z = 0.1 + s * 0.12; }
+        if (limbPivots.armL) { limbPivots.armL.rotation.z = -1.25; limbPivots.armL.rotation.x = -0.2; }
+        if (limbPivots.head) { limbPivots.head.rotation.x = Math.max(0, s) * 0.28; limbPivots.head.rotation.y = c * 0.16; }
+      } else if (classId === 'history') {
+        if (limbPivots.armL) { limbPivots.armL.rotation.x = -1.05; limbPivots.armL.rotation.z = 0.18; }
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.15; limbPivots.armR.rotation.z = -0.05 + s * 0.18; }
+        if (limbPivots.head) { limbPivots.head.rotation.x = 0.14; limbPivots.head.rotation.y = s * 0.18; }
+      } else if (classId === 'science') {
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.15; limbPivots.armR.rotation.z = 0.1 + s * 0.18; }
+        if (limbPivots.armL) limbPivots.armL.rotation.z = -0.4;
+        if (limbPivots.head) limbPivots.head.rotation.z = -0.1 + s * 0.06;
+      } else if (classId === 'smithing' || classId === 'woodcutting') {
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.35 + Math.max(0, s) * 1.1; }
+        if (limbPivots.armL) { limbPivots.armL.rotation.z = -0.42; limbPivots.armL.rotation.x = -0.2; }
+        if (limbPivots.head) limbPivots.head.rotation.x = 0.1 + Math.max(0, s) * 0.14;
+      } else if (classId === 'farming') {
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.05; limbPivots.armR.rotation.z = 0.1 + s * 0.18; }
+        if (limbPivots.head) limbPivots.head.rotation.x = 0.16;
+      } else if (classId === 'baking') {
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.05 + s * 0.16; limbPivots.armR.rotation.z = c * 0.18; }
+        if (limbPivots.armL) { limbPivots.armL.rotation.x = -0.82; limbPivots.armL.rotation.z = 0.18; }
+        if (limbPivots.head) limbPivots.head.rotation.x = 0.16;
+      } else if (classId === 'fishing') {
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.05 + s * 0.14; }
+        if (limbPivots.armL) { limbPivots.armL.rotation.x = -0.6; }
+        if (limbPivots.head) limbPivots.head.rotation.x = -0.05 + s * 0.08;
+      } else if (classId === 'weaving') {
+        if (limbPivots.armL) { limbPivots.armL.rotation.x = -1.0; limbPivots.armL.rotation.z = 0.2 + s * 0.2; }
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.0; limbPivots.armR.rotation.z = -0.2 + s * 0.2; }
+      } else if (classId === 'tailoring') {
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.1; limbPivots.armR.rotation.z = -0.05 + s * 0.12; }
+        if (limbPivots.armL) { limbPivots.armL.rotation.x = -1.05; limbPivots.armL.rotation.z = 0.22; }
+      } else if (classId === 'jestering') {
+        if (limbPivots.armL) { limbPivots.armL.rotation.x = -0.9 + s * 0.4; limbPivots.armL.rotation.z = -0.35; }
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -0.9 - s * 0.4; limbPivots.armR.rotation.z = 0.35; }
+        if (limbPivots.head) limbPivots.head.rotation.z = s * 0.12;
+      } else if (classId === 'cooking') {
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.05 - Math.max(0, s) * 0.35; }
+        if (limbPivots.armL) limbPivots.armL.rotation.z = -0.35;
+        if (limbPivots.head) limbPivots.head.rotation.x = -0.08 + s * 0.1;
+      } else if (classId === 'painting') {
+        if (limbPivots.armR) { limbPivots.armR.rotation.x = -1.1 + c * 0.12; limbPivots.armR.rotation.z = s * 0.2; }
+        if (limbPivots.head) { limbPivots.head.rotation.y = 0.2; limbPivots.head.rotation.z = s * 0.08; }
+      }
+      if (classPropMount.children[0] && Attachments && Attachments.animateClassroomProp) {
+        Attachments.animateClassroomProp(classPropMount.children[0], classId, t);
+      }
+    }
 
     function resetLimbs() {
       if (limbPivots.armL) limbPivots.armL.rotation.set(0, 0, 0);
@@ -894,24 +1277,68 @@
     }
 
     // Apply rich articulated limb animation for any garden, cup, or clinic activity
-    function applyLimbPose(mode, t) {
+    function applyLimbPose(mode, t, gaitW) {
       resetLimbs();
       var s = Math.sin(t);
       var c = Math.cos(t);
+      var w = typeof gaitW === 'number' ? Math.max(0, Math.min(1, gaitW)) : 1;
 
       if (mode === 'walk' || mode === 'run' || mode === 'run_in_place') {
         var fast = mode === 'run' || mode === 'run_in_place';
-        var amp = fast ? 0.96 : 0.78;
+        var amp = (fast ? 0.96 : 0.80) * w;
+        var idleWave = Math.sin(t * 0.45) * 0.05 * (1 - w);
         if (limbPivots.footL) limbPivots.footL.rotation.x = s * amp;
         if (limbPivots.footR) limbPivots.footR.rotation.x = -s * amp;
-        if (limbPivots.armL) limbPivots.armL.rotation.x = -s * amp * 1.15;
-        if (limbPivots.armR) limbPivots.armR.rotation.x = s * amp * 1.15;
-        if (limbPivots.armL) limbPivots.armL.rotation.z = -0.22;
-        if (limbPivots.armR) limbPivots.armR.rotation.z = 0.22;
-        if (limbPivots.wingL) limbPivots.wingL.rotation.y = Math.sin(t * 2) * 0.32;
-        if (limbPivots.wingR) limbPivots.wingR.rotation.y = -Math.sin(t * 2) * 0.32;
-        if (limbPivots.tail) limbPivots.tail.rotation.y = s * 0.38;
-        if (limbPivots.head) limbPivots.head.rotation.z = s * 0.08;
+        if (limbPivots.armL) {
+          limbPivots.armL.rotation.x = -s * amp * 1.15;
+          limbPivots.armL.rotation.z = -0.16 - 0.08 * w + idleWave;
+        }
+        if (limbPivots.armR) {
+          limbPivots.armR.rotation.x = s * amp * 1.15;
+          limbPivots.armR.rotation.z = 0.16 + 0.08 * w - idleWave;
+        }
+        if (limbPivots.wingL) limbPivots.wingL.rotation.y = Math.sin(t * 2) * (0.10 + 0.22 * w);
+        if (limbPivots.wingR) limbPivots.wingR.rotation.y = -Math.sin(t * 2) * (0.10 + 0.22 * w);
+        if (limbPivots.tail) limbPivots.tail.rotation.y = s * (0.16 + 0.24 * w);
+        if (limbPivots.head) limbPivots.head.rotation.z = s * 0.08 * w;
+      } else if (mode === 'happy_dance') {
+        var dBeat = Math.sin(t * 1.65);
+        var dPop = Math.abs(Math.sin(t * 1.65));
+        if (limbPivots.armL) {
+          limbPivots.armL.rotation.z = -1.65 - Math.max(0, dBeat) * 0.65;
+          limbPivots.armL.rotation.x = -0.25 + dBeat * 0.28;
+        }
+        if (limbPivots.armR) {
+          limbPivots.armR.rotation.z = 1.65 + Math.max(0, -dBeat) * 0.65;
+          limbPivots.armR.rotation.x = -0.25 - dBeat * 0.28;
+        }
+        if (limbPivots.footL) limbPivots.footL.rotation.x = dBeat * 0.42;
+        if (limbPivots.footR) limbPivots.footR.rotation.x = -dBeat * 0.42;
+        if (limbPivots.wingL) limbPivots.wingL.rotation.z = -0.25 + dPop * 0.45;
+        if (limbPivots.wingR) limbPivots.wingR.rotation.z = 0.25 - dPop * 0.45;
+        if (limbPivots.head) {
+          limbPivots.head.rotation.z = dBeat * 0.2;
+          limbPivots.head.rotation.y = Math.sin(t * 0.85) * 0.18;
+        }
+        if (limbPivots.tail) limbPivots.tail.rotation.y = dBeat * 0.52;
+      } else if (mode === 'eat_fruit') {
+        var chew = Math.sin(t * 2.2);
+        var lift = (Math.sin(t * 1.2) + 1) * 0.5;
+        if (limbPivots.armL) {
+          limbPivots.armL.rotation.x = -1.05 - lift * 0.48;
+          limbPivots.armL.rotation.z = 0.24;
+        }
+        if (limbPivots.armR) {
+          limbPivots.armR.rotation.x = -1.05 - (1 - lift * 0.35) * 0.48;
+          limbPivots.armR.rotation.z = -0.24;
+        }
+        if (limbPivots.head) {
+          limbPivots.head.rotation.x = 0.12 + chew * 0.18;
+          limbPivots.head.rotation.z = Math.sin(t * 1.1) * 0.08;
+        }
+        if (limbPivots.footL) limbPivots.footL.rotation.x = Math.sin(t * 1.2) * 0.18;
+        if (limbPivots.footR) limbPivots.footR.rotation.x = -Math.sin(t * 1.2) * 0.18;
+        if (limbPivots.tail) limbPivots.tail.rotation.y = chew * 0.32;
       } else if (mode === 'swim' || mode === 'swim_paddle') {
         // Horizontal swimming stroke & alternating kicks!
         if (limbPivots.armL) { limbPivots.armL.rotation.x = s * 1.15 - 0.5; limbPivots.armL.rotation.z = -0.35 - Math.abs(c) * 0.3; }
@@ -994,8 +1421,67 @@
       }
     }
 
-    // FIX: Prevent infinite click flying off the map!
+    function cancelClassReaction() {
+      if (state.classReaction) {
+        state.classReaction = null;
+        setClassPropVisible(null);
+        setThoughtVisible(false);
+        state.wanderTimer = 1.6;
+      }
+    }
+
+    function cancelHandoff() {
+      if (state.handoff) {
+        state.handoff = null;
+        state.eatTimer = 0;
+        state.wanderTimer = 1.4;
+      }
+      cancelClassReaction();
+    }
+
+    function triggerClassReaction(completedClasses) {
+      var list = Array.isArray(completedClasses) && completedClasses.length > 0
+        ? completedClasses
+        : (Array.isArray(chaoData.completedClasses) ? chaoData.completedClasses : []);
+      cancelHandoff();
+      if (state.climbState) return false;
+      if (!list.length) {
+        triggerHop(3.2);
+        return false;
+      }
+      var pick = list[Math.floor(Math.random() * list.length) % list.length];
+      state.classReaction = { phase: 'dance', timer: 1.05, classId: pick };
+      state.classFxCooldown = 0.25;
+      state.bonkTimer = 0;
+      state.spinTimer = 0;
+      if (state.hopY <= 0.08) state.hopVel = 3.0;
+      state.squash = 0.22;
+      return true;
+    }
+
+    function startHandoffFace(helperX, helperZ, kind) {
+      if (state.climbState) return;
+      cancelClassReaction();
+      state.handoff = {
+        phase: 'face',
+        awaitingDelivery: true,
+        timer: 1.6,
+        totalTimeout: 10.5,
+        helperX: typeof helperX === 'number' ? helperX : actor.position.x,
+        helperZ: typeof helperZ === 'number' ? helperZ : actor.position.z + 1,
+        isFruit: kind === 'fruit',
+        onCrumb: null,
+        onCelebrate: null,
+        nextCrumbTimer: 0.16,
+      };
+      state.bonkTimer = 0;
+      state.spinTimer = 0;
+      state.eatTimer = 0;
+    }
+
+    // FIX: Prevent infinite click flying off the map & guard against handoff lockups!
     function triggerHop(power) {
+      cancelHandoff();
       if (state.climbState) return;
       if (state.hopY > 0.08 || state.hopVel > 0.2) {
         // Gentle squish feedback instead of stacking infinite air velocity!
@@ -1007,6 +1493,7 @@
     }
 
     function triggerBonk() {
+      cancelHandoff();
       if (state.climbState) return;
       state.bonkTimer = 0.45;
       if (state.hopY <= 0.08) state.hopVel = 2.6;
@@ -1014,22 +1501,38 @@
     }
 
     function triggerCelebrate() {
+      cancelHandoff();
       if (!state.climbState && state.hopY <= 0.08) state.hopVel = 4.0;
       state.spinTimer = 0.7;
       state.squash = 0.24;
     }
 
-    function triggerUseItem(kind) {
-      if (kind === 'fruit') {
-        if (!state.climbState && state.hopY <= 0.08) state.hopVel = 2.8;
-        state.squash = 0.26;
-        state.bonkTimer = 0;
-        state.eatTimer = 1.05;
-      } else {
-        if (!state.climbState && state.hopY <= 0.08) state.hopVel = 3.8;
-        state.spinTimer = 0.65;
-        state.squash = 0.24;
+    function triggerUseItem(kind, helperX, helperZ, onCrumb, onCelebrate) {
+      var hasHelperPos = typeof helperX === 'number' && typeof helperZ === 'number';
+      var isFruit = kind === 'fruit';
+      cancelClassReaction();
+      state.bonkTimer = 0;
+      state.spinTimer = 0;
+      if (!state.climbState) {
+        var alreadyFacing = state.handoff && state.handoff.phase === 'face';
+        var startPhase = isFruit ? 'eat' : ((!alreadyFacing && hasHelperPos) ? 'face' : 'dance');
+        var startTimer = isFruit ? 5.0 : ((!alreadyFacing && hasHelperPos) ? 0.35 : 1.15);
+        state.handoff = {
+          phase: startPhase,
+          awaitingDelivery: false,
+          timer: startTimer,
+          totalTimeout: 10.5,
+          helperX: hasHelperPos ? helperX : actor.position.x,
+          helperZ: hasHelperPos ? helperZ : actor.position.z + 1,
+          isFruit: isFruit,
+          onCrumb: typeof onCrumb === 'function' ? onCrumb : null,
+          onCelebrate: typeof onCelebrate === 'function' ? onCelebrate : null,
+          nextCrumbTimer: 0.14,
+        };
       }
+      if (!state.climbState && state.hopY <= 0.08) state.hopVel = isFruit ? 1.8 : 3.2;
+      state.squash = 0.22;
+      state.eatTimer = isFruit ? 5.0 : 0;
     }
 
     function update(dt, elapsed, isSelected, onSplash, env) {
@@ -1037,9 +1540,10 @@
       var obstacles = (env && env.obstacles) || [];
       var rock = env && env.rock; // { x, z, baseR, topY, glideLandX, glideLandZ }
       var bounds = (env && env.bounds) || { minX: -5.8, maxX: 5.8, minZ: -3.5, maxZ: 4.1 };
+      var onClassFx = env && env.onClassFx;
 
-      // Climbable rock autonomous adventure!
-      if (rock && !state.climbState) {
+      // Climbable rock autonomous adventure (paused during helper handoff or class reaction)!
+      if (rock && !state.climbState && !state.handoff && !state.classReaction) {
         state.climbCooldown -= dt;
         if (state.climbCooldown <= 0 && state.hopY <= 0.05 && Math.random() < 0.35) {
           state.climbState = 'to_base';
@@ -1051,7 +1555,118 @@
       var activeMode = 'breathing';
       var rockY = 0;
 
-      if (state.climbState && rock) {
+      if (state.classReaction) {
+        var cr = state.classReaction;
+        cr.timer -= dt;
+        state.targetX = actor.position.x;
+        state.targetZ = actor.position.z;
+        state.stuckTimer = 0;
+        if (cr.phase === 'dance') {
+          activeMode = 'happy_dance';
+          setClassPropVisible(null);
+          setThoughtVisible(false);
+          if (cr.timer <= 0) {
+            cr.phase = 'think';
+            cr.timer = 0.95;
+          }
+        } else if (cr.phase === 'think') {
+          activeMode = 'think';
+          setClassPropVisible(null);
+          setThoughtVisible(true, elapsed);
+          if (cr.timer <= 0) {
+            cr.phase = 'class';
+            cr.timer = 3.8;
+            setThoughtVisible(false);
+            setClassPropVisible(cr.classId);
+          }
+        } else if (cr.phase === 'class') {
+          activeMode = 'class:' + cr.classId;
+          setThoughtVisible(false);
+          setClassPropVisible(cr.classId);
+          state.classFxCooldown -= dt;
+          if (state.classFxCooldown <= 0 && onClassFx) {
+            state.classFxCooldown = 0.55;
+            onClassFx(cr.classId, actor.position.x, actor.position.y + 0.55, actor.position.z);
+          }
+          if (cr.timer <= 0) {
+            cancelClassReaction();
+          }
+        }
+      } else if (state.handoff) {
+        var hf = state.handoff;
+        hf.totalTimeout -= dt;
+        hf.timer -= dt;
+        state.targetX = actor.position.x;
+        state.targetZ = actor.position.z;
+        state.stuckTimer = 0;
+        state.stuckX = actor.position.x;
+        state.stuckZ = actor.position.z;
+        if (hf.totalTimeout <= 0) {
+          state.handoff = null;
+          state.eatTimer = 0;
+        } else if (hf.phase === 'face') {
+          var hfdx = hf.helperX - actor.position.x;
+          var hfdz = hf.helperZ - actor.position.z;
+          if (Math.hypot(hfdx, hfdz) > 0.05) {
+            var hfYaw = Math.atan2(hfdx, hfdz);
+            var hfDiff = hfYaw - actor.rotation.y;
+            while (hfDiff > Math.PI) hfDiff -= Math.PI * 2;
+            while (hfDiff < -Math.PI) hfDiff += Math.PI * 2;
+            actor.rotation.y += hfDiff * Math.min(1, dt * 9);
+          }
+          activeMode = 'wave';
+          if (hf.timer <= 0) {
+            if (hf.awaitingDelivery) {
+              state.handoff = null;
+            } else {
+              hf.phase = 'dance';
+              hf.timer = 1.15;
+            }
+          }
+        } else if (hf.phase === 'dance') {
+          activeMode = 'happy_dance';
+          if (hf.timer <= 0) {
+            if (hf.isFruit) {
+              hf.phase = 'eat';
+              hf.timer = 5.0;
+              hf.nextCrumbTimer = 0.14;
+              state.eatTimer = 5.0;
+            } else {
+              var onDoneDance = hf.onCelebrate;
+              state.handoff = null;
+              state.wanderTimer = 1.6;
+              if (!state.climbState && state.hopY <= 0.08) state.hopVel = 3.6;
+              state.spinTimer = 0.65;
+              state.squash = 0.22;
+              if (onDoneDance) onDoneDance();
+            }
+          }
+        } else if (hf.phase === 'eat') {
+          activeMode = 'eat_fruit';
+          state.eatTimer = Math.max(0, hf.timer);
+          hf.nextCrumbTimer -= dt;
+          if (hf.nextCrumbTimer <= 0 && hf.onCrumb) {
+            hf.nextCrumbTimer = 0.22;
+            var myaw = actor.rotation.y;
+            hf.onCrumb(
+              actor.position.x + Math.sin(myaw) * 0.30,
+              actor.position.y + 0.62,
+              actor.position.z + Math.cos(myaw) * 0.30
+            );
+          }
+          if (hf.timer <= 0) {
+            var onDoneEat = hf.onCelebrate;
+            state.handoff = null;
+            state.eatTimer = 0;
+            state.wanderTimer = 1.8;
+            // Celebrate right after finishing eating!
+            if (!state.climbState && state.hopY <= 0.08) state.hopVel = 4.0;
+            state.spinTimer = 0.75;
+            state.squash = 0.24;
+            if (onDoneEat) onDoneEat();
+          }
+        }
+      } else if (state.climbState && rock) {
         if (state.climbState === 'to_base') {
           var bx = rock.x - rock.baseR * 0.85;
           var bz = rock.z + rock.baseR * 0.75;
@@ -1196,6 +1811,17 @@
         }
         state.swimming = inWater;
         activeMode = inWater ? 'swim' : (moving ? 'walk' : 'breathing');
+
+        // Autonomous overworld completed-class idle loop (unique to THAT Chao!)
+        if (!inWater && !moving && Array.isArray(chaoData.completedClasses) && chaoData.completedClasses.length > 0) {
+          state.idleClassCooldown -= dt;
+          if (state.idleClassCooldown <= 0) {
+            state.idleClassCooldown = 14 + Math.random() * 14;
+            var autoClass = chaoData.completedClasses[Math.floor(Math.random() * chaoData.completedClasses.length) % chaoData.completedClasses.length];
+            state.classReaction = { phase: 'class', timer: 3.4, classId: autoClass };
+            state.classFxCooldown = 0.35;
+          }
+        }
       }
 
       // Hop / physics bounce (clamped safely!)
@@ -1219,20 +1845,34 @@
       state.moving = moving;
       state.currentMode = activeMode;
 
-      var tRate = activeMode === 'swim' ? 6.5 : activeMode === 'fly' ? 8.5 : activeMode === 'climb' ? 7.5 : moving ? 7.2 : 2.6;
-      var t = elapsed * tRate + state.phase;
+      // Speed-synced walk phase accumulator + smooth idle/gait blend (zero snappy starts/stops!)
+      var instSpd = Math.hypot(actor.position.x - state.prevX, actor.position.z - state.prevZ) / Math.max(dt, 0.001);
+      state.prevX = actor.position.x;
+      state.prevZ = actor.position.z;
+      state.smoothSpeed += (Math.min(instSpd, 4.0) - state.smoothSpeed) * Math.min(1, dt * 10);
+      var isGait = (activeMode === 'walk' || activeMode === 'run') && moving;
+      var targetGait = isGait ? Math.min(1, Math.max(0.25, state.smoothSpeed / 1.15)) : 0;
+      state.gaitWeight += (targetGait - state.gaitWeight) * Math.min(1, dt * 9);
+      state.walkPhase += dt * (isGait ? (3.0 + state.smoothSpeed * 4.2) : 2.6);
+
+      var tRate = activeMode === 'swim' ? 6.5 : activeMode === 'fly' ? 8.5 : activeMode === 'climb' ? 7.5 : activeMode === 'happy_dance' ? 5.8 : activeMode === 'eat_fruit' ? 6.4 : 2.6;
+      var t = isGait ? state.walkPhase : (elapsed * tRate + state.phase);
       var bob = activeMode === 'swim'
         ? Math.sin(t * 0.8) * 0.045
         : activeMode === 'fly'
           ? Math.sin(t * 0.9) * 0.08
-          : moving
-            ? Math.abs(Math.sin(t)) * 0.075
-            : Math.sin(t) * 0.025;
+          : activeMode === 'happy_dance'
+            ? Math.abs(Math.sin(t * 1.65)) * 0.16
+            : activeMode === 'eat_fruit'
+              ? Math.abs(Math.sin(t * 2.2)) * 0.06
+              : (Math.abs(Math.sin(state.walkPhase)) * 0.075 * state.gaitWeight) + (Math.sin(t) * 0.025 * (1 - state.gaitWeight));
       var waddle = activeMode === 'swim'
         ? Math.sin(t * 0.65) * 0.08
-        : moving
-          ? Math.sin(t) * 0.09
-          : Math.sin(t * 0.6) * 0.022;
+        : activeMode === 'happy_dance'
+          ? Math.sin(t * 1.65) * 0.14
+          : activeMode === 'eat_fruit'
+            ? Math.sin(t * 1.1) * 0.06
+            : (Math.sin(state.walkPhase) * 0.09 * state.gaitWeight) + (Math.sin(t * 0.6) * 0.022 * (1 - state.gaitWeight));
       var waterDrop = (!state.climbState && state.swimming) ? -0.22 : 0;
 
       if (state.spinTimer > 0) {
@@ -1243,7 +1883,7 @@
         state.bonkTimer = Math.max(0, state.bonkTimer - dt);
         waddle += Math.sin(elapsed * 42) * 0.25;
       }
-      if (state.eatTimer > 0) {
+      if (state.eatTimer > 0 && activeMode !== 'eat_fruit') {
         state.eatTimer = Math.max(0, state.eatTimer - dt);
         bob += Math.abs(Math.sin(elapsed * 18)) * 0.085;
         waddle += Math.sin(elapsed * 14) * 0.07;
@@ -1258,11 +1898,19 @@
           ? 0.32
           : activeMode === 'climb'
             ? 0.16
-            : moving
-              ? 0.11
-              : (state.eatTimer > 0 ? Math.sin(elapsed * 18) * 0.14 : 0);
+            : activeMode === 'eat_fruit'
+              ? 0.10 + Math.sin(t * 2.2) * 0.11
+              : (0.11 * state.gaitWeight) + (state.eatTimer > 0 ? Math.sin(elapsed * 18) * 0.14 : 0);
 
-      applyLimbPose(activeMode, t);
+      var poseMode = (activeMode === 'breathing' && state.gaitWeight > 0.04) ? 'walk' : activeMode;
+      if (poseMode.indexOf('class:') === 0) {
+        var cid = poseMode.slice(6);
+        setClassPropVisible(cid);
+        applyClassPose(cid, elapsed * 4.8 + state.phase);
+      } else {
+        if (!state.classReaction && state.activeClassPropId) setClassPropVisible(null);
+        applyLimbPose(poseMode, poseMode === 'walk' ? state.walkPhase : t, poseMode === 'walk' ? state.gaitWeight : 1);
+      }
 
       var baseScale = chaoData.evolved ? 1.05 : 1.0;
       var sqY = baseScale * (1 + state.squash);
@@ -1327,16 +1975,26 @@
       pivot.rotation.x = pitch || 0;
       pivot.rotation.z = roll || 0;
       var actMode = mode || 'breathing';
-      var rate = actMode === 'run' || actMode === 'run_in_place' ? 11.5
-        : actMode === 'swim' || actMode === 'swim_paddle' ? 7.5
-          : actMode === 'fly' ? 9.5
-            : actMode === 'fight' ? 9.0
-              : 4.5;
-      applyLimbPose(actMode, (elapsed || 0) * rate + state.phase);
+      if (actMode.indexOf('class:') === 0) {
+        var cid = actMode.slice(6);
+        setClassPropVisible(cid);
+        setThoughtVisible(false);
+        applyClassPose(cid, (elapsed || 0) * 4.4 + state.phase);
+      } else {
+        setClassPropVisible(null);
+        setThoughtVisible(actMode === 'think', elapsed);
+        var rate = actMode === 'run' || actMode === 'run_in_place' ? 11.5
+          : actMode === 'swim' || actMode === 'swim_paddle' ? 7.5
+            : actMode === 'fly' ? 9.5
+              : actMode === 'fight' ? 9.0
+                : 4.5;
+        applyLimbPose(actMode, (elapsed || 0) * rate + state.phase);
+      }
       if (actMode === 'victory_spin') actor.rotation.y = (elapsed || 0) * 4.2;
       if (actMode === 'hop') pivot.position.y = Math.abs(Math.sin((elapsed || 0) * 6.5)) * 0.34;
       if (actMode === 'big_cheer') pivot.position.y = Math.abs(Math.sin((elapsed || 0) * 7.2)) * 0.22;
       if (actMode === 'stomp' || actMode === 'grumpy_stomp') pivot.position.y = Math.abs(Math.sin((elapsed || 0) * 8.0)) * 0.08;
+      if (actMode === 'class:pe') pivot.position.y = Math.abs(Math.sin((elapsed || 0) * 4.4 + state.phase)) * 0.14;
 
       var baseBallY = getHatLayout(chaoData.hatId).ballY;
       ballMount.position.y = baseBallY + Math.sin((elapsed || 0) * 4.2 + state.phase) * 0.055;
@@ -1356,13 +2014,18 @@
       updateData: function (nextData) {
         chaoData = nextData;
         state.colorId = nextData.colorId;
-        state.isRainbow = Boolean(Catalog.CHAO_COLORS[nextData.colorId] && Catalog.CHAO_COLORS[nextData.colorId].isRainbow);
+        var nextColor = Catalog.resolveColorData ? Catalog.resolveColorData(nextData) : (Catalog.CHAO_COLORS[nextData.colorId] || Catalog.CHAO_COLORS.classic);
+        state.isRainbow = Boolean(nextColor && nextColor.isRainbow);
         applyAppearance(nextData);
       },
       triggerHop: triggerHop,
       triggerBonk: triggerBonk,
       triggerCelebrate: triggerCelebrate,
+      triggerClassReaction: triggerClassReaction,
       triggerUseItem: triggerUseItem,
+      startHandoffFace: startHandoffFace,
+      cancelHandoff: cancelHandoff,
+      cancelClassReaction: cancelClassReaction,
       setCocoon: setCocoon,
       setManualPose: setManualPose,
       update: update,
@@ -1372,8 +2035,10 @@
   // ---- Offscreen WebGL Thumbnail Snapshot Generator (Clinic Switcher Icons!) ----
   function renderChaoSnapshotDataUrl(chaoData) {
     if (!chaoData || !templateData) return '';
+    var snapColor = Catalog.resolveColorData ? Catalog.resolveColorData(chaoData) : (Catalog.CHAO_COLORS[chaoData.colorId] || Catalog.CHAO_COLORS.classic);
     var key = [
-      chaoData.id, chaoData.colorId, chaoData.expression, chaoData.hatId || '',
+      chaoData.id, chaoData.colorId, snapColor.primary, snapColor.isRainbow ? 1 : 0,
+      chaoData.expression, chaoData.hatId || '',
       chaoData.alignment, chaoData.evolved ? 1 : 0,
       chaoData.attachments ? Object.values(chaoData.attachments).join(',') : '',
     ].join('|');
@@ -1445,7 +2110,7 @@
           });
           var size = new THREE.Vector3();
           box.getSize(size);
-          var height = size.y > 0.05 ? size.y : 1.0;
+          var height = size.y > 0.001 ? size.y : 1.0;
           var normScale = 1.52 / height;
           var info = {
             scene: rootScene,
@@ -1561,17 +2226,20 @@
       hips: null, spine: null, head: null,
       upperArmL: null, upperArmR: null,
       foreArmL: null, foreArmR: null,
+      handL: null, handR: null,
       thighL: null, thighR: null,
       kneeL: null, kneeR: null,
       footL: null, footR: null,
       tails: [],
     };
     var boneRest = Object.create(null);
+    var isAutoSkinned = false;
 
     if (helperDef.id === 'eggman') {
       // Dynamic 5-bone auto-skinning for static T-pose Dr. Eggman GLB so his arms drop out of T-pose and limbs walk!
       var eggRig = autoSkinEggman(modelClone);
       if (eggRig) {
+        isAutoSkinned = true;
         rig.hips = eggRig.hips;
         rig.upperArmL = eggRig.upperArmL;
         rig.upperArmR = eggRig.upperArmR;
@@ -1582,11 +2250,13 @@
         });
       }
     } else {
+      var skinnedMeshCount = 0;
       modelClone.traverse(function (node) {
+        if (node.isSkinnedMesh) skinnedMeshCount++;
         if (!node.isBone) return;
         var n = node.name || '';
-        // Skip duplicate dummy/shadow helper bones (without skipping Shadow himself!)
-        if (/^_?dummy|_dummy_|_shadow_|shadow_dummy|footsteps|foot\s*ik/i.test(n)) return;
+        // Skip duplicate dummy/shadow/IK helper bones (without skipping Shadow himself!)
+        if (/^_?dummy|_dummy_|_shadow_|shadow_dummy|footsteps|foot[\s_]*ik|toes?[\s_]*ik/i.test(n)) return;
         boneRest[node.uuid] = node.quaternion.clone();
 
         if (helperDef.id === 'rouge') {
@@ -1606,16 +2276,18 @@
         else if (!rig.spine && /spine1|spine_b|upper.*spine|chest|torso\s*2/i.test(n)) rig.spine = node;
         else if (!rig.spine && /^spine|[\s_]spine/i.test(n)) rig.spine = node;
         else if (!rig.head && /^head|[\s_]head|_head/i.test(n)) rig.head = node;
-        else if (!rig.upperArmL && /upper\s*arm.*_l|\bl[\s_]*upper\s*arm|\bleft[\s_]*upper\s*arm|l_arm_a|\bleft\s*arm\b|\barm_?l\b|left.*shoulder.*bend|_101$/i.test(n)) rig.upperArmL = node;
-        else if (!rig.upperArmR && /upper\s*arm.*_r|\br[\s_]*upper\s*arm|\bright[\s_]*upper\s*arm|r_arm_a|\bright\s*arm\b|\barm_?r\b|right.*shoulder.*bend|_120$/i.test(n)) rig.upperArmR = node;
-        else if (!rig.foreArmL && /fore\s*arm.*_l|\bl[\s_]*fore\s*arm|\bleft[\s_]*fore\s*arm|l_arm_b|elbow.*_l|left.*elbow/i.test(n)) rig.foreArmL = node;
-        else if (!rig.foreArmR && /fore\s*arm.*_r|\br[\s_]*fore\s*arm|\bright[\s_]*fore\s*arm|r_arm_b|elbow.*_r|right.*elbow/i.test(n)) rig.foreArmR = node;
-        else if (!rig.thighL && /thigh.*_l|\bl[\s_]*thigh|\bleft[\s_]*thigh|l_leg_a|\bleft\s*leg\b|upleg.*_l|_26$/i.test(n)) rig.thighL = node;
-        else if (!rig.thighR && /thigh.*_r|\br[\s_]*thigh|\bright[\s_]*thigh|r_leg_a|\bright\s*leg\b|upleg.*_r|_36$/i.test(n)) rig.thighR = node;
-        else if (!rig.kneeL && /knee.*_l|calf.*_l|\bl[\s_]*calf|l_leg_b|\bleft\s*knee|shin.*_l/i.test(n)) rig.kneeL = node;
-        else if (!rig.kneeR && /knee.*_r|calf.*_r|\br[\s_]*calf|r_leg_b|\bright\s*knee|shin.*_r/i.test(n)) rig.kneeR = node;
-        else if (!rig.footL && /foot.*_l|\bl[\s_]*foot|l_foot_a|\bleft\s*foot/i.test(n)) rig.footL = node;
-        else if (!rig.footR && /foot.*_r|\br[\s_]*foot|r_foot_a|\bright\s*foot/i.test(n)) rig.footR = node;
+        else if (!rig.upperArmL && /upper\s*arm.*_l|(?:^|_)l[\s_]*upper\s*arm|(?:^|_)left[\s_]*upper\s*arm|l_arm_a|(?:^|_)left[\s_]*arm(?=$|_|[^a-z])|(?:^|_)arm_?l(?=$|_|[^a-z])|left.*shoulder.*bend|_101$/i.test(n)) rig.upperArmL = node;
+        else if (!rig.upperArmR && /upper\s*arm.*_r|(?:^|_)r[\s_]*upper\s*arm|(?:^|_)right[\s_]*upper\s*arm|r_arm_a|(?:^|_)right[\s_]*arm(?=$|_|[^a-z])|(?:^|_)arm_?r(?=$|_|[^a-z])|right.*shoulder.*bend|_120$/i.test(n)) rig.upperArmR = node;
+        else if (!rig.foreArmL && /fore\s*arm.*_l|(?:^|_)l[\s_]*fore\s*arm|(?:^|_)left[\s_]*fore\s*arm|l_arm_b|elbow.*_l|(?:^|_)left[\s_]*elbow/i.test(n)) rig.foreArmL = node;
+        else if (!rig.foreArmR && /fore\s*arm.*_r|(?:^|_)r[\s_]*fore\s*arm|(?:^|_)right[\s_]*fore\s*arm|r_arm_b|elbow.*_r|(?:^|_)right[\s_]*elbow/i.test(n)) rig.foreArmR = node;
+        else if (!rig.handL && /(?:^|_)hand.*_l|(?:^|_)l[\s_]*hand|(?:^|_)left[\s_]*(?:hand|wrist)/i.test(n)) rig.handL = node;
+        else if (!rig.handR && /(?:^|_)hand.*_r|(?:^|_)r[\s_]*hand|(?:^|_)right[\s_]*(?:hand|wrist)/i.test(n)) rig.handR = node;
+        else if (!rig.thighL && /thigh.*_l|(?:^|_)l[\s_]*thigh|(?:^|_)left[\s_]*thigh|l_leg_a|(?:^|_)left[\s_]*leg(?=$|_|[^a-z])|upleg.*_l|_26$/i.test(n)) rig.thighL = node;
+        else if (!rig.thighR && /thigh.*_r|(?:^|_)r[\s_]*thigh|(?:^|_)right[\s_]*thigh|r_leg_a|(?:^|_)right[\s_]*leg(?=$|_|[^a-z])|upleg.*_r|_36$/i.test(n)) rig.thighR = node;
+        else if (!rig.kneeL && /knee.*_l|calf.*_l|(?:^|_)l[\s_]*calf|l_leg_b|(?:^|_)left[\s_]*knee|shin.*_l/i.test(n)) rig.kneeL = node;
+        else if (!rig.kneeR && /knee.*_r|calf.*_r|(?:^|_)r[\s_]*calf|r_leg_b|(?:^|_)right[\s_]*knee|shin.*_r/i.test(n)) rig.kneeR = node;
+        else if (!rig.footL && /foot.*_l|(?:^|_)l[\s_]*foot|l_foot_a|(?:^|_)left[\s_]*foot/i.test(n)) rig.footL = node;
+        else if (!rig.footR && /foot.*_r|(?:^|_)r[\s_]*foot|r_foot_a|(?:^|_)right[\s_]*foot/i.test(n)) rig.footR = node;
         else if (/tail|ear|hair|ribbon|wing|ponytail/i.test(n)) rig.tails.push(node);
       });
 
@@ -1636,16 +2308,97 @@
         rig.thighR = rig.kneeR.parent;
         if (!boneRest[rig.thighR.uuid]) boneRest[rig.thighR.uuid] = rig.thighR.quaternion.clone();
       }
+
+      // If a GLB ships real bone hierarchy with ZERO SkinnedMeshes (sonic-hd.glb, tails_sonic_the_hedgehog.glb),
+      // auto-skin its static meshes directly onto a clean 10-bone skeleton anchored at the real GLB bone positions!
+      if (skinnedMeshCount === 0 && (rig.upperArmL || rig.thighL)) {
+        var segRig = autoSkinFromExistingBones(modelClone, rig, helperDef.id);
+        if (segRig) {
+          isAutoSkinned = true;
+          rig = {
+            hips: segRig.hips, spine: null, head: null,
+            upperArmL: segRig.upperArmL, upperArmR: segRig.upperArmR,
+            foreArmL: segRig.foreArmL, foreArmR: segRig.foreArmR,
+            handL: null, handR: null,
+            thighL: segRig.thighL, thighR: segRig.thighR,
+            kneeL: segRig.kneeL, kneeR: segRig.kneeR,
+            footL: null, footR: null,
+            tails: segRig.tails || [],
+          };
+          boneRest = segRig.rest;
+        }
+      }
     }
 
     var mixer = null;
-    if (helperDef.id !== 'eggman' && templateInfo.animations && templateInfo.animations.length > 0 && THREE.AnimationMixer) {
+    if (!isAutoSkinned && templateInfo.animations && templateInfo.animations.length > 0 && THREE.AnimationMixer) {
       var clip = templateInfo.animations.find(function (c) { return /walk|run|idle/i.test(c.name); }) || templateInfo.animations[0];
       if (clip && clip.tracks && clip.tracks.length > 2) {
         mixer = new THREE.AnimationMixer(modelClone);
         mixer.clipAction(clip).play();
       }
     }
+
+    // Compute actor-space bone metadata & exact world-space T-pose arm drop quaternions!
+    modelClone.updateMatrixWorld(true);
+    var boneMeta = Object.create(null);
+    var _pPos = new THREE.Vector3();
+    var _cPos = new THREE.Vector3();
+    var _dirV = new THREE.Vector3();
+    var _tgtV = new THREE.Vector3();
+
+    function initBoneMeta(bone, isUpperArm, fallbackChild, sideHint) {
+      if (!bone || !boneRest[bone.uuid] || boneMeta[bone.uuid]) return;
+      var pWorldQ = new THREE.Quaternion();
+      if (bone.parent) bone.parent.getWorldQuaternion(pWorldQ);
+      var meta = {
+        restLocalQ: boneRest[bone.uuid].clone(),
+        parentWorldQ: pWorldQ,
+        parentWorldQInv: pWorldQ.clone().invert(),
+        armDropQ: null,
+        armSide: sideHint || 1,
+      };
+      if (isUpperArm && !isAutoSkinned) {
+        bone.getWorldPosition(_pPos);
+        var childBone = fallbackChild || bone.children.find(function (c) { return c.isBone; }) || null;
+        if (childBone) {
+          childBone.getWorldPosition(_cPos);
+          _dirV.subVectors(_cPos, _pPos);
+        } else {
+          _dirV.set(0, 0, 0);
+        }
+        if (_dirV.lengthSq() > 0.00001) {
+          _dirV.normalize();
+          var side = Math.abs(_dirV.x) > 0.05 ? (_dirV.x >= 0 ? 1 : -1) : (sideHint || 1);
+          meta.armSide = side;
+          // If arm sticks out horizontally (T-pose or wide A-pose), drop it naturally down at side!
+          if (Math.abs(_dirV.y) < 0.72) {
+            _tgtV.set(side * 0.20, -0.978, 0.04).normalize();
+            meta.armDropQ = new THREE.Quaternion().setFromUnitVectors(_dirV, _tgtV);
+          }
+        } else {
+          var fbSide = sideHint || (_pPos.x >= 0 ? 1 : -1);
+          meta.armSide = fbSide;
+          meta.armDropQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, fbSide > 0 ? -1.24 : 1.24, 'XYZ'));
+        }
+      }
+      boneMeta[bone.uuid] = meta;
+    }
+
+    initBoneMeta(rig.hips, false);
+    initBoneMeta(rig.spine, false);
+    initBoneMeta(rig.head, false);
+    initBoneMeta(rig.upperArmL, true, rig.foreArmL, 1);
+    initBoneMeta(rig.upperArmR, true, rig.foreArmR, -1);
+    initBoneMeta(rig.foreArmL, false);
+    initBoneMeta(rig.foreArmR, false);
+    initBoneMeta(rig.thighL, false);
+    initBoneMeta(rig.thighR, false);
+    initBoneMeta(rig.kneeL, false);
+    initBoneMeta(rig.kneeR, false);
+    initBoneMeta(rig.footL, false);
+    initBoneMeta(rig.footR, false);
+    rig.tails.forEach(function (tb) { initBoneMeta(tb, false); });
 
     var state = {
       petCooldown: 22.0, // Much slower petting so Chao stay Balanced for a long time!
@@ -1656,8 +2409,13 @@
       idleMode: null, // null | 'tap_foot' | 'jump_idle' | 'look_hand'
       idleTimer: 0,
       moving: false,
+      smoothSpeed: 0,
+      walkPhase: Math.random() * Math.PI * 2,
+      gaitWeight: 0,
+      prevX: 2.8,
+      prevZ: -1.6,
       phase: Math.random() * Math.PI * 2,
-      delivery: null, // { phase: 'to_bin'|'pickup'|'to_chao'|'handoff', chaoId, kind, itemId, pauseTimer, onDelivered }
+      delivery: null, // { phase: 'to_bin'|'pickup'|'to_chao'|'handoff', chaoId, kind, itemId, pauseTimer, onDelivered, onHandoffStart }
       stuckTimer: 0,
       stuckX: 2.8,
       stuckZ: -1.6,
@@ -1665,6 +2423,8 @@
     actor.position.set(2.8, 0, -1.6);
 
     var tmpQ = new THREE.Quaternion();
+    var tmpQ2 = new THREE.Quaternion();
+    var tmpQ3 = new THREE.Quaternion();
     var tmpEuler = new THREE.Euler();
 
     function setBoneOffset(bone, rx, ry, rz) {
@@ -1677,6 +2437,25 @@
       } else {
         bone.quaternion.copy(boneRest[bone.uuid]).multiply(tmpQ);
       }
+    }
+
+    // Actor-space bone rotation (consistent forward/back X pitch across ALL GLB bone conventions + arm-drop!)
+    function setActorBone(bone, rx, ry, rz, useArmDrop) {
+      if (!bone) return;
+      var meta = boneMeta[bone.uuid];
+      if (!meta) { setBoneOffset(bone, rx, ry, rz); return; }
+      tmpEuler.set(rx, ry, rz, 'XYZ');
+      tmpQ.setFromEuler(tmpEuler);
+      if (useArmDrop && meta.armDropQ) {
+        tmpQ.multiply(meta.armDropQ);
+      } else if (!useArmDrop && bone.parent && boneMeta[bone.parent.uuid] && boneMeta[bone.parent.uuid].armDropQ) {
+        // Conjugate elbow rotation into the parent upperArm's dropped frame so elbows bend cleanly forward!
+        var pDrop = boneMeta[bone.parent.uuid].armDropQ;
+        tmpQ3.copy(pDrop).invert().multiply(tmpQ).multiply(pDrop);
+        tmpQ.copy(tmpQ3);
+      }
+      tmpQ2.copy(meta.parentWorldQInv).multiply(tmpQ).multiply(meta.parentWorldQ).multiply(meta.restLocalQ);
+      bone.quaternion.copy(tmpQ2);
     }
 
     function resetRig() {
@@ -1699,7 +2478,7 @@
     }
 
     // Strict two-stage delivery from Storage Bin -> Chao! Returns false if already busy.
-    function queueDeliveryFromBin(chaoId, kind, itemId, onDelivered) {
+    function queueDeliveryFromBin(chaoId, kind, itemId, onDelivered, onHandoffStart) {
       if (state.delivery) return false;
       clearDeliveryMount();
       state.delivery = {
@@ -1709,6 +2488,7 @@
         itemId: itemId,
         pauseTimer: 0,
         onDelivered: onDelivered,
+        onHandoffStart: typeof onHandoffStart === 'function' ? onHandoffStart : null,
       };
       state.idleMode = null;
       state.idleTimer = 0;
@@ -1868,12 +2648,22 @@
           if (cDist <= 0.52 || distToChao <= 1.38) {
             state.moving = false;
             del.phase = 'handoff';
-            del.pauseTimer = 0.55;
+            del.pauseTimer = 0.72;
             actor.rotation.y = Math.atan2(targetChao.x - actor.position.x, targetChao.z - actor.position.z);
+            if (del.onHandoffStart) {
+              del.onHandoffStart(del.chaoId, actor.position.x, actor.position.z, del.kind, del.itemId);
+            }
           }
         } else if (del.phase === 'handoff') {
           state.moving = false;
           del.pauseTimer -= dt;
+          if (targetChao) {
+            var hFaceYaw = Math.atan2(targetChao.x - actor.position.x, targetChao.z - actor.position.z);
+            var hFaceDiff = hFaceYaw - actor.rotation.y;
+            while (hFaceDiff > Math.PI) hFaceDiff -= Math.PI * 2;
+            while (hFaceDiff < -Math.PI) hFaceDiff += Math.PI * 2;
+            actor.rotation.y += hFaceDiff * Math.min(1, dt * 8);
+          }
           deliveryMount.position.y = 0.9 + Math.sin(elapsed * 12) * 0.09;
           if (del.pauseTimer <= 0) {
             var finished = state.delivery;
@@ -1881,7 +2671,7 @@
             clearDeliveryMount();
             state.petCooldown = 22.0;
             if (finished.onDelivered && targetChao) {
-              finished.onDelivered(finished.chaoId, finished.kind, finished.itemId, targetChao.x, targetChao.z);
+              finished.onDelivered(finished.chaoId, finished.kind, finished.itemId, targetChao.x, targetChao.z, actor.position.x, actor.position.z);
             }
           }
         } else {
@@ -1999,83 +2789,102 @@
       actor.position.x = Math.max(bounds.minX, Math.min(bounds.maxX, actor.position.x));
       actor.position.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, actor.position.z));
 
-      // ---- Realistic Articulated Limb & Idle Bone Animations ----
+      // ---- Realistic Articulated Limb & Idle Bone Animations (NO T-Pose, Speed-Synced Gait Blending!) ----
+      var hInstSpd = Math.hypot(actor.position.x - state.prevX, actor.position.z - state.prevZ) / Math.max(dt, 0.001);
+      state.prevX = actor.position.x;
+      state.prevZ = actor.position.z;
+      state.smoothSpeed += (Math.min(hInstSpd, 4.5) - state.smoothSpeed) * Math.min(1, dt * 10);
+      var targetGaitW = state.moving && state.smoothSpeed > 0.06 ? Math.min(1, Math.max(0.22, state.smoothSpeed / 1.55)) : 0;
+      state.gaitWeight += (targetGaitW - state.gaitWeight) * Math.min(1, dt * 9);
+      state.walkPhase += dt * (state.moving ? (3.4 + state.smoothSpeed * 3.1) : 2.2);
+
       resetRig();
       var carrying = Boolean(state.delivery && (state.delivery.phase === 'to_chao' || state.delivery.phase === 'handoff'));
+      var w = state.gaitWeight;
+      var swing = Math.sin(state.walkPhase);
+      var breath = Math.sin(elapsed * 2.4 + state.phase);
       var bob = 0, roll = 0, pitch = 0;
 
-      if (state.moving) {
-        var wt = elapsed * (state.delivery ? 11.8 : 9.4) + state.phase;
-        var swing = Math.sin(wt);
-        bob = Math.abs(swing) * (state.delivery ? 0.13 : 0.11);
-        roll = swing * 0.065;
-        pitch = state.delivery ? 0.14 : 0.1;
-        // Opposite-phase realistic walk/run stride (signed to match SonicRig conventions!)
-        setBoneOffset(rig.thighL, -swing * 0.82, 0, 0);
-        setBoneOffset(rig.thighR, swing * 0.82, 0, 0);
-        setBoneOffset(rig.kneeL, Math.max(0, swing) * 0.85, 0, 0);
-        setBoneOffset(rig.kneeR, Math.max(0, -swing) * 0.85, 0, 0);
-        setBoneOffset(rig.footL, swing * 0.28, 0, 0);
-        setBoneOffset(rig.footR, -swing * 0.28, 0, 0);
-        if (carrying) {
-          setBoneOffset(rig.upperArmL, -1.05, 0.22, -0.15);
-          setBoneOffset(rig.upperArmR, -1.05, -0.22, 0.15);
-          setBoneOffset(rig.foreArmL, -0.5, 0, 0);
-          setBoneOffset(rig.foreArmR, -0.5, 0, 0);
-        } else {
-          setBoneOffset(rig.upperArmL, swing * 0.72, 0, -0.16);
-          setBoneOffset(rig.upperArmR, -swing * 0.72, 0, 0.16);
-          setBoneOffset(rig.foreArmL, -Math.max(0, swing) * 0.42 - 0.18, 0, 0);
-          setBoneOffset(rig.foreArmR, -Math.max(0, -swing) * 0.42 - 0.18, 0, 0);
-        }
-        setBoneOffset(rig.spine, 0.1, swing * 0.12, 0);
-      } else if (state.petGestureTimer > 0) {
-        bob = Math.abs(Math.sin(elapsed * 10)) * 0.1;
-        pitch = 0.18;
-        setBoneOffset(rig.upperArmR, -0.95 + Math.sin(elapsed * 14) * 0.25, 0, 0.2);
-        setBoneOffset(rig.foreArmR, -0.35 + Math.sin(elapsed * 14) * 0.2, 0, 0);
-        setBoneOffset(rig.head, 0.14, 0, 0);
-      } else if (state.idleMode === 'tap_foot') {
-        // Impatient Sonic foot tap + crossed-ish arms!
-        var tap = Math.abs(Math.sin(elapsed * 12.5));
-        setBoneOffset(rig.footR, -tap * 0.45, 0, 0);
-        setBoneOffset(rig.kneeR, -tap * 0.18, 0, 0);
-        setBoneOffset(rig.upperArmL, -0.55, 0.45, -0.15);
-        setBoneOffset(rig.upperArmR, -0.55, -0.45, 0.15);
-        setBoneOffset(rig.head, 0.06, Math.sin(elapsed * 1.4) * 0.22, 0.08);
-        bob = Math.sin(elapsed * 3.0) * 0.015;
-      } else if (state.idleMode === 'jump_idle') {
-        // Happy jumping up and down!
-        var jmp = Math.abs(Math.sin(elapsed * 6.5));
-        bob = jmp * 0.56;
-        setBoneOffset(rig.upperArmL, -jmp * 1.15, 0, -0.55 - jmp * 0.5);
-        setBoneOffset(rig.upperArmR, -jmp * 1.15, 0, 0.55 + jmp * 0.5);
-        setBoneOffset(rig.thighL, -jmp * 0.35, 0, 0);
-        setBoneOffset(rig.thighR, -jmp * 0.35, 0, 0);
-        setBoneOffset(rig.kneeL, jmp * 0.55, 0, 0);
-        setBoneOffset(rig.kneeR, jmp * 0.55, 0, 0);
-      } else if (state.idleMode === 'look_hand') {
-        // Hand raised to brow shielding eyes & looking left-right across the garden!
-        var scan = Math.sin(elapsed * 2.2);
-        setBoneOffset(rig.upperArmR, -1.65, -0.25, 0.38);
-        setBoneOffset(rig.foreArmR, -1.25, 0.35, 0);
-        setBoneOffset(rig.head, -0.08, scan * 0.52, 0.05);
-        setBoneOffset(rig.spine, 0.04, scan * 0.2, 0);
-        setBoneOffset(rig.upperArmL, 0.1, 0, -0.35);
-        bob = Math.sin(elapsed * 2.4) * 0.02;
-      } else {
-        bob = Math.sin(elapsed * 2.8 + state.phase) * 0.025;
-        setBoneOffset(rig.upperArmL, 0, 0, -0.15);
-        setBoneOffset(rig.upperArmR, 0, 0, 0.15);
-        if (carrying) {
-          setBoneOffset(rig.upperArmL, -1.05, 0.22, -0.15);
-          setBoneOffset(rig.upperArmR, -1.05, -0.22, 0.15);
+      // Base idle/walk blended pose (arms hang naturally down at sides with gentle breathing when idle!)
+      var armLrx = breath * 0.035 * (1 - w) + swing * 0.62 * w;
+      var armRrx = breath * 0.035 * (1 - w) - swing * 0.62 * w;
+      var armLrz = (0.04 + breath * 0.025) * (1 - w) + 0.03 * w;
+      var armRrz = -(0.04 + breath * 0.025) * (1 - w) - 0.03 * w;
+      var fArmLrx = (-0.16 + breath * 0.025) * (1 - w) + (-0.22 - Math.max(0, -swing) * 0.36) * w;
+      var fArmRrx = (-0.16 + breath * 0.025) * (1 - w) + (-0.22 - Math.max(0, swing) * 0.36) * w;
+      var thighLrx = -swing * 0.72 * w;
+      var thighRrx = swing * 0.72 * w;
+      var kneeLrx = Math.max(0, swing) * 0.62 * w;
+      var kneeRrx = Math.max(0, -swing) * 0.62 * w;
+      var footLrx = swing * 0.22 * w;
+      var footRrx = -swing * 0.22 * w;
+      var spineRx = breath * 0.025 * (1 - w) + 0.09 * w;
+      var spineRy = swing * 0.10 * w;
+
+      bob = breath * 0.02 * (1 - w) + Math.abs(swing) * (state.delivery ? 0.11 : 0.09) * w;
+      roll = swing * 0.055 * w;
+      pitch = (state.delivery ? 0.12 : 0.08) * w;
+
+      if (carrying) {
+        armLrx = -1.05 + Math.sin(elapsed * 8) * 0.05;
+        armRrx = -1.05 + Math.sin(elapsed * 8) * 0.05;
+        armLrz = -0.10;
+        armRrz = 0.10;
+        fArmLrx = -0.45;
+        fArmRrx = -0.45;
+      }
+
+      if (w < 0.25 && !carrying) {
+        if (state.petGestureTimer > 0) {
+          bob = Math.abs(Math.sin(elapsed * 10)) * 0.08;
+          pitch = 0.14;
+          armRrx = -1.15 + Math.sin(elapsed * 14) * 0.25;
+          fArmRrx = -0.35 + Math.sin(elapsed * 14) * 0.18;
+          setActorBone(rig.head, 0.14, 0, 0, false);
+        } else if (state.idleMode === 'tap_foot') {
+          var tap = Math.abs(Math.sin(elapsed * 12.5));
+          footRrx = -tap * 0.42;
+          kneeRrx = -tap * 0.16;
+          armLrx = -0.45; armLrz = -0.12;
+          armRrx = -0.45; armRrz = 0.12;
+          fArmLrx = -0.68; fArmRrx = -0.68;
+          setActorBone(rig.head, 0.06, Math.sin(elapsed * 1.4) * 0.22, 0.08, false);
+          bob = Math.sin(elapsed * 3.0) * 0.015;
+        } else if (state.idleMode === 'jump_idle') {
+          var jmp = Math.abs(Math.sin(elapsed * 6.5));
+          bob = jmp * 0.52;
+          armLrx = -jmp * 1.85; armLrz = jmp * 0.28;
+          armRrx = -jmp * 1.85; armRrz = -jmp * 0.28;
+          thighLrx = -jmp * 0.35;
+          thighRrx = -jmp * 0.35;
+          kneeLrx = jmp * 0.55;
+          kneeRrx = jmp * 0.55;
+        } else if (state.idleMode === 'look_hand') {
+          var scan = Math.sin(elapsed * 2.2);
+          armRrx = -2.10; armRrz = -0.16;
+          fArmRrx = -0.92;
+          armLrx = breath * 0.04; armLrz = 0.06;
+          setActorBone(rig.head, -0.08, scan * 0.50, 0.04, false);
+          spineRy = scan * 0.18;
+          bob = Math.sin(elapsed * 2.4) * 0.018;
         }
       }
 
+      setActorBone(rig.upperArmL, armLrx, 0, armLrz, true);
+      setActorBone(rig.upperArmR, armRrx, 0, armRrz, true);
+      setActorBone(rig.foreArmL, fArmLrx, 0, 0, false);
+      setActorBone(rig.foreArmR, fArmRrx, 0, 0, false);
+      setActorBone(rig.thighL, thighLrx, 0, 0, false);
+      setActorBone(rig.thighR, thighRrx, 0, 0, false);
+      setActorBone(rig.kneeL, kneeLrx, 0, 0, false);
+      setActorBone(rig.kneeR, kneeRrx, 0, 0, false);
+      setActorBone(rig.footL, footLrx, 0, 0, false);
+      setActorBone(rig.footR, footRrx, 0, 0, false);
+      setActorBone(rig.spine, spineRx, spineRy, 0, false);
+
       // Secondary wag for tails/ears/wings
       for (var tb = 0; tb < rig.tails.length; tb++) {
-        setBoneOffset(rig.tails[tb], 0, 0, Math.sin(elapsed * (state.moving ? 7.5 : 3.0) - tb * 0.6) * 0.1);
+        setActorBone(rig.tails[tb], 0, Math.sin(elapsed * (3.0 + w * 5.0) - tb * 0.6) * (0.08 + w * 0.08), 0, false);
       }
 
       pivot.position.y = bob;

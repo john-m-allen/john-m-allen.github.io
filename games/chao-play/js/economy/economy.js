@@ -23,15 +23,33 @@
     return rawLv * gradeMeta.mult * evoBuff;
   }
 
-  function rollGrade(rngFn) {
+  function rollGradeWithFloor(floorIndex, rngFn) {
     var rng = rngFn || Math.random;
-    var r = rng();
-    if (r < 0.10) return 'E';
-    if (r < 0.28) return 'D';
-    if (r < 0.58) return 'C';
-    if (r < 0.80) return 'B';
-    if (r < 0.94) return 'A';
-    return 'S';
+    var order = Catalog.GRADE_ORDER || ['E', 'D', 'C', 'B', 'A', 'S'];
+    var weights = Catalog.GRADE_WEIGHTS || { E: 30, D: 30, C: 20, B: 13, A: 5, S: 2 };
+    var minIdx = Math.max(0, Math.min(order.length - 1, Math.floor(Number(floorIndex) || 0)));
+    var eligible = [];
+    var total = 0;
+    for (var i = minIdx; i < order.length; i++) {
+      var g = order[i];
+      var w = weights[g] || 0;
+      if (w > 0) {
+        eligible.push({ grade: g, weight: w });
+        total += w;
+      }
+    }
+    if (eligible.length === 0 || total <= 0) return order[minIdx];
+    var pick = rng() * total;
+    var acc = 0;
+    for (var j = 0; j < eligible.length; j++) {
+      acc += eligible[j].weight;
+      if (pick < acc) return eligible[j].grade;
+    }
+    return eligible[eligible.length - 1].grade;
+  }
+
+  function rollGrade(rngFn) {
+    return rollGradeWithFloor(0, rngFn);
   }
 
   function rollExpression(rngFn) {
@@ -66,16 +84,53 @@
     return remMs > 0 ? Math.ceil(remMs / 1000) : 0;
   }
 
-  function inheritGrade(gradeA, gradeB, rngFn) {
-    var rng = rngFn || Math.random;
+  function getBreedFloorIndex(gradeA, gradeB) {
     var order = Catalog.GRADE_ORDER || ['E', 'D', 'C', 'B', 'A', 'S'];
-    var ia = Math.max(0, order.indexOf(gradeA || 'C'));
-    var ib = Math.max(0, order.indexOf(gradeB || 'C'));
-    var baseIdx = rng() < 0.5 ? ia : ib;
-    var mut = rng();
-    if (mut < 0.26 && baseIdx < order.length - 1) baseIdx += 1;
-    else if (mut > 0.92 && baseIdx > 0) baseIdx -= 1;
-    return order[baseIdx];
+    var ia = Math.max(0, order.indexOf(gradeA || 'E'));
+    var ib = Math.max(0, order.indexOf(gradeB || 'E'));
+    return Math.max(0, Math.floor((ia + ib) / 2) - 1);
+  }
+
+  function inheritGrade(gradeA, gradeB, rngFn) {
+    return rollGradeWithFloor(getBreedFloorIndex(gradeA, gradeB), rngFn);
+  }
+
+  function resolveParentColor(parent) {
+    if (Catalog.resolveColorData) {
+      var resolved = Catalog.resolveColorData(parent);
+      return {
+        baseRgb: [resolved.baseRgb[0], resolved.baseRgb[1], resolved.baseRgb[2]],
+        isRainbow: Boolean(resolved.isRainbow),
+        colorId: (parent && parent.colorId) || 'classic',
+      };
+    }
+    return { baseRgb: [77, 208, 225], isRainbow: Boolean(parent && parent.isRainbow), colorId: (parent && parent.colorId) || 'classic' };
+  }
+
+  function inheritColor(parentA, parentB, rngFn) {
+    var rng = rngFn || Math.random;
+    var pa = resolveParentColor(parentA);
+    var pb = resolveParentColor(parentB);
+    var r = rng();
+    if (r < 1 / 3) {
+      return { baseRgb: [pa.baseRgb[0], pa.baseRgb[1], pa.baseRgb[2]], isRainbow: pa.isRainbow, colorId: pa.isRainbow ? 'rainbow' : pa.colorId };
+    }
+    if (r < 2 / 3) {
+      return { baseRgb: [pb.baseRgb[0], pb.baseRgb[1], pb.baseRgb[2]], isRainbow: pb.isRainbow, colorId: pb.isRainbow ? 'rainbow' : pb.colorId };
+    }
+    // Hybrid roll: Rainbow cannot be RGB-averaged
+    if (pa.isRainbow || pb.isRainbow) {
+      return { baseRgb: [255, 110, 199], isRainbow: true, colorId: 'rainbow' };
+    }
+    return {
+      baseRgb: [
+        Math.floor((pa.baseRgb[0] + pb.baseRgb[0]) / 2),
+        Math.floor((pa.baseRgb[1] + pb.baseRgb[1]) / 2),
+        Math.floor((pa.baseRgb[2] + pb.baseRgb[2]) / 2),
+      ],
+      isRainbow: false,
+      colorId: 'hybrid',
+    };
   }
 
   function canChaoBreed(chao) {
@@ -106,16 +161,18 @@
     STATS.forEach(function (k) {
       inherited[k] = inheritGrade(a.grades && a.grades[k], b.grades && b.grades[k], rng);
     });
-    var colorId = rng() < 0.5 ? a.colorId : b.colorId;
+    var inheritedColor = inheritColor(a, b, rng);
     var egg = {
       id: 'egg-' + (save.nextId++),
-      colorId: colorId || 'classic',
+      colorId: inheritedColor.colorId,
+      baseRgb: inheritedColor.baseRgb,
+      isRainbow: inheritedColor.isRainbow,
       slotIndex: save.eggs.length,
       laidAtMs: Number.isFinite(nowMs) ? nowMs : Date.now(),
       inheritedGrades: inherited,
     };
     save.eggs.push(egg);
-    return { ok: true, egg: egg, inheritedGrades: inherited };
+    return { ok: true, egg: egg, inheritedGrades: inherited, inheritedColor: inheritedColor };
   }
 
   function gradeAtLeast(grade, minGrade) {
@@ -151,15 +208,103 @@
     });
   }
 
+  function ensureChaoClasses(chao) {
+    if (!chao) return { unlockedClasses: [], completedClasses: [], unseenClasses: [] };
+    var starters = Catalog.STARTER_CLASSES || ['band', 'archeology', 'choir'];
+    if (!Array.isArray(chao.unlockedClasses)) chao.unlockedClasses = [];
+    if (!Array.isArray(chao.completedClasses)) chao.completedClasses = [];
+    if (!Array.isArray(chao.unseenClasses)) chao.unseenClasses = [];
+    starters.forEach(function (id) {
+      if (chao.unlockedClasses.indexOf(id) < 0) chao.unlockedClasses.push(id);
+    });
+    return chao;
+  }
+
+  function getAvailableClasses(chao) {
+    if (!chao) return [];
+    ensureChaoClasses(chao);
+    return chao.unlockedClasses.filter(function (id) {
+      return chao.completedClasses.indexOf(id) < 0 && (!Catalog.CLASS_MAP || Boolean(Catalog.CLASS_MAP[id]));
+    });
+  }
+
+  function unlockClassesForLevel(chao) {
+    if (!chao) return [];
+    ensureChaoClasses(chao);
+    var totalLv = getTotalLevels(chao);
+    var milestones = Catalog.CLASS_LEVEL_MILESTONES || [];
+    var newly = [];
+    for (var i = 0; i < milestones.length; i++) {
+      var m = milestones[i];
+      if (totalLv >= m.totalLevels) {
+        for (var j = 0; j < m.classes.length; j++) {
+          var cid = m.classes[j];
+          if (chao.unlockedClasses.indexOf(cid) < 0) {
+            chao.unlockedClasses.push(cid);
+            if (chao.completedClasses.indexOf(cid) < 0 && chao.unseenClasses.indexOf(cid) < 0) {
+              chao.unseenClasses.push(cid);
+            }
+            newly.push(cid);
+          }
+        }
+      }
+    }
+    return newly;
+  }
+
+  function unlockNextCupClass(chao) {
+    if (!chao) return null;
+    ensureChaoClasses(chao);
+    var order = Catalog.CLASS_CUP_ORDER || Catalog.HIDDEN_CLASSES || [];
+    for (var i = 0; i < order.length; i++) {
+      var cid = order[i];
+      if (chao.unlockedClasses.indexOf(cid) < 0) {
+        chao.unlockedClasses.push(cid);
+        if (chao.completedClasses.indexOf(cid) < 0 && chao.unseenClasses.indexOf(cid) < 0) {
+          chao.unseenClasses.push(cid);
+        }
+        return cid;
+      }
+    }
+    return null;
+  }
+
+  function completeClass(chao, classId) {
+    if (!chao || !classId) return { ok: false };
+    ensureChaoClasses(chao);
+    if (chao.unlockedClasses.indexOf(classId) < 0) return { ok: false, reason: 'locked' };
+    var already = chao.completedClasses.indexOf(classId) >= 0;
+    if (!already) {
+      chao.completedClasses.push(classId);
+    }
+    chao.unseenClasses = chao.unseenClasses.filter(function (id) { return id !== classId; });
+    return { ok: true, alreadyCompleted: already, classId: classId };
+  }
+
+  function markClassesSeen(chao) {
+    if (!chao) return;
+    ensureChaoClasses(chao);
+    chao.unseenClasses = [];
+  }
+
+  function getTotalUnseenClasses(save) {
+    if (!save || !Array.isArray(save.chao)) return 0;
+    var count = 0;
+    save.chao.forEach(function (c) {
+      if (c && Array.isArray(c.unseenClasses)) count += c.unseenClasses.length;
+    });
+    return count;
+  }
+
   function addStatXp(chao, statId, amount) {
     if (!chao || !chao.stats || !chao.stats[statId]) {
-      return { levelsGained: 0, newLevel: 1, newXp: 0 };
+      return { levelsGained: 0, newLevel: 1, newXp: 0, newlyUnlockedClasses: [] };
     }
     var s = chao.stats[statId];
     var add = Math.max(0, Math.floor(Number(amount) || 0));
     if (s.level >= MAX_LEVEL) {
       s.xp = 0;
-      return { levelsGained: 0, newLevel: s.level, newXp: 0 };
+      return { levelsGained: 0, newLevel: s.level, newXp: 0, newlyUnlockedClasses: [] };
     }
     var totalXp = s.xp + add;
     var gained = 0;
@@ -170,7 +315,8 @@
     }
     if (s.level >= MAX_LEVEL) totalXp = 0;
     s.xp = totalXp;
-    return { levelsGained: gained, newLevel: s.level, newXp: s.xp };
+    var newlyUnlockedClasses = gained > 0 ? unlockClassesForLevel(chao) : [];
+    return { levelsGained: gained, newLevel: s.level, newXp: s.xp, newlyUnlockedClasses: newlyUnlockedClasses };
   }
 
   function getTotalLevels(chao) {
@@ -337,7 +483,7 @@
     chao.belly = Math.min(100, (chao.belly || 80) + (fruit.bellyBoost || 18));
     chao.stamina = Math.min(100, (chao.stamina || 100) + (fruit.staminaBoost || 10));
     var xpRes = addStatXp(chao, 'stamina', 6);
-    return { ok: true, chao: chao, fruit: fruit, levelUp: xpRes.levelsGained > 0, readyToEvolve: isReadyToEvolve(chao) };
+    return { ok: true, chao: chao, fruit: fruit, levelUp: xpRes.levelsGained > 0, newlyUnlockedClasses: xpRes.newlyUnlockedClasses || [], readyToEvolve: isReadyToEvolve(chao) };
   }
 
   function applyDriveToChao(save, chaoId, statId) {
@@ -348,7 +494,7 @@
     save.inventory.drives[statId] -= 1;
     var res = addStatXp(chao, statId, 10);
     chao.mood = Math.min(100, (chao.mood || 80) + 2);
-    return { ok: true, statId: statId, xp: 10, levelUp: res.levelsGained > 0, newLevel: res.newLevel, readyToEvolve: isReadyToEvolve(chao) };
+    return { ok: true, statId: statId, xp: 10, levelUp: res.levelsGained > 0, newLevel: res.newLevel, newlyUnlockedClasses: res.newlyUnlockedClasses || [], readyToEvolve: isReadyToEvolve(chao) };
   }
 
   function applyAnimalToChao(save, chaoId, animalId, rngFn) {
@@ -361,6 +507,7 @@
     save.inventory.animals[animalId] -= 1;
     var r1 = addStatXp(chao, animal.primaryStat, animal.primaryXp);
     var r2 = addStatXp(chao, animal.secondaryStat, animal.secondaryXp);
+    var newlyClasses = (r1.newlyUnlockedClasses || []).concat(r2.newlyUnlockedClasses || []);
     if (!chao.attachments || typeof chao.attachments !== 'object') {
       chao.attachments = { head: null, body: null, hands: null, feet: null, tail: null };
     }
@@ -383,6 +530,7 @@
       secondaryXp: animal.secondaryXp,
       changedSlot: changedSlot,
       levelUps: (r1.levelsGained > 0 ? 1 : 0) + (r2.levelsGained > 0 ? 1 : 0),
+      newlyUnlockedClasses: Array.from(new Set(newlyClasses)),
       readyToEvolve: isReadyToEvolve(chao),
     };
   }
@@ -493,10 +641,13 @@
       power: rollGrade(rng),
       stamina: rollGrade(rng),
     };
+    var eggColor = resolveParentColor(egg);
     return {
       id: newId,
       name: name,
-      colorId: egg.colorId || 'classic',
+      colorId: egg.colorId || (eggColor.isRainbow ? 'rainbow' : 'classic'),
+      baseRgb: eggColor.baseRgb,
+      isRainbow: eggColor.isRainbow,
       expression: rollExpression(rng),
       alignment: 'neutral',
       alignmentScore: 0,
@@ -515,6 +666,9 @@
       grades: grades,
       attachments: { head: null, body: null, hands: null, feet: null, tail: null },
       hatId: null,
+      unlockedClasses: (Catalog.STARTER_CLASSES || ['band', 'archeology', 'choir']).slice(),
+      completedClasses: [],
+      unseenClasses: [],
       homePos: {
         x: Math.max(-4.0, Math.min(4.0, Math.cos(angle) * dist)),
         z: Math.max(-2.6, Math.min(3.2, Math.sin(angle) * dist)),
@@ -633,6 +787,9 @@
     addStatXp: addStatXp,
     getEffectiveStatLevel: getEffectiveStatLevel,
     rollGrade: rollGrade,
+    rollGradeWithFloor: rollGradeWithFloor,
+    getBreedFloorIndex: getBreedFloorIndex,
+    inheritColor: inheritColor,
     rollExpression: rollExpression,
     getExpressionLabel: getExpressionLabel,
     isEggReadyToHatch: isEggReadyToHatch,
@@ -642,6 +799,13 @@
     getEligibleBreedPartners: getEligibleBreedPartners,
     breedChao: breedChao,
     getClinicAnimations: getClinicAnimations,
+    ensureChaoClasses: ensureChaoClasses,
+    getAvailableClasses: getAvailableClasses,
+    unlockClassesForLevel: unlockClassesForLevel,
+    unlockNextCupClass: unlockNextCupClass,
+    completeClass: completeClass,
+    markClassesSeen: markClassesSeen,
+    getTotalUnseenClasses: getTotalUnseenClasses,
     getTotalLevels: getTotalLevels,
     getAverageLevel: getAverageLevel,
     isReadyToEvolve: isReadyToEvolve,

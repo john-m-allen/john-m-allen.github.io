@@ -11,6 +11,34 @@
     'sad', 'surprised', 'confused', 'wink',
   ];
 
+  var DEFAULT_COLOR_RGB = {
+    classic: [77, 208, 225],
+    red: [239, 83, 80],
+    blue: [66, 165, 245],
+    yellow: [255, 202, 40],
+    green: [102, 187, 106],
+    pink: [240, 98, 146],
+    black: [38, 50, 56],
+    rainbow: [255, 110, 199],
+  };
+
+  function sanitizeRgb(raw, fallbackColorId) {
+    if (Array.isArray(raw) && raw.length === 3) {
+      var r = Math.floor(Number(raw[0]));
+      var g = Math.floor(Number(raw[1]));
+      var b = Math.floor(Number(raw[2]));
+      if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+        return [
+          Math.max(0, Math.min(255, r)),
+          Math.max(0, Math.min(255, g)),
+          Math.max(0, Math.min(255, b)),
+        ];
+      }
+    }
+    var preset = DEFAULT_COLOR_RGB[fallbackColorId] || DEFAULT_COLOR_RGB.classic;
+    return [preset[0], preset[1], preset[2]];
+  }
+
   function rollStarterGrade() {
     var r = Math.random();
     if (r < 0.08) return 'E';
@@ -34,10 +62,14 @@
       stamina: rollStarterGrade(),
     };
     var expr = VALID_EXPRESSIONS.indexOf(expression) >= 0 ? expression : rollExpression();
+    var resolvedColorId = colorId || 'classic';
+    var isRainbow = resolvedColorId === 'rainbow';
     return {
       id: id,
       name: name,
-      colorId: colorId,
+      colorId: resolvedColorId,
+      baseRgb: sanitizeRgb(null, resolvedColorId),
+      isRainbow: isRainbow,
       expression: expr,
       alignment: 'neutral',
       alignmentScore: 0,
@@ -68,8 +100,33 @@
         tail: null,
       },
       hatId: null,
+      unlockedClasses: ['band', 'archeology', 'choir'],
+      completedClasses: [],
+      unseenClasses: [],
       homePos: { x: -1.1, z: 0.9 },
     };
+  }
+
+  var STARTER_CLASSES = ['band', 'archeology', 'choir'];
+  var VALID_CLASSES = [
+    'band', 'archeology', 'choir',
+    'pe', 'drama', 'history', 'science', 'smithing',
+    'farming', 'baking', 'fishing', 'weaving', 'tailoring',
+    'jestering', 'cooking', 'woodcutting', 'painting',
+  ];
+
+  function sanitizeClassList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    var seen = new Set();
+    var out = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var id = rawList[i];
+      if (typeof id === 'string' && VALID_CLASSES.indexOf(id) >= 0 && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+    return out;
   }
 
   function createDefaultSave() {
@@ -89,7 +146,7 @@
       ],
       eggs: [
         // Starter egg starts ready to hatch (>60s old)
-        { id: 'egg-1', colorId: 'pink', slotIndex: 0, laidAtMs: 0, inheritedGrades: null },
+        { id: 'egg-1', colorId: 'pink', baseRgb: [240, 98, 146], isRainbow: false, slotIndex: 0, laidAtMs: 0, inheritedGrades: null },
       ],
       inventory: {
         fruits: { berry: 2, garden_fruit: 0, star_fruit: 0, heart_fruit: 0 },
@@ -155,6 +212,8 @@
       expr
     );
     var align = raw.alignment === 'hero' || raw.alignment === 'dark' ? raw.alignment : 'neutral';
+    base.baseRgb = sanitizeRgb(raw.baseRgb, base.colorId);
+    base.isRainbow = typeof raw.isRainbow === 'boolean' ? raw.isRainbow : (base.colorId === 'rainbow');
     base.alignment = align;
     base.alignmentScore = clampNum(raw.alignmentScore, -100, 100, 0);
     base.evolved = Boolean(raw.evolved);
@@ -186,6 +245,19 @@
       }
     }
     base.hatId = typeof raw.hatId === 'string' && raw.hatId ? raw.hatId : null;
+    var unlocked = sanitizeClassList(raw.unlockedClasses);
+    STARTER_CLASSES.forEach(function (sc) {
+      if (unlocked.indexOf(sc) < 0) unlocked.push(sc);
+    });
+    var completed = sanitizeClassList(raw.completedClasses).filter(function (id) {
+      return unlocked.indexOf(id) >= 0;
+    });
+    var unseen = sanitizeClassList(raw.unseenClasses).filter(function (id) {
+      return unlocked.indexOf(id) >= 0 && completed.indexOf(id) < 0;
+    });
+    base.unlockedClasses = unlocked;
+    base.completedClasses = completed;
+    base.unseenClasses = unseen;
     if (raw.homePos && typeof raw.homePos === 'object') {
       base.homePos = {
         x: clampNum(raw.homePos.x, -9, 9, base.homePos.x),
@@ -218,9 +290,12 @@
     if (Array.isArray(raw.eggs)) {
       out.eggs = raw.eggs.slice(0, 6).map(function (e, i) {
         var laid = Number(e.laidAtMs);
+        var eColorId = typeof e.colorId === 'string' && e.colorId ? e.colorId : 'classic';
         return {
           id: typeof e.id === 'string' && e.id ? e.id : 'egg-' + (i + 1),
-          colorId: typeof e.colorId === 'string' && e.colorId ? e.colorId : 'classic',
+          colorId: eColorId,
+          baseRgb: sanitizeRgb(e.baseRgb, eColorId),
+          isRainbow: typeof e.isRainbow === 'boolean' ? e.isRainbow : (eColorId === 'rainbow'),
           slotIndex: Math.floor(clampNum(e.slotIndex, 0, 5, i)),
           laidAtMs: Number.isFinite(laid) && laid >= 0 ? laid : 0,
           inheritedGrades: e.inheritedGrades ? sanitizeGrades(e.inheritedGrades) : null,

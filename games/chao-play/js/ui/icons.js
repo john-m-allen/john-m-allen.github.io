@@ -130,13 +130,30 @@
       cardinal: { bg: '#e53935', ac: '#212121', extra: '<polygon points="12,11 16,3 20,11" fill="#e53935"/><polygon points="13,18 19,18 16,22" fill="#ff7043"/>' },
       phoenix: { bg: '#ff6d00', ac: '#ffea00', extra: '<polygon points="10,12 16,3 22,12" fill="#ffea00"/><polygon points="13,18 19,18 16,22" fill="#ffea00"/>' },
     };
-    var d = map[animalId] || map.dolphin;
+    var catAnimal = root.ChaoPlayCatalog && root.ChaoPlayCatalog.ANIMALS && root.ChaoPlayCatalog.ANIMALS[animalId];
+    var d = map[animalId] || {};
+    var bg = (catAnimal && catAnimal.color) || d.bg || '#4fc3f7';
+    var ac = (catAnimal && catAnimal.accent) || d.ac || '#e1f5fe';
+    var extra = d.extra || ('<circle cx="9.5" cy="11.5" r="3.4" fill="' + ac + '" stroke="#37474f" stroke-width="1.2"/><circle cx="22.5" cy="11.5" r="3.4" fill="' + ac + '" stroke="#37474f" stroke-width="1.2"/>');
     return wrap(
-      d.extra +
-      '<circle cx="16" cy="18" r="8.5" fill="' + d.bg + '" stroke="#37474f" stroke-width="1.8"/>' +
+      extra +
+      '<circle cx="16" cy="18" r="8.5" fill="' + bg + '" stroke="#37474f" stroke-width="1.8"/>' +
+      '<ellipse cx="16" cy="21.5" rx="4.2" ry="2.4" fill="' + ac + '" opacity="0.65"/>' +
       '<circle cx="13" cy="17" r="1.4" fill="#212121"/><circle cx="19" cy="17" r="1.4" fill="#212121"/>',
       size
     );
+  }
+
+  function svgToDataUrl(svgStr) {
+    var s = String(svgStr || '');
+    if (s.indexOf('xmlns=') < 0) {
+      s = s.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
+    }
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s);
+  }
+
+  function animalDataUrl(animalId, size) {
+    return svgToDataUrl(animal(animalId, size || 42));
   }
 
   function hat(hatId, size) {
@@ -395,8 +412,159 @@
         return wrap('<polygon points="16,4 23,16 16,28 9,16" fill="#ff1744" stroke="#7b1fa2" stroke-width="2.2"/>', size);
       case 'neutral':
         return wrap('<circle cx="16" cy="16" r="8" fill="#ffeb3b" stroke="#f57f17" stroke-width="2.2"/>', size);
+      case 'classroom':
+        return wrap(
+          '<polygon points="16,5 30,12 16,19 2,12" fill="#3949ab" stroke="#1a237e" stroke-width="1.8" stroke-linejoin="round"/>' +
+          '<path d="M8 15.5V22c0 2.2 3.6 4 8 4s8-1.8 8-4v-6.5" fill="#5c6bc0" stroke="#1a237e" stroke-width="1.8" stroke-linejoin="round"/>' +
+          '<line x1="27" y1="13.5" x2="27" y2="23" stroke="#ffd54f" stroke-width="2.2" stroke-linecap="round"/>' +
+          '<circle cx="27" cy="24" r="2.2" fill="#ffd54f" stroke="#b8860b" stroke-width="1"/>',
+          size
+        );
       default:
         return wrap('<circle cx="16" cy="16" r="9" fill="#4dd0e1"/>', size);
+    }
+  }
+
+  function classIcon(classId, size) {
+    switch (classId) {
+      case 'band':
+        return wrap(
+          '<path d="M6 17h12l7-6v12l-7-6H6z" fill="#ffd54f" stroke="#8d6e00" stroke-width="2" stroke-linejoin="round"/>' +
+          '<rect x="4" y="15" width="4" height="4" rx="1" fill="#ffb300" stroke="#8d6e00" stroke-width="1.5"/>' +
+          '<line x1="11" y1="12" x2="11" y2="17" stroke="#8d6e00" stroke-width="2" stroke-linecap="round"/>' +
+          '<line x1="15" y1="12" x2="15" y2="17" stroke="#8d6e00" stroke-width="2" stroke-linecap="round"/>' +
+          '<path d="M27 12c1.8 1.8 1.8 6.2 0 8" fill="none" stroke="#ff7043" stroke-width="2" stroke-linecap="round"/>',
+          size
+        );
+      case 'archeology':
+        return wrap(
+          '<path d="M6 25c2-6 7-10 10-10s8 4 10 10z" fill="#c99b63" stroke="#6d4c41" stroke-width="2" stroke-linejoin="round"/>' +
+          '<polygon points="14,13 18,13 16,5" fill="#cfd8dc" stroke="#455a64" stroke-width="1.6" stroke-linejoin="round"/>' +
+          '<line x1="16" y1="13" x2="16" y2="18" stroke="#6d4c41" stroke-width="2.4" stroke-linecap="round"/>' +
+          '<circle cx="20" cy="21" r="2.6" fill="#ffd54f" stroke="#8d6e00" stroke-width="1.4"/>',
+          size
+        );
+      case 'choir':
+        return wrap(
+          '<path d="M12 22V9l13-3v13" fill="none" stroke="#ad1457" stroke-width="2.5" stroke-linejoin="round"/>' +
+          '<circle cx="9.5" cy="22.5" r="3.6" fill="#f06292" stroke="#880e4f" stroke-width="1.8"/>' +
+          '<circle cx="22.5" cy="19.5" r="3.6" fill="#f06292" stroke="#880e4f" stroke-width="1.8"/>' +
+          '<line x1="12" y1="13.5" x2="25" y2="10.5" stroke="#ad1457" stroke-width="2"/>',
+          size
+        );
+      case 'pe':
+        return wrap(
+          '<line x1="6" y1="16" x2="26" y2="16" stroke="#455a64" stroke-width="3" stroke-linecap="round"/>' +
+          '<rect x="4" y="10" width="5" height="12" rx="1.8" fill="#43a047" stroke="#1b5e20" stroke-width="1.8"/>' +
+          '<rect x="23" y="10" width="5" height="12" rx="1.8" fill="#43a047" stroke="#1b5e20" stroke-width="1.8"/>' +
+          '<rect x="9" y="12.5" width="2.8" height="7" rx="1" fill="#66bb6a" stroke="#1b5e20" stroke-width="1.4"/>' +
+          '<rect x="20.2" y="12.5" width="2.8" height="7" rx="1" fill="#66bb6a" stroke="#1b5e20" stroke-width="1.4"/>',
+          size
+        );
+      case 'drama':
+        return wrap(
+          '<path d="M7 9c0 8 2 16 9 18 7-2 9-10 9-18-3 1.5-15 1.5-18 0z" fill="#fff8e1" stroke="#6a1b9a" stroke-width="2" stroke-linejoin="round"/>' +
+          '<path d="M10.5 14.5c1-1.6 2.6-1.6 3.6 0M17.9 14.5c1-1.6 2.6-1.6 3.6 0" fill="none" stroke="#6a1b9a" stroke-width="2" stroke-linecap="round"/>' +
+          '<path d="M11.5 19c1.2 3.2 7.8 3.2 9 0z" fill="#ab47bc" stroke="#6a1b9a" stroke-width="1.4" stroke-linejoin="round"/>',
+          size
+        );
+      case 'history':
+        return wrap(
+          '<rect x="7" y="7" width="16" height="18" rx="2.5" fill="#f5e1b8" stroke="#6d4c41" stroke-width="2"/>' +
+          '<line x1="10.5" y1="12" x2="19.5" y2="12" stroke="#8d6e63" stroke-width="1.8" stroke-linecap="round"/>' +
+          '<line x1="10.5" y1="16" x2="17.5" y2="16" stroke="#8d6e63" stroke-width="1.8" stroke-linecap="round"/>' +
+          '<circle cx="21" cy="20" r="4.5" fill="#b3e5fc" stroke="#455a64" stroke-width="2"/>' +
+          '<line x1="24.2" y1="23.2" x2="28" y2="27" stroke="#5d4037" stroke-width="2.6" stroke-linecap="round"/>',
+          size
+        );
+      case 'science':
+        return wrap(
+          '<path d="M13 6h6v6l6.5 12a2 2 0 01-1.8 3H8.3a2 2 0 01-1.8-3L13 12V6z" fill="#e0f7fa" stroke="#006064" stroke-width="2" stroke-linejoin="round"/>' +
+          '<path d="M9.5 19.5h13l2 4.5a1 1 0 01-.9 1.5H8.4a1 1 0 01-.9-1.5l2-4.5z" fill="#26c6da"/>' +
+          '<circle cx="14" cy="22" r="1.4" fill="#ffffff"/><circle cx="18.5" cy="14" r="1.6" fill="#80deea"/><circle cx="15" cy="9.5" r="1.3" fill="#4dd0e1"/>',
+          size
+        );
+      case 'smithing':
+        return wrap(
+          '<path d="M5 18h22l-3 5h-4v4h-8v-4H8z" fill="#607d8b" stroke="#263238" stroke-width="2" stroke-linejoin="round"/>' +
+          '<rect x="14" y="6" width="9" height="5" rx="1" fill="#455a64" stroke="#263238" stroke-width="1.8"/>' +
+          '<line x1="14" y1="9" x2="8" y2="14" stroke="#8d6e63" stroke-width="2.8" stroke-linecap="round"/>' +
+          '<circle cx="22" cy="14" r="1.5" fill="#ffab00"/>',
+          size
+        );
+      case 'farming':
+        return wrap(
+          '<rect x="7" y="13" width="12" height="10" rx="2.5" fill="#4fc3f7" stroke="#0277bd" stroke-width="2"/>' +
+          '<path d="M19 16l6-4" stroke="#0277bd" stroke-width="2.6" stroke-linecap="round"/>' +
+          '<path d="M7 15c-3 0-3 6 0 6" fill="none" stroke="#0277bd" stroke-width="2"/>' +
+          '<path d="M23 25c0-3 2-5 4-5-1 3-2 5-4 5zM23 25c0-3-2-5-4-5 1 3 2 5 4 5z" fill="#66bb6a" stroke="#2e7d32" stroke-width="1.2"/>',
+          size
+        );
+      case 'baking':
+        return wrap(
+          '<path d="M8 17c0-5 16-5 16 0z" fill="#f48fb1" stroke="#ad1457" stroke-width="1.8" stroke-linejoin="round"/>' +
+          '<polygon points="9,17 23,17 21,26 11,26" fill="#ffd54f" stroke="#a66d00" stroke-width="2" stroke-linejoin="round"/>' +
+          '<circle cx="16" cy="9.5" r="2.6" fill="#ef5350" stroke="#b71c1c" stroke-width="1.4"/>',
+          size
+        );
+      case 'fishing':
+        return wrap(
+          '<path d="M5 24C10 14 17 8 24 7" fill="none" stroke="#6d4c41" stroke-width="2.6" stroke-linecap="round"/>' +
+          '<line x1="24" y1="7" x2="24" y2="19" stroke="#546e7a" stroke-width="1.6"/>' +
+          '<circle cx="24" cy="21" r="3.4" fill="#ef5350" stroke="#b71c1c" stroke-width="1.4"/>' +
+          '<path d="M20.6 21a3.4 3.4 0 006.8 0z" fill="#ffffff"/>',
+          size
+        );
+      case 'weaving':
+        return wrap(
+          '<circle cx="16" cy="16" r="10.5" fill="#fff8e1" stroke="#8d6e63" stroke-width="2.6"/>' +
+          '<path d="M9 12c5 2 9 2 14 0M8 16c6 2 10 2 16 0M9 20c5 2 9 2 14 0" fill="none" stroke="#ec407a" stroke-width="2.2" stroke-linecap="round"/>' +
+          '<line x1="12" y1="8" x2="20" y2="24" stroke="#4fc3f7" stroke-width="2" stroke-linecap="round"/>',
+          size
+        );
+      case 'tailoring':
+        return wrap(
+          '<circle cx="10" cy="23" r="3.6" fill="none" stroke="#ec407a" stroke-width="2.4"/>' +
+          '<circle cx="22" cy="23" r="3.6" fill="none" stroke="#ec407a" stroke-width="2.4"/>' +
+          '<line x1="12" y1="20" x2="22" y2="6" stroke="#90a4ae" stroke-width="2.6" stroke-linecap="round"/>' +
+          '<line x1="20" y1="20" x2="10" y2="6" stroke="#607d8b" stroke-width="2.6" stroke-linecap="round"/>',
+          size
+        );
+      case 'jestering':
+        return wrap(
+          '<circle cx="16" cy="8.5" r="4" fill="#ef5350" stroke="#b71c1c" stroke-width="1.8"/>' +
+          '<circle cx="8.5" cy="19.5" r="4" fill="#ffd54f" stroke="#b8860b" stroke-width="1.8"/>' +
+          '<circle cx="23.5" cy="19.5" r="4" fill="#42a5f5" stroke="#0d47a1" stroke-width="1.8"/>' +
+          '<path d="M9 14c1.5-3 4-5 4-5M19 9c1.5 1 3 3 4 5" fill="none" stroke="#90a4ae" stroke-width="1.6" stroke-dasharray="2 2" stroke-linecap="round"/>',
+          size
+        );
+      case 'cooking':
+        return wrap(
+          '<ellipse cx="14" cy="18" rx="9" ry="5" fill="#455a64" stroke="#263238" stroke-width="2"/>' +
+          '<ellipse cx="14" cy="17.5" rx="6.2" ry="3" fill="#ffca28" stroke="#c77c02" stroke-width="1.4"/>' +
+          '<line x1="22" y1="18" x2="29" y2="15" stroke="#5d4037" stroke-width="3.2" stroke-linecap="round"/>' +
+          '<path d="M11 10c0-2 1.5-2 1.5-4M16 10c0-2 1.5-2 1.5-4" fill="none" stroke="#90a4ae" stroke-width="1.8" stroke-linecap="round"/>',
+          size
+        );
+      case 'woodcutting':
+        return wrap(
+          '<ellipse cx="12" cy="21" rx="6.5" ry="4" fill="#d7a86e" stroke="#6d4c41" stroke-width="2"/>' +
+          '<rect x="5.5" y="21" width="13" height="5" fill="#8d5524" stroke="#5d4037" stroke-width="1.8"/>' +
+          '<path d="M16 6l8 3-2 7-7-3z" fill="#b0bec5" stroke="#37474f" stroke-width="1.8" stroke-linejoin="round"/>' +
+          '<line x1="17" y1="12" x2="26" y2="23" stroke="#8d6e63" stroke-width="2.8" stroke-linecap="round"/>',
+          size
+        );
+      case 'painting':
+        return wrap(
+          '<path d="M16 6c-6 0-11 4.2-11 9.8 0 5.4 4.2 9.2 9 9.2 1.6 0 2.6-1 2.6-2.2 0-1.4-1.2-2.2-.8-3.4.5-1.3 2.4-1.1 4.2-1.1 4.1 0 7-2.6 7-5.8C27 8.8 22 6 16 6z" fill="#ffe0b2" stroke="#8d6e63" stroke-width="2"/>' +
+          '<circle cx="11" cy="12" r="2.1" fill="#ef5350"/>' +
+          '<circle cx="16.5" cy="10.2" r="2.1" fill="#ffca28"/>' +
+          '<circle cx="21.5" cy="12.8" r="2.1" fill="#42a5f5"/>' +
+          '<circle cx="10.5" cy="18" r="2" fill="#66bb6a"/>',
+          size
+        );
+      default:
+        return ui('classroom', size);
     }
   }
 
@@ -414,8 +582,11 @@
     fruit: fruit,
     egg: egg,
     animal: animal,
+    animalDataUrl: animalDataUrl,
+    svgToDataUrl: svgToDataUrl,
     hat: hat,
     ui: ui,
+    classIcon: classIcon,
     puzzleShape: puzzleShape,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

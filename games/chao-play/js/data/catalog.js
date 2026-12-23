@@ -14,6 +14,7 @@
 
   // Permanent passive hidden modifiers (letter grades visible only on Doctor's Health Chart; NO % shown in UI)
   var GRADE_ORDER = ['E', 'D', 'C', 'B', 'A', 'S'];
+  var GRADE_WEIGHTS = { E: 30, D: 30, C: 20, B: 13, A: 5, S: 2 };
   var GRADE_META = {
     E: { id: 'E', mod: -0.20, mult: 0.80, color: '#78909c', bg: '#eceff1' },
     D: { id: 'D', mod: -0.10, mult: 0.90, color: '#ef6c00', bg: '#fff3e0' },
@@ -57,7 +58,7 @@
       accent: '#ff8a65',
       eggSpot: '#c62828',
       tier: 'starter',
-      price: 75,
+      price: 210,
       unlockCup: null,
     },
     blue: {
@@ -69,7 +70,7 @@
       accent: '#64b5f6',
       eggSpot: '#1565c0',
       tier: 'starter',
-      price: 75,
+      price: 345,
       unlockCup: null,
     },
     yellow: {
@@ -81,7 +82,7 @@
       accent: '#ffee58',
       eggSpot: '#f57f17',
       tier: 'starter',
-      price: 75,
+      price: 480,
       unlockCup: null,
     },
     green: {
@@ -93,7 +94,7 @@
       accent: '#81c784',
       eggSpot: '#2e7d32',
       tier: 'starter',
-      price: 75,
+      price: 615,
       unlockCup: null,
     },
     pink: {
@@ -105,7 +106,7 @@
       accent: '#f48fb1',
       eggSpot: '#ad1457',
       tier: 'starter',
-      price: 75,
+      price: 750,
       unlockCup: null,
     },
     black: {
@@ -117,7 +118,7 @@
       accent: '#ff6e40',
       eggSpot: '#ff5252',
       tier: 'rare',
-      price: 250,
+      price: 1500,
       unlockCup: 'all_star',
       isObsidian: true,
     },
@@ -130,7 +131,7 @@
       accent: '#66fff2',
       eggSpot: '#7c4dff',
       tier: 'master',
-      price: 500,
+      price: 2000,
       unlockCup: 'master_grand_prix',
       isRainbow: true,
     },
@@ -180,14 +181,14 @@
   };
 
   var HATS = {
-    bucket: { id: 'bucket', name: 'Bucket', price: 30, tier: 'starter', unlockRule: null, unlockLabel: '', color: '#90a4ae', accent: '#546e7a' },
-    cardboard_box: { id: 'cardboard_box', name: 'Cardboard Box', price: 35, tier: 'starter', unlockRule: null, unlockLabel: '', color: '#c8a165', accent: '#8d6e63' },
-    bush_branch: { id: 'bush_branch', name: 'Bush Branch', price: 40, tier: 'starter', unlockRule: null, unlockLabel: '', color: '#6d4c41', accent: '#66bb6a' },
-    traffic_cone: { id: 'traffic_cone', name: 'Traffic Cone', price: 90, tier: 'intermediate', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', color: '#ff6f00', accent: '#ffffff' },
-    rubber_ducky: { id: 'rubber_ducky', name: 'Rubber Ducky', price: 100, tier: 'intermediate', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', color: '#ffeb3b', accent: '#ff7043' },
-    flower_pot: { id: 'flower_pot', name: 'Flower Pot', price: 110, tier: 'intermediate', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', color: '#d8704a', accent: '#f06292' },
-    tiny_crown: { id: 'tiny_crown', name: 'Tiny Crown', price: 120, tier: 'intermediate', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', color: '#ffd54f', accent: '#e91e63' },
-    golden_bucket: { id: 'golden_bucket', name: 'Golden Bucket', price: 500, tier: 'master', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', color: '#ffd700', accent: '#fff8c4' },
+    bucket: { id: 'bucket', name: 'Bucket', price: 300, tier: 'starter', unlockRule: null, unlockLabel: '', color: '#90a4ae', accent: '#546e7a' },
+    cardboard_box: { id: 'cardboard_box', name: 'Cardboard Box', price: 350, tier: 'starter', unlockRule: null, unlockLabel: '', color: '#c8a165', accent: '#8d6e63' },
+    bush_branch: { id: 'bush_branch', name: 'Bush Branch', price: 400, tier: 'starter', unlockRule: null, unlockLabel: '', color: '#6d4c41', accent: '#66bb6a' },
+    traffic_cone: { id: 'traffic_cone', name: 'Traffic Cone', price: 900, tier: 'intermediate', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', color: '#ff6f00', accent: '#ffffff' },
+    rubber_ducky: { id: 'rubber_ducky', name: 'Rubber Ducky', price: 1000, tier: 'intermediate', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', color: '#ffeb3b', accent: '#ff7043' },
+    flower_pot: { id: 'flower_pot', name: 'Flower Pot', price: 1100, tier: 'intermediate', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', color: '#d8704a', accent: '#f06292' },
+    tiny_crown: { id: 'tiny_crown', name: 'Tiny Crown', price: 1200, tier: 'intermediate', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', color: '#ffd54f', accent: '#e91e63' },
+    golden_bucket: { id: 'golden_bucket', name: 'Golden Bucket', price: 5000, tier: 'master', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', color: '#ffd700', accent: '#fff8c4' },
   };
 
   var JOBS = [
@@ -375,24 +376,24 @@
   // Much slower alignment shifts so Chao remain Balanced for a long time!
   var HELPERS = [
     { id: 'sonic', name: 'Sonic', tier: 'early', price: 0, alignment: 'hero', shiftDelta: 1.5, color: '#2196f3', modelUrl: '../../models/sonic-the-hedgehog/sonic-hd.glb', portraitUrl: './public/helpers/sonic.png', unlockRule: null, unlockLabel: '', desc: 'Fast blue friend! Races around the meadow, taps his foot, and brings items.' },
-    { id: 'tails', name: 'Tails', tier: 'early', price: 35, alignment: 'hero', shiftDelta: 1.5, color: '#ff9800', modelUrl: '../../models/sonic-the-hedgehog/tails_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/tails.png', unlockRule: null, unlockLabel: '', desc: 'Kind inventor fox who loves bringing snacks and toys to your Chao.' },
-    { id: 'eggman', name: 'Eggman', tier: 'early', price: 35, alignment: 'dark', shiftDelta: -1.5, color: '#e53935', modelUrl: '../../models/sonic-the-hedgehog/sonic_forces_-_dr._eggman.glb', portraitUrl: './public/helpers/eggman.png', unlockRule: null, unlockLabel: '', desc: 'Loud mustachioed genius who stomps around keeping an eye on the garden.' },
-    { id: 'shadow', name: 'Shadow', tier: 'early', price: 45, alignment: 'dark', shiftDelta: -1.8, color: '#37474f', modelUrl: '../../models/sonic-the-hedgehog/shadow_movie_sonic_movie_3.glb', portraitUrl: './public/helpers/shadow.png', unlockRule: null, unlockLabel: '', desc: 'Quiet, cool speedster who always delivers treats right on time.' },
+    { id: 'tails', name: 'Tails', tier: 'early', price: 350, alignment: 'hero', shiftDelta: 1.5, color: '#ff9800', modelUrl: '../../models/sonic-the-hedgehog/tails_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/tails.png', unlockRule: null, unlockLabel: '', desc: 'Kind inventor fox who loves bringing snacks and toys to your Chao.' },
+    { id: 'eggman', name: 'Eggman', tier: 'early', price: 350, alignment: 'dark', shiftDelta: -1.5, color: '#e53935', modelUrl: '../../models/sonic-the-hedgehog/sonic_forces_-_dr._eggman.glb', portraitUrl: './public/helpers/eggman.png', unlockRule: null, unlockLabel: '', desc: 'Loud mustachioed genius who stomps around keeping an eye on the garden.' },
+    { id: 'shadow', name: 'Shadow', tier: 'early', price: 450, alignment: 'dark', shiftDelta: -1.8, color: '#37474f', modelUrl: '../../models/sonic-the-hedgehog/shadow_movie_sonic_movie_3.glb', portraitUrl: './public/helpers/shadow.png', unlockRule: null, unlockLabel: '', desc: 'Quiet, cool speedster who always delivers treats right on time.' },
     // Mid-game unlocks
-    { id: 'knuckles', name: 'Knuckles', tier: 'mid', price: 110, alignment: 'hero', shiftDelta: 1.8, color: '#ef5350', modelUrl: '../../models/sonic-the-hedgehog/knuckles_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/knuckles.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Tough guardian who takes great care of every Chao in the meadow.' },
-    { id: 'amy', name: 'Amy Rose', tier: 'mid', price: 120, alignment: 'hero', shiftDelta: 2.0, color: '#f06292', modelUrl: '../../models/sonic-the-hedgehog/amy_rose_sonic_rumble.glb', portraitUrl: './public/helpers/amy.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Cheerful pal who gives extra big hugs and brings bright smiles.' },
-    { id: 'rouge', name: 'Rouge', tier: 'mid', price: 125, alignment: 'dark', shiftDelta: -1.8, color: '#ab47bc', modelUrl: '../../models/sonic-the-hedgehog/rouge_the_bat_sonic_prime.glb', portraitUrl: './public/helpers/rouge.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Clever treasure hunter who glides by to check on your Chao.' },
-    { id: 'mighty', name: 'Mighty', tier: 'mid', price: 150, alignment: 'hero', shiftDelta: 1.7, color: '#5c6bc0', modelUrl: '../../models/sonic-the-hedgehog/mighty_the_armadillo_modern_sonic_blitz.glb', portraitUrl: './public/helpers/mighty.png', unlockRule: 'intermediate_1', unlockLabel: 'Win 2 Cups', desc: 'Steady, dependable armadillo pal who loves cozy afternoons.' },
-    { id: 'tikal', name: 'Tikal', tier: 'mid', price: 165, alignment: 'hero', shiftDelta: 2.2, color: '#ffa726', modelUrl: '../../models/sonic-the-hedgehog/tikal_the_echidna_modern_sonic_blitz.glb', portraitUrl: './public/helpers/tikal.png', unlockRule: 'intermediate_1', unlockLabel: 'Win 2 Cups', desc: 'Gentle ancient friend who brings peaceful sunshine wherever she goes.' },
-    { id: 'silver', name: 'Silver', tier: 'mid', price: 190, alignment: 'hero', shiftDelta: 2.0, color: '#90a4ae', modelUrl: '../../models/sonic-the-hedgehog/silver_the_hedgehog.glb', portraitUrl: './public/helpers/silver.png', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', desc: 'Friendly traveler from the future watching over your garden.' },
+    { id: 'knuckles', name: 'Knuckles', tier: 'mid', price: 1100, alignment: 'hero', shiftDelta: 1.8, color: '#ef5350', modelUrl: '../../models/sonic-the-hedgehog/knuckles_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/knuckles.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Tough guardian who takes great care of every Chao in the meadow.' },
+    { id: 'amy', name: 'Amy Rose', tier: 'mid', price: 1200, alignment: 'hero', shiftDelta: 2.0, color: '#f06292', modelUrl: '../../models/sonic-the-hedgehog/amy_rose_sonic_rumble.glb', portraitUrl: './public/helpers/amy.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Cheerful pal who gives extra big hugs and brings bright smiles.' },
+    { id: 'rouge', name: 'Rouge', tier: 'mid', price: 1250, alignment: 'dark', shiftDelta: -1.8, color: '#ab47bc', modelUrl: '../../models/sonic-the-hedgehog/rouge_the_bat_sonic_prime.glb', portraitUrl: './public/helpers/rouge.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Clever treasure hunter who glides by to check on your Chao.' },
+    { id: 'mighty', name: 'Mighty', tier: 'mid', price: 1500, alignment: 'hero', shiftDelta: 1.7, color: '#5c6bc0', modelUrl: '../../models/sonic-the-hedgehog/mighty_the_armadillo_modern_sonic_blitz.glb', portraitUrl: './public/helpers/mighty.png', unlockRule: 'intermediate_1', unlockLabel: 'Win 2 Cups', desc: 'Steady, dependable armadillo pal who loves cozy afternoons.' },
+    { id: 'tikal', name: 'Tikal', tier: 'mid', price: 1650, alignment: 'hero', shiftDelta: 2.2, color: '#ffa726', modelUrl: '../../models/sonic-the-hedgehog/tikal_the_echidna_modern_sonic_blitz.glb', portraitUrl: './public/helpers/tikal.png', unlockRule: 'intermediate_1', unlockLabel: 'Win 2 Cups', desc: 'Gentle ancient friend who brings peaceful sunshine wherever she goes.' },
+    { id: 'silver', name: 'Silver', tier: 'mid', price: 1900, alignment: 'hero', shiftDelta: 2.0, color: '#90a4ae', modelUrl: '../../models/sonic-the-hedgehog/silver_the_hedgehog.glb', portraitUrl: './public/helpers/silver.png', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', desc: 'Friendly traveler from the future watching over your garden.' },
     // End-game unlocks
-    { id: 'gamma', name: 'E-102 Gamma', tier: 'end', price: 240, alignment: 'neutral', shiftDelta: 0, color: '#d84315', modelUrl: '../../models/sonic-the-hedgehog/e-102_gamma-_sonic_adventure_dx_directors_cut.glb', portraitUrl: './public/helpers/gamma.png', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', desc: 'Polite robot pal who delivers every berry and hat with precision.' },
-    { id: 'omega', name: 'E-123 Omega', tier: 'end', price: 280, alignment: 'dark', shiftDelta: -2.1, color: '#b71c1c', modelUrl: '../../models/sonic-the-hedgehog/sonic_generations_-_e-123_omega_statue.glb', portraitUrl: './public/helpers/omega.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Heavy-duty bot stomping around like a gentle giant.' },
-    { id: 'chaos', name: 'Chaos', tier: 'end', price: 320, alignment: 'hero', shiftDelta: 2.1, color: '#00bcd4', modelUrl: '../../models/sonic-the-hedgehog/chaos_sonic.glb', portraitUrl: './public/helpers/chaos.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Splashy water guardian who loves hanging out beside the pond!' },
-    { id: 'big', name: 'Big the Cat', tier: 'end', price: 300, alignment: 'neutral', shiftDelta: 0.6, color: '#7e57c2', modelUrl: '../../models/sonic-the-hedgehog/sonic_generations_-_big_the_cat_statue.glb', portraitUrl: './public/helpers/big.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Cozy fishing buddy who keeps the garden super relaxed.' },
-    { id: 'rusty_rose', name: 'Rusty Rose', tier: 'end', price: 360, alignment: 'dark', shiftDelta: -2.2, color: '#78909c', modelUrl: '../../models/sonic-the-hedgehog/rusty_rose_-__sonic_dash.glb', portraitUrl: './public/helpers/rusty_rose.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Cyber metal helper zooming around the checkered meadow!' },
-    { id: 'metal_sonic', name: 'Metal Sonic', tier: 'end', price: 380, alignment: 'dark', shiftDelta: -2.4, color: '#1565c0', modelUrl: '../../models/sonic-the-hedgehog/sonic_blitz_-_metal_sonic.glb', portraitUrl: './public/helpers/metal_sonic.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Sleek metal speedster patrolling the garden at top speed.' },
-    { id: 'super_sonic', name: 'Super Sonic', tier: 'end', price: 450, alignment: 'hero', shiftDelta: 2.5, color: '#ffd54f', modelUrl: '../../models/sonic-the-hedgehog/super_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/super_sonic.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Golden legend shining brightly over your Chao garden!' },
+    { id: 'gamma', name: 'E-102 Gamma', tier: 'end', price: 2400, alignment: 'neutral', shiftDelta: 0, color: '#d84315', modelUrl: '../../models/sonic-the-hedgehog/e-102_gamma-_sonic_adventure_dx_directors_cut.glb', portraitUrl: './public/helpers/gamma.png', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', desc: 'Polite robot pal who delivers every berry and hat with precision.' },
+    { id: 'omega', name: 'E-123 Omega', tier: 'end', price: 2800, alignment: 'dark', shiftDelta: -2.1, color: '#b71c1c', modelUrl: '../../models/sonic-the-hedgehog/sonic_generations_-_e-123_omega_statue.glb', portraitUrl: './public/helpers/omega.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Heavy-duty bot stomping around like a gentle giant.' },
+    { id: 'chaos', name: 'Chaos', tier: 'end', price: 3200, alignment: 'hero', shiftDelta: 2.1, color: '#00bcd4', modelUrl: '../../models/sonic-the-hedgehog/chaos_sonic.glb', portraitUrl: './public/helpers/chaos.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Splashy water guardian who loves hanging out beside the pond!' },
+    { id: 'big', name: 'Big the Cat', tier: 'end', price: 3000, alignment: 'neutral', shiftDelta: 0.6, color: '#7e57c2', modelUrl: '../../models/sonic-the-hedgehog/sonic_generations_-_big_the_cat_statue.glb', portraitUrl: './public/helpers/big.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Cozy fishing buddy who keeps the garden super relaxed.' },
+    { id: 'rusty_rose', name: 'Rusty Rose', tier: 'end', price: 3600, alignment: 'dark', shiftDelta: -2.2, color: '#78909c', modelUrl: '../../models/sonic-the-hedgehog/rusty_rose_-__sonic_dash.glb', portraitUrl: './public/helpers/rusty_rose.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Cyber metal helper zooming around the checkered meadow!' },
+    { id: 'metal_sonic', name: 'Metal Sonic', tier: 'end', price: 3800, alignment: 'dark', shiftDelta: -2.4, color: '#1565c0', modelUrl: '../../models/sonic-the-hedgehog/sonic_blitz_-_metal_sonic.glb', portraitUrl: './public/helpers/metal_sonic.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Sleek metal speedster patrolling the garden at top speed.' },
+    { id: 'super_sonic', name: 'Super Sonic', tier: 'end', price: 4500, alignment: 'hero', shiftDelta: 2.5, color: '#ffd54f', modelUrl: '../../models/sonic-the-hedgehog/super_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/super_sonic.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Golden legend shining brightly over your Chao garden!' },
   ];
 
   var CHAO_NAMES = [
@@ -407,13 +408,128 @@
     dark: { id: 'dark', name: 'Fierce', formName: 'Fierce', color: '#455a64', aura: '#e040fb', ballColor: '#ff1744', ballShape: 'spiky' },
   };
 
+  function hexToRgb(hex) {
+    var clean = String(hex || '#4dd0e1').replace('#', '');
+    if (clean.length === 3) clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+    var n = parseInt(clean, 16);
+    if (!Number.isFinite(n)) n = 0x4dd0e1;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function rgbToHex(rgb) {
+    var r = Math.max(0, Math.min(255, Math.floor(Number(rgb && rgb[0]) || 0)));
+    var g = Math.max(0, Math.min(255, Math.floor(Number(rgb && rgb[1]) || 0)));
+    var b = Math.max(0, Math.min(255, Math.floor(Number(rgb && rgb[2]) || 0)));
+    return '#' + [r, g, b].map(function (v) { return v.toString(16).padStart(2, '0'); }).join('');
+  }
+
+  function isValidRgb(rgb) {
+    return Array.isArray(rgb) && rgb.length === 3 &&
+      Number.isFinite(Number(rgb[0])) && Number.isFinite(Number(rgb[1])) && Number.isFinite(Number(rgb[2]));
+  }
+
+  function resolveColorData(entity) {
+    var fallback = CHAO_COLORS.classic;
+    var preset = (entity && entity.colorId && CHAO_COLORS[entity.colorId]) ? CHAO_COLORS[entity.colorId] : null;
+    var isRainbow = Boolean((entity && entity.isRainbow) || (preset && preset.isRainbow));
+    var baseRgb;
+    if (entity && isValidRgb(entity.baseRgb)) {
+      baseRgb = [
+        Math.max(0, Math.min(255, Math.floor(Number(entity.baseRgb[0])))),
+        Math.max(0, Math.min(255, Math.floor(Number(entity.baseRgb[1])))),
+        Math.max(0, Math.min(255, Math.floor(Number(entity.baseRgb[2])))),
+      ];
+    } else if (preset) {
+      baseRgb = hexToRgb(preset.primary);
+    } else {
+      baseRgb = hexToRgb(fallback.primary);
+    }
+    var primaryHex = rgbToHex(baseRgb);
+    var isObsidian = Boolean(!isRainbow && preset && preset.isObsidian && !entity.isHybrid && rgbToHex(hexToRgb(preset.primary)) === primaryHex);
+    var bellyRgb = [
+      Math.min(255, Math.floor(baseRgb[0] + (255 - baseRgb[0]) * 0.72)),
+      Math.min(255, Math.floor(baseRgb[1] + (255 - baseRgb[1]) * 0.72)),
+      Math.min(255, Math.floor(baseRgb[2] + (255 - baseRgb[2]) * 0.72)),
+    ];
+    var spotRgb = [
+      Math.floor(baseRgb[0] * 0.62),
+      Math.floor(baseRgb[1] * 0.62),
+      Math.floor(baseRgb[2] * 0.62),
+    ];
+    return {
+      id: isRainbow ? 'rainbow' : ('rgb_' + baseRgb[0] + '_' + baseRgb[1] + '_' + baseRgb[2]),
+      primary: isRainbow ? '#ff6ec7' : primaryHex,
+      belly: preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.belly : rgbToHex(bellyRgb),
+      tip: preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.tip : '#ffd54f',
+      accent: preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.accent : primaryHex,
+      eggSpot: preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.eggSpot : rgbToHex(spotRgb),
+      baseRgb: baseRgb,
+      isRainbow: isRainbow,
+      isObsidian: isObsidian,
+    };
+  }
+
+  var STARTER_CLASSES = ['band', 'archeology', 'choir'];
+  var HIDDEN_CLASSES = [
+    'pe', 'drama', 'history', 'science', 'smithing',
+    'farming', 'baking', 'fishing', 'weaving', 'tailoring',
+    'jestering', 'cooking', 'woodcutting', 'painting',
+  ];
+
+  var CLASSES = [
+    // 3 Starter Classes (available immediately for every Chao)
+    { id: 'band', name: 'Band', category: 'starter', color: '#f59e0b', bg: '#fff8e1', prop: 'trumpet', desc: 'Toot a bright golden trumpet!' },
+    { id: 'archeology', name: 'Archeology', category: 'starter', color: '#8d6e63', bg: '#efebe9', prop: 'trowel', desc: 'Dig carefully for garden relics!' },
+    { id: 'choir', name: 'Choir', category: 'starter', color: '#ec407a', bg: '#fce4ec', prop: 'notes', desc: 'Sing sweet notes with a big voice!' },
+    // 14 Hidden Surprise Classes (never shown in menu before unlock)
+    { id: 'pe', name: 'P.E.', category: 'hidden', color: '#43a047', bg: '#e8f5e9', prop: 'barbell', desc: 'Jump and lift a tiny barbell!' },
+    { id: 'drama', name: 'Drama', category: 'hidden', color: '#8e24aa', bg: '#f3e5f5', prop: 'drama_mask', desc: 'Take a grand bow with a shiny mask!' },
+    { id: 'history', name: 'History', category: 'hidden', color: '#a16207', bg: '#fef3c7', prop: 'scroll', desc: 'Inspect an ancient scroll up close!' },
+    { id: 'science', name: 'Science', category: 'hidden', color: '#0288d1', bg: '#e1f5fe', prop: 'beaker', desc: 'Mix a fizzy bubbling beaker!' },
+    { id: 'smithing', name: 'Smithing', category: 'hidden', color: '#546e7a', bg: '#eceff1', prop: 'anvil', desc: 'Clink a hammer on a mini anvil!' },
+    { id: 'farming', name: 'Farming', category: 'hidden', color: '#558b2f', bg: '#f1f8e9', prop: 'watering_can', desc: 'Water a happy sprouting plant!' },
+    { id: 'baking', name: 'Baking', category: 'hidden', color: '#d8704a', bg: '#fbe9e7', prop: 'cupcake', desc: 'Stir dough and puff sweet flour!' },
+    { id: 'fishing', name: 'Fishing', category: 'hidden', color: '#00838f', bg: '#e0f7fa', prop: 'fishing_rod', desc: 'Cast a line and reel a bobber!' },
+    { id: 'weaving', name: 'Weaving', category: 'hidden', color: '#c2185b', bg: '#fce4ec', prop: 'yarn_shuttle', desc: 'Loop bright yarn back and forth!' },
+    { id: 'tailoring', name: 'Tailoring', category: 'hidden', color: '#5e35b1', bg: '#ede7f6', prop: 'scissors', desc: 'Snip a neat colorful ribbon!' },
+    { id: 'jestering', name: 'Jestering', category: 'hidden', color: '#ef5350', bg: '#ffebee', prop: 'juggle_balls', desc: 'Juggle three bouncing balls!' },
+    { id: 'cooking', name: 'Cooking', category: 'hidden', color: '#f4511e', bg: '#fbe9e7', prop: 'pan', desc: 'Flip a warm snack in a pan!' },
+    { id: 'woodcutting', name: 'Woodcutting', category: 'hidden', color: '#6d4c41', bg: '#efebe9', prop: 'axe', desc: 'Chop tiny logs into wood chips!' },
+    { id: 'painting', name: 'Painting', category: 'hidden', color: '#3949ab', bg: '#e8eaf6', prop: 'easel', desc: 'Splash bright colors on an easel!' },
+  ];
+
+  var CLASS_MAP = {};
+  CLASSES.forEach(function (cl) { CLASS_MAP[cl.id] = cl; });
+
+  // Deterministic unlock milestones: 1-2 hidden classes at key totalLevels thresholds (starts at 5 for Lv1 x 5)
+  var CLASS_LEVEL_MILESTONES = [
+    { totalLevels: 7, classes: ['pe'] },
+    { totalLevels: 10, classes: ['history'] },
+    { totalLevels: 13, classes: ['farming', 'baking'] },
+    { totalLevels: 17, classes: ['fishing', 'cooking'] },
+    { totalLevels: 21, classes: ['woodcutting', 'painting'] },
+    { totalLevels: 26, classes: ['weaving', 'tailoring'] },
+  ];
+
+  // Deterministic cup victory unlock priority (1 new class per cup win!)
+  var CLASS_CUP_ORDER = [
+    'drama', 'science', 'smithing', 'jestering',
+    'pe', 'history', 'farming', 'baking',
+    'fishing', 'cooking', 'woodcutting', 'painting',
+    'weaving', 'tailoring',
+  ];
+
   var api = {
     STATS: STATS,
     STAT_META: STAT_META,
     GRADE_ORDER: GRADE_ORDER,
+    GRADE_WEIGHTS: GRADE_WEIGHTS,
     GRADE_META: GRADE_META,
     EXPRESSIONS: EXPRESSIONS,
     CHAO_COLORS: CHAO_COLORS,
+    hexToRgb: hexToRgb,
+    rgbToHex: rgbToHex,
+    resolveColorData: resolveColorData,
     ANIMALS: ANIMALS,
     ANIMAL_SLOTS: ANIMAL_SLOTS,
     JOB_REWARD_POOLS: JOB_REWARD_POOLS,
@@ -423,6 +539,12 @@
     CUP_CATEGORIES: CUP_CATEGORIES,
     CUPS: CUPS,
     CLINIC_ANIMS: CLINIC_ANIMS,
+    STARTER_CLASSES: STARTER_CLASSES,
+    HIDDEN_CLASSES: HIDDEN_CLASSES,
+    CLASSES: CLASSES,
+    CLASS_MAP: CLASS_MAP,
+    CLASS_LEVEL_MILESTONES: CLASS_LEVEL_MILESTONES,
+    CLASS_CUP_ORDER: CLASS_CUP_ORDER,
     HELPERS: HELPERS,
     CHAO_NAMES: CHAO_NAMES,
     ALIGNMENTS: ALIGNMENTS,

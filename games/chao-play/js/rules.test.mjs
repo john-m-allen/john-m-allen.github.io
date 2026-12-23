@@ -187,9 +187,11 @@ test('single-item prize capsule, egg >60s incubation timer, random facial expres
   assert.equal(legMigrated.chao[0].attachments.feet, 'seal');
 
   // Incubation timer > 60s
-  save.gold = 1000;
+  save.gold = 2000;
   const buy = Shop.buyEgg(save, 'blue');
   assert.equal(buy.ok, true);
+  assert.deepEqual(Array.from(buy.egg.baseRgb), [66, 165, 245]);
+  assert.equal(buy.egg.isRainbow, false);
   const newEgg = save.eggs[save.eggs.length - 1];
   const now = newEgg.laidAtMs + 10000;
   assert.equal(Economy.isEggReadyToHatch(newEgg, now), false);
@@ -393,3 +395,223 @@ test('slow ±80 Fierce-Kind progression, evolved-only breeding, clinic anim unlo
   assert.equal(evoAnims.find((a) => a.id === 'big_cheer').unlocked, true);
   assert.equal(evoAnims.find((a) => a.id === 'run_in_place').unlocked, true);
 });
+
+test('economy base prices: 10x hats/helpers, linear eggs 75..750 + 1500/2000', () => {
+  assert.equal(Catalog.HATS.bucket.price, 300);
+  assert.equal(Catalog.HATS.cardboard_box.price, 350);
+  assert.equal(Catalog.HATS.bush_branch.price, 400);
+  assert.equal(Catalog.HATS.traffic_cone.price, 900);
+  assert.equal(Catalog.HATS.rubber_ducky.price, 1000);
+  assert.equal(Catalog.HATS.flower_pot.price, 1100);
+  assert.equal(Catalog.HATS.tiny_crown.price, 1200);
+  assert.equal(Catalog.HATS.golden_bucket.price, 5000);
+
+  const eggPrices = ['classic', 'red', 'blue', 'yellow', 'green', 'pink', 'black', 'rainbow'].map((id) => Catalog.CHAO_COLORS[id].price);
+  assert.deepEqual(eggPrices, [75, 210, 345, 480, 615, 750, 1500, 2000]);
+
+  const helperPrices = Object.fromEntries(Catalog.HELPERS.map((h) => [h.id, h.price]));
+  assert.equal(helperPrices.sonic, 0);
+  assert.equal(helperPrices.tails, 350);
+  assert.equal(helperPrices.eggman, 350);
+  assert.equal(helperPrices.shadow, 450);
+  assert.equal(helperPrices.knuckles, 1100);
+  assert.equal(helperPrices.amy, 1200);
+  assert.equal(helperPrices.rouge, 1250);
+  assert.equal(helperPrices.mighty, 1500);
+  assert.equal(helperPrices.tikal, 1650);
+  assert.equal(helperPrices.silver, 1900);
+  assert.equal(helperPrices.gamma, 2400);
+  assert.equal(helperPrices.omega, 2800);
+  assert.equal(helperPrices.big, 3000);
+  assert.equal(helperPrices.chaos, 3200);
+  assert.equal(helperPrices.rusty_rose, 3600);
+  assert.equal(helperPrices.metal_sonic, 3800);
+  assert.equal(helperPrices.super_sonic, 4500);
+});
+
+test('breeding skill floor, normalized weights & RGB/Rainbow color inheritance', () => {
+  // Verify AACCA + CCCCC => floor CCDDC
+  const p1 = ['A', 'A', 'C', 'C', 'A'];
+  const p2 = ['C', 'C', 'C', 'C', 'C'];
+  const floors = p1.map((g, i) => Catalog.GRADE_ORDER[Economy.getBreedFloorIndex(g, p2[i])]);
+  assert.deepEqual(floors, ['C', 'C', 'D', 'D', 'C']);
+
+  // Raw shop egg floor (E=0) weights: E:30, D:30, C:20, B:13, A:5, S:2
+  assert.equal(Economy.rollGrade(() => 0.0), 'E');
+  assert.equal(Economy.rollGrade(() => 0.299), 'E');
+  assert.equal(Economy.rollGrade(() => 0.30), 'D');
+  assert.equal(Economy.rollGrade(() => 0.599), 'D');
+  assert.equal(Economy.rollGrade(() => 0.60), 'C');
+  assert.equal(Economy.rollGrade(() => 0.799), 'C');
+  assert.equal(Economy.rollGrade(() => 0.80), 'B');
+  assert.equal(Economy.rollGrade(() => 0.929), 'B');
+  assert.equal(Economy.rollGrade(() => 0.93), 'A');
+  assert.equal(Economy.rollGrade(() => 0.979), 'A');
+  assert.equal(Economy.rollGrade(() => 0.98), 'S');
+
+  // Floor A (4): remaining [A:5, S:2], total=7 -> 5/7 A, 2/7 S
+  assert.equal(Economy.rollGradeWithFloor(4, () => 0.0), 'A');
+  assert.equal(Economy.rollGradeWithFloor(4, () => 4.99 / 7), 'A');
+  assert.equal(Economy.rollGradeWithFloor(4, () => 5.01 / 7), 'S');
+
+  // RGB hybrid averaging with Math.floor
+  const red = { colorId: 'custom_red', baseRgb: [255, 0, 0], isRainbow: false };
+  const green = { colorId: 'custom_green', baseRgb: [0, 255, 0], isRainbow: false };
+  const r1 = Economy.inheritColor(red, green, () => 0.1);
+  assert.deepEqual(Array.from(r1.baseRgb), [255, 0, 0]);
+  const r2 = Economy.inheritColor(red, green, () => 0.5);
+  assert.deepEqual(Array.from(r2.baseRgb), [0, 255, 0]);
+  const rH = Economy.inheritColor(red, green, () => 0.9);
+  assert.deepEqual(Array.from(rH.baseRgb), [127, 127, 0]);
+  assert.equal(rH.isRainbow, false);
+
+  // Rainbow exception: 1 Rainbow => 2/3 Rainbow (rolls 0..1/3 and 2/3..1)
+  const rb = { colorId: 'rainbow', baseRgb: [255, 110, 199], isRainbow: true };
+  assert.equal(Economy.inheritColor(rb, red, () => 0.1).isRainbow, true);
+  assert.equal(Economy.inheritColor(rb, red, () => 0.5).isRainbow, false);
+  assert.equal(Economy.inheritColor(rb, red, () => 0.9).isRainbow, true);
+  // 2 Rainbow => 100% Rainbow
+  assert.equal(Economy.inheritColor(rb, rb, () => 0.1).isRainbow, true);
+  assert.equal(Economy.inheritColor(rb, rb, () => 0.5).isRainbow, true);
+  assert.equal(Economy.inheritColor(rb, rb, () => 0.9).isRainbow, true);
+
+  // Storage preserves hybrid baseRgb and isRainbow on Chao & eggs
+  const migrated = Storage.migrateSave({
+    chao: [{ id: 'hyb1', name: 'Mix', colorId: 'hybrid', baseRgb: [127, 127, 0], isRainbow: false }],
+    eggs: [{ id: 'egg-h', colorId: 'hybrid', baseRgb: [63, 191, 128], isRainbow: false, laidAtMs: 0 }],
+  });
+  assert.deepEqual(Array.from(migrated.chao[0].baseRgb), [127, 127, 0]);
+  assert.equal(migrated.chao[0].isRainbow, false);
+  assert.deepEqual(Array.from(migrated.eggs[0].baseRgb), [63, 191, 128]);
+  assert.equal(migrated.eggs[0].isRainbow, false);
+  assert.equal(Catalog.resolveColorData(migrated.chao[0]).primary, '#7f7f00');
+});
+
+test('sw.js precache contains zero nonexistent animal PNGs and UI omits expression labels', () => {
+  const gameDir = path.resolve(__dirname, '..');
+  const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
+  const matches = swText.match(/public\/items\/animal_[a-z0-9_]+\.png/g) || [];
+  assert.ok(matches.length > 0);
+  for (const rel of matches) {
+    assert.equal(fs.existsSync(path.join(gameDir, rel)), true, 'Missing precached asset: ' + rel);
+  }
+  const uiText = fs.readFileSync(path.join(gameDir, 'js/ui/uiOverlays.js'), 'utf8');
+  assert.equal(/getExpressionLabel/.test(uiText), false, 'UI must not render mouth/personality preset labels');
+});
+
+test('classroom defaults, hidden 14 unlocks, level milestones, cup wins, and per-Chao isolation', () => {
+  // Exact 14 hidden surprise classes + 3 starters = 17 total
+  assert.deepEqual(Array.from(Catalog.STARTER_CLASSES), ['band', 'archeology', 'choir']);
+  const expectedHidden = [
+    'pe', 'drama', 'history', 'science', 'smithing', 'farming', 'baking',
+    'fishing', 'weaving', 'tailoring', 'jestering', 'cooking', 'woodcutting', 'painting',
+  ];
+  assert.equal(Catalog.HIDDEN_CLASSES.length, 14);
+  for (const h of expectedHidden) {
+    assert.ok(Catalog.HIDDEN_CLASSES.includes(h), 'Missing hidden class: ' + h);
+  }
+  assert.equal(Catalog.CLASSES.length, 17);
+
+  // Backward-compatible migration adds starter classes & empty completed/unseen arrays
+  const save = Storage.migrateSave({
+    chao: [
+      { id: 'c1', name: 'Pip', stats: { swim: { level: 1, xp: 0 }, fly: { level: 1, xp: 0 }, run: { level: 1, xp: 0 }, power: { level: 1, xp: 0 }, stamina: { level: 1, xp: 0 } } },
+      { id: 'c2', name: 'Momo', stats: { swim: { level: 1, xp: 0 }, fly: { level: 1, xp: 0 }, run: { level: 1, xp: 0 }, power: { level: 1, xp: 0 }, stamina: { level: 1, xp: 0 } } },
+    ],
+  });
+  const pip = save.chao[0];
+  const momo = save.chao[1];
+  assert.deepEqual(Array.from(pip.unlockedClasses), ['band', 'archeology', 'choir']);
+  assert.deepEqual(Array.from(pip.completedClasses), []);
+  assert.deepEqual(Array.from(pip.unseenClasses), []);
+
+  // Fresh Chao menu exposes ONLY the 3 starters (zero hidden classes leaked)
+  assert.deepEqual(Array.from(Economy.getAvailableClasses(pip)), ['band', 'archeology', 'choir']);
+
+  // Completing a class removes it from THAT Chao only; other Chao keep it
+  const cRes1 = Economy.completeClass(pip, 'band');
+  assert.equal(cRes1.ok, true);
+  assert.equal(cRes1.alreadyCompleted, false);
+  const cRes2 = Economy.completeClass(pip, 'band');
+  assert.equal(cRes2.ok, true);
+  assert.equal(cRes2.alreadyCompleted, true, 'Idempotent repeat completion');
+  assert.deepEqual(Array.from(Economy.getAvailableClasses(pip)), ['archeology', 'choir']);
+  assert.deepEqual(Array.from(Economy.getAvailableClasses(momo)), ['band', 'archeology', 'choir']);
+
+  // Deterministic level-up milestones (totalLevels 7 -> pe, 10 -> history, 13 -> farming & baking)
+  pip.stats.run.level = 3; // total = 1+1+3+1+1 = 7
+  const u7 = Economy.unlockClassesForLevel(pip);
+  assert.deepEqual(Array.from(u7), ['pe']);
+  assert.ok(pip.unseenClasses.includes('pe'));
+  assert.ok(!momo.unlockedClasses.includes('pe'), 'Level unlock must be per-Chao');
+
+  pip.stats.fly.level = 4; // total = 10
+  const u10 = Economy.unlockClassesForLevel(pip);
+  assert.deepEqual(Array.from(u10), ['history']);
+
+  pip.stats.power.level = 4; // total = 13
+  const u13 = Economy.unlockClassesForLevel(pip);
+  assert.deepEqual(Array.from(u13), ['farming', 'baking']);
+
+  // Cup victory unlocks next hidden class for winning Chao only & returns newlyUnlockedClasses
+  const cupDef = Catalog.CUPS[0];
+  const match = {
+    cup: cupDef,
+    cupId: cupDef.id,
+    chaoId: momo.id,
+    won: true,
+    place: 1,
+    finished: true,
+    racers: [
+      { id: momo.id, name: momo.name, isPlayer: true, progress: 100 },
+      { id: 'npc1', name: 'NPC', isPlayer: false, progress: 70 },
+    ],
+  };
+  const cupRes = Competitions.finalizeMatchResult(save, match);
+  assert.equal(cupRes.won, true);
+  assert.deepEqual(Array.from(cupRes.newlyUnlockedClasses), ['drama']);
+  assert.ok(momo.unlockedClasses.includes('drama'));
+  assert.ok(momo.unseenClasses.includes('drama'));
+  assert.ok(!pip.unlockedClasses.includes('drama'), 'Cup unlock must be scoped to winning Chao');
+
+  // Marking seen clears unseen badge for that Chao only
+  assert.equal(Economy.getTotalUnseenClasses(save), 5); // pip: pe,history,farming,baking; momo: drama
+  Economy.markClassesSeen(momo);
+  assert.deepEqual(Array.from(momo.unseenClasses), []);
+  assert.equal(Economy.getTotalUnseenClasses(save), 4);
+});
+
+test('all 16 animal photos, all 17 classroom photos, 5 face-covering hats, 3x eat timer, and top-left schoolhouse', () => {
+  const gameDir = path.resolve(__dirname, '..');
+  const animalIds = Object.keys(Catalog.ANIMALS);
+  assert.equal(animalIds.length, 16);
+  for (const aid of animalIds) {
+    const p = path.join(gameDir, 'public/items/animal_' + aid + '.png');
+    assert.equal(fs.existsSync(p), true, 'Missing rendered animal photo: ' + aid);
+    assert.ok(fs.statSync(p).size > 2000, 'Animal photo unexpectedly tiny: ' + aid);
+  }
+  const classIds = Catalog.CLASSES.map((c) => c.id);
+  assert.equal(classIds.length, 17);
+  for (const cid of classIds) {
+    const p = path.join(gameDir, 'public/classes/' + cid + '.png');
+    assert.equal(fs.existsSync(p), true, 'Missing rendered classroom photo: ' + cid);
+    assert.ok(fs.statSync(p).size > 2000, 'Classroom photo unexpectedly tiny: ' + cid);
+  }
+  const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
+  assert.equal(/hf\.timer\s*=\s*5\.0/.test(loaderText), true, 'Eating timer must be 5.0s');
+  assert.equal(/state\.eatTimer\s*=\s*5\.0/.test(loaderText), true, 'state.eatTimer must be 5.0s');
+  assert.equal(/onDoneEat/.test(loaderText) && /autoSkinFromExistingBones/.test(loaderText), true, 'Must trigger celebration after eating and auto-skin unskinned helpers');
+  const appText = fs.readFileSync(path.join(gameDir, 'js/app.js'), 'utf8');
+  assert.equal(/if \(!usingHandoff\)/.test(appText), true, 'app.js must not cancel fruit eating handoff with immediate celebrateChao');
+  for (const hatId of ['cardboard_box', 'bucket', 'golden_bucket', 'flower_pot', 'traffic_cone']) {
+    assert.equal(new RegExp(hatId + ':[^}]*coversEyes:\\s*true').test(loaderText), true, 'Missing coversEyes for ' + hatId);
+  }
+  const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
+  assert.equal(/name:\s*'classroom',\s*x:\s*-5\.2,\s*z:\s*-5\.1/.test(gardenText), true, 'Classroom obstacle must sit at top left');
+  const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v13'"), true);
+  for (const cid of classIds) {
+    assert.equal(swText.includes('public/classes/' + cid + '.png'), true, 'sw.js missing class photo ' + cid);
+  }
+});
+

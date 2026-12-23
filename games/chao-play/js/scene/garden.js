@@ -110,7 +110,7 @@
   }
 
   function buildEggMesh(eggData) {
-    var colorDef = Catalog.CHAO_COLORS[eggData.colorId] || Catalog.CHAO_COLORS.classic;
+    var colorDef = Catalog.resolveColorData ? Catalog.resolveColorData(eggData) : (Catalog.CHAO_COLORS[eggData.colorId] || Catalog.CHAO_COLORS.classic);
     var g = new THREE.Group();
     g.userData = { kind: 'egg', eggId: eggData.id, colorId: eggData.colorId, eggData: eggData };
     var shellMat = new THREE.MeshStandardMaterial({
@@ -264,15 +264,17 @@
       { name: 'gate', x: 3.55, z: -6.15, r: 1.1 },
       { name: 'shop', x: 4.15, z: 2.25, r: 1.2 },
       { name: 'doctor', x: 2.85, z: 4.85, r: 1.22 },
+      { name: 'classroom', x: -5.2, z: -5.1, r: 1.25 },
       { name: 'storage', x: STORAGE_POS.x, z: STORAGE_POS.z, r: 0.82 },
       { name: 'rock', x: ROCK_CFG.x, z: ROCK_CFG.z, r: 1.08 },
     ];
     var WORLD_BOUNDS = { minX: -7.5, maxX: 6.2, minZ: -6.4, maxZ: 6.3 };
 
-    // Perimeter Trees (left & top shifted 3 tiles up; bottom shifted 2 tiles down)
+    // Perimeter Trees (top-left framed cleanly around the Classroom Schoolhouse)
     [
-      [-7.2, -7.4, 1.18, 0x0b7f4a], [-5.9, -7.8, 0.96, 0x109154],
-      [-7.4, -5.0, 1.05, 0x0b7f4a], [-7.6, -2.5, 0x109154],
+      [-7.6, -7.2, 1.18, 0x0b7f4a], [-5.2, -7.9, 1.02, 0x109154],
+      [-7.8, -4.6, 1.08, 0x0b7f4a], [-7.6, -2.1, 0x109154],
+      [-3.1, -7.2, 0.96, 0x0b7f4a],
       [7.2, -7.2, 1.05, 0x0b7f4a], [7.6, -1.6, 0.95, 0x109154],
       [7.3, 1.8, 1.08, 0x0b7f4a], [6.4, 6.4, 1.0, 0x109154],
       [-0.8, 7.2, 0.95, 0x0b7f4a], [1.2, 7.3, 0.88, 0x109154],
@@ -419,10 +421,40 @@
     addTapHitbox(binGroup, 'storage', 1.15, 1.55);
     scene.add(binGroup);
 
+    // ---- 7. Cozy Classroom Schoolhouse (tucked into the top-left trees!) ----
+    var schoolGroup = new THREE.Group();
+    schoolGroup.position.set(-5.2, 0, -5.1); schoolGroup.rotation.y = 0.34;
+    var schoolWall = new THREE.Mesh(new THREE.BoxGeometry(2.05, 1.22, 1.48), makeMat(0xfff5db, 0.78));
+    schoolWall.position.y = 0.61; schoolWall.castShadow = true; schoolWall.receiveShadow = true;
+    var schoolRoofGeo = new THREE.ConeGeometry(1.58, 0.92, 4);
+    var schoolRoof = new THREE.Mesh(schoolRoofGeo, makeMat(0xe56b55, 0.62));
+    schoolRoof.rotation.y = Math.PI * 0.25; schoolRoof.scale.set(1.06, 1.0, 0.82);
+    schoolRoof.position.y = 1.66; schoolRoof.castShadow = true;
+    var cupola = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.42), makeMat(0xfff8e1, 0.74));
+    cupola.position.y = 2.02;
+    var cupolaCap = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.28, 4), makeMat(0x3949ab, 0.56));
+    cupolaCap.rotation.y = Math.PI * 0.25; cupolaCap.position.y = 2.36;
+    var bell = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), makeMat(0xffd54f, 0.28, 0.72));
+    bell.position.set(0, 2.02, 0.22);
+    var schoolDoor = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.72, 0.06), makeMat(0x5c6bc0, 0.58));
+    schoolDoor.position.set(0, 0.36, 0.75);
+    var schoolWinMat = makeMat(0x81d4fa, 0.32, 0.15, 0x4fc3f7, 0.18);
+    var winL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.06), schoolWinMat);
+    winL.position.set(-0.62, 0.68, 0.75);
+    var winR = winL.clone(); winR.position.x = 0.62;
+    var chalkSign = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.22, 0.08), makeMat(0x2e5b4f, 0.9));
+    chalkSign.position.set(0, 0.9, 0.76);
+    var chalkRim = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.28, 0.05), makeMat(0x8d6e63, 0.8));
+    chalkRim.position.set(0, 0.9, 0.74);
+    schoolGroup.add(schoolWall, schoolRoof, cupola, cupolaCap, bell, schoolDoor, winL, winR, chalkRim, chalkSign);
+    addTapHitbox(schoolGroup, 'classroom', 1.48, 2.5);
+    scene.add(schoolGroup);
+
     // ---- Particles & Ripples ----
     var particles = [];
     var ripples = [];
     var particleGeo = new THREE.SphereGeometry(0.095, 6, 5);
+    var crumbGeo = new THREE.BoxGeometry(0.055, 0.046, 0.055);
     var rippleGeo = new THREE.RingGeometry(0.18, 0.28, 16);
 
     function spawnBurst(x, y, z, colorHex, count) {
@@ -441,12 +473,74 @@
       }
     }
 
+    function spawnCrumbs(x, y, z, colorHex) {
+      var n = 4;
+      for (var i = 0; i < n; i++) {
+        var mat = new THREE.MeshBasicMaterial({ color: colorHex || '#f7c96e', transparent: true, opacity: 1 });
+        var m = new THREE.Mesh(crumbGeo, mat);
+        var ang = Math.random() * Math.PI * 2;
+        var spd = 0.35 + Math.random() * 0.65;
+        m.position.set(x + (Math.random() - 0.5) * 0.14, y, z + (Math.random() - 0.5) * 0.14);
+        m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+        scene.add(m);
+        particles.push({
+          mesh: m, vx: Math.cos(ang) * spd, vy: 0.55 + Math.random() * 0.95, vz: Math.sin(ang) * spd,
+          life: 0.42 + Math.random() * 0.24, maxLife: 0.66,
+        });
+      }
+    }
+
     function spawnRipple(x, z) {
       var mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
       var r = new THREE.Mesh(rippleGeo, mat);
       r.rotation.x = -Math.PI * 0.5; r.position.set(x, 0.04, z);
       scene.add(r);
       ripples.push({ mesh: r, life: 0.85, maxLife: 0.85 });
+    }
+
+    var GARDEN_CLASS_COLORS = {
+      band: ['#ffd54f', '#ffb300'],
+      archeology: ['#8d6e63', '#ffd54f'],
+      choir: ['#ec407a', '#42a5f5', '#ffd54f'],
+      pe: ['#66bb6a', '#fff176'],
+      drama: ['#ab47bc', '#ffd54f'],
+      history: ['#d7a86e', '#ffe082'],
+      science: ['#00e5ff', '#76ff03'],
+      smithing: ['#ffab00', '#ff6d00'],
+      farming: ['#4fc3f7', '#e1f5fe'],
+      baking: ['#ffffff', '#f8bbd0'],
+      fishing: ['#4fc3f7', '#ffffff'],
+      weaving: ['#f06292', '#ffd54f'],
+      tailoring: ['#ce93d8', '#f48fb1'],
+      jestering: ['#ef5350', '#ffd54f', '#42a5f5'],
+      cooking: ['#ffffff', '#eceff1'],
+      woodcutting: ['#d7a86e', '#8d6e63'],
+      painting: ['#ef5350', '#42a5f5', '#ffca28'],
+    };
+
+    function spawnClassFx(classId, x, y, z) {
+      var cols = GARDEN_CLASS_COLORS[classId] || ['#ffd54f'];
+      var count = (classId === 'smithing' || classId === 'painting' || classId === 'jestering') ? 3 : 2;
+      var useCrumb = (classId === 'archeology' || classId === 'woodcutting' || classId === 'smithing');
+      var floaty = (classId === 'cooking' || classId === 'science' || classId === 'choir' || classId === 'baking');
+      for (var i = 0; i < count; i++) {
+        var col = cols[Math.floor(Math.random() * cols.length)];
+        var mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 });
+        var m = new THREE.Mesh(useCrumb ? crumbGeo : particleGeo, mat);
+        var ang = Math.random() * Math.PI * 2;
+        var spd = floaty ? 0.25 + Math.random() * 0.45 : 0.65 + Math.random() * 1.1;
+        m.position.set(x + (Math.random() - 0.5) * 0.28, y, z + (Math.random() - 0.5) * 0.28);
+        if (!floaty) m.scale.setScalar(0.8);
+        scene.add(m);
+        particles.push({
+          mesh: m,
+          vx: Math.cos(ang) * spd,
+          vy: floaty ? (1.6 + Math.random() * 1.1) : (1.2 + Math.random() * 1.4),
+          vz: Math.sin(ang) * spd,
+          life: 0.55 + Math.random() * 0.25,
+          maxLife: 0.8,
+        });
+      }
     }
 
     // ---- Actors, Eggs, Active Helper & Evolution Cocoon ----
@@ -555,30 +649,74 @@
       spawnBurst(a.group.position.x, 0.95, a.group.position.z, '#e0e0e0', 10);
     }
 
+    function reactChaoToTap(chaoId, completedClasses) {
+      var a = chaoActors.get(chaoId); if (!a) return false;
+      if (a.triggerClassReaction && Array.isArray(completedClasses) && completedClasses.length > 0) {
+        var started = a.triggerClassReaction(completedClasses);
+        if (started) {
+          spawnBurst(a.group.position.x, 1.05, a.group.position.z, '#ff80ab', 8);
+          return true;
+        }
+      }
+      a.triggerHop(3.2);
+      spawnBurst(a.group.position.x, 1.05, a.group.position.z, '#ff80ab', 8);
+      return false;
+    }
+
     function isDeliveryBusy() {
       return Boolean(activeHelper && activeHelper.isDeliveryBusy && activeHelper.isDeliveryBusy());
     }
 
+    function getCrumbColor(kind, itemId) {
+      if (kind !== 'fruit') return '#ffd54f';
+      var def = Catalog && Catalog.FRUITS && Catalog.FRUITS.find ? Catalog.FRUITS.find(function (f) { return f.id === itemId; }) : null;
+      return (def && def.color) || '#f7c96e';
+    }
+
     function queueHelperDelivery(chaoId, kind, itemId, onComplete) {
+      var crumbCol = getCrumbColor(kind, itemId);
+      var onCrumb = kind === 'fruit' ? function (mx, my, mz) { spawnCrumbs(mx, my, mz, crumbCol); } : null;
       if (!activeHelper || !activeHelper.queueDeliveryFromBin) {
         var directActor = chaoActors.get(chaoId);
-        if (directActor && directActor.triggerUseItem) directActor.triggerUseItem(kind);
+        var directOnCelebrate = function () {
+          if (directActor) spawnBurst(directActor.group.position.x, 1.05, directActor.group.position.z, '#ffd54f', 16);
+        };
+        if (directActor && directActor.triggerUseItem) directActor.triggerUseItem(kind, null, null, onCrumb, directOnCelebrate);
         if (onComplete) onComplete();
         return true;
       }
       if (activeHelper.isDeliveryBusy()) {
         return false;
       }
-      return activeHelper.queueDeliveryFromBin(chaoId, kind, itemId, function (targetId, dKind, dItemId, tx, tz) {
-        var targetActor = chaoActors.get(targetId);
-        if (targetActor) {
-          if (targetActor.triggerUseItem) targetActor.triggerUseItem(dKind);
-          spawnBurst(targetActor.group.position.x, 1.05, targetActor.group.position.z, dKind === 'fruit' ? '#ff80ab' : '#ffd54f', 12);
-        } else {
-          spawnBurst(tx, 1.0, tz, '#ffd54f', 10);
+      return activeHelper.queueDeliveryFromBin(
+        chaoId,
+        kind,
+        itemId,
+        function (targetId, dKind, dItemId, tx, tz, hx, hz) {
+          var targetActor = chaoActors.get(targetId);
+          var dCrumbCol = getCrumbColor(dKind, dItemId);
+          var dOnCrumb = dKind === 'fruit' ? function (mx, my, mz) { spawnCrumbs(mx, my, mz, dCrumbCol); } : null;
+          var dOnCelebrate = function () {
+            var a = chaoActors.get(targetId);
+            var bx = a ? a.group.position.x : tx;
+            var bz = a ? a.group.position.z : tz;
+            spawnBurst(bx, 1.05, bz, '#ffd54f', 18);
+          };
+          if (targetActor) {
+            if (targetActor.triggerUseItem) targetActor.triggerUseItem(dKind, hx, hz, dOnCrumb, dOnCelebrate);
+            spawnBurst(targetActor.group.position.x, 1.05, targetActor.group.position.z, dKind === 'fruit' ? '#ff80ab' : '#ffd54f', 10);
+          } else {
+            spawnBurst(tx, 1.0, tz, '#ffd54f', 10);
+          }
+          if (onComplete) onComplete();
+        },
+        function (targetId, hx, hz, dKind) {
+          var targetActor = chaoActors.get(targetId);
+          if (targetActor && targetActor.startHandoffFace) {
+            targetActor.startHandoffFace(hx, hz, dKind);
+          }
         }
-        if (onComplete) onComplete();
-      });
+      );
     }
 
     function resize() {
@@ -718,7 +856,14 @@
       lastMs = nowMs;
       elapsed += dt;
 
-      var env = { obstacles: OBSTACLES, rock: ROCK_CFG, storagePos: STORAGE_POS, bounds: WORLD_BOUNDS, pond: POND_CFG };
+      var env = {
+        obstacles: OBSTACLES,
+        rock: ROCK_CFG,
+        storagePos: STORAGE_POS,
+        bounds: WORLD_BOUNDS,
+        pond: POND_CFG,
+        onClassFx: spawnClassFx,
+      };
       var chaoPositions = [];
       var actorList = [];
 
@@ -820,6 +965,7 @@
       celebrateChao: celebrateChao,
       hopChao: hopChao,
       bonkChao: bonkChao,
+      reactChaoToTap: reactChaoToTap,
       isDeliveryBusy: isDeliveryBusy,
       queueHelperDelivery: queueHelperDelivery,
       triggerEvolutionCocoon: triggerEvolutionCocoon,

@@ -597,6 +597,7 @@
     if (!save || !match || !match.finished) return { ok: false };
     var prevUnlocks = Economy.getUnlockState(save);
     var newlyUnlocked = [];
+    var newlyUnlockedClasses = [];
     var goldEarned = match.won ? (match.cup.goldReward || 30) : (match.cup.consolationGold || 8);
     save.gold = (save.gold || 0) + goldEarned;
     if (match.won) {
@@ -613,6 +614,13 @@
       if (!prevUnlocks.rainbowEggUnlocked && nextUnlocks.rainbowEggUnlocked) {
         newlyUnlocked.push('Rainbow Egg & Gold Bucket');
       }
+      if (Economy.unlockNextCupClass && Array.isArray(save.chao)) {
+        var winner = save.chao.find(function (c) { return c.id === match.chaoId; });
+        if (winner) {
+          var newClassId = Economy.unlockNextCupClass(winner);
+          if (newClassId) newlyUnlockedClasses.push(newClassId);
+        }
+      }
     }
     return {
       ok: true,
@@ -624,6 +632,7 @@
       distanceMeters: match.cup.eventType === 'fly_distance' ? Math.round(match.playerDistance) : null,
       standings: getStandings(match),
       newlyUnlocked: newlyUnlocked,
+      newlyUnlockedClasses: newlyUnlockedClasses,
     };
   }
 

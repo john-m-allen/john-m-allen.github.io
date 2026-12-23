@@ -143,9 +143,12 @@
     if ((save.gold || 0) < c.price) return { ok: false, reason: 'no_gold' };
     if (save.eggs.length >= 6) return { ok: false, reason: 'nest_full' };
     save.gold -= c.price;
+    var rgb = Catalog.hexToRgb ? Catalog.hexToRgb(c.primary) : [77, 208, 225];
     var egg = {
       id: 'egg-' + (save.nextId++),
       colorId: colorId,
+      baseRgb: [rgb[0], rgb[1], rgb[2]],
+      isRainbow: Boolean(c.isRainbow),
       slotIndex: save.eggs.length,
       laidAtMs: Number.isFinite(nowMs) ? nowMs : Date.now(),
       inheritedGrades: null,

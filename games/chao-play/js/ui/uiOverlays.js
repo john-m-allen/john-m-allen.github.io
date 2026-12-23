@@ -51,7 +51,7 @@
     if (url) {
       return '<img class="cp-chao-thumb" src="' + url + '" alt="' + chao.name + '" width="' + sz + '" height="' + sz + '" draggable="false" />';
     }
-    var cd = Catalog.CHAO_COLORS[chao.colorId] || Catalog.CHAO_COLORS.classic;
+    var cd = Catalog.resolveColorData ? Catalog.resolveColorData(chao) : (Catalog.CHAO_COLORS[chao.colorId] || Catalog.CHAO_COLORS.classic);
     return Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, sz);
   }
 
@@ -69,9 +69,30 @@
     return 'Item';
   }
 
+  var KNOWN_ANIMAL_PNGS = {
+    dolphin: true, otter: true, frog: true, mermaid: true,
+    mole: true, beetle: true, gopher: true, dragon: true,
+    cheetah: true, pony: true, husky: true, rainbow_unicorn: true,
+    eagle: true, duck: true, cardinal: true, phoenix: true,
+  };
+
+  function getClassPhotoHtml(classId, sz, clsName) {
+    var def = (Catalog.CLASS_MAP && Catalog.CLASS_MAP[classId]) || { id: classId, name: classId };
+    var s = sz || 68;
+    return '<img class="' + (clsName || 'cp-class-photo') + '" src="./public/classes/' + classId + '.png" alt="' + (def.name || classId) + '" width="' + s + '" height="' + s + '" draggable="false" />';
+  }
+
   function getStorageItemIcon(kind, itemId, sz) {
     var s = sz || 42;
-    if (kind === 'fruit' || kind === 'animal' || kind === 'drive' || kind === 'hat') {
+    if (kind === 'animal') {
+      if (!KNOWN_ANIMAL_PNGS[itemId]) {
+        return Icons.animal(itemId, s);
+      }
+      var labelA = getStorageItemLabel(kind, itemId);
+      var fbUrl = Icons.animalDataUrl ? Icons.animalDataUrl(itemId, s) : '';
+      return '<img class="cp-bin-item-img" src="./public/items/animal_' + itemId + '.png" data-fallback="' + fbUrl + '" onerror="this.onerror=null;if(this.dataset.fallback)this.src=this.dataset.fallback;" alt="' + labelA + '" width="' + s + '" height="' + s + '" draggable="false" />';
+    }
+    if (kind === 'fruit' || kind === 'drive' || kind === 'hat') {
       var label = getStorageItemLabel(kind, itemId);
       return '<img class="cp-bin-item-img" src="./public/items/' + kind + '_' + itemId + '.png" alt="' + label + '" width="' + s + '" height="' + s + '" draggable="false" />';
     }
@@ -707,6 +728,9 @@
         var unlockNote = res.newlyUnlocked.length
           ? '<div class="cp-pill-note">' + Icons.ui('star', 22) + '<span>New in Shop: ' + res.newlyUnlocked.join(', ') + '</span></div>'
           : '';
+        var classUnlockNote = (res.newlyUnlockedClasses && res.newlyUnlockedClasses.length)
+          ? '<div class="cp-pill-note cp-new-class-pill" data-testid="new-class-unlock">' + Icons.ui('classroom', 22) + '<span>New Class!</span></div>'
+          : '';
         var distNote = res.distanceMeters !== null
           ? '<div class="cp-pill-note">' + Icons.stat('fly', 22) + '<span>Flew ' + res.distanceMeters + ' m!</span></div>'
           : '';
@@ -726,7 +750,7 @@
           '<div class="cp-podium-notes">' +
           distNote +
           '<div class="cp-pill-note">' + Icons.coin(22) + '<span>+' + res.goldEarned + ' Gold</span></div>' +
-          (res.won ? unlockNote : '<div class="cp-pill-note">' + Icons.stat(res.recStat, 22) + '<span>Boost ' + Catalog.STAT_META[res.recStat].label + '</span></div>') +
+          (res.won ? (unlockNote + classUnlockNote) : '<div class="cp-pill-note">' + Icons.stat(res.recStat, 22) + '<span>Boost ' + Catalog.STAT_META[res.recStat].label + '</span></div>') +
           '</div></div>' +
           '<div class="cp-podium-canvas" id="cp-podium-canvas"></div>' +
           '<div class="cp-podium-labels">' + podiumLabelsHtml + '</div>' +
@@ -1031,13 +1055,18 @@
         }
       }
 
+      body.classList.add('is-storage-bin');
       body.innerHTML =
+        '<div class="cp-bin-shell">' +
+        '<div class="cp-bin-scroll">' +
         (busy ? '<div class="cp-pill-note" style="align-self:center">' + helperName + ' is carrying an item right now!</div>' : '') +
         '<div class="cp-bin-tabs">' + tabsHtml + '</div>' +
         gridHtml +
         '<div class="cp-sec-title">Give To</div>' +
         chaoPickHtml +
-        '<div class="cp-action-row">' + actionHtml + '</div>';
+        '</div>' +
+        '<div class="cp-bin-footer cp-action-row">' + actionHtml + '</div>' +
+        '</div>';
 
       body.querySelectorAll('[data-bin-tab]').forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -1113,7 +1142,7 @@
       '<div class="cp-chao-switcher">' + chaoSwitcher + '</div>' +
       '<div class="cp-care-head">' +
       chaoThumbHtml(chao, 48) +
-      '<div><strong>' + chao.name + '</strong><div class="cp-care-align">Garden ' + save.chao.length + '/' + (Catalog.MAX_ACTIVE_CHAO || 5) + ' - ' + Economy.getExpressionLabel(chao.expression) + '</div></div>' +
+      '<div><strong>' + chao.name + '</strong><div class="cp-care-align">Garden ' + save.chao.length + '/' + (Catalog.MAX_ACTIVE_CHAO || 5) + '</div></div>' +
       '<div class="cp-care-btns">' +
       '<button type="button" class="cp-mini-act is-pet" id="cp-act-pet" aria-label="Pet Chao">' + Icons.ui('heart', 24) + '<span>Pet</span></button>' +
       '<button type="button" class="cp-mini-act is-bonk" id="cp-act-bonk" aria-label="Bonk Chao">' + Icons.ui('bonk', 24) + '<span>Bonk</span></button>' +
@@ -1122,7 +1151,8 @@
       '<div class="cp-action-row" style="margin-top:4px">' +
       '<button type="button" class="cp-btn cp-btn-primary" id="cp-care-bin">' + Icons.ui('storage', 22) + '<span>Storage Bin</span></button>' +
       '<button type="button" class="cp-btn cp-btn-soft" id="cp-open-daycare" data-testid="btn-open-daycare">' + Icons.ui('heart', 22) + '<span>Daycare (' + daycareCount + '/' + maxDaycare + ')</span></button>' +
-      '</div>';
+      '</div>' +
+      '<div class="cp-legal-links"><a href="../../privacy.html" target="_blank" rel="noopener">Privacy</a><a href="../../terms.html" target="_blank" rel="noopener">Terms</a></div>';
 
     body.querySelector('#cp-care-bin').addEventListener('click', function () {
       Audio.playTap();
@@ -1370,7 +1400,6 @@
       '<div class="cp-welcome-stage">' +
       '<div class="cp-welcome-preview" id="cp-welcome-preview" data-testid="welcome-chao-preview"></div>' +
       '<div class="cp-big-label">Welcome ' + chao.name + '!</div>' +
-      '<div class="cp-pill-note">' + Economy.getExpressionLabel(chao.expression) + '</div>' +
       '<div class="cp-sub-label">' + note + '</div>' +
       '<button type="button" class="cp-btn cp-btn-primary" id="cp-hatch-done">Play!</button>' +
       '</div>';
@@ -1507,6 +1536,232 @@
     }
   }
 
+  // ---- 12. Classroom Menu (Doctor-style Chao Switcher + Only Available Classes + 10s Close-Up!) ----
+  function renderClassroomModal(body, ctx, selectedChaoId, activeClassId) {
+    var save = ctx.save;
+    var chaoList = save.chao || [];
+    if (!chaoList.length) {
+      body.innerHTML = '<div class="cp-empty-note">Hatch a Chao to visit the Classroom!</div>';
+      return;
+    }
+    var pickId = selectedChaoId || save.selectedChaoId || chaoList[0].id;
+    var chao = chaoList.find(function (c) { return c.id === pickId; }) || chaoList[0];
+    save.selectedChaoId = chao.id;
+
+    // Active 10-second head-on close-up animation view
+    if (activeClassId) {
+      var clsDef = (Catalog.CLASS_MAP && Catalog.CLASS_MAP[activeClassId]) || { id: activeClassId, name: activeClassId, desc: '', color: '#ffb300', bg: '#fff3e0' };
+      var completedOnce = false;
+      var skipRequested = false;
+      var skipTimer = 0;
+      var classScene = null;
+      var fallbackTimer = 0;
+      var startMs = performance.now();
+
+      body.innerHTML =
+        '<div class="cp-class-stage" data-testid="classroom-stage">' +
+        '<div class="cp-class-stage-head">' +
+        '<div class="cp-class-stage-title">' + getClassPhotoHtml(clsDef.id, 38, 'cp-class-photo-sm') + '<span>' + chao.name + ' &mdash; ' + clsDef.name + '</span></div>' +
+        '</div>' +
+        '<div class="cp-class-canvas-wrap">' +
+        '<div class="cp-class-canvas" id="cp-class-canvas" data-testid="classroom-canvas" style="background:' + clsDef.bg + '"></div>' +
+        '<button type="button" class="cp-class-skip-btn" id="cp-class-skip" data-testid="classroom-skip">Skip</button>' +
+        '</div>' +
+        '<div class="cp-class-progress" aria-label="Class progress"><div class="cp-class-progress-fill" id="cp-class-progress-fill" style="background:' + clsDef.color + '"></div></div>' +
+        '<div class="cp-sub-label" id="cp-class-status">' + (clsDef.desc || 'Practicing!') + '</div>' +
+        '</div>';
+
+      var progFill = body.querySelector('#cp-class-progress-fill');
+      var skipBtn = body.querySelector('#cp-class-skip');
+      var statusEl = body.querySelector('#cp-class-status');
+
+      function getElapsedSec() {
+        if (classScene && classScene.getElapsed) return classScene.getElapsed();
+        return (performance.now() - startMs) / 1000;
+      }
+
+      function markComplete() {
+        if (completedOnce) return;
+        completedOnce = true;
+        if (Economy.completeClass) Economy.completeClass(chao, clsDef.id);
+        ctx.onPersist();
+        ctx.onSyncGarden();
+      }
+
+      function showFinishedCard() {
+        disposeScene();
+        markComplete();
+        Audio.playLevelUp();
+        renderConfetti(body);
+        body.innerHTML =
+          '<div class="cp-class-done-card" data-testid="classroom-done">' +
+          '<div class="cp-class-done-icon">' + getClassPhotoHtml(clsDef.id, 96, 'cp-class-photo-done') + '</div>' +
+          '<div class="cp-big-label">' + chao.name + ' learned ' + clsDef.name + '!</div>' +
+          '<div class="cp-sub-label">Tap ' + chao.name + ' in the garden to see it!</div>' +
+          '<div class="cp-action-row">' +
+          '<button type="button" class="cp-btn cp-btn-primary" id="cp-class-more" data-testid="classroom-back">Classes</button>' +
+          '<button type="button" class="cp-btn cp-btn-soft" id="cp-class-close">Done</button>' +
+          '</div></div>';
+        body.querySelector('#cp-class-more').addEventListener('click', function () {
+          Audio.playTap();
+          renderClassroomModal(body, ctx, chao.id, null);
+        });
+        body.querySelector('#cp-class-close').addEventListener('click', function () {
+          Audio.playTap();
+          ctx.onClose();
+        });
+      }
+
+      function disposeScene() {
+        window.clearTimeout(skipTimer);
+        window.clearInterval(fallbackTimer);
+        skipTimer = 0;
+        fallbackTimer = 0;
+        if (classScene) {
+          classScene.dispose();
+          classScene = null;
+        }
+      }
+
+      ctx.setCleanup(function () {
+        var elSec = getElapsedSec();
+        disposeScene();
+        if (!completedOnce && (elSec >= 2.0 || skipRequested)) {
+          markComplete();
+        }
+      });
+
+      var mount = body.querySelector('#cp-class-canvas');
+      try {
+        if (MiniScene && MiniScene.createClassroomScene) {
+          classScene = MiniScene.createClassroomScene(mount, chao, clsDef.id, {
+            duration: 10.0,
+            onProgress: function (pct) {
+              if (progFill) progFill.style.width = Math.round(Math.min(1, pct) * 100) + '%';
+            },
+            onComplete: function () {
+              showFinishedCard();
+            },
+          });
+        }
+      } catch (err) {
+        console.warn('Classroom 3D scene fallback:', err);
+      }
+
+      if (!classScene) {
+        fallbackTimer = window.setInterval(function () {
+          var elSec = getElapsedSec();
+          if (progFill) progFill.style.width = Math.round(Math.min(1, elSec / 10.0) * 100) + '%';
+          if (elSec >= 10.0) showFinishedCard();
+        }, 100);
+      }
+
+      skipBtn.addEventListener('click', function () {
+        if (completedOnce) return;
+        skipRequested = true;
+        Audio.playTap();
+        var elSec = getElapsedSec();
+        if (elSec >= 2.0) {
+          showFinishedCard();
+        } else {
+          skipBtn.disabled = true;
+          skipBtn.textContent = 'Finishing...';
+          if (statusEl) statusEl.textContent = 'Almost done!';
+          var waitMs = Math.max(80, Math.round((2.0 - elSec) * 1000));
+          window.clearTimeout(skipTimer);
+          skipTimer = window.setTimeout(function () {
+            showFinishedCard();
+          }, waitMs);
+        }
+      });
+      return;
+    }
+
+    // Selector view (matches Doctor layout: 5 Chao switcher + live preview + available class cards ONLY)
+    var chaoSwitcher = chaoList.map(function (c) {
+      var active = c.id === chao.id;
+      var hasNew = Array.isArray(c.unseenClasses) && c.unseenClasses.length > 0;
+      return '<button type="button" class="cp-switch-btn ' + (active ? 'is-active' : '') + '" data-cls-chao="' + c.id + '">' +
+        chaoThumbHtml(c, 30) +
+        '<span>' + c.name + '</span>' +
+        (hasNew ? '<em class="cp-new-dot" aria-label="New Class"></em>' : '') +
+        '</button>';
+    }).join('');
+
+    var available = Economy.getAvailableClasses ? Economy.getAvailableClasses(chao) : [];
+    var unseenSet = new Set(Array.isArray(chao.unseenClasses) ? chao.unseenClasses : []);
+    var doneCount = Array.isArray(chao.completedClasses) ? chao.completedClasses.length : 0;
+
+    var cardsHtml = available.length
+      ? '<div class="cp-class-grid" data-testid="classroom-list">' + available.map(function (cid) {
+          var def = (Catalog.CLASS_MAP && Catalog.CLASS_MAP[cid]) || { id: cid, name: cid, desc: '', color: '#ffb300', bg: '#fff3e0' };
+          var isNew = unseenSet.has(cid);
+          return '<button type="button" class="cp-class-card" data-class-pick="' + cid + '" data-testid="class-card-' + cid + '" style="background:' + def.bg + ';border-color:' + def.color + '">' +
+            (isNew ? '<span class="cp-new-class-badge">New Class!</span>' : '') +
+            '<div class="cp-class-icon">' + getClassPhotoHtml(cid, 88, 'cp-class-photo') + '</div>' +
+            '<strong>' + def.name + '</strong>' +
+            '<span>' + (def.desc || '') + '</span>' +
+            '</button>';
+        }).join('') + '</div>'
+      : '<div class="cp-empty-note" data-testid="classroom-empty">' + chao.name + ' finished every open class! Try playing jobs or cups to discover more.</div>';
+
+    body.innerHTML =
+      '<div class="cp-chao-switcher" data-testid="classroom-switcher">' + chaoSwitcher + '</div>' +
+      '<div class="cp-doc-stage-card cp-class-hero">' +
+      '<div class="cp-doc-preview-lg" id="cp-class-preview" data-testid="classroom-chao-preview" aria-label="' + chao.name + ' 3D preview"></div>' +
+      '<div class="cp-doc-vitals-col">' +
+      '<strong>' + chao.name + '</strong>' +
+      '<div class="cp-class-stat-chip">' + Icons.ui('classroom', 20) + '<span>' + doneCount + ' learned</span></div>' +
+      '</div></div>' +
+      '<div class="cp-sec-title">Classes</div>' +
+      cardsHtml;
+
+    var previewMount = body.querySelector('#cp-class-preview');
+    var clsPreview = null;
+    try {
+      if (MiniScene && MiniScene.createDoctorPreview) {
+        clsPreview = MiniScene.createDoctorPreview(previewMount, chao, 'breathing');
+      }
+    } catch (err) {
+      console.warn('Classroom preview fallback:', err);
+    }
+
+    var sawUnseen = unseenSet.size > 0;
+    function cleanupPicker() {
+      if (clsPreview) {
+        clsPreview.dispose();
+        clsPreview = null;
+      }
+      if (sawUnseen && Economy.markClassesSeen) {
+        sawUnseen = false;
+        Economy.markClassesSeen(chao);
+        ctx.onPersist();
+      }
+    }
+    ctx.setCleanup(cleanupPicker);
+
+    body.querySelectorAll('[data-cls-chao]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        cleanupPicker();
+        var nextId = btn.getAttribute('data-cls-chao');
+        save.selectedChaoId = nextId;
+        Audio.playTap();
+        ctx.onPersist();
+        ctx.onSyncGarden();
+        renderClassroomModal(body, ctx, nextId, null);
+      });
+    });
+
+    body.querySelectorAll('[data-class-pick]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var cid = btn.getAttribute('data-class-pick');
+        cleanupPicker();
+        Audio.playTap();
+        renderClassroomModal(body, ctx, chao.id, cid);
+      });
+    });
+  }
+
   root.ChaoPlayOverlays = {
     renderLearningModal: renderLearningModal,
     renderCapsuleModal: renderCapsuleModal,
@@ -1518,6 +1773,7 @@
     renderCareModal: renderCareModal,
     renderDaycareModal: renderDaycareModal,
     renderDoctorModal: renderDoctorModal,
+    renderClassroomModal: renderClassroomModal,
     renderShrineModal: renderDaycareModal,
     renderWelcomeHatchedModal: renderWelcomeHatchedModal,
     renderDaycareChoiceModal: renderDaycareChoiceModal,

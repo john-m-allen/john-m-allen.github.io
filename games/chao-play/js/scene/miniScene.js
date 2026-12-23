@@ -385,9 +385,196 @@
     return { dispose: dispose };
   }
 
+  // ---- 4. Classroom 10-Second Head-On Close-Up Activity Scene ----
+  var CLASS_FX_PALETTE = {
+    band: ['#ffd54f', '#ffb300', '#fff59d'],
+    archeology: ['#8d6e63', '#a1887f', '#ffd54f'],
+    choir: ['#ec407a', '#42a5f5', '#ffd54f'],
+    pe: ['#66bb6a', '#fff176', '#a5d6a7'],
+    drama: ['#ab47bc', '#ce93d8', '#ffd54f'],
+    history: ['#d7a86e', '#ffe082', '#bcaaa4'],
+    science: ['#00e5ff', '#76ff03', '#e0f7fa'],
+    smithing: ['#ffab00', '#ff6d00', '#fff176'],
+    farming: ['#4fc3f7', '#81d4fa', '#e1f5fe'],
+    baking: ['#ffffff', '#fff3e0', '#f8bbd0'],
+    fishing: ['#4fc3f7', '#e0f7fa', '#ffffff'],
+    weaving: ['#f06292', '#ffd54f', '#4fc3f7'],
+    tailoring: ['#ce93d8', '#f48fb1', '#fff59d'],
+    jestering: ['#ef5350', '#ffd54f', '#42a5f5'],
+    cooking: ['#ffffff', '#eceff1', '#fff9c4'],
+    woodcutting: ['#d7a86e', '#bcaaa4', '#8d6e63'],
+    painting: ['#ef5350', '#42a5f5', '#ffca28'],
+  };
+
+  function createClassroomScene(mountEl, chaoData, classId, opts) {
+    if (!mountEl || !chaoData || typeof THREE === 'undefined' || !ModelLoader) return null;
+    opts = opts || {};
+    var probe = detectSoftware();
+    if (probe.noWebgl) return null;
+
+    var Catalog = root.ChaoPlayCatalog;
+    var Attachments = root.ChaoPlayAttachments;
+    var meta = (Catalog && Catalog.CLASS_MAP && Catalog.CLASS_MAP[classId]) || { bg: '#fff3e0', color: '#ffb300' };
+    var duration = Number(opts.duration) > 0 ? Number(opts.duration) : 10.0;
+
+    var ctx = createMiniRenderer(mountEl, probe.isSoftwareGl, meta.bg || '#fff3e0');
+    var renderer = ctx.renderer;
+    var scene = ctx.scene;
+
+    // Warm classroom floor stage + subtle back wall chalkboard hint
+    var stage = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 0.24, 28), makeStd(0xdcb47e, 0.85));
+    stage.position.y = -0.12;
+    scene.add(stage);
+    var rug = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.2, 0.04, 28), makeStd(meta.color || '#ffd54f', 0.86));
+    rug.position.y = 0.01;
+    scene.add(rug);
+    var trimRing = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.04, 8, 32), makeStd(0xffffff, 0.65));
+    trimRing.rotation.x = Math.PI * 0.5;
+    trimRing.position.y = 0.03;
+    scene.add(trimRing);
+
+    var wall = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 5.0), makeStd(meta.bg || '#fff3e0', 0.96));
+    wall.position.set(0, 2.2, -2.4);
+    scene.add(wall);
+    var chalkFrame = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.65, 0.1), makeStd(0x8d6e63, 0.82));
+    chalkFrame.position.set(0, 1.45, -2.32);
+    scene.add(chalkFrame);
+    var chalkBoard = new THREE.Mesh(new THREE.BoxGeometry(3.16, 1.42, 0.12), makeStd(0x2e5b4f, 0.94));
+    chalkBoard.position.set(0, 1.45, -2.3);
+    scene.add(chalkBoard);
+
+    var actor = ModelLoader.createChaoActor(chaoData);
+    scene.add(actor.group);
+
+    var camera = new THREE.PerspectiveCamera(34, 1, 0.2, 24);
+    camera.position.set(0, 0.96, 3.25);
+    camera.lookAt(0, 0.64, 0.12);
+
+    var fxList = [];
+    var puffGeo = new THREE.SphereGeometry(0.068, 6, 5);
+    var palette = CLASS_FX_PALETTE[classId] || ['#ffd54f', '#ffffff'];
+    var noteSprites = [];
+
+    function spawnFx() {
+      var col = palette[Math.floor(Math.random() * palette.length)];
+      if (classId === 'choir' && Attachments && Attachments.createNoteSprite) {
+        var ns = Attachments.createNoteSprite(col, 0.22);
+        ns.position.set((Math.random() - 0.5) * 0.72, 0.82 + Math.random() * 0.15, 0.35 + (Math.random() - 0.5) * 0.25);
+        scene.add(ns);
+        noteSprites.push({ sprite: ns, vx: (Math.random() - 0.5) * 0.38, vy: 0.75 + Math.random() * 0.4, life: 1.05, maxLife: 1.05 });
+        return;
+      }
+      var m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 }));
+      var up = (classId === 'cooking' || classId === 'science' || classId === 'baking');
+      var down = (classId === 'farming' || classId === 'fishing');
+      m.position.set((Math.random() - 0.5) * 0.75, up ? 0.56 : 0.72, 0.36 + (Math.random() - 0.5) * 0.28);
+      scene.add(m);
+      fxList.push({
+        mesh: m,
+        vx: (Math.random() - 0.5) * (classId === 'smithing' || classId === 'woodcutting' ? 1.85 : 0.95),
+        vy: up ? (0.85 + Math.random() * 0.65) : down ? (0.35 + Math.random() * 0.4) : (1.1 + Math.random() * 1.1),
+        vz: (Math.random() - 0.5) * 0.75,
+        grav: up ? -0.35 : 3.6,
+        life: 0.65 + Math.random() * 0.25,
+        maxLife: 0.9,
+      });
+    }
+
+    function resize() {
+      var w = Math.max(1, mountEl.clientWidth || 320);
+      var h = Math.max(1, mountEl.clientHeight || 220);
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    var done = false;
+    var fxCooldown = 0.28;
+    var curElapsed = 0;
+
+    var stop = attachPacedLoop(renderer, probe.isSoftwareGl, function (dt, elapsed) {
+      if (!document.body.contains(mountEl)) { dispose(); return; }
+      curElapsed = elapsed;
+      var tNorm = Math.min(1, elapsed / duration);
+
+      // Gentle head-on close-up dolly with slight 3/4 angle so props read clearly
+      var ease = tNorm * (2 - tNorm);
+      camera.position.set(
+        0.34 + Math.sin(elapsed * 0.65) * 0.14,
+        0.98 - ease * 0.08,
+        3.22 - ease * 0.72
+      );
+      camera.lookAt(0, 0.62, 0.12);
+
+      var yaw = Math.sin(elapsed * 1.35) * 0.16;
+      actor.setManualPose(0, 0, 0.08, yaw, 0, 0, 0, dt, elapsed, 'class:' + classId);
+
+      fxCooldown -= dt;
+      if (fxCooldown <= 0) {
+        spawnFx();
+        if (classId === 'smithing' || classId === 'painting' || classId === 'science' || classId === 'jestering') {
+          spawnFx();
+        }
+        fxCooldown = 0.26 + Math.random() * 0.22;
+      }
+
+      for (var i = fxList.length - 1; i >= 0; i--) {
+        var fp = fxList[i];
+        fp.life -= dt;
+        if (fp.life <= 0) {
+          scene.remove(fp.mesh);
+          fp.mesh.material.dispose();
+          fxList.splice(i, 1);
+        } else {
+          fp.vy -= fp.grav * dt;
+          fp.mesh.position.x += fp.vx * dt;
+          fp.mesh.position.y += fp.vy * dt;
+          fp.mesh.position.z += fp.vz * dt;
+          fp.mesh.material.opacity = fp.life / fp.maxLife;
+        }
+      }
+      for (var j = noteSprites.length - 1; j >= 0; j--) {
+        var np = noteSprites[j];
+        np.life -= dt;
+        if (np.life <= 0) {
+          scene.remove(np.sprite);
+          if (np.sprite.material) np.sprite.material.dispose();
+          noteSprites.splice(j, 1);
+        } else {
+          np.sprite.position.x += (np.vx + Math.sin(elapsed * 5 + j) * 0.18) * dt;
+          np.sprite.position.y += np.vy * dt;
+          np.sprite.material.opacity = np.life / np.maxLife;
+        }
+      }
+
+      renderer.render(scene, camera);
+
+      if (opts.onProgress) opts.onProgress(tNorm, elapsed);
+      if (!done && elapsed >= duration) {
+        done = true;
+        if (opts.onComplete) opts.onComplete();
+      }
+    });
+
+    function dispose() {
+      stop();
+      window.removeEventListener('resize', resize);
+      fxList.forEach(function (fp) { if (fp.mesh.material) fp.mesh.material.dispose(); });
+      noteSprites.forEach(function (np) { if (np.sprite.material) np.sprite.material.dispose(); });
+      renderer.dispose();
+    }
+    return {
+      getElapsed: function () { return curElapsed; },
+      dispose: dispose,
+    };
+  }
+
   root.ChaoPlayMiniScene = {
     createDoctorPreview: createDoctorPreview,
     createWelcomePreview: createWelcomePreview,
     createActivityScene: createActivityScene,
+    createClassroomScene: createClassroomScene,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -44,6 +44,7 @@
     btnSound: document.getElementById('cp-btn-sound'),
     btnJobs: document.getElementById('cp-dock-jobs'),
     btnCups: document.getElementById('cp-dock-cups'),
+    btnClassroom: document.getElementById('cp-dock-classroom'),
     btnShop: document.getElementById('cp-dock-shop'),
     btnDaycare: document.getElementById('cp-dock-daycare'),
     btnDoctor: document.getElementById('cp-dock-doctor'),
@@ -66,8 +67,16 @@
       '<span>' + (muted ? 'Sound Off' : 'Sound On') + '</span>';
   }
 
+  function renderClassroomButton() {
+    if (!el.btnClassroom) return;
+    var unseenCount = Economy.getTotalUnseenClasses ? Economy.getTotalUnseenClasses(save) : 0;
+    el.btnClassroom.innerHTML = Icons.ui('classroom', 24) + '<span>Class</span>' +
+      (unseenCount > 0 ? '<em class="cp-dock-new-badge" aria-label="New Class"></em>' : '');
+  }
+
   // Inject crisp inline SVG icons + clear short labels (ZERO emojis!)
   renderSoundButton();
+  renderClassroomButton();
   el.modalClose.innerHTML = Icons.ui('close', 24);
   el.btnJobs.innerHTML = Icons.ui('board', 24) + '<span>Jobs</span>';
   el.btnCups.innerHTML = Icons.ui('trophy', 24) + '<span>Cups</span>';
@@ -117,7 +126,7 @@
     var chaoPhotoUrl = (ModelLoader && ModelLoader.renderChaoSnapshotDataUrl)
       ? ModelLoader.renderChaoSnapshotDataUrl(active)
       : '';
-    var cd = Catalog.CHAO_COLORS[active.colorId] || Catalog.CHAO_COLORS.classic;
+    var cd = Catalog.resolveColorData ? Catalog.resolveColorData(active) : (Catalog.CHAO_COLORS[active.colorId] || Catalog.CHAO_COLORS.classic);
     var photoHtml = chaoPhotoUrl
       ? '<img class="cp-sb-photo" src="' + chaoPhotoUrl + '" alt="' + active.name + '" draggable="false" />'
       : Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 48);
@@ -160,6 +169,7 @@
   function updateHud() {
     renderStatSidebar();
     renderSoundButton();
+    renderClassroomButton();
     if (el.hudJobPill) el.hudJobPill.classList.add('hidden');
     if (gardenScene) gardenScene.setBoardBeaconReady(false);
 
@@ -195,6 +205,7 @@
     }
     el.modal.classList.add('hidden');
     el.modalCard.classList.remove('is-wide');
+    el.modalBody.classList.remove('is-storage-bin');
     el.modalBody.innerHTML = '';
   }
 
@@ -267,27 +278,31 @@
     var applyDeliveredItem = function () {
       var target = save.chao.find(function (c) { return c.id === chaoId; });
       if (!target) return;
+      var unlockedClassMsg = false;
       if (kind === 'fruit') {
         var fr = Economy.applyFruitToChao(save, chaoId, itemId);
         if (fr && fr.ok) {
           if (fr.levelUp) Audio.playLevelUp();
           else Audio.playChime();
-          showToast(target.name + ' ate ' + itemLabel + '!', '#66bb6a');
+          unlockedClassMsg = Boolean(fr.newlyUnlockedClasses && fr.newlyUnlockedClasses.length);
+          showToast(unlockedClassMsg ? 'New Class!' : (target.name + ' ate ' + itemLabel + '!'), unlockedClassMsg ? '#5c6bc0' : '#66bb6a');
         }
       } else if (kind === 'animal') {
         var ar = Economy.applyAnimalToChao(save, chaoId, itemId);
         if (ar && ar.ok) {
           if (ar.levelUps > 0) Audio.playLevelUp();
           else Audio.playChime();
+          unlockedClassMsg = Boolean(ar.newlyUnlockedClasses && ar.newlyUnlockedClasses.length);
           var slotMsg = ar.changedSlot ? (' (' + ar.changedSlot + ' changed!)') : '';
-          showToast(target.name + ' met ' + itemLabel + '!' + slotMsg, '#66bb6a');
+          showToast(unlockedClassMsg ? 'New Class!' : (target.name + ' met ' + itemLabel + '!' + slotMsg), unlockedClassMsg ? '#5c6bc0' : '#66bb6a');
         }
       } else if (kind === 'drive') {
         var dr = Economy.applyDriveToChao(save, chaoId, itemId);
         if (dr && dr.ok) {
           if (dr.levelUp) Audio.playLevelUp();
           else Audio.playChime();
-          showToast(target.name + ' powered up!', '#4fc3f7');
+          unlockedClassMsg = Boolean(dr.newlyUnlockedClasses && dr.newlyUnlockedClasses.length);
+          showToast(unlockedClassMsg ? 'New Class!' : (target.name + ' powered up!'), unlockedClassMsg ? '#5c6bc0' : '#4fc3f7');
         }
       } else if (kind === 'hat') {
         if (target.hatId !== itemId) {
@@ -297,9 +312,12 @@
         showToast(target.name + ' wore ' + itemLabel + '!', '#ffd54f');
       }
       persist();
+      var usingHandoff = Boolean(gardenScene && gardenScene.queueHelperDelivery);
       if (gardenScene) {
         gardenScene.syncChao(save);
-        gardenScene.celebrateChao(chaoId, '#ffd54f');
+        if (!usingHandoff) {
+          gardenScene.celebrateChao(chaoId, '#ffd54f');
+        }
       }
       checkAutoEvolution();
     };
@@ -335,9 +353,11 @@
       onOpenShop: function () { openShopPanel('fruits'); },
       onOpenStorage: function () { openStorageModal(); },
       onOpenCups: function () { openCupsModal(); },
+      onOpenClassroom: function () { openClassroomModal(); },
       onOpenDoctor: function () { openDoctorModal(); },
       onExerciseComplete: function (_mode, jobId) {
         var active = save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
+        var beforeClasses = (active && Array.isArray(active.unlockedClasses)) ? active.unlockedClasses.length : 0;
         var jobReward = null;
         if (jobId && active) {
           jobReward = HelpWanted.completeJobWithExercise(save, jobId, active.id);
@@ -347,6 +367,7 @@
         } else if (save.activeJob) {
           jobReward = HelpWanted.completeJobWithExercise(save);
         }
+        var afterClasses = (active && Array.isArray(active.unlockedClasses)) ? active.unlockedClasses.length : 0;
         save.learning.exercisesCompleted = (save.learning.exercisesCompleted || 0) + 1;
         var earnedJobId = jobId || (jobReward && jobReward.job && jobReward.job.id) || null;
         var earnedGold = (jobReward && jobReward.ok) ? jobReward.goldEarned : 0;
@@ -355,6 +376,9 @@
         if (gardenScene) {
           gardenScene.syncChao(save);
           if (active && jobReward && jobReward.ok) gardenScene.celebrateChao(active.id, '#ffd54f');
+        }
+        if (afterClasses > beforeClasses) {
+          showToast('New Class!', '#5c6bc0');
         }
         openModal('Treasure Chest!', function (body) {
           var capCtx = makeCtx();
@@ -391,6 +415,12 @@
   function openCupsModal() {
     openModal('Chao Cups', function (body) {
       Overlays.renderCompetitionsModal(body, makeCtx(), null);
+    }, true);
+  }
+
+  function openClassroomModal() {
+    openModal('Classroom', function (body) {
+      Overlays.renderClassroomModal(body, makeCtx(), save.selectedChaoId, null);
     }, true);
   }
 
@@ -488,6 +518,7 @@
   el.hudHelperPill.addEventListener('click', function () { Audio.playTap(); openShopPanel('helpers'); });
   el.btnJobs.addEventListener('click', function () { Audio.playTap(); openJobsModal(); });
   el.btnCups.addEventListener('click', function () { Audio.playTap(); openCupsModal(); });
+  if (el.btnClassroom) el.btnClassroom.addEventListener('click', function () { Audio.playTap(); openClassroomModal(); });
   el.btnShop.addEventListener('click', function () {
     Audio.playTap();
     if (el.shopPanel && !el.shopPanel.classList.contains('hidden')) closeShopPanel();
@@ -545,6 +576,9 @@
           } else if (hit.kind === 'gate') {
             Audio.playTap();
             openCupsModal();
+          } else if (hit.kind === 'classroom') {
+            Audio.playTap();
+            openClassroomModal();
           } else if (hit.kind === 'doctor') {
             Audio.playTap();
             openDoctorModal();
@@ -560,7 +594,11 @@
               ch.mood = Math.min(100, (ch.mood || 85) + 2);
             }
             Audio.playPet();
-            gardenScene.hopChao(hit.chaoId, '#ff80ab');
+            if (ch && Array.isArray(ch.completedClasses) && ch.completedClasses.length > 0 && gardenScene.reactChaoToTap) {
+              gardenScene.reactChaoToTap(hit.chaoId, ch.completedClasses);
+            } else {
+              gardenScene.hopChao(hit.chaoId, '#ff80ab');
+            }
             persist();
             gardenScene.syncChao(save);
           }
