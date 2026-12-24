@@ -1,14 +1,63 @@
-/* Chao Play — Procedural Web Audio Synthesizer (Zero External MP3s) */
+/* Chao Play — Procedural Web Audio Synthesizer + Cached Offline Race BGM */
 (function (root) {
   'use strict';
 
-  var RACE_BGM_URL = 'https://john-m-allen.github.io/audio/chaorace.mp3';
+  var RACE_BGM_REL = '../../audio/chaorace.mp3';
+  var RACE_BGM_URL = (typeof window !== 'undefined' && window.location && window.location.href)
+    ? new URL(RACE_BGM_REL, window.location.href).href
+    : RACE_BGM_REL;
 
   function createAudioSynth() {
     var ctx = null;
     var muted = false;
     var raceBgm = null;
     var raceBgmActive = false;
+    var raceBgmBlobUrl = null;
+    var raceBgmFallbackBusy = false;
+
+    function tryOfflineBlobFallback(audioEl) {
+      if (raceBgmFallbackBusy || !audioEl) return;
+      if (typeof caches === 'undefined' || !caches.match) return;
+      if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+      if (raceBgmBlobUrl && audioEl.src === raceBgmBlobUrl) return;
+      raceBgmFallbackBusy = true;
+      var startPlayFromBlob = function (blobUrl) {
+        raceBgmFallbackBusy = false;
+        if (!raceBgmActive || !blobUrl) return;
+        try {
+          if (audioEl.src !== blobUrl) {
+            audioEl.src = blobUrl;
+          }
+          audioEl.loop = true;
+          audioEl.volume = 0.38;
+          audioEl.muted = muted;
+          audioEl.currentTime = 0;
+          var p2 = audioEl.play();
+          if (p2 && typeof p2.catch === 'function') p2.catch(function () {});
+        } catch {}
+      };
+      if (raceBgmBlobUrl) {
+        startPlayFromBlob(raceBgmBlobUrl);
+        return;
+      }
+      caches.match(RACE_BGM_URL)
+        .then(function (res) {
+          if (!res) return caches.match(RACE_BGM_URL, { ignoreSearch: true });
+          return res;
+        })
+        .then(function (res) {
+          if (!res || !res.ok) { raceBgmFallbackBusy = false; return null; }
+          return res.blob();
+        })
+        .then(function (blob) {
+          if (!blob) { raceBgmFallbackBusy = false; return; }
+          raceBgmBlobUrl = URL.createObjectURL(blob);
+          startPlayFromBlob(raceBgmBlobUrl);
+        })
+        .catch(function () {
+          raceBgmFallbackBusy = false;
+        });
+    }
 
     function ensureRaceBgm() {
       if (typeof window === 'undefined' || typeof window.Audio !== 'function') return null;
@@ -18,6 +67,11 @@
         raceBgm.volume = 0.38;
         raceBgm.preload = 'auto';
         raceBgm.muted = muted;
+        if (typeof raceBgm.addEventListener === 'function') {
+          raceBgm.addEventListener('error', function () {
+            if (raceBgmActive) tryOfflineBlobFallback(raceBgm);
+          });
+        }
       }
       return raceBgm;
     }
@@ -33,8 +87,14 @@
         a.muted = muted;
         a.volume = 0.38;
         var p = a.play();
-        if (p && typeof p.catch === 'function') p.catch(function () {});
-      } catch {}
+        if (p && typeof p.catch === 'function') {
+          p.catch(function () {
+            if (raceBgmActive) tryOfflineBlobFallback(a);
+          });
+        }
+      } catch {
+        if (raceBgmActive) tryOfflineBlobFallback(a);
+      }
     }
 
     function stopRaceMusic() {

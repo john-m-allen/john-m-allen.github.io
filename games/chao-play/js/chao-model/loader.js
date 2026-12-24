@@ -15,9 +15,9 @@
 
   var HAT_LAYOUT = {
     cardboard_box: { y: 0.44, z: 0.02, ballY: 1.56, coversEyes: true },
-    bucket: { y: 0.48, z: 0.01, ballY: 1.58, coversEyes: true },
-    golden_bucket: { y: 0.48, z: 0.01, ballY: 1.58, coversEyes: true },
-    flower_pot: { y: 0.48, z: 0.01, ballY: 1.76, coversEyes: true },
+    bucket: { y: 0.48, z: -0.01, ballY: 1.58, coversEyes: true },
+    golden_bucket: { y: 0.48, z: -0.01, ballY: 1.58, coversEyes: true },
+    flower_pot: { y: 0.48, z: -0.01, ballY: 1.76, coversEyes: true },
     traffic_cone: { y: 0.44, z: 0.01, ballY: 1.76, coversEyes: true },
   };
 
@@ -447,7 +447,9 @@
   }
 
   function getRecoloredTexture(baseTex, matName, colorDef) {
-    if (!baseTex || !baseTex.image || !colorDef) return baseTex;
+    if (!colorDef) return baseTex;
+    var isRainbowTieDye = Boolean(colorDef.isRainbow && colorDef.tieDyePattern);
+    if (!baseTex || !baseTex.image) return isRainbowTieDye ? null : baseTex;
     var colorKey = colorDef.isRainbow
       ? ((Catalog.getTieDyeCacheKey && colorDef.tieDyePattern) ? Catalog.getTieDyeCacheKey(colorDef.tieDyePattern) : (colorDef.id || 'rainbow_static'))
       : (colorDef.id || colorDef.primary);
@@ -477,7 +479,8 @@
         var isTip = (r > 0.65 && g > 0.55 && b < 0.45 && (r - b) > 0.28);
         var nr, ng, nb;
         if (isRainbow) {
-          var v = Math.min(1, lum * 1.15 + 0.18);
+          // Neutral white/grayscale shading-only map so vertexColors carry pure tie-dye hues
+          var v = Math.min(1, lum * 0.45 + 0.65);
           nr = v; ng = v; nb = v;
         } else if (isTip) {
           var tv = Math.min(1.1, lum * 1.1);
@@ -507,7 +510,7 @@
       recolorTexCache[key] = tex;
       return tex;
     } catch {
-      return baseTex;
+      return isRainbowTieDye ? null : baseTex;
     }
   }
 
@@ -997,6 +1000,9 @@
         bEntry.mesh.userData.__baseMat = P.chao_belly.material;
         pivot.add(bEntry.pivot);
         bodyMeshes.push(bEntry.mesh);
+        // Reparent wearable trophies under torso pivot so medals & belts scale/move with body morphs & animations
+        limbPivots.body.add(trophyMount);
+        trophyMount.position.set(0, -0.35, 0);
       }
       if (P.chao_head) {
         var hBox = P.chao_head.geo.boundingBox;
@@ -1417,14 +1423,17 @@
       ballMount.position.y = hatLayout.ballY;
     }
 
-    function updateAnimalSecondaryMotion(t, mode, moveFactor) {
+    function updateAnimalSecondaryMotion(dt, mode, moveFactor) {
       if (!animalSecParts.length) return;
       var active = mode === 'walk' || mode === 'run' || mode === 'run_in_place' || mode === 'fly' || mode === 'swim' || mode === 'swim_paddle' || mode === 'happy_dance' || mode === 'big_cheer';
       var spdMul = mode === 'fly' ? 1.8 : (mode === 'run' || mode === 'run_in_place') ? 1.65 : (mode === 'happy_dance' || mode === 'big_cheer') ? 1.55 : active ? 1.25 : 0.72;
+      var stepDt = (typeof dt === 'number' && isFinite(dt)) ? Math.max(0, Math.min(0.1, dt)) : 0.016;
+      state.secPhase = (state.secPhase || 0) + stepDt * spdMul;
       var ampMul = Math.max(0.45, moveFactor !== undefined ? moveFactor : (active ? 1.25 : 0.55));
       for (var i = 0; i < animalSecParts.length; i++) {
         var sp = animalSecParts[i];
-        var w = Math.sin(t * sp.speed * spdMul + sp.phase + state.phase);
+        var ph = state.secPhase * sp.speed + sp.phase + state.phase;
+        var w = Math.sin(ph);
         var a = sp.amp * ampMul;
         if (sp.type === 'ear') {
           sp.obj.rotation.x = sp.baseRotX + w * a * 0.85;
@@ -1434,13 +1443,13 @@
           sp.obj.rotation.z = sp.baseRotZ + Math.abs(w) * a * 0.45 * (sp.side || 1);
         } else if (sp.type === 'tail') {
           sp.obj.rotation.y = sp.baseRotY + w * a * 1.25;
-          sp.obj.rotation.x = sp.baseRotX + Math.sin(t * sp.speed * spdMul * 0.5 + sp.phase) * a * 0.35;
+          sp.obj.rotation.x = sp.baseRotX + Math.sin(state.secPhase * sp.speed * 0.5 + sp.phase) * a * 0.35;
         } else if (sp.type === 'fin' || sp.type === 'crest') {
           sp.obj.rotation.x = sp.baseRotX + w * a * 0.7;
           sp.obj.rotation.z = sp.baseRotZ + w * a * 0.35;
         } else if (sp.type === 'antenna') {
           sp.obj.rotation.x = sp.baseRotX + w * a * 0.75;
-          sp.obj.rotation.z = sp.baseRotZ + Math.cos(t * sp.speed * spdMul + sp.phase) * a * 0.5;
+          sp.obj.rotation.z = sp.baseRotZ + Math.cos(ph) * a * 0.5;
         }
       }
     }
@@ -1453,6 +1462,7 @@
       colorId: chaoData.colorId,
       isRainbow: Boolean(initColorDef && initColorDef.isRainbow),
       phase: Math.random() * Math.PI * 2,
+      secPhase: 0,
       targetX: chaoData.homePos ? chaoData.homePos.x : 0,
       targetZ: chaoData.homePos ? chaoData.homePos.z : 1,
       wanderTimer: 1.5 + Math.random() * 2.5,
@@ -1996,6 +2006,7 @@
       var hasHelperPos = typeof helperX === 'number' && typeof helperZ === 'number';
       var isFruit = kind === 'fruit';
       if (isFruit) {
+        if (state.eating) return false;
         beginEatingState(opts.itemId || 'berry', onCrumb, onCelebrate, opts);
         return true;
       }
@@ -2570,7 +2581,7 @@
       shadowDisc.position.y = -rockY + 0.02;
       shadowDisc.scale.setScalar(Math.max(0.45, 1 - rockY * 0.18));
 
-      updateAnimalSecondaryMotion(elapsed, poseMode, poseMode === 'walk' ? (0.65 + state.gaitWeight * 0.75) : (poseMode === 'breathing' ? 0.52 : 1.15));
+      updateAnimalSecondaryMotion(dt, poseMode, poseMode === 'walk' ? (0.65 + state.gaitWeight * 0.75) : (poseMode === 'breathing' ? 0.52 : 1.15));
 
       // Rainbow Chao uses static 4-color tie-dye vertex colors (zero frame-by-frame hue cycling!)
 
@@ -2642,7 +2653,7 @@
       var baseBallY = getHatLayout(chaoData.hatId).ballY;
       ballMount.position.y = baseBallY + Math.sin((elapsed || 0) * 4.2 + state.phase) * 0.055;
       ballMount.rotation.y += (dt || 0.016) * (chaoData.alignment === 'dark' ? 3.2 : 1.4);
-      updateAnimalSecondaryMotion(elapsed || 0, actMode, actMode === 'breathing' ? 0.55 : 1.2);
+      updateAnimalSecondaryMotion(dt || 0.016, actMode, actMode === 'breathing' ? 0.55 : 1.2);
       // Rainbow Chao uses static 4-color tie-dye vertex colors (zero frame-by-frame hue cycling!)
       auraMesh.material.opacity = 0;
     }
@@ -2692,7 +2703,7 @@
     if (snapshotCache[key]) return snapshotCache[key];
 
     try {
-      var size = 128;
+      var size = 256;
       var renderer = renderChaoSnapshotDataUrl._renderer;
       if (!renderer) {
         var canvas = document.createElement('canvas');
@@ -2706,8 +2717,8 @@
       }
       var scene = new THREE.Scene();
       var cam = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
-      cam.position.set(0.25, 0.96, 2.55);
-      cam.lookAt(0, 0.66, 0);
+      cam.position.set(0.28, 1.04, 3.35);
+      cam.lookAt(0, 0.72, 0);
       scene.add(new THREE.HemisphereLight(0xfffdf5, 0x8bc34a, 1.4));
       var keyL = new THREE.DirectionalLight(0xfff5e0, 1.5);
       keyL.position.set(2.5, 4.0, 3.2);

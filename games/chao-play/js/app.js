@@ -272,6 +272,17 @@
   }
 
   // Live animated helper delivery FROM Storage Bin TO Chao (single-delivery lock!)
+  var inFlightFruitCounts = Object.create(null);
+
+  function releaseFruitReservation(itemId) {
+    if (!itemId) return;
+    if ((inFlightFruitCounts[itemId] || 0) > 1) {
+      inFlightFruitCounts[itemId] -= 1;
+    } else {
+      delete inFlightFruitCounts[itemId];
+    }
+  }
+
   function deliverItemLive(chaoId, kind, itemId) {
     if (isDeliveryBusy()) {
       showToast('Helper is busy right now!', '#ffb74d');
@@ -280,6 +291,20 @@
     }
     var chao = save.chao.find(function (c) { return c.id === chaoId; }) || save.chao[0];
     if (!chao) return;
+
+    var reservedFruit = false;
+    if (kind === 'fruit') {
+      var owned = (save.inventory && save.inventory.fruits && save.inventory.fruits[itemId]) || 0;
+      var inFlight = inFlightFruitCounts[itemId] || 0;
+      if (owned - inFlight <= 0) {
+        showToast('No more left!', '#ffb74d');
+        Audio.playGentleTry();
+        return;
+      }
+      inFlightFruitCounts[itemId] = inFlight + 1;
+      reservedFruit = true;
+    }
+
     var helperDef = (Catalog.HELPERS || []).find(function (h) { return h.id === save.activeHelperId; }) || { name: 'Helper', color: '#ffd54f' };
     var itemLabel = kind === 'fruit'
       ? ((Catalog.FRUITS[itemId] && Catalog.FRUITS[itemId].name) || 'snack')
@@ -293,7 +318,14 @@
     var sourceMeta = { source: hasActiveHelper ? 'helper' : 'player', helperId: hasActiveHelper ? save.activeHelperId : null };
     showToast(hasActiveHelper ? (helperDef.name + ' is fetching ' + itemLabel + '!') : (chao.name + ' is eating ' + itemLabel + '!'), helperDef.color);
 
+    var consumedOnce = false;
     var applyDeliveredItem = function (finalSourceMeta) {
+      if (consumedOnce) return;
+      consumedOnce = true;
+      if (reservedFruit) {
+        releaseFruitReservation(itemId);
+        reservedFruit = false;
+      }
       var target = save.chao.find(function (c) { return c.id === chaoId; });
       if (!target) return;
       var unlockedClassMsg = false;
@@ -304,7 +336,8 @@
           else Audio.playChime();
           unlockedClassMsg = Boolean(fr.newlyUnlockedClasses && fr.newlyUnlockedClasses.length);
           if (fr.helperInfluenceChanged && fr.helperInfluenceId) {
-            showToast(target.name + ' looks a bit like ' + helperDef.name + '!', helperDef.color || '#66bb6a');
+            var infHelper = (Catalog.HELPERS || []).find(function (h) { return h.id === fr.helperInfluenceId; }) || { name: fr.helperInfluenceId, color: '#66bb6a' };
+            showToast(target.name + ' looks a bit like ' + infHelper.name + '!', infHelper.color || '#66bb6a');
           } else {
             showToast(unlockedClassMsg ? 'New Class!' : (target.name + ' ate ' + itemLabel + '!'), unlockedClassMsg ? '#5c6bc0' : '#66bb6a');
           }
@@ -347,6 +380,10 @@
     if (gardenScene && gardenScene.queueHelperDelivery) {
       var accepted = gardenScene.queueHelperDelivery(chaoId, kind, itemId, applyDeliveredItem, sourceMeta);
       if (!accepted) {
+        if (reservedFruit) {
+          releaseFruitReservation(itemId);
+          reservedFruit = false;
+        }
         showToast('Helper is busy right now!', '#ffb74d');
       }
     } else {

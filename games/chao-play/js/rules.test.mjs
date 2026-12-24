@@ -616,7 +616,9 @@ test('all 16 animal photos, all 17 classroom photos, 5 face-covering hats, 4-bit
   assert.equal(/MIN_ZOOM\s*=\s*8/.test(gardenText) && /MAX_ZOOM\s*=\s*26/.test(gardenText), true, 'Zoom must clamp between 8 and 26');
   assert.equal(/baseR:\s*1\.38/.test(gardenText) && /r:\s*ROCK_CFG\.baseR/.test(gardenText), true, 'Rock collider must match actual ground radius 1.38');
   const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v16'"), true);
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v17'"), true);
+  assert.equal(swText.includes("'../../audio/chaorace.mp3'"), true, 'sw.js must precache ../../audio/chaorace.mp3');
+  assert.equal(/buildRangeResponse/.test(swText) && /206/.test(swText) && /416/.test(swText), true, 'sw.js must support HTTP Range 206/416 for MP3');
   for (const cid of classIds) {
     assert.equal(swText.includes('public/classes/' + cid + '.png'), true, 'sw.js missing class photo ' + cid);
   }
@@ -842,14 +844,16 @@ test('quad_race balance: 25% per leg, 15s beat Master AI, 20s beat Grand Master 
   assert.equal(simQuadZeroCheer(makeGradeCChao(20, 20, 20, 15), 'grand_master_1').won, false);
 });
 
-test('audioSynth wires direct looping race MP3 URL with mute sync and safe play().catch()', () => {
+test('audioSynth wires relative looping race MP3 URL with mute sync, safe play().catch(), and offline Blob fallback', () => {
   const gameDir = path.resolve(__dirname, '..');
   const audioText = fs.readFileSync(path.join(gameDir, 'js/audio/audioSynth.js'), 'utf8');
-  assert.equal(audioText.includes('https://john-m-allen.github.io/audio/chaorace.mp3'), true);
+  assert.equal(audioText.includes('../../audio/chaorace.mp3'), true, 'must use scope-relative MP3 path');
+  assert.equal(audioText.includes('https://john-m-allen.github.io/audio/chaorace.mp3'), false, 'must remove hardcoded GitHub Pages URL');
   assert.equal(/\.loop\s*=\s*true/.test(audioText), true);
   assert.equal(/p\.catch\(/.test(audioText), true);
   assert.equal(/playRaceMusic/.test(audioText) && /stopRaceMusic/.test(audioText), true);
   assert.equal(/raceBgm\.muted\s*=/.test(audioText), true);
+  assert.equal(/tryOfflineBlobFallback/.test(audioText) && /createObjectURL/.test(audioText), true, 'must include cached Blob URL offline fallback');
 });
 
 test('static Rainbow tie-dye config, hatch uniqueness, legacy migration, sampling, and cycling removal', () => {
@@ -1019,6 +1023,56 @@ test('all 17 helper morph specs and all 16 animal part builders run cleanly agai
       assert.ok(gr && gr.children.length > 0, `Empty right ${slot} mesh for animal: ${aid}`);
     }
   }
+
+  // Dolphin & mermaid tail root seam cuff must align around -Z tail stem (rotation.x === 0)
+  for (const tid of ['dolphin', 'mermaid']) {
+    const tail = Attachments.buildAnimalSlotMesh('tail', tid);
+    assert.ok(tail && tail.children.length > 0);
+    assert.equal(tail.children[0].rotation.x, 0, `${tid} tail rootSeam.rotation.x must be 0`);
+  }
 });
+
+test('v17 polish: Step 1 UI, feeding guards, neutral rainbow texture, secPhase, trophyMount, SVG uniqueness & race gates', () => {
+  const gameDir = path.resolve(__dirname, '..');
+  const uiText = fs.readFileSync(path.join(gameDir, 'js/ui/uiOverlays.js'), 'utf8');
+  const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
+  const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
+  const appText = fs.readFileSync(path.join(gameDir, 'js/app.js'), 'utf8');
+  const iconsText = fs.readFileSync(path.join(gameDir, 'js/ui/icons.js'), 'utf8');
+  const raceText = fs.readFileSync(path.join(gameDir, 'js/scene/raceScene.js'), 'utf8');
+
+  // Step 1 Choose Your Chao omits stat badges & uses 128px portraits
+  assert.equal(/cp-cup-chao-stats/.test(uiText), false, 'Step 1 must omit stat clutter');
+  assert.equal(/chaoThumbHtml\(c,\s*128\)/.test(uiText), true, 'Step 1 must render enlarged 128px Chao portraits');
+
+  // Duplicate fruit trigger guard & direct feed attribution
+  assert.equal(/if\s*\(isFruit\)\s*\{\s*if\s*\(state\.eating\)\s*return false;/.test(loaderText), true, 'triggerUseItem must guard active eating');
+  assert.equal(/sourceMeta:\s*\{\s*source:\s*'player',\s*helperId:\s*null\s*\}/.test(gardenText), true, 'direct feed fallback must force player attribution');
+  assert.equal(/inFlightFruitCounts/.test(appText), true, 'app.js must reserve in-flight fruits');
+  assert.equal(/fr\.helperInfluenceId/.test(appText), true, 'morph toast must resolve helper from fr.helperInfluenceId');
+
+  // Neutral rainbow shading texture & accumulated secPhase & torso-mounted trophies & 256px snapshots
+  assert.equal(/isRainbowTieDye\s*\?\s*null\s*:\s*baseTex/.test(loaderText), true, 'rainbow tie-dye must fall back to null instead of tinted baseTex');
+  assert.equal(/lum\s*\*\s*0\.45\s*\+\s*0\.65/.test(loaderText), true, 'rainbow tie-dye must use neutral white/grayscale shading map');
+  assert.equal(/state\.secPhase\s*=\s*\(state\.secPhase\s*\|\|\s*0\)\s*\+\s*stepDt\s*\*\s*spdMul/.test(loaderText), true, 'secondary motion must accumulate secPhase');
+  assert.equal(/limbPivots\.body\.add\(trophyMount\)/.test(loaderText), true, 'trophyMount must be parented under limbPivots.body');
+  assert.equal(/var size = 256;/.test(loaderText), true, 'Chao snapshots should render at 256px');
+
+  // Unique Rainbow SVG IDs
+  assert.equal(/_rbEggSeq/.test(iconsText), true, 'Rainbow egg SVGs must use monotonic unique IDs');
+
+  // Race gates & finish line z-fighting & cliff-top leg sync
+  assert.equal(/BoxGeometry\(0\.42,\s*0\.6,\s*7\.2\)/.test(raceText), true, 'qStartBar depth must clear post diameter');
+  assert.equal(/polygonOffset:\s*true/.test(raceText), true, 'finish line must use polygonOffset');
+  assert.equal(/if\s*\(p\s*<\s*54\)[\s\S]{0,120}leg:\s*'run'/.test(raceText), true, 'cliff-top sprint must label leg as run');
+
+  // Zero leftover ?v=16 cache tags in index.html or sw.js
+  const idxText = fs.readFileSync(path.join(gameDir, 'index.html'), 'utf8');
+  const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
+  assert.equal(/\?v=16/.test(idxText), false, 'index.html must not have stale ?v=16 tags');
+  assert.equal(/\?v=16/.test(swText), false, 'sw.js must not have stale ?v=16 tags');
+  assert.equal(/\?v=17/.test(idxText), true, 'index.html must use ?v=17 tags');
+});
+
 
 

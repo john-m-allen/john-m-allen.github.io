@@ -655,14 +655,14 @@
       } else if (animalId === 'mole') {
         // Miner hard-hat band + glowing headlamp perched cleanly high on crown + cute pink snout star below eyes
         var bandM = cMat(0x5d4037, 0.85, 0.06);
-        var helm = new THREE.Mesh(cGeo('mole_helm', function () { return new THREE.CylinderGeometry(0.245, 0.275, 0.09, 14); }), bandM);
-        helm.position.set(0, 0.16, -0.02);
-        var dome = new THREE.Mesh(cGeo('mole_dome', function () { return new THREE.SphereGeometry(0.24, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55); }), cMat(0x8d6e63, 0.72, 0.08));
-        dome.position.set(0, 0.17, -0.02);
+        var helm = new THREE.Mesh(cGeo('mole_helm', function () { return new THREE.CylinderGeometry(0.285, 0.325, 0.10, 18); }), bandM);
+        helm.position.set(0, 0.185, -0.01);
+        var dome = new THREE.Mesh(cGeo('mole_dome', function () { return new THREE.SphereGeometry(0.285, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55); }), cMat(0x8d6e63, 0.72, 0.08));
+        dome.position.set(0, 0.195, -0.01);
         var strap = new THREE.Mesh(cGeo('mole_lamp_ring', function () { return new THREE.TorusGeometry(0.064, 0.016, 7, 14); }), cMat(0xffd54f, 0.28, 0.6));
-        strap.position.set(0, 0.20, 0.22);
+        strap.position.set(0, 0.235, 0.265);
         var lamp = new THREE.Mesh(cGeo('mole_lamp', function () { return new THREE.SphereGeometry(0.056, 10, 8); }), cMat(0xfff59d, 0.15, 0.1, 0xffeb3b, 0.75));
-        lamp.position.set(0, 0.20, 0.235);
+        lamp.position.set(0, 0.235, 0.282);
         g.add(helm, dome, strap, lamp);
         // Sculpted star-nosed pink whisker cluster sitting below Chao's eye band
         var snout = new THREE.Group();
@@ -989,7 +989,7 @@
         var tc = animalId === 'mermaid' ? 0x26c6da : 0x29b6f7;
         var fc = animalId === 'mermaid' ? 0xf48fb1 : 0xe1f5fe;
         rootSeam = makeSeamCuff(tc, 0.085, 0.025, 0.30, 0.16);
-        rootSeam.rotation.x = Math.PI * 0.5;
+        rootSeam.rotation.x = 0;
         var stemGeo = makeCurvedTubeGeo('tail_dol_stem', [[0, 0, 0.04], [0, -0.02, -0.14], [0, 0.02, -0.32]], 0.088, 0.044, 12, 9);
         var stem = new THREE.Mesh(stemGeo, cMat(tc, 0.28, 0.18));
         var flukeGeo = makeExtrudeGeo('tail_dol_fluke', [[0, -0.04], [0.22, -0.12], [0.30, -0.04], [0.20, 0.09], [0, 0.05], [-0.20, 0.09], [-0.30, -0.04], [-0.22, -0.12]], 0.032, 0.012);
@@ -1742,22 +1742,23 @@
       var rimMat = stdMat(isGold ? 0xfff3b0 : 0x546e7a, isGold ? 0.25 : 0.5, isGold ? 0.85 : 0.4);
       var cutMat = new THREE.MeshBasicMaterial({ color: 0x050608 });
       // Full face-covering bucket slipped down past eyes and mouth with black eye cutouts
-      var bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.43, 0.64, 28, 1, false), bodyMat);
-      bucket.position.y = 0.32;
+      var bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.46, 0.69, 28, 1, false), bodyMat);
+      bucket.position.y = 0.345;
       bucket.castShadow = true;
-      var rim = new THREE.Mesh(new THREE.TorusGeometry(0.435, 0.032, 10, 28), rimMat);
+      var rim = new THREE.Mesh(new THREE.TorusGeometry(0.465, 0.032, 10, 28), rimMat);
       rim.rotation.x = Math.PI * 0.5;
       rim.position.y = 0.01;
-      var handle = new THREE.Mesh(new THREE.TorusGeometry(0.445, 0.02, 6, 20, Math.PI), rimMat);
+      var handle = new THREE.Mesh(new THREE.TorusGeometry(0.475, 0.02, 6, 20, Math.PI), rimMat);
       handle.position.set(0, 0.2, -0.02);
       handle.rotation.z = Math.PI * 0.92;
       handle.rotation.x = 0.68;
-      // Black eye-hole cutouts flush outside tapered cylinder face
+      // Black eye-hole cutouts flush outside heightened (0.69) tapered cylinder face
       [-0.125, 0.125].forEach(function (ex) {
+        var ez = 0.422;
         var eyeCut = new THREE.Mesh(new THREE.CircleGeometry(0.068, 18), cutMat);
-        eyeCut.position.set(ex, 0.27, 0.382);
-        eyeCut.rotation.y = ex * 0.9;
-        eyeCut.rotation.x = -0.125;
+        eyeCut.position.set(ex, 0.27, ez);
+        eyeCut.rotation.y = Math.atan2(ex, ez);
+        eyeCut.rotation.x = -0.13;
         var eRim = new THREE.Mesh(new THREE.TorusGeometry(0.071, 0.01, 6, 18), rimMat);
         eRim.position.copy(eyeCut.position);
         eRim.rotation.copy(eyeCut.rotation);
@@ -1766,7 +1767,7 @@
       g.add(bucket, rim, handle);
       if (isGold) {
         var gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.068), stdMat(0xffffff, 0.15, 0.2, 0xfff59d, 0.55));
-        gem.position.set(0, 0.49, 0.378);
+        gem.position.set(0, 0.49, 0.404);
         g.add(gem);
       }
     } else if (hatId === 'cardboard_box') {
@@ -1950,13 +1951,13 @@
       var centerM = stdMat(0xffd54f, 0.5);
       var potCutMat = new THREE.MeshBasicMaterial({ color: 0x050608 });
       // Full face-covering flower pot slipped down past eyes & mouth with black eye cutouts
-      var pot = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.43, 0.64, 26), clay);
+      var pot = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.46, 0.64, 26), clay);
       pot.position.y = 0.32;
       pot.castShadow = true;
-      var rimP = new THREE.Mesh(new THREE.TorusGeometry(0.435, 0.038, 10, 26), clay);
+      var rimP = new THREE.Mesh(new THREE.TorusGeometry(0.465, 0.038, 10, 26), clay);
       rimP.rotation.x = Math.PI * 0.5;
       rimP.position.y = 0.01;
-      var dirt = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.042, 18), soil);
+      var dirt = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.042, 18), soil);
       dirt.position.y = 0.64;
       var st = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.28, 6), stemM);
       st.position.y = 0.77;
@@ -1971,9 +1972,9 @@
       ctr.position.y = 0.93;
       [-0.125, 0.125].forEach(function (ex) {
         var eyeCut = new THREE.Mesh(new THREE.CircleGeometry(0.068, 18), potCutMat);
-        eyeCut.position.set(ex, 0.27, 0.382);
+        eyeCut.position.set(ex, 0.27, 0.408);
         eyeCut.rotation.y = ex * 0.9;
-        eyeCut.rotation.x = -0.125;
+        eyeCut.rotation.x = -0.14;
         var eRim = new THREE.Mesh(new THREE.TorusGeometry(0.071, 0.01, 6, 18), clayDark);
         eRim.position.copy(eyeCut.position);
         eRim.rotation.copy(eyeCut.rotation);

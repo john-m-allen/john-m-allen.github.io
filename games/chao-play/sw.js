@@ -1,11 +1,11 @@
 // Chao Play — Offline Service Worker (strictly versioned)
-const CACHE_NAME = 'chao-garden-v16';
+const CACHE_NAME = 'chao-garden-v17';
 const APP_SCOPE = self.registration.scope;
 
 const PRECACHE_ASSETS = [
   './',
   'index.html',
-  'styles.css?v=16',
+  'styles.css?v=17',
   'manifest.webmanifest',
   'public/icon.svg',
   'public/pwa-192x192.png',
@@ -89,27 +89,28 @@ const PRECACHE_ASSETS = [
   'public/helpers/tikal.png',
   'vendor/three.global.js',
   'vendor/three-loaders.global.js',
-  'js/data/catalog.js?v=16',
-  'js/storage/storage.js?v=16',
-  'js/economy/economy.js?v=16',
-  'js/learning-games/addition.js?v=16',
-  'js/learning-games/trace-letter.js?v=16',
-  'js/learning-games/puzzles.js?v=16',
-  'js/help-wanted/helpWanted.js?v=16',
-  'js/competitions/competitions.js?v=16',
-  'js/shop/shop.js?v=16',
-  'js/audio/audioSynth.js?v=16',
-  'js/audio/voice.js?v=16',
-  'js/ui/icons.js?v=16',
-  'js/chao-model/attachments.js?v=16',
-  'js/chao-model/loader.js?v=16',
-  'js/scene/garden.js?v=16',
-  'js/scene/raceScene.js?v=16',
-  'js/scene/miniScene.js?v=16',
-  'js/ui/uiOverlays.js?v=16',
-  'js/app.js?v=16',
+  'js/data/catalog.js?v=17',
+  'js/storage/storage.js?v=17',
+  'js/economy/economy.js?v=17',
+  'js/learning-games/addition.js?v=17',
+  'js/learning-games/trace-letter.js?v=17',
+  'js/learning-games/puzzles.js?v=17',
+  'js/help-wanted/helpWanted.js?v=17',
+  'js/competitions/competitions.js?v=17',
+  'js/shop/shop.js?v=17',
+  'js/audio/audioSynth.js?v=17',
+  'js/audio/voice.js?v=17',
+  'js/ui/icons.js?v=17',
+  'js/chao-model/attachments.js?v=17',
+  'js/chao-model/loader.js?v=17',
+  'js/scene/garden.js?v=17',
+  'js/scene/raceScene.js?v=17',
+  'js/scene/miniScene.js?v=17',
+  'js/ui/uiOverlays.js?v=17',
+  'js/app.js?v=17',
   '../../shared/save-tracker.js',
   '../../models/sonic-the-hedgehog/chao.glb',
+  '../../audio/chaorace.mp3',
 ].map((asset) => new URL(asset, APP_SCOPE).href);
 
 const appUrl = (path) => new URL(path, APP_SCOPE).href;
@@ -149,6 +150,80 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function buildRangeResponse(fullResponse, rangeHeader) {
+  return fullResponse.arrayBuffer().then((buf) => {
+    const size = buf.byteLength;
+    const m = /^bytes=(\d*)-(\d*)$/i.exec((rangeHeader || '').trim());
+    if (!m) {
+      return new Response(buf, {
+        status: 200,
+        statusText: 'OK',
+        headers: {
+          'Content-Type': fullResponse.headers.get('Content-Type') || 'audio/mpeg',
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(size),
+        },
+      });
+    }
+    const rawStart = m[1];
+    const rawEnd = m[2];
+    let start = 0;
+    let end = size - 1;
+    if (rawStart === '' && rawEnd !== '') {
+      // Suffix range: bytes=-N
+      const suffix = parseInt(rawEnd, 10);
+      if (!Number.isFinite(suffix) || suffix <= 0 || size === 0) {
+        return new Response(null, {
+          status: 416,
+          statusText: 'Range Not Satisfiable',
+          headers: { 'Content-Range': 'bytes */' + size },
+        });
+      }
+      start = Math.max(0, size - suffix);
+      end = size - 1;
+    } else if (rawStart !== '' && rawEnd === '') {
+      // Open-ended range: bytes=start-
+      start = parseInt(rawStart, 10);
+      end = size - 1;
+    } else if (rawStart !== '' && rawEnd !== '') {
+      start = parseInt(rawStart, 10);
+      end = parseInt(rawEnd, 10);
+    }
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= size || end < start) {
+      return new Response(null, {
+        status: 416,
+        statusText: 'Range Not Satisfiable',
+        headers: { 'Content-Range': 'bytes */' + size },
+      });
+    }
+    end = Math.min(end, size - 1);
+    const slice = buf.slice(start, end + 1);
+    return new Response(slice, {
+      status: 206,
+      statusText: 'Partial Content',
+      headers: {
+        'Content-Type': fullResponse.headers.get('Content-Type') || 'audio/mpeg',
+        'Accept-Ranges': 'bytes',
+        'Content-Range': 'bytes ' + start + '-' + end + '/' + size,
+        'Content-Length': String(slice.byteLength),
+      },
+    });
+  });
+}
+
+function makeFullRequestWithoutRange(request) {
+  const headers = new Headers(request.headers);
+  headers.delete('range');
+  headers.delete('Range');
+  return new Request(request.url, {
+    method: 'GET',
+    headers: headers,
+    mode: request.mode === 'navigate' ? 'same-origin' : request.mode,
+    credentials: request.credentials,
+    cache: 'no-cache',
+  });
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
@@ -156,13 +231,45 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   const isModelAsset = /\/models\/sonic-the-hedgehog\/[^/]+\.glb$/i.test(url.pathname);
-  if (!isModelAsset && !url.href.startsWith(APP_SCOPE)) return;
+  const isAudioAsset = /\/audio\/[^/]+\.mp3$/i.test(url.pathname) || /\/chaorace\.mp3$/i.test(url.pathname);
+  if (!isModelAsset && !isAudioAsset && !url.href.startsWith(APP_SCOPE)) return;
+
+  // Cache-first + HTTP 206 Range slicing for MP3 / chaorace.mp3 so offline playback & looping always work!
+  if (isAudioAsset) {
+    const rangeHeader = request.headers.get('range');
+    const canonicalReq = new Request(url.href, { method: 'GET' });
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        let cachedFull = (await cache.match(canonicalReq)) || (await cache.match(url.href, { ignoreSearch: true }));
+        if (!cachedFull) {
+          try {
+            const netRes = await fetch(makeFullRequestWithoutRange(request));
+            if (netRes && netRes.ok && netRes.status === 200) {
+              await cache.put(canonicalReq, netRes.clone());
+              cachedFull = netRes;
+            } else if (rangeHeader) {
+              return netRes;
+            } else {
+              return netRes;
+            }
+          } catch {
+            return new Response('Offline', { status: 503, statusText: 'Offline' });
+          }
+        }
+        if (rangeHeader) {
+          return buildRangeResponse(cachedFull, rangeHeader);
+        }
+        return cachedFull;
+      })
+    );
+    return;
+  }
 
   // Network-first with clean cache fallback so new builds never get trapped stale!
   event.respondWith(
-    fetch(new Request(request, { cache: 'no-cache' }))
+    fetch(makeFullRequestWithoutRange(request))
       .then((response) => {
-        if (response && response.status === 200) {
+        if (response && response.ok && response.status === 200) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(request, clone.clone());

@@ -90,6 +90,8 @@
     );
   }
 
+  var _rbEggSeq = 0;
+
   function egg(colorHex, spotHex, size, tieDyePattern) {
     var col = colorHex || '#4dd0e1';
     var sp = spotHex || '#00838f';
@@ -97,7 +99,8 @@
       var cols = (tieDyePattern && Array.isArray(tieDyePattern.colors) && tieDyePattern.colors.length === 4)
         ? tieDyePattern.colors
         : ['#ff5ea8', '#ffe047', '#3de8b0', '#448aff'];
-      var uid = 'rbEgg_' + (tieDyePattern && tieDyePattern.patternSeed ? tieDyePattern.patternSeed : 'def');
+      _rbEggSeq += 1;
+      var uid = 'rbEgg_' + (tieDyePattern && tieDyePattern.patternSeed ? tieDyePattern.patternSeed : 'def') + '_' + _rbEggSeq;
       return wrap(
         '<defs>' +
         '<radialGradient id="' + uid + '_0" cx="25%" cy="28%" r="52%"><stop offset="0%" stop-color="' + cols[0] + '"/><stop offset="100%" stop-color="' + cols[0] + '" stop-opacity="0"/></radialGradient>' +

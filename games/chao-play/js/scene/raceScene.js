@@ -281,12 +281,12 @@
       qTrack.position.set(-11.7, 0.04, 0);
       scene.add(qTrack);
 
-      // Starting gate banner
+      // Starting gate banner (depth clears post diameter cleanly)
       var qStartP1 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 3.8, 10), makeMat(isGrandMaster ? 0xffd54f : 0xffffff, 0.35, isGrandMaster ? 0.65 : 0.1));
       qStartP1.position.set(-16.0, 1.9, -3.5);
       var qStartP2 = qStartP1.clone(); qStartP2.position.z = 3.5;
-      var qStartBar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.6, 7.2), makeMat(isGrandMaster ? 0x1e3a8a : 0xf59e0b, 0.45, 0.25));
-      qStartBar.position.set(-16.0, 3.6, 0);
+      var qStartBar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.6, 7.2), makeMat(isGrandMaster ? 0x1e3a8a : 0xf59e0b, 0.45, 0.25));
+      qStartBar.position.set(-16.0, 3.85, 0);
       scene.add(qStartP1, qStartP2, qStartBar);
 
       // Leg 2: Solid vertical cliff wall (west outer face strictly at x = -3.4, top y = 7.4)
@@ -388,10 +388,10 @@
       var bannerTex = isGrandMaster
         ? buildCheckerTex('#ffd700', '#1e3a8a', 8, 2)
         : buildCheckerTex('#1a1a1a', '#ffffff', 8, 2);
-      var banner = new THREE.Mesh(new THREE.BoxGeometry(isGrandMaster ? 0.34 : 0.24, isGrandMaster ? 1.1 : 0.85, 7.6), new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.38, metalness: isGrandMaster ? 0.45 : 0.05 }));
+      var banner = new THREE.Mesh(new THREE.BoxGeometry(isGrandMaster ? 0.58 : 0.44, isGrandMaster ? 1.1 : 0.85, 7.6), new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.38, metalness: isGrandMaster ? 0.45 : 0.05 }));
       banner.position.set(0, isGrandMaster ? 4.45 : 3.85, 0);
-      var fLine = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 7.4), new THREE.MeshBasicMaterial({ map: isGrandMaster ? buildCheckerTex('#ffd700', '#ffffff', 2, 10) : buildCheckerTex('#1a1a1a', '#ffffff', 2, 10) }));
-      fLine.rotation.x = -Math.PI * 0.5; fLine.position.y = 0.075;
+      var fLine = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 7.4), new THREE.MeshBasicMaterial({ map: isGrandMaster ? buildCheckerTex('#ffd700', '#ffffff', 2, 10) : buildCheckerTex('#1a1a1a', '#ffffff', 2, 10), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+      fLine.rotation.x = -Math.PI * 0.5; fLine.position.y = 0.09;
       fg.add(pN, pS, banner, fLine);
       if (isGrandMaster) {
         // Championship gold crown arch crest atop Grand Master finish gate
@@ -458,7 +458,7 @@
       if (p < 54) {
         var f2b = (p - 50) / 4;
         return {
-          leg: 'fly',
+          leg: 'run',
           x: cliffClimbX + f2b * (5.2 - cliffClimbX),
           y: cliffTopY + Math.sin(f2b * Math.PI) * 0.25,
           z: laneZVal,

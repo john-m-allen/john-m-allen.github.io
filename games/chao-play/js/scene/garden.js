@@ -223,6 +223,9 @@
     var currentDistance = 21.5;
     var camTargetX = 0;
     var camTargetZ = -0.6;
+    var panOffsetX = 0;
+    var panOffsetZ = 0;
+    var PAN_BOUNDS = { minX: -5.5, maxX: 5.5, minZ: -4.8, maxZ: 4.8 };
     var camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.5, 100);
 
     var hemi = new THREE.HemisphereLight(0xf6fff5, 0x3b8c2a, 1.25);
@@ -332,7 +335,7 @@
     var OBSTACLES = [
       { name: 'nest', x: -2.35, z: -0.35, r: 0.92 },
       { name: 'board', x: 0.2, z: -6.9, r: 1.15 },
-      { name: 'gate', x: 3.55, z: -6.15, r: 1.1 },
+      { name: 'gate', x: 3.55, z: -6.15, r: 1.28 },
       { name: 'shop', x: 4.15, z: 2.25, r: 1.2 },
       { name: 'doctor', x: 2.85, z: 4.85, r: 1.22 },
       { name: 'classroom', x: -5.2, z: -5.1, r: 1.25 },
@@ -453,14 +456,18 @@
     var gateGroup = new THREE.Group();
     gateGroup.position.set(3.55, 0, -6.15); gateGroup.rotation.y = -0.3;
     var pillarMat = makeMat(0xffffff, 0.55);
+    var footMat = makeMat(0xcfd8dc, 0.72);
+    var footL = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.14, 12), footMat);
+    footL.position.set(-0.98, 0.07, 0);
+    var footR = footL.clone(); footR.position.x = 0.98;
     var gL = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.85, 12), pillarMat);
-    gL.position.set(-0.98, 0.92, 0);
+    gL.position.set(-0.98, 0.925, 0);
     var gR = gL.clone(); gR.position.x = 0.98;
     var arch = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.18, 10, 22, Math.PI), makeMat(0x29b6f6, 0.45));
-    arch.position.set(0, 1.88, 0);
+    arch.position.set(0, 1.85, 0);
     var trophyStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.26), makeMat(0xffca28, 0.35, 0.55));
-    trophyStar.position.set(0, 3.24, 0);
-    gateGroup.add(gL, gR, arch, trophyStar);
+    trophyStar.position.set(0, 3.28, 0);
+    gateGroup.add(footL, footR, gL, gR, arch, trophyStar);
     addTapHitbox(gateGroup, 'gate', 1.45, 2.7);
     scene.add(gateGroup);
 
@@ -781,14 +788,19 @@
         },
       };
       if (!activeHelper || !activeHelper.queueDeliveryFromBin) {
+        var directOpts = {
+          itemId: itemId,
+          sourceMeta: { source: 'player', helperId: null },
+          onConsume: deliverOpts.onConsume,
+        };
         var directActor = chaoActors.get(chaoId);
         var directOnCelebrate = function () {
           if (directActor) spawnBurst(directActor.group.position.x, 1.05, directActor.group.position.z, '#ffd54f', 16);
         };
         if (directActor && directActor.triggerUseItem) {
-          directActor.triggerUseItem(kind, null, null, onCrumb, directOnCelebrate, deliverOpts);
+          directActor.triggerUseItem(kind, null, null, onCrumb, directOnCelebrate, directOpts);
         } else if (onComplete) {
-          onComplete(deliverOpts.sourceMeta);
+          onComplete(directOpts.sourceMeta);
         }
         return true;
       }
@@ -838,8 +850,8 @@
     }
 
     function applyCamera() {
-      var tx = camTargetX;
-      var tz = camTargetZ;
+      var tx = camTargetX + panOffsetX;
+      var tz = camTargetZ + panOffsetZ;
       camera.position.x = tx;
       camera.position.y = currentDistance * Math.sin(CAMERA_PITCH_RAD);
       camera.position.z = tz + currentDistance * Math.cos(CAMERA_PITCH_RAD);
@@ -911,28 +923,65 @@
       return null;
     }
 
-    // Lock camera: disable orbit, drag-to-pan, wheel zoom, pinch-to-zoom, and multi-touch hijack
+    // Lock camera pitch (50 deg), yaw (0 deg), orbit, pinch-zoom & wheel zoom;
+    // allow smooth bounded 1-finger swipe-to-pan across the garden & rock footprint.
+    var isPanning = false;
+    var lastPanX = 0;
+    var lastPanY = 0;
     renderer.domElement.style.touchAction = 'none';
-    renderer.domElement.addEventListener('pointerdown', function (e) {
+
+    function onPointerDown(e) {
       if (activePointerId !== null) return; // Ignore extra fingers / palm rests
       activePointerId = e.pointerId;
       tapStartX = e.clientX;
       tapStartY = e.clientY;
-    });
+      lastPanX = e.clientX;
+      lastPanY = e.clientY;
+      isPanning = false;
+    }
 
-    renderer.domElement.addEventListener('pointerup', function (e) {
+    function onPointerMove(e) {
       if (activePointerId === null || e.pointerId !== activePointerId) return;
+      var moved = Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY);
+      if (!isPanning && moved > 12) {
+        isPanning = true;
+      }
+      if (!isPanning) return;
+      var dx = e.clientX - lastPanX;
+      var dy = e.clientY - lastPanY;
+      lastPanX = e.clientX;
+      lastPanY = e.clientY;
+      var rect = renderer.domElement.getBoundingClientRect();
+      var viewH = Math.max(1, rect.height || window.innerHeight);
+      var worldPerPx = (2 * currentDistance * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV * 0.5))) / viewH;
+      panOffsetX = Math.max(PAN_BOUNDS.minX, Math.min(PAN_BOUNDS.maxX, panOffsetX - dx * worldPerPx));
+      panOffsetZ = Math.max(PAN_BOUNDS.minZ, Math.min(PAN_BOUNDS.maxZ, panOffsetZ - (dy * worldPerPx) / Math.sin(CAMERA_PITCH_RAD)));
+      applyCamera();
+    }
+
+    function onPointerUp(e) {
+      if (activePointerId === null || e.pointerId !== activePointerId) return;
+      var wasPanning = isPanning;
       activePointerId = null;
-      if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > 18) return;
+      isPanning = false;
+      if (wasPanning || Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > 12) return;
       var hit = getHit(e.clientX, e.clientY);
       if (hit && callbacks && callbacks.onWorldTap) {
         callbacks.onWorldTap(hit, e.clientX, e.clientY);
       }
-    });
+    }
 
-    renderer.domElement.addEventListener('pointercancel', function (e) {
-      if (e.pointerId === activePointerId) activePointerId = null;
-    });
+    function onPointerCancel(e) {
+      if (e.pointerId === activePointerId) {
+        activePointerId = null;
+        isPanning = false;
+      }
+    }
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
 
     function blockZoomEvent(e) { e.preventDefault(); }
     function blockMultiTouch(e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }
@@ -1087,7 +1136,7 @@
       });
 
       trophyStar.rotation.y += dt * 1.4;
-      trophyStar.position.y = 2.95 + Math.sin(elapsed * 2.4) * 0.12;
+      trophyStar.position.y = 3.28 + Math.sin(elapsed * 2.4) * 0.12;
       binStar.visible = hasBinItems;
       if (hasBinItems) {
         binStar.rotation.y += dt * 2.2;
@@ -1160,7 +1209,8 @@
           pitchDeg: 50,
           yawDeg: 0,
           position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
-          target: { x: camTargetX, y: 0, z: camTargetZ },
+          target: { x: camTargetX + panOffsetX, y: 0, z: camTargetZ + panOffsetZ },
+          pan: { x: panOffsetX, z: panOffsetZ },
           zoom: getZoomState(),
         };
       },
@@ -1212,6 +1262,10 @@
         window.cancelAnimationFrame(rafId);
         window.clearTimeout(rafId);
         window.removeEventListener('resize', resize);
+        renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+        renderer.domElement.removeEventListener('pointermove', onPointerMove);
+        renderer.domElement.removeEventListener('pointerup', onPointerUp);
+        renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
         renderer.domElement.removeEventListener('wheel', blockZoomEvent);
         renderer.domElement.removeEventListener('touchstart', blockMultiTouch);
         renderer.domElement.removeEventListener('touchmove', blockMultiTouch);

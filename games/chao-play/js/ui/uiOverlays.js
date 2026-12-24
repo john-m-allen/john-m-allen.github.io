@@ -507,7 +507,6 @@
     // Step 1 — Select Chao FIRST (zero mention or hints of unearned hidden cups or trophies!)
     if (flowStep === 'chao') {
       var chaoCardsHtml = save.chao.map(function (c) {
-        var st = c.stats || {};
         var trophies = c.trophies || {};
         var badgeRow = '';
         if (trophies.medal || trophies.belt) {
@@ -518,17 +517,10 @@
         }
         return '<button type="button" class="cp-cup-chao-card ' + (c.id === racer.id ? 'is-selected' : '') + '" data-race-chao="' + c.id + '" data-testid="race-chao-' + c.id + '">' +
           '<div class="cp-cup-chao-top">' +
-          chaoThumbHtml(c, 58) +
+          chaoThumbHtml(c, 128) +
           badgeRow +
           '</div>' +
           '<strong class="cp-cup-chao-name">' + c.name + '</strong>' +
-          '<div class="cp-cup-chao-stats">' +
-          '<span>Ru ' + ((st.run && st.run.level) || 1) + '</span>' +
-          '<span>Sw ' + ((st.swim && st.swim.level) || 1) + '</span>' +
-          '<span>Fl ' + ((st.fly && st.fly.level) || 1) + '</span>' +
-          '<span>Po ' + ((st.power && st.power.level) || 1) + '</span>' +
-          '<span>St ' + ((st.stamina && st.stamina.level) || 1) + '</span>' +
-          '</div>' +
           '<span class="cp-cup-lv-tag">Race!</span>' +
           '</button>';
       }).join('');
@@ -537,7 +529,7 @@
         '<div class="cp-cup-step-head" data-testid="cup-step-chao">' +
         '<div class="cp-cup-lv-title"><strong>Choose Your Chao</strong><span>Step 1 of 3</span></div>' +
         '</div>' +
-        '<div class="cp-cup-chao-grid" data-testid="cup-chao-grid">' + chaoCardsHtml + '</div>';
+        '<div class="cp-cup-chao-grid is-count-' + save.chao.length + '" data-testid="cup-chao-grid">' + chaoCardsHtml + '</div>';
 
       body.querySelectorAll('[data-race-chao]').forEach(function (btn) {
         btn.addEventListener('click', function () {

@@ -3099,28 +3099,30 @@ body {
 
 .cp-cup-chao-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
 }
 
 .cp-cup-chao-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 12px 10px;
-  border-radius: 22px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 12px;
+  border-radius: 24px;
   border: 4px solid #cde9f7;
-  background: #ffffff;
+  background: linear-gradient(180deg, #ffffff 0%, #f4fbff 100%);
   color: var(--ink);
   cursor: pointer;
-  box-shadow: 0 6px 14px rgba(36, 59, 83, 0.12);
-  transition: transform 0.12s ease;
+  box-shadow: 0 6px 16px rgba(36, 59, 83, 0.12);
+  transition: transform 0.12s ease, border-color 0.12s ease;
 }
 
 .cp-cup-chao-card.is-selected {
   border-color: #29b6f6;
-  background: #f0faff;
+  background: linear-gradient(180deg, #ffffff 0%, #e1f5fe 100%);
+  box-shadow: 0 8px 20px rgba(41, 182, 246, 0.24);
 }
 
 .cp-cup-chao-card:active {
@@ -3132,7 +3134,19 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  width: 100%;
+  gap: 6px;
+}
+
+.cp-cup-chao-top .cp-chao-thumb {
+  width: 100%;
+  max-width: 132px;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.72);
 }
 
 .cp-cup-trophy-row {
@@ -3140,37 +3154,60 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
+  min-height: 24px;
 }
 
 .cp-cup-trophy-mini {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 5px;
+  padding: 2px 6px;
   border-radius: 999px;
   background: #fff8e1;
   border: 1.5px solid #f59e0b;
 }
 
 .cp-cup-chao-name {
-  font-size: 18px;
+  font-size: 19px;
   font-weight: 900;
+  line-height: 1.15;
 }
 
-.cp-cup-chao-stats {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px;
+.cp-cup-chao-grid.is-count-5 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.cp-cup-chao-grid.is-count-5 > .cp-cup-chao-card:nth-child(-n+3) {
+  grid-column: span 2;
+}
+.cp-cup-chao-grid.is-count-5 > .cp-cup-chao-card:nth-child(4) {
+  grid-column: 2 / span 2;
+}
+.cp-cup-chao-grid.is-count-5 > .cp-cup-chao-card:nth-child(5) {
+  grid-column: 4 / span 2;
 }
 
-.cp-cup-chao-stats span {
-  padding: 2px 6px;
-  border-radius: 8px;
-  background: #f1f5f9;
-  font-size: 11px;
-  font-weight: 800;
-  color: #334155;
+@media (max-width: 599px) {
+  .cp-cup-chao-grid,
+  .cp-cup-chao-grid.is-count-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .cp-cup-chao-grid.is-count-5 > .cp-cup-chao-card {
+    grid-column: auto !important;
+  }
+  .cp-cup-chao-grid.is-count-5 > .cp-cup-chao-card:last-child {
+    grid-column: 1 / -1 !important;
+    max-width: 220px;
+    width: 100%;
+    justify-self: center;
+  }
+  .cp-cup-chao-card {
+    padding: 12px 8px;
+    border-radius: 20px;
+  }
+  .cp-cup-chao-top .cp-chao-thumb {
+    max-width: 112px;
+  }
 }
 
 /* Balanced Cup Grids for 4, 5, and 6 visible cups */
