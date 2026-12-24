@@ -118,14 +118,22 @@
     fill.position.set(-10, 7, -8);
     scene.add(fill);
 
-    // Outfit applied to contestants for visual clarity!
+    // Outfit applied to contestants for visual clarity (no costume covering earned trophies on Master/Grand Master)
     var cupOutfit = catId === 'run' ? 'track' : catId === 'swim' ? 'swim' : catId === 'arena' ? 'karate' : null;
+    var isQuad = eventType === 'quad_race';
+    var isGrandMaster = Boolean((match.cup && match.cup.isGrandMaster) || catId === 'grand_master');
 
     var playerActor = ModelLoader.createChaoActor({
       id: match.chaoId, name: match.chaoName, colorId: match.chaoColorId,
+      isRainbow: Boolean(match.chaoIsRainbow || match.chaoColorId === 'rainbow'),
+      baseRgb: match.chaoBaseRgb || null,
+      tieDyePattern: match.chaoTieDyePattern || null,
+      helperInfluenceId: match.chaoHelperInfluenceId || null,
       hatId: match.chaoHatId, alignment: match.chaoAlignment, evolved: match.chaoEvolved,
       expression: match.chaoExpression || 'big_smile',
       attachments: match.chaoAttachments || {},
+      trophies: match.chaoTrophies || { medal: false, belt: false },
+      trophyToggles: match.chaoTrophyToggles || { medal: false, belt: false },
       cupOutfit: cupOutfit,
     });
     scene.add(playerActor.group);
@@ -138,6 +146,9 @@
     var rivalActors = (match.rivals || []).map(function (rv, idx) {
       var act = ModelLoader.createChaoActor({
         id: rv.id, name: rv.name, colorId: rv.colorId,
+        isRainbow: Boolean(rv.isRainbow || rv.colorId === 'rainbow'),
+        tieDyePattern: rv.tieDyePattern || null,
+        helperInfluenceId: rv.helperInfluenceId || null,
         hatId: rv.hatId, alignment: rv.alignment, evolved: Boolean(rv.evolved),
         expression: rv.expression || 'medium_smile',
         attachments: rv.attachments || {},
@@ -251,6 +262,100 @@
       for (var bi = -12; bi <= 12; bi += 4.5) {
         scene.add(buildArenaProp(t.prop || 'lilies', '#ffca28', bi, -5.6 - (Math.abs(bi) % 2)));
       }
+    } else if (isQuad) {
+      // 4-PHASE QUAD RACE: Run (-16..-4) -> Cliff Climb (x=-3.96, y=0..7.4) -> Top & Fly (5.2->13.0) -> Water Swim (13.0..24.0)
+      var qGround = new THREE.Mesh(
+        new THREE.PlaneGeometry(34, 24),
+        new THREE.MeshStandardMaterial({ map: buildCheckerTex(t.ground || '#59b97e', t.groundAlt || '#4aa56b', 10, 6), roughness: 0.92 })
+      );
+      qGround.rotation.x = -Math.PI * 0.5;
+      qGround.position.set(-14, -0.05, 0);
+      scene.add(qGround);
+
+      // Leg 1: Running track straightaway (-18..-3.4)
+      var qTrack = new THREE.Mesh(
+        new THREE.PlaneGeometry(16.6, 7.6),
+        new THREE.MeshStandardMaterial({ map: buildCheckerTex(t.track || '#e7c98f', isGrandMaster ? '#e6b84d' : '#c9ab72', 8, 3), roughness: 0.88 })
+      );
+      qTrack.rotation.x = -Math.PI * 0.5;
+      qTrack.position.set(-11.7, 0.04, 0);
+      scene.add(qTrack);
+
+      // Starting gate banner
+      var qStartP1 = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 3.8, 10), makeMat(isGrandMaster ? 0xffd54f : 0xffffff, 0.35, isGrandMaster ? 0.65 : 0.1));
+      qStartP1.position.set(-16.0, 1.9, -3.5);
+      var qStartP2 = qStartP1.clone(); qStartP2.position.z = 3.5;
+      var qStartBar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.6, 7.2), makeMat(isGrandMaster ? 0x1e3a8a : 0xf59e0b, 0.45, 0.25));
+      qStartBar.position.set(-16.0, 3.6, 0);
+      scene.add(qStartP1, qStartP2, qStartBar);
+
+      // Leg 2: Solid vertical cliff wall (west outer face strictly at x = -3.4, top y = 7.4)
+      var qCliffW = 9.0;
+      var qCliffH = 7.4;
+      var qCliff = new THREE.Mesh(new THREE.BoxGeometry(qCliffW, qCliffH, 9.6), makeMat(t.cliff || '#7c6252', 0.92));
+      qCliff.position.set(-3.4 + qCliffW * 0.5, qCliffH * 0.5, 0);
+      scene.add(qCliff);
+
+      var qCliffCap = new THREE.Mesh(new THREE.BoxGeometry(qCliffW + 0.3, 0.36, 9.9), makeMat(t.cliffTop || (isGrandMaster ? '#f4c95d' : '#66bb6a'), 0.78));
+      qCliffCap.position.set(-3.4 + qCliffW * 0.5, qCliffH - 0.08, 0);
+      scene.add(qCliffCap);
+
+      // Visible grip ledges along the outer climb face (x = -3.46, strictly outside block)
+      for (var gi = 1; gi <= 7; gi++) {
+        var ledge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 7.2), makeMat(isGrandMaster ? 0xffd54f : 0xa1887f, 0.75, isGrandMaster ? 0.5 : 0.05));
+        ledge.position.set(-3.48, gi * 0.94, 0);
+        scene.add(ledge);
+      }
+
+      // Cliff top jump-off trim marker
+      var jumpEdge = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 8.2), makeMat(isGrandMaster ? 0xffd700 : 0xffffff, 0.38, 0.35));
+      jumpEdge.position.set(5.45, qCliffH + 0.08, 0);
+      scene.add(jumpEdge);
+
+      // Leg 3: Fluffy clouds spanning the sky glide gap (x = 5..14)
+      var qCloudMat = makeMat(0xffffff, 0.9);
+      for (var qci = 0; qci < 8; qci++) {
+        var qPuff = new THREE.Mesh(new THREE.SphereGeometry(1.0 + (qci % 2) * 0.3, 10, 8), qCloudMat);
+        qPuff.scale.set(1.5, 0.55, 1.0);
+        qPuff.position.set(6.4 + qci * 1.35, 3.0 + (qci % 3) * 1.1, (qci % 2 === 0 ? -5.8 : 5.8));
+        scene.add(qPuff);
+      }
+
+      // Leg 4: Water basin & swim lanes (x = 10..30)
+      var qPool = new THREE.Mesh(
+        new THREE.PlaneGeometry(21, 8.6),
+        new THREE.MeshStandardMaterial({ map: buildCheckerTex(t.water || '#29b6f6', t.waterDeep || '#0288d1', 10, 4), roughness: 0.16, metalness: 0.12 })
+      );
+      qPool.rotation.x = -Math.PI * 0.5;
+      qPool.position.set(20.5, 0.04, 0);
+      scene.add(qPool);
+
+      var qShore = new THREE.Mesh(new THREE.PlaneGeometry(36, 28), makeMat(t.ground || '#4aa56b', 0.94));
+      qShore.rotation.x = -Math.PI * 0.5;
+      qShore.position.set(22, -0.08, 0);
+      scene.add(qShore);
+
+      [-4.45, 4.45].forEach(function (ez) {
+        var curb = new THREE.Mesh(new THREE.BoxGeometry(21.4, 0.42, 0.48), makeMat(isGrandMaster ? 0xffd54f : 0xd5be87, isGrandMaster ? 0.32 : 0.82, isGrandMaster ? 0.58 : 0.06));
+        curb.position.set(20.5, 0.12, ez);
+        scene.add(curb);
+      });
+
+      // Side championship banners along run & swim lanes
+      var bannerCol = isGrandMaster ? 0xffd700 : 0xf59e0b;
+      [-13, -8.5, 16, 20.5].forEach(function (bx) {
+        scene.add(buildArenaProp('banners', bannerCol, bx, -5.2));
+      });
+      if (isGrandMaster) {
+        // Extra grand gold championship banners along cliff summit & far side
+        scene.add(buildArenaProp('banners', 0x1e3a8a, -1.2, -5.2));
+        scene.add(buildArenaProp('banners', 0xffd700, 3.0, -5.2));
+        var topFlagL = buildArenaProp('banners', 0xffd700, 0.5, -4.1);
+        topFlagL.position.y = qCliffH;
+        var topFlagR = buildArenaProp('banners', 0x1e3a8a, 4.0, -4.1);
+        topFlagR.position.y = qCliffH;
+        scene.add(topFlagL, topFlagR);
+      }
     } else {
       // RUNNING TRACK (8 unique terrains!)
       var gTex = buildCheckerTex(t.ground || '#66bb6a', t.groundAlt || '#57a85c', 16, 8);
@@ -270,18 +375,36 @@
       }
     }
 
-    // Checkered Finish Gate for Run & Swim races
-    if (eventType === 'race') {
+    // Checkered Finish Gate for Run, Swim, and 4-Phase Quad Races
+    if (eventType === 'race' || isQuad) {
       var fg = new THREE.Group();
-      fg.position.set(endX, 0, 0);
-      var pMat = makeMat(0xffffff, 0.45);
-      var pN = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 4.2, 10), pMat); pN.position.set(0, 2.1, -3.5);
-      var pS = pN.clone(); pS.position.z = 3.5;
-      var banner = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.85, 7.2), new THREE.MeshStandardMaterial({ map: buildCheckerTex('#1a1a1a', '#ffffff', 8, 2), roughness: 0.5 }));
-      banner.position.set(0, 3.85, 0);
-      var fLine = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 7.2), new THREE.MeshBasicMaterial({ map: buildCheckerTex('#1a1a1a', '#ffffff', 2, 10) }));
+      fg.position.set(isQuad ? 24.0 : endX, 0, 0);
+      var pMat = isGrandMaster
+        ? makeMat(0xffd54f, 0.22, 0.85, 0x9a6700, 0.16)
+        : makeMat(0xffffff, 0.45);
+      var pN = new THREE.Mesh(new THREE.CylinderGeometry(isGrandMaster ? 0.24 : 0.16, isGrandMaster ? 0.28 : 0.2, isGrandMaster ? 5.1 : 4.2, 12), pMat);
+      pN.position.set(0, isGrandMaster ? 2.55 : 2.1, -3.7);
+      var pS = pN.clone(); pS.position.z = 3.7;
+      var bannerTex = isGrandMaster
+        ? buildCheckerTex('#ffd700', '#1e3a8a', 8, 2)
+        : buildCheckerTex('#1a1a1a', '#ffffff', 8, 2);
+      var banner = new THREE.Mesh(new THREE.BoxGeometry(isGrandMaster ? 0.34 : 0.24, isGrandMaster ? 1.1 : 0.85, 7.6), new THREE.MeshStandardMaterial({ map: bannerTex, roughness: 0.38, metalness: isGrandMaster ? 0.45 : 0.05 }));
+      banner.position.set(0, isGrandMaster ? 4.45 : 3.85, 0);
+      var fLine = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 7.4), new THREE.MeshBasicMaterial({ map: isGrandMaster ? buildCheckerTex('#ffd700', '#ffffff', 2, 10) : buildCheckerTex('#1a1a1a', '#ffffff', 2, 10) }));
       fLine.rotation.x = -Math.PI * 0.5; fLine.position.y = 0.075;
       fg.add(pN, pS, banner, fLine);
+      if (isGrandMaster) {
+        // Championship gold crown arch crest atop Grand Master finish gate
+        var crownGold = makeMat(0xffea70, 0.16, 0.92, 0xb8860b, 0.22);
+        var crownBase = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.26, 2.2), crownGold);
+        crownBase.position.set(0, 5.12, 0);
+        fg.add(crownBase);
+        [-0.85, 0, 0.85].forEach(function (cz, cidx) {
+          var spike = new THREE.Mesh(new THREE.ConeGeometry(0.26, cidx === 1 ? 0.95 : 0.68, 6), crownGold);
+          spike.position.set(0, cidx === 1 ? 5.65 : 5.52, cz);
+          fg.add(spike);
+        });
+      }
       scene.add(fg);
     }
 
@@ -297,6 +420,85 @@
     var rafId = 0;
     var elapsed = 0;
     var lastMs = performance.now();
+    var splashedActors = {};
+
+    function getQuadPoseAtProg(prog, laneZVal, animTime, isBoost) {
+      var p = Math.max(0, Math.min(100, prog || 0));
+      var cliffFaceX = -3.4;
+      var cliffClimbX = cliffFaceX - 0.56; // strictly outside solid cliff wall!
+      var cliffTopY = 7.4;
+      if (p < 25) {
+        var f1 = p / 25;
+        return {
+          leg: 'run',
+          x: -16.0 + f1 * (cliffClimbX - (-16.0)),
+          y: 0,
+          z: laneZVal,
+          rotY: Math.PI * 0.5,
+          bob: Math.abs(Math.sin(animTime * (isBoost ? 20 : 10))) * (isBoost ? 0.14 : 0.11),
+          pitch: isBoost ? 0.28 : 0.16,
+          roll: isBoost ? Math.sin(animTime * 22) * 0.1 : 0,
+          mode: 'run',
+        };
+      }
+      if (p < 50) {
+        var f2 = (p - 25) / 25;
+        return {
+          leg: 'climb',
+          x: cliffClimbX, // stays strictly on outer face, never clips inside!
+          y: f2 * cliffTopY,
+          z: laneZVal,
+          rotY: Math.PI * 0.5,
+          bob: Math.sin(animTime * 9) * 0.04,
+          pitch: -0.18,
+          roll: Math.sin(animTime * 8) * 0.06,
+          mode: 'climb',
+        };
+      }
+      if (p < 54) {
+        var f2b = (p - 50) / 4;
+        return {
+          leg: 'fly',
+          x: cliffClimbX + f2b * (5.2 - cliffClimbX),
+          y: cliffTopY + Math.sin(f2b * Math.PI) * 0.25,
+          z: laneZVal,
+          rotY: Math.PI * 0.5,
+          bob: Math.abs(Math.sin(animTime * 11)) * 0.09,
+          pitch: 0.18,
+          roll: 0,
+          mode: 'run',
+        };
+      }
+      if (p < 75) {
+        var f3 = (p - 54) / 21;
+        // Graceful upward leap then downward glide onto water surface at x = 13.0, y = 0
+        var arc = Math.sin(f3 * Math.PI) * 2.1;
+        var baseDrop = cliffTopY * (1 - f3);
+        return {
+          leg: 'fly',
+          x: 5.2 + f3 * (13.0 - 5.2),
+          y: Math.max(0.0, baseDrop + arc),
+          z: laneZVal,
+          rotY: Math.PI * 0.5,
+          bob: Math.sin(animTime * 12) * 0.06,
+          pitch: f3 < 0.28 ? -0.12 : 0.26,
+          roll: Math.sin(animTime * 7) * 0.09,
+          mode: 'fly',
+        };
+      }
+      var f4 = (p - 75) / 25;
+      return {
+        leg: 'swim',
+        x: 13.0 + f4 * (24.0 - 13.0),
+        y: -0.22,
+        z: laneZVal,
+        rotY: Math.PI * 0.5,
+        bob: Math.sin(animTime * (isBoost ? 14 : 6.5)) * 0.06,
+        pitch: isBoost ? 0.48 : 0.40,
+        roll: isBoost ? Math.sin(animTime * 18) * 0.09 : 0,
+        mode: 'swim',
+      };
+    }
 
     function updateExcl(mark, active, phaseOffset) {
       if (!mark) return;
@@ -337,6 +539,14 @@
           });
           camera.position.set(-6.2 - introFrac * 1.4, 8.8, 7.6 + introFrac * 1.4);
           camera.lookAt(-11.4, 7.2, 0);
+        } else if (isQuad) {
+          playerActor.setManualPose(-16.0, 0, laneZ[0], Math.PI * 0.5, Math.abs(Math.sin(elapsed * 9)) * 0.14, 0.06, 0, dt, elapsed, 'hop');
+          rivalActors.forEach(function (entry, i) {
+            updateExcl(entry.exclMark, false, i + 1);
+            entry.actor.setManualPose(-16.0, 0, laneZ[i + 1], Math.PI * 0.5, Math.abs(Math.sin(elapsed * 8.2 + i)) * 0.12, 0.06, 0, dt, elapsed, i % 2 === 0 ? 'flex_pose' : 'wave');
+          });
+          camera.position.set(-10.2 - introFrac * 2.2, 3.2 + introFrac * 0.8, 7.6 + introFrac * 1.4);
+          camera.lookAt(-14.0, 1.4, 0);
         } else {
           var isSwimIntro = catId === 'swim';
           var pyIntro = isSwimIntro ? -0.22 : 0;
@@ -400,6 +610,36 @@
 
         camera.position.set(px - 1.5, Math.max(4.0, py + 2.8), 11.2);
         camera.lookAt(px + 2.2, Math.max(1.2, py - 0.5), 0);
+      } else if (isQuad) {
+        var pqBoost = match.cheerTimer > 0 && !match.exhausted;
+        var pqPose = getQuadPoseAtProg(match.playerProg, laneZ[0], elapsed * (pqBoost ? 1.55 : 1.0), pqBoost);
+        playerActor.setManualPose(pqPose.x, pqPose.y, pqPose.z, pqPose.rotY, pqPose.bob, pqPose.pitch, pqPose.roll, dt, elapsed * (pqBoost ? 1.55 : 1.0), pqPose.mode);
+        updateExcl(exclMark, pqBoost, 0);
+        if (match.playerProg >= 75 && !splashedActors.player) {
+          splashedActors.player = true;
+          spawnHitSpark(pqPose.x, 0.25, pqPose.z, '#81d4fa');
+          if (root.ChaoPlayAudio && root.ChaoPlayAudio.playSplash) root.ChaoPlayAudio.playSplash();
+        }
+
+        rivalActors.forEach(function (entry, i) {
+          var rv = entry.data;
+          var rqPose = getQuadPoseAtProg(rv.prog, laneZ[i + 1], elapsed + i * 0.7, false);
+          entry.actor.setManualPose(rqPose.x, rqPose.y, rqPose.z, rqPose.rotY, rqPose.bob, rqPose.pitch, rqPose.roll, dt, elapsed + i * 0.7, rqPose.mode);
+          updateExcl(entry.exclMark, false, i + 1);
+          if (rv.prog >= 75 && !splashedActors[rv.id]) {
+            splashedActors[rv.id] = true;
+            spawnHitSpark(rqPose.x, 0.25, rqPose.z, '#b3e5fc');
+          }
+        });
+
+        var qCamDist = pqPose.leg === 'climb' ? 11.4 : pqPose.leg === 'fly' ? 12.2 : 9.4;
+        var qCamY = pqPose.leg === 'climb'
+          ? Math.max(4.0, pqPose.y + 2.2)
+          : pqPose.leg === 'fly'
+            ? Math.max(5.0, pqPose.y + 2.4)
+            : 3.8;
+        camera.position.set(pqPose.x + (pqPose.leg === 'climb' ? -2.2 : 0.8), qCamY, qCamDist);
+        camera.lookAt(pqPose.x + (pqPose.leg === 'climb' ? 0.6 : 0.8), pqPose.y + 0.9, -0.2);
       } else {
         var isSwim = catId === 'swim';
         var px2 = startX + (match.playerProg / 100) * (endX - startX);
@@ -597,11 +837,17 @@
           id: entry.id,
           name: entry.name,
           colorId: entry.colorId,
+          isRainbow: Boolean(entry.isRainbow || entry.colorId === 'rainbow'),
+          baseRgb: entry.baseRgb || null,
+          tieDyePattern: entry.tieDyePattern || null,
+          helperInfluenceId: entry.helperInfluenceId || null,
           hatId: entry.hatId || null,
           alignment: entry.alignment || 'neutral',
           evolved: Boolean(entry.evolved),
           expression: sl.place === 1 ? 'big_smile' : (entry.expression || 'medium_smile'),
           attachments: entry.attachments || {},
+          trophies: entry.trophies || { medal: false, belt: false },
+          trophyToggles: entry.trophyToggles || { medal: false, belt: false },
           cupOutfit: cupOutfit,
         });
         scene.add(act.group);

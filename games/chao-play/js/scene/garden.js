@@ -109,30 +109,67 @@
     return hit;
   }
 
+  function buildTieDyeEggTexture(pattern) {
+    if (!pattern || !Catalog.sampleTieDyeColor || typeof document === 'undefined') return null;
+    var canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 64;
+    var ctx = canvas.getContext('2d');
+    var img = ctx.createImageData(canvas.width, canvas.height);
+    var d = img.data;
+    for (var y = 0; y < canvas.height; y++) {
+      var v = (y + 0.5) / canvas.height;
+      var theta = v * Math.PI;
+      var sinT = Math.sin(theta);
+      var ny = Math.cos(theta);
+      for (var x = 0; x < canvas.width; x++) {
+        var u = (x + 0.5) / canvas.width;
+        var phi = u * Math.PI * 2;
+        var nx = sinT * Math.cos(phi);
+        var nz = sinT * Math.sin(phi);
+        var rgb = Catalog.sampleTieDyeColor(pattern, nx, ny, nz);
+        var idx = (y * canvas.width + x) * 4;
+        d[idx] = rgb[0];
+        d[idx + 1] = rgb[1];
+        d[idx + 2] = rgb[2];
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    var tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   function buildEggMesh(eggData) {
     var colorDef = Catalog.resolveColorData ? Catalog.resolveColorData(eggData) : (Catalog.CHAO_COLORS[eggData.colorId] || Catalog.CHAO_COLORS.classic);
     var g = new THREE.Group();
     g.userData = { kind: 'egg', eggId: eggData.id, colorId: eggData.colorId, eggData: eggData };
+    var rbTex = colorDef.isRainbow && colorDef.tieDyePattern ? buildTieDyeEggTexture(colorDef.tieDyePattern) : null;
     var shellMat = new THREE.MeshStandardMaterial({
-      color: colorDef.isRainbow ? '#ff80ab' : colorDef.primary,
+      color: colorDef.isRainbow ? '#ffffff' : colorDef.primary,
+      map: rbTex || null,
       roughness: colorDef.isObsidian ? 0.28 : 0.42,
       metalness: colorDef.isObsidian ? 0.38 : 0.05,
       emissive: colorDef.isObsidian ? new THREE.Color(colorDef.accent || '#ff5252') : new THREE.Color(0x000000),
       emissiveIntensity: colorDef.isObsidian ? 0.25 : 0,
     });
-    var shell = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), shellMat);
+    var shell = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), shellMat);
     shell.scale.set(0.95, 1.24, 0.95);
     shell.position.y = 0.36; shell.castShadow = true;
     shell.userData = g.userData;
     g.add(shell);
 
-    var spotMat = makeMat(colorDef.eggSpot || '#ffffff', 0.45);
-    [[0.18, 0.42, 0.16], [-0.17, 0.3, 0.17], [0, 0.54, -0.17]].forEach(function (sp) {
-      var dot = new THREE.Mesh(new THREE.SphereGeometry(0.072, 7, 6), spotMat);
-      dot.position.set(sp[0], sp[1], sp[2]);
-      dot.userData = g.userData;
-      g.add(dot);
-    });
+    if (!colorDef.isRainbow) {
+      var spotMat = makeMat(colorDef.eggSpot || '#ffffff', 0.45);
+      [[0.18, 0.42, 0.16], [-0.17, 0.3, 0.17], [0, 0.54, -0.17]].forEach(function (sp) {
+        var dot = new THREE.Mesh(new THREE.SphereGeometry(0.072, 7, 6), spotMat);
+        dot.position.set(sp[0], sp[1], sp[2]);
+        dot.userData = g.userData;
+        g.add(dot);
+      });
+    }
 
     // Subtle glowing ring under egg once it is READY (>60s) to hatch!
     var readyRing = new THREE.Mesh(
@@ -177,9 +214,16 @@
     var scene = new THREE.Scene();
     scene.background = new THREE.Color('#099a3e');
 
-    var camera = new THREE.PerspectiveCamera(36, 1, 0.5, 90);
-    var camPanX = 0;
-    var camPanZ = 0;
+    var CAMERA_FOV = 45;
+    var CAMERA_PITCH_RAD = THREE.MathUtils.degToRad(50);
+    var MIN_ZOOM = 8;
+    var MAX_ZOOM = 26;
+    var ZOOM_STEP = 4.5; // 4 clean discrete increments: [8, 12.5, 17, 21.5, 26]
+    var targetDistance = 21.5;
+    var currentDistance = 21.5;
+    var camTargetX = 0;
+    var camTargetZ = -0.6;
+    var camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.5, 100);
 
     var hemi = new THREE.HemisphereLight(0xf6fff5, 0x3b8c2a, 1.25);
     hemi.position.set(0, 24, 0);
@@ -257,7 +301,34 @@
     // ---- Solid Obstacle Collision Registry (Buildings + Trees + Storage Bin + Rock; Daycare Building Removed) ----
     var POND_CFG = { x: -4.3, z: 3.05, swimR: 2.35 };
     var STORAGE_POS = { x: -2.35, z: -2.25 }; // Just above nest (-2.35, -0.35)
-    var ROCK_CFG = { x: -6.85, z: 5.1, baseR: 1.25, topY: 1.92, glideLandX: -2.1, glideLandZ: 2.75 }; // Bottom-left of pond
+    var ROCK_ENTRY_LEN = Math.hypot(1.0, 0.25);
+    var ROCK_ENTRY_DIR_X = 1.0 / ROCK_ENTRY_LEN; // Meadow-facing outer wall (dry ground, inside WORLD_BOUNDS)
+    var ROCK_ENTRY_DIR_Z = 0.25 / ROCK_ENTRY_LEN;
+    var ROCK_CFG = {
+      x: -6.85,
+      z: 5.1,
+      baseR: 1.38, // Exact ground radius of rBase CylinderGeometry(1.08, 1.38, 0.95, 9)
+      topY: 1.90,  // Exact summit top of rTop (1.78 + 0.24 / 2)
+      topX: -6.79, // Center of rTop ledge (-6.85 + 0.06)
+      topZ: 5.04,  // Center of rTop ledge (5.1 - 0.06)
+      entryDirX: ROCK_ENTRY_DIR_X,
+      entryDirZ: ROCK_ENTRY_DIR_Z,
+      glideLandX: -2.1,
+      glideLandZ: 2.75,
+      surfaceRadiusAtY: function (y) {
+        var cy = Math.max(0, Math.min(1.90, y || 0));
+        if (cy < 0.95) {
+          return 1.38 + (1.08 - 1.38) * (cy / 0.95);
+        }
+        if (cy < 1.67) {
+          // Account for rMid lateral offset (0.05, -0.05) -> ~0.07 radial shift
+          return 1.08 + (0.84 - 1.08) * ((cy - 0.95) / 0.72) + 0.07;
+        }
+        // Account for rTop lateral offset (0.06, -0.06) -> ~0.085 radial shift
+        return 0.86 + (0.76 - 0.86) * ((cy - 1.67) / 0.23) + 0.085;
+      },
+      raycastOuterRadius: null, // Populated once rock meshes exist
+    }; // Bottom-left of pond
     var OBSTACLES = [
       { name: 'nest', x: -2.35, z: -0.35, r: 0.92 },
       { name: 'board', x: 0.2, z: -6.9, r: 1.15 },
@@ -266,7 +337,7 @@
       { name: 'doctor', x: 2.85, z: 4.85, r: 1.22 },
       { name: 'classroom', x: -5.2, z: -5.1, r: 1.25 },
       { name: 'storage', x: STORAGE_POS.x, z: STORAGE_POS.z, r: 0.82 },
-      { name: 'rock', x: ROCK_CFG.x, z: ROCK_CFG.z, r: 1.08 },
+      { name: 'rock', x: ROCK_CFG.x, z: ROCK_CFG.z, r: ROCK_CFG.baseR },
     ];
     var WORLD_BOUNDS = { minX: -7.5, maxX: 6.2, minZ: -6.4, maxZ: 6.3 };
 
@@ -300,15 +371,41 @@
     rMid.position.set(0.05, 1.25, -0.05); rMid.castShadow = true;
     var rTop = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.86, 0.24, 9), rockTopGrass);
     rTop.position.set(0.06, 1.78, -0.06); rTop.receiveShadow = true;
-    // Cute stone steps on front-left side inviting Chao to climb up!
+    // Stone steps aligned cleanly with the accessible meadow-facing climb entry!
+    var stepYaw = Math.atan2(ROCK_CFG.entryDirX, ROCK_CFG.entryDirZ);
     for (var st = 0; st < 4; st++) {
-      var step = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.34), rockMidMat);
-      step.position.set(-0.88 + st * 0.22, 0.22 + st * 0.42, 0.65 - st * 0.16);
-      step.rotation.y = 0.55;
+      var stY = 0.22 + st * 0.42;
+      var stR = ROCK_CFG.surfaceRadiusAtY(stY) + 0.04;
+      var step = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.22, 0.34), rockMidMat);
+      step.position.set(ROCK_CFG.entryDirX * stR, stY, ROCK_CFG.entryDirZ * stR);
+      step.rotation.y = stepYaw;
+      step.castShadow = true;
+      step.receiveShadow = true;
       rockGroup.add(step);
     }
     rockGroup.add(rBase, rMid, rTop);
-    addTapHitbox(rockGroup, 'rock', 1.35, 2.0);
+    var rockMeshes = [rBase, rMid, rTop];
+    var rockRaycaster = new THREE.Raycaster();
+    var rockRayOrigin = new THREE.Vector3();
+    var rockRayDir = new THREE.Vector3();
+    ROCK_CFG.raycastOuterRadius = function (dirX, dirZ, yVal) {
+      var len = Math.hypot(dirX, dirZ) || 1;
+      var nx = dirX / len;
+      var nz = dirZ / len;
+      var probeR = 3.2;
+      var cy = Math.max(0.05, Math.min(ROCK_CFG.topY - 0.04, yVal || 0.05));
+      rockRayOrigin.set(ROCK_CFG.x + nx * probeR, cy, ROCK_CFG.z + nz * probeR);
+      rockRayDir.set(-nx, 0, -nz);
+      rockRaycaster.set(rockRayOrigin, rockRayDir);
+      rockRaycaster.near = 0;
+      rockRaycaster.far = probeR + 0.2;
+      var hits = rockRaycaster.intersectObjects(rockMeshes, false);
+      if (hits && hits.length > 0) {
+        return Math.max(0, probeR - hits[0].distance);
+      }
+      return 0;
+    };
+    addTapHitbox(rockGroup, 'rock', 1.42, 2.0);
     scene.add(rockGroup);
 
     // ---- 1. Egg Nest ----
@@ -669,20 +766,30 @@
 
     function getCrumbColor(kind, itemId) {
       if (kind !== 'fruit') return '#ffd54f';
-      var def = Catalog && Catalog.FRUITS && Catalog.FRUITS.find ? Catalog.FRUITS.find(function (f) { return f.id === itemId; }) : null;
+      var def = Catalog && Catalog.FRUITS ? Catalog.FRUITS[itemId] : null;
       return (def && def.color) || '#f7c96e';
     }
 
-    function queueHelperDelivery(chaoId, kind, itemId, onComplete) {
+    function queueHelperDelivery(chaoId, kind, itemId, onComplete, sourceMeta) {
       var crumbCol = getCrumbColor(kind, itemId);
       var onCrumb = kind === 'fruit' ? function (mx, my, mz) { spawnCrumbs(mx, my, mz, crumbCol); } : null;
+      var deliverOpts = {
+        itemId: itemId,
+        sourceMeta: sourceMeta || { source: activeHelper ? 'helper' : 'player', helperId: activeHelper ? (activeHelper.id || null) : null },
+        onConsume: function (meta) {
+          if (onComplete) onComplete(meta);
+        },
+      };
       if (!activeHelper || !activeHelper.queueDeliveryFromBin) {
         var directActor = chaoActors.get(chaoId);
         var directOnCelebrate = function () {
           if (directActor) spawnBurst(directActor.group.position.x, 1.05, directActor.group.position.z, '#ffd54f', 16);
         };
-        if (directActor && directActor.triggerUseItem) directActor.triggerUseItem(kind, null, null, onCrumb, directOnCelebrate);
-        if (onComplete) onComplete();
+        if (directActor && directActor.triggerUseItem) {
+          directActor.triggerUseItem(kind, null, null, onCrumb, directOnCelebrate, deliverOpts);
+        } else if (onComplete) {
+          onComplete(deliverOpts.sourceMeta);
+        }
         return true;
       }
       if (activeHelper.isDeliveryBusy()) {
@@ -702,13 +809,24 @@
             var bz = a ? a.group.position.z : tz;
             spawnBurst(bx, 1.05, bz, '#ffd54f', 18);
           };
+          var dOpts = {
+            itemId: dItemId,
+            sourceMeta: sourceMeta || { source: 'helper', helperId: (activeHelper && activeHelper.id) || null },
+            onConsume: function (meta) {
+              if (onComplete) onComplete(meta);
+            },
+          };
           if (targetActor) {
-            if (targetActor.triggerUseItem) targetActor.triggerUseItem(dKind, hx, hz, dOnCrumb, dOnCelebrate);
+            if (targetActor.triggerUseItem) {
+              targetActor.triggerUseItem(dKind, hx, hz, dOnCrumb, dOnCelebrate, dOpts);
+            } else if (onComplete) {
+              onComplete(dOpts.sourceMeta);
+            }
             spawnBurst(targetActor.group.position.x, 1.05, targetActor.group.position.z, dKind === 'fruit' ? '#ff80ab' : '#ffd54f', 10);
           } else {
             spawnBurst(tx, 1.0, tz, '#ffd54f', 10);
+            if (onComplete) onComplete(dOpts.sourceMeta);
           }
-          if (onComplete) onComplete();
         },
         function (targetId, hx, hz, dKind) {
           var targetActor = chaoActors.get(targetId);
@@ -719,23 +837,61 @@
       );
     }
 
+    function applyCamera() {
+      var tx = camTargetX;
+      var tz = camTargetZ;
+      camera.position.x = tx;
+      camera.position.y = currentDistance * Math.sin(CAMERA_PITCH_RAD);
+      camera.position.z = tz + currentDistance * Math.cos(CAMERA_PITCH_RAD);
+      camera.lookAt(tx, 0, tz);
+    }
+
+    function getZoomState() {
+      return {
+        distance: currentDistance,
+        targetDistance: targetDistance,
+        min: MIN_ZOOM,
+        max: MAX_ZOOM,
+        step: ZOOM_STEP,
+        atMin: targetDistance <= MIN_ZOOM + 0.001,
+        atMax: targetDistance >= MAX_ZOOM - 0.001,
+      };
+    }
+
+    function notifyZoomChange() {
+      if (callbacks && callbacks.onZoomChange) callbacks.onZoomChange(getZoomState());
+    }
+
+    function zoomIn() {
+      targetDistance = Math.max(MIN_ZOOM, Math.round((targetDistance - ZOOM_STEP) * 10) / 10);
+      notifyZoomChange();
+      return getZoomState();
+    }
+
+    function zoomOut() {
+      targetDistance = Math.min(MAX_ZOOM, Math.round((targetDistance + ZOOM_STEP) * 10) / 10);
+      notifyZoomChange();
+      return getZoomState();
+    }
+
     function resize() {
       var w = Math.max(1, canvasMount.clientWidth || window.innerWidth);
       var h = Math.max(1, canvasMount.clientHeight || window.innerHeight);
       renderer.setSize(w, h, false);
-      var aspect = w / h;
-      camera.aspect = aspect;
-      var rightOffset = w >= 720 ? (w < 960 ? 2.15 : 1.75) : 0;
-      var distMult = (aspect < 0.7 ? 1.88 : aspect < 1.0 ? 1.56 : 1.24) * 0.75;
-      camera.fov = w < h ? 46 : 40;
+      camera.aspect = w / h;
+      camera.fov = CAMERA_FOV;
+      camTargetX = w >= 720 ? (w < 960 ? 2.15 : 1.75) : 0;
+      camTargetZ = w >= 720 ? -0.6 : -0.5;
       camera.updateProjectionMatrix();
-      camera.position.set(rightOffset + camPanX, 17.5 * distMult, 10.6 * distMult + camPanZ);
-      camera.lookAt(rightOffset + camPanX - 0.5, 0.1, -0.8 + camPanZ);
+      applyCamera();
+      notifyZoomChange();
     }
 
     var raycaster = new THREE.Raycaster();
     var pointerNdc = new THREE.Vector2();
-    var dragState = { down: false, startX: 0, startY: 0, lastX: 0, lastY: 0, moved: false };
+    var activePointerId = null;
+    var tapStartX = 0;
+    var tapStartY = 0;
 
     function getHit(clientX, clientY) {
       var rect = renderer.domElement.getBoundingClientRect();
@@ -755,43 +911,43 @@
       return null;
     }
 
+    // Lock camera: disable orbit, drag-to-pan, wheel zoom, pinch-to-zoom, and multi-touch hijack
+    renderer.domElement.style.touchAction = 'none';
     renderer.domElement.addEventListener('pointerdown', function (e) {
-      dragState.down = true;
-      dragState.startX = e.clientX; dragState.startY = e.clientY;
-      dragState.lastX = e.clientX; dragState.lastY = e.clientY;
-      dragState.moved = false;
-    });
-
-    renderer.domElement.addEventListener('pointermove', function (e) {
-      if (!dragState.down) return;
-      var dx = e.clientX - dragState.lastX;
-      var dy = e.clientY - dragState.lastY;
-      dragState.lastX = e.clientX; dragState.lastY = e.clientY;
-      if (Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 10) {
-        dragState.moved = true;
-        camPanX = Math.max(-4.0, Math.min(4.0, camPanX - dx * 0.016));
-        camPanZ = Math.max(-4.8, Math.min(4.4, camPanZ - dy * 0.016));
-        resize();
-      }
+      if (activePointerId !== null) return; // Ignore extra fingers / palm rests
+      activePointerId = e.pointerId;
+      tapStartX = e.clientX;
+      tapStartY = e.clientY;
     });
 
     renderer.domElement.addEventListener('pointerup', function (e) {
-      if (!dragState.down) return;
-      var wasDrag = dragState.moved;
-      dragState.down = false;
-      if (wasDrag) return;
+      if (activePointerId === null || e.pointerId !== activePointerId) return;
+      activePointerId = null;
+      if (Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > 18) return;
       var hit = getHit(e.clientX, e.clientY);
       if (hit && callbacks && callbacks.onWorldTap) {
         callbacks.onWorldTap(hit, e.clientX, e.clientY);
       }
     });
 
+    renderer.domElement.addEventListener('pointercancel', function (e) {
+      if (e.pointerId === activePointerId) activePointerId = null;
+    });
+
+    function blockZoomEvent(e) { e.preventDefault(); }
+    function blockMultiTouch(e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }
+    renderer.domElement.addEventListener('wheel', blockZoomEvent, { passive: false });
+    renderer.domElement.addEventListener('touchstart', blockMultiTouch, { passive: false });
+    renderer.domElement.addEventListener('touchmove', blockMultiTouch, { passive: false });
+    renderer.domElement.addEventListener('gesturestart', blockZoomEvent, { passive: false });
+    renderer.domElement.addEventListener('gesturechange', blockZoomEvent, { passive: false });
+    renderer.domElement.addEventListener('gestureend', blockZoomEvent, { passive: false });
+
     var running = true;
     var rafId = 0;
     var elapsed = 0;
     var lastMs = performance.now();
     var boardBeaconReady = false;
-    var eggRainbowHue = 0;
 
     function afterDraw(cb) {
       var gl = renderer.getContext();
@@ -847,6 +1003,27 @@
           }
         }
       }
+      // Re-clamp grounded actors strictly outside solid obstacles (especially the rock) & inside WORLD_BOUNDS!
+      var clampOutside = function (pos, bodyR) {
+        for (var oi = 0; oi < OBSTACLES.length; oi++) {
+          var ob = OBSTACLES[oi];
+          var odx = pos.x - ob.x;
+          var odz = pos.z - ob.z;
+          var od = Math.hypot(odx, odz);
+          var minR = ob.r + bodyR;
+          if (od < minR) {
+            if (od < 0.001) { odx = 1; odz = 0; od = 1; }
+            pos.x = ob.x + (odx / od) * minR;
+            pos.z = ob.z + (odz / od) * minR;
+          }
+        }
+        pos.x = Math.max(WORLD_BOUNDS.minX, Math.min(WORLD_BOUNDS.maxX, pos.x));
+        pos.z = Math.max(WORLD_BOUNDS.minZ, Math.min(WORLD_BOUNDS.maxZ, pos.z));
+      };
+      for (var ci = 0; ci < actorList.length; ci++) {
+        if (!actorList[ci].state.climbState) clampOutside(actorList[ci].group.position, 0.44);
+      }
+      if (activeHelper) clampOutside(activeHelper.group.position, 0.48);
     }
 
     function tick() {
@@ -900,16 +1077,12 @@
 
       separateActors(actorList);
 
-      eggRainbowHue = (eggRainbowHue + dt * 0.25) % 1;
       var realNow = Date.now();
       eggMeshes.forEach(function (m, i) {
         var ready = Economy && Economy.isEggReadyToHatch ? Economy.isEggReadyToHatch(m.userData.eggData, realNow) : true;
         m.rotation.z = Math.sin(elapsed * (ready ? 4.2 : 2.2) + i) * (ready ? 0.12 : 0.05);
         if (m.userData.readyRing) {
           m.userData.readyRing.material.opacity = ready ? (0.48 + Math.sin(elapsed * 4.5 + i) * 0.3) : 0;
-        }
-        if (m.userData.isRainbow && m.userData.shellMat) {
-          m.userData.shellMat.color.setHSL((eggRainbowHue + i * 0.15) % 1, 0.85, 0.68);
         }
       });
 
@@ -949,6 +1122,15 @@
         }
       }
 
+      // Smoothly lerp camera zoom distance along the locked 50-degree pitch vector
+      if (Math.abs(targetDistance - currentDistance) > 0.005) {
+        currentDistance += (targetDistance - currentDistance) * Math.min(1, dt * 8.5);
+        if (Math.abs(targetDistance - currentDistance) <= 0.005) currentDistance = targetDistance;
+        applyCamera();
+      } else {
+        applyCamera();
+      }
+
       renderer.render(scene, camera);
       if (isSoftwareGl) afterDraw(tick);
       else rafId = window.requestAnimationFrame(tick);
@@ -969,6 +1151,60 @@
       isDeliveryBusy: isDeliveryBusy,
       queueHelperDelivery: queueHelperDelivery,
       triggerEvolutionCocoon: triggerEvolutionCocoon,
+      zoomIn: zoomIn,
+      zoomOut: zoomOut,
+      getZoomState: getZoomState,
+      getCameraState: function () {
+        return {
+          fov: camera.fov,
+          pitchDeg: 50,
+          yawDeg: 0,
+          position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+          target: { x: camTargetX, y: 0, z: camTargetZ },
+          zoom: getZoomState(),
+        };
+      },
+      getRockInfo: function () {
+        return {
+          x: ROCK_CFG.x,
+          z: ROCK_CFG.z,
+          baseR: ROCK_CFG.baseR,
+          topY: ROCK_CFG.topY,
+          topX: ROCK_CFG.topX,
+          topZ: ROCK_CFG.topZ,
+          entryDirX: ROCK_CFG.entryDirX,
+          entryDirZ: ROCK_CFG.entryDirZ,
+          glideLandX: ROCK_CFG.glideLandX,
+          glideLandZ: ROCK_CFG.glideLandZ,
+          surfaceRadiusAtY: ROCK_CFG.surfaceRadiusAtY,
+          raycastOuterRadius: ROCK_CFG.raycastOuterRadius,
+        };
+      },
+      getActorStates: function () {
+        var out = [];
+        chaoActors.forEach(function (a, id) {
+          out.push({
+            id: id,
+            x: a.group.position.x,
+            y: a.group.position.y,
+            z: a.group.position.z,
+            yaw: a.group.rotation.y,
+            aiState: a.state.aiState,
+            climbState: a.state.climbState,
+            eating: a.state.eating ? {
+              elapsed: a.state.eating.elapsed,
+              duration: a.state.eating.duration,
+              lastBite: a.state.eating.lastBite,
+              fruitId: a.state.eating.fruitId,
+              berryVisible: Boolean(a.eatMount && a.eatMount.visible),
+              berryScale: a.eatMount ? a.eatMount.scale.x : 0,
+            } : null,
+            eatTimer: a.state.eatTimer,
+            currentMode: a.state.currentMode,
+          });
+        });
+        return out;
+      },
       setBoardBeaconReady: function (ready) { boardBeaconReady = Boolean(ready); },
       hitTest: getHit,
       dispose: function () {
@@ -976,6 +1212,12 @@
         window.cancelAnimationFrame(rafId);
         window.clearTimeout(rafId);
         window.removeEventListener('resize', resize);
+        renderer.domElement.removeEventListener('wheel', blockZoomEvent);
+        renderer.domElement.removeEventListener('touchstart', blockMultiTouch);
+        renderer.domElement.removeEventListener('touchmove', blockMultiTouch);
+        renderer.domElement.removeEventListener('gesturestart', blockZoomEvent);
+        renderer.domElement.removeEventListener('gesturechange', blockZoomEvent);
+        renderer.domElement.removeEventListener('gestureend', blockZoomEvent);
         renderer.dispose();
       },
     };

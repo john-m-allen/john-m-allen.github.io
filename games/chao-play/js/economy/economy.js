@@ -12,6 +12,31 @@
   var HERO_THRESHOLD = Catalog.HERO_THRESHOLD || 80;
   var DARK_THRESHOLD = Catalog.DARK_THRESHOLD || -80;
   var EGG_HATCH_MS = Catalog.EGG_HATCH_MS || 60000;
+  var HELPER_MORPH_THRESHOLD = 100;
+
+  function resolveHelperInfluence(chao) {
+    if (!chao) return null;
+    if (!chao.helperFeedCounts || typeof chao.helperFeedCounts !== 'object') chao.helperFeedCounts = {};
+    if (!Array.isArray(chao.helperReached100Order)) chao.helperReached100Order = [];
+    var counts = chao.helperFeedCounts;
+    var order = chao.helperReached100Order;
+    Object.keys(counts).forEach(function (hid) {
+      if ((counts[hid] || 0) >= HELPER_MORPH_THRESHOLD && order.indexOf(hid) < 0) {
+        order.push(hid);
+      }
+    });
+    var bestHid = null;
+    var bestCount = HELPER_MORPH_THRESHOLD - 1;
+    order.forEach(function (hid) {
+      var c = counts[hid] || 0;
+      if (c > bestCount) {
+        bestCount = c;
+        bestHid = hid;
+      }
+    });
+    chao.helperInfluenceId = bestHid;
+    return bestHid;
+  }
 
   function getEffectiveStatLevel(chao, statId) {
     if (!chao || !chao.stats || !chao.stats[statId]) return 1;
@@ -472,7 +497,7 @@
     };
   }
 
-  function applyFruitToChao(save, chaoId, fruitId) {
+  function applyFruitToChao(save, chaoId, fruitId, sourceMeta) {
     var fruit = Catalog.FRUITS[fruitId];
     var chao = save.chao.find(function (c) { return c.id === chaoId; });
     if (!fruit || !chao || (save.inventory.fruits[fruitId] || 0) <= 0) {
@@ -483,7 +508,40 @@
     chao.belly = Math.min(100, (chao.belly || 80) + (fruit.bellyBoost || 18));
     chao.stamina = Math.min(100, (chao.stamina || 100) + (fruit.staminaBoost || 10));
     var xpRes = addStatXp(chao, 'stamina', 6);
-    return { ok: true, chao: chao, fruit: fruit, levelUp: xpRes.levelsGained > 0, newlyUnlockedClasses: xpRes.newlyUnlockedClasses || [], readyToEvolve: isReadyToEvolve(chao) };
+    var src = (sourceMeta && sourceMeta.source === 'helper') ? 'helper' : 'player';
+    var hId = (sourceMeta && sourceMeta.helperId) ? String(sourceMeta.helperId) : null;
+    var helperFeedCount = 0;
+    var helperInfluenceChanged = false;
+    if (src === 'helper' && hId) {
+      if (!chao.helperFeedCounts || typeof chao.helperFeedCounts !== 'object') chao.helperFeedCounts = {};
+      if (!Array.isArray(chao.helperReached100Order)) chao.helperReached100Order = [];
+      var prevInfluence = chao.helperInfluenceId || null;
+      helperFeedCount = (chao.helperFeedCounts[hId] || 0) + 1;
+      chao.helperFeedCounts[hId] = helperFeedCount;
+      if (helperFeedCount >= HELPER_MORPH_THRESHOLD && chao.helperReached100Order.indexOf(hId) < 0) {
+        chao.helperReached100Order.push(hId);
+      }
+      var nextInfluence = resolveHelperInfluence(chao);
+      helperInfluenceChanged = nextInfluence !== prevInfluence;
+    }
+    chao.lastFedBy = {
+      source: src,
+      helperId: hId,
+      itemId: fruitId,
+      at: Date.now(),
+    };
+    return {
+      ok: true,
+      chao: chao,
+      fruit: fruit,
+      source: chao.lastFedBy,
+      helperFeedCount: helperFeedCount,
+      helperInfluenceId: chao.helperInfluenceId || null,
+      helperInfluenceChanged: helperInfluenceChanged,
+      levelUp: xpRes.levelsGained > 0,
+      newlyUnlockedClasses: xpRes.newlyUnlockedClasses || [],
+      readyToEvolve: isReadyToEvolve(chao),
+    };
   }
 
   function applyDriveToChao(save, chaoId, statId) {
@@ -642,12 +700,19 @@
       stamina: rollGrade(rng),
     };
     var eggColor = resolveParentColor(egg);
+    var tieDyePattern = (eggColor.isRainbow && Catalog.generateTieDyePattern)
+      ? Catalog.generateTieDyePattern(rng)
+      : null;
     return {
       id: newId,
       name: name,
       colorId: egg.colorId || (eggColor.isRainbow ? 'rainbow' : 'classic'),
       baseRgb: eggColor.baseRgb,
       isRainbow: eggColor.isRainbow,
+      tieDyePattern: tieDyePattern,
+      helperFeedCounts: {},
+      helperReached100Order: [],
+      helperInfluenceId: null,
       expression: rollExpression(rng),
       alignment: 'neutral',
       alignmentScore: 0,
@@ -828,6 +893,8 @@
     sendChaoToDaycare: sendChaoToDaycare,
     bringChaoFromDaycare: bringChaoFromDaycare,
     releaseChao: releaseChao,
+    resolveHelperInfluence: resolveHelperInfluence,
+    HELPER_MORPH_THRESHOLD: HELPER_MORPH_THRESHOLD,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

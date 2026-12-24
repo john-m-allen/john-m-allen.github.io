@@ -27,32 +27,32 @@
     <link rel="icon" type="image/svg+xml" href="./public/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="./public/pwa-192x192.png" />
     <script src="../../shared/save-tracker.js"></script>
-    <link rel="stylesheet" href="./styles.css?v=13" />
+    <link rel="stylesheet" href="./styles.css?v=16" />
 
     <!-- Vendor Three.js (zero build step, offline-ready) -->
     <script defer src="./vendor/three.global.js"></script>
     <script defer src="./vendor/three-loaders.global.js"></script>
 
     <!-- Chao Play Modular Architecture -->
-    <script defer src="./js/data/catalog.js?v=13"></script>
-    <script defer src="./js/storage/storage.js?v=13"></script>
-    <script defer src="./js/economy/economy.js?v=13"></script>
-    <script defer src="./js/learning-games/addition.js?v=13"></script>
-    <script defer src="./js/learning-games/trace-letter.js?v=13"></script>
-    <script defer src="./js/learning-games/puzzles.js?v=13"></script>
-    <script defer src="./js/help-wanted/helpWanted.js?v=13"></script>
-    <script defer src="./js/competitions/competitions.js?v=13"></script>
-    <script defer src="./js/shop/shop.js?v=13"></script>
-    <script defer src="./js/audio/audioSynth.js?v=13"></script>
-    <script defer src="./js/audio/voice.js?v=13"></script>
-    <script defer src="./js/ui/icons.js?v=13"></script>
-    <script defer src="./js/chao-model/attachments.js?v=13"></script>
-    <script defer src="./js/chao-model/loader.js?v=13"></script>
-    <script defer src="./js/scene/garden.js?v=13"></script>
-    <script defer src="./js/scene/raceScene.js?v=13"></script>
-    <script defer src="./js/scene/miniScene.js?v=13"></script>
-    <script defer src="./js/ui/uiOverlays.js?v=13"></script>
-    <script defer src="./js/app.js?v=13"></script>
+    <script defer src="./js/data/catalog.js?v=16"></script>
+    <script defer src="./js/storage/storage.js?v=16"></script>
+    <script defer src="./js/economy/economy.js?v=16"></script>
+    <script defer src="./js/learning-games/addition.js?v=16"></script>
+    <script defer src="./js/learning-games/trace-letter.js?v=16"></script>
+    <script defer src="./js/learning-games/puzzles.js?v=16"></script>
+    <script defer src="./js/help-wanted/helpWanted.js?v=16"></script>
+    <script defer src="./js/competitions/competitions.js?v=16"></script>
+    <script defer src="./js/shop/shop.js?v=16"></script>
+    <script defer src="./js/audio/audioSynth.js?v=16"></script>
+    <script defer src="./js/audio/voice.js?v=16"></script>
+    <script defer src="./js/ui/icons.js?v=16"></script>
+    <script defer src="./js/chao-model/attachments.js?v=16"></script>
+    <script defer src="./js/chao-model/loader.js?v=16"></script>
+    <script defer src="./js/scene/garden.js?v=16"></script>
+    <script defer src="./js/scene/raceScene.js?v=16"></script>
+    <script defer src="./js/scene/miniScene.js?v=16"></script>
+    <script defer src="./js/ui/uiOverlays.js?v=16"></script>
+    <script defer src="./js/app.js?v=16"></script>
   </head>
   <body>
     <div id="cp-shell" class="cp-shell">
@@ -96,6 +96,12 @@
           <button type="button" id="cp-hud-helper-pill" class="cp-pill cp-helper-pill hidden" data-testid="hud-helper-pill" aria-label="Active Helper"></button>
         </div>
       </header>
+
+      <!-- Top-Right Toddler-Friendly Zoom Controls (60x60px, 12px gap, SVG icons only) -->
+      <div id="cp-zoom-controls" class="cp-zoom-controls" aria-label="Camera zoom">
+        <button type="button" id="cp-zoom-in" class="cp-zoom-btn" data-testid="zoom-in" aria-label="Zoom in"></button>
+        <button type="button" id="cp-zoom-out" class="cp-zoom-btn" data-testid="zoom-out" aria-label="Zoom out"></button>
+      </div>
 
       <!-- Sonic Advance Right-Edge Persistent Stat Sidebar (Cream with Peach Dotted Border!) -->
       <aside id="cp-stat-sidebar" class="cp-stat-sidebar" data-testid="stat-sidebar" aria-label="Chao Stats"></aside>

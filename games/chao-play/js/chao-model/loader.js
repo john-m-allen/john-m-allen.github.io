@@ -448,7 +448,10 @@
 
   function getRecoloredTexture(baseTex, matName, colorDef) {
     if (!baseTex || !baseTex.image || !colorDef) return baseTex;
-    var key = matName + '__' + (colorDef.isRainbow ? 'rainbow' : (colorDef.id || colorDef.primary));
+    var colorKey = colorDef.isRainbow
+      ? ((Catalog.getTieDyeCacheKey && colorDef.tieDyePattern) ? Catalog.getTieDyeCacheKey(colorDef.tieDyePattern) : (colorDef.id || 'rainbow_static'))
+      : (colorDef.id || colorDef.primary);
+    var key = matName + '__' + colorKey;
     if (recolorTexCache[key]) return recolorTexCache[key];
     if (colorDef.id === 'classic' || (!colorDef.isRainbow && colorDef.primary === '#4dd0e1')) return baseTex;
     try {
@@ -505,6 +508,46 @@
       return tex;
     } catch {
       return baseTex;
+    }
+  }
+
+  // Paints seamless static 4-color tie-dye across unified Chao body space using vertex colors
+  var tieDyeGeoCache = Object.create(null);
+  function applyTieDyeVertexColorsToMesh(mesh, baseOffset, tieDyePattern) {
+    if (!mesh || !mesh.geometry || !tieDyePattern || !Catalog.sampleTieDyeColor) return;
+    var origGeo = mesh.userData.__origGeo || mesh.geometry;
+    mesh.userData.__origGeo = origGeo;
+    var ox = (baseOffset && baseOffset.x) || 0;
+    var oy = (baseOffset && baseOffset.y) || 0;
+    var oz = (baseOffset && baseOffset.z) || 0;
+    var tdKey = (Catalog.getTieDyeCacheKey ? Catalog.getTieDyeCacheKey(tieDyePattern) : String(tieDyePattern.patternSeed || 0));
+    var gKey = origGeo.uuid + '|' + tdKey + '|' + ox.toFixed(3) + ',' + oy.toFixed(3) + ',' + oz.toFixed(3);
+    if (tieDyeGeoCache[gKey]) {
+      mesh.geometry = tieDyeGeoCache[gKey];
+      return;
+    }
+    var g = origGeo.clone();
+    var pos = g.attributes.position;
+    var count = pos.count;
+    var colors = new Float32Array(count * 3);
+    var bodyCy = 0.56;
+    for (var i = 0; i < count; i++) {
+      var bx = pos.getX(i) + ox;
+      var by = pos.getY(i) + oy;
+      var bz = pos.getZ(i) + oz;
+      var rgb = Catalog.sampleTieDyeColor(tieDyePattern, bx, (by - bodyCy) * 0.88, bz);
+      colors[i * 3] = rgb[0] / 255;
+      colors[i * 3 + 1] = rgb[1] / 255;
+      colors[i * 3 + 2] = rgb[2] / 255;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    tieDyeGeoCache[gKey] = g;
+    mesh.geometry = g;
+  }
+
+  function restoreMeshOriginalGeo(mesh) {
+    if (mesh && mesh.userData.__origGeo && mesh.geometry !== mesh.userData.__origGeo) {
+      mesh.geometry = mesh.userData.__origGeo;
     }
   }
 
@@ -862,6 +905,16 @@
     outfitMount.name = 'chao_cup_outfit';
     pivot.add(outfitMount);
 
+    var trophyMount = new THREE.Group();
+    trophyMount.name = 'chao_trophy_mount';
+    pivot.add(trophyMount);
+    var medalMount = new THREE.Group();
+    medalMount.name = 'chao_medal_mount';
+    trophyMount.add(medalMount);
+    var beltMount = new THREE.Group();
+    beltMount.name = 'chao_belt_mount';
+    trophyMount.add(beltMount);
+
     var hatMount = new THREE.Group();
     hatMount.name = 'chao_hat_mount';
     hatMount.position.set(0, 1.07, 0.01);
@@ -885,6 +938,12 @@
     thoughtMount.position.set(0, 1.24, 0.05);
     thoughtMount.visible = false;
     pivot.add(thoughtMount);
+
+    var eatMount = new THREE.Group();
+    eatMount.name = 'chao_eat_mount';
+    eatMount.position.set(0, 0.34, 0.44);
+    eatMount.visible = false;
+    pivot.add(eatMount);
 
     var cocoonMount = new THREE.Group();
     cocoonMount.name = 'chao_cocoon_mount';
@@ -1020,10 +1079,76 @@
       }
     }
 
+    var animalSecParts = [];
+    var headCenterLocalY = 0.28;
+    var headSocket = null;
+    var bodySocket = null;
+    var handSocketL = null;
+    var handSocketR = null;
+    var footSocketL = null;
+    var footSocketR = null;
+    var tailSocket = null;
+    var helperMorphHeadMount = null;
+    var helperMorphBodyMount = null;
+
+    if (limbPivots.head) {
+      if (templateData && templateData.parts && templateData.parts.chao_head) {
+        var hhBox = templateData.parts.chao_head.geo.boundingBox;
+        var hhCenter = new THREE.Vector3();
+        hhBox.getCenter(hhCenter);
+        headCenterLocalY = hhCenter.y - (hhBox.min.y + 0.06);
+      }
+      headSocket = new THREE.Group();
+      headSocket.name = 'chao_head_socket';
+      headSocket.position.set(0, headCenterLocalY, 0);
+      limbPivots.head.add(headSocket);
+      helperMorphHeadMount = new THREE.Group();
+      helperMorphHeadMount.name = 'chao_helper_morph_head';
+      headSocket.add(helperMorphHeadMount);
+    }
+    if (limbPivots.body) {
+      bodySocket = new THREE.Group();
+      bodySocket.name = 'chao_body_socket';
+      limbPivots.body.add(bodySocket);
+      helperMorphBodyMount = new THREE.Group();
+      helperMorphBodyMount.name = 'chao_helper_morph_body';
+      bodySocket.add(helperMorphBodyMount);
+    }
+    if (limbPivots.armL) {
+      handSocketL = new THREE.Group();
+      handSocketL.name = 'chao_hand_socket_L';
+      limbPivots.armL.add(handSocketL);
+    }
+    if (limbPivots.armR) {
+      handSocketR = new THREE.Group();
+      handSocketR.name = 'chao_hand_socket_R';
+      limbPivots.armR.add(handSocketR);
+    }
+    if (limbPivots.footL) {
+      footSocketL = new THREE.Group();
+      footSocketL.name = 'chao_foot_socket_L';
+      limbPivots.footL.add(footSocketL);
+    }
+    if (limbPivots.footR) {
+      footSocketR = new THREE.Group();
+      footSocketR.name = 'chao_foot_socket_R';
+      limbPivots.footR.add(footSocketR);
+    }
+    if (limbPivots.tail) {
+      tailSocket = new THREE.Group();
+      tailSocket.name = 'chao_tail_socket';
+      limbPivots.tail.add(tailSocket);
+    }
+
     function applyAppearance(data) {
       var colorDef = Catalog.resolveColorData ? Catalog.resolveColorData(data) : (Catalog.CHAO_COLORS[data.colorId] || Catalog.CHAO_COLORS.classic);
       var alignDef = Catalog.ALIGNMENTS[data.alignment] || Catalog.ALIGNMENTS.neutral;
+      var isRainbow = Boolean(colorDef && colorDef.isRainbow);
+      var tieDyePattern = isRainbow ? colorDef.tieDyePattern : null;
+      var helperId = data.helperInfluenceId || null;
+      var morphSpec = (Attachments.getHelperMorphSpec && helperId) ? Attachments.getHelperMorphSpec(helperId) : null;
       tintedMaterials = [];
+      var helperSkinMat = null;
 
       bodyMeshes.forEach(function (mesh) {
         var matName = mesh.userData.__matName || '';
@@ -1032,11 +1157,35 @@
         if (baseOrig.map) {
           cloned.map = getRecoloredTexture(baseOrig.map, matName, colorDef);
         }
-        cloned.roughness = colorDef.isObsidian ? 0.34 : 0.72;
-        cloned.metalness = colorDef.isObsidian ? 0.38 : 0.04;
+        var pRef = mesh.parent;
+        if (isRainbow && tieDyePattern) {
+          // Static seamless 4-color tie-dye over crisp white base via vertex colors
+          applyTieDyeVertexColorsToMesh(mesh, pRef ? pRef.position : null, tieDyePattern);
+          cloned.vertexColors = true;
+          cloned.color = new THREE.Color(0xffffff);
+        } else {
+          restoreMeshOriginalGeo(mesh);
+          cloned.vertexColors = false;
+          cloned.color = new THREE.Color(0xffffff);
+        }
+
+        var baseRough = colorDef.isObsidian ? 0.34 : 0.72;
+        var baseMetal = colorDef.isObsidian ? 0.38 : 0.04;
+        if (morphSpec && morphSpec.roughness !== null && morphSpec.roughness !== undefined && !colorDef.isObsidian) {
+          baseRough = morphSpec.roughness;
+        }
+        if (morphSpec && morphSpec.metalness !== null && morphSpec.metalness !== undefined && !colorDef.isObsidian) {
+          baseMetal = morphSpec.metalness;
+        }
+        cloned.roughness = baseRough;
+        cloned.metalness = baseMetal;
+
         if (colorDef.isObsidian) {
           cloned.emissive = new THREE.Color(colorDef.accent || '#ff5252');
           cloned.emissiveIntensity = 0.22;
+        } else if (morphSpec && morphSpec.emissive) {
+          cloned.emissive = new THREE.Color(morphSpec.emissive);
+          cloned.emissiveIntensity = morphSpec.emissiveIntensity || 0.14;
         } else if (data.evolved && data.alignment === 'hero') {
           cloned.emissive = new THREE.Color('#fff59d');
           cloned.emissiveIntensity = 0.14;
@@ -1047,12 +1196,98 @@
           cloned.emissive = new THREE.Color(0x000000);
           cloned.emissiveIntensity = 0;
         }
-        cloned.color = new THREE.Color(0xffffff);
         mesh.material = cloned;
         mesh.userData.kind = 'chao';
         mesh.userData.chaoId = data.id;
         tintedMaterials.push(cloned);
+        if (matName === 'chao_head' || (!helperSkinMat && matName === 'chao_belly')) {
+          helperSkinMat = cloned;
+        }
       });
+
+      // Subtle helper-inspired torso/limb proportion morphs
+      if (limbPivots.body) {
+        var ts = (morphSpec && morphSpec.torsoScale) ? morphSpec.torsoScale : [1, 1, 1];
+        limbPivots.body.scale.set(ts[0], ts[1], ts[2]);
+      }
+      var armSc = (morphSpec && morphSpec.armScale) ? morphSpec.armScale : 1;
+      var legSc = (morphSpec && morphSpec.legScale) ? morphSpec.legScale : 1;
+      if (limbPivots.armL) limbPivots.armL.scale.setScalar(armSc);
+      if (limbPivots.armR) limbPivots.armR.scale.setScalar(armSc);
+      if (limbPivots.footL) limbPivots.footL.scale.setScalar(legSc);
+      if (limbPivots.footR) limbPivots.footR.scale.setScalar(legSc);
+
+      // Subtle helper-inspired skin-matched morph contours (head & body)
+      if (helperMorphHeadMount) {
+        while (helperMorphHeadMount.children.length > 0) helperMorphHeadMount.remove(helperMorphHeadMount.children[0]);
+      }
+      if (helperMorphBodyMount) {
+        while (helperMorphBodyMount.children.length > 0) helperMorphBodyMount.remove(helperMorphBodyMount.children[0]);
+      }
+      if (helperId && helperSkinMat && Attachments.buildHelperMorphGroup) {
+        // Use a non-textured skin material match so curved Tube/Extrude helper morphs shade cleanly with vertex colors or primary color
+        var morphMat = helperSkinMat.clone();
+        morphMat.map = null;
+        if (isRainbow && tieDyePattern) {
+          morphMat.vertexColors = true;
+          morphMat.color = new THREE.Color(0xffffff);
+        } else {
+          morphMat.vertexColors = false;
+          morphMat.color = new THREE.Color(colorDef.primary || '#4dd0e1');
+        }
+        morphMat.needsUpdate = true;
+
+        var hmHead = Attachments.buildHelperMorphGroup(helperId, 'head', morphMat);
+        if (hmHead && helperMorphHeadMount) {
+          if (isRainbow && tieDyePattern) {
+            hmHead.updateMatrixWorld(true);
+            var hBase = limbPivots.head ? limbPivots.head.position : { x: 0, y: 0.62, z: 0 };
+            hmHead.children.forEach(function (child) {
+              if (!child.isMesh || !child.geometry) return;
+              var origG = child.geometry.clone();
+              var pos = origG.attributes.position;
+              var cols = new Float32Array(pos.count * 3);
+              var v = new THREE.Vector3();
+              child.updateMatrix();
+              for (var vi = 0; vi < pos.count; vi++) {
+                v.fromBufferAttribute(pos, vi).applyMatrix4(child.matrix);
+                var rgb = Catalog.sampleTieDyeColor(tieDyePattern, v.x + hBase.x, (v.y + headCenterLocalY + hBase.y - 0.56) * 0.88, v.z + hBase.z);
+                cols[vi * 3] = rgb[0] / 255;
+                cols[vi * 3 + 1] = rgb[1] / 255;
+                cols[vi * 3 + 2] = rgb[2] / 255;
+              }
+              origG.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+              child.geometry = origG;
+            });
+          }
+          helperMorphHeadMount.add(hmHead);
+        }
+
+        var hmBody = Attachments.buildHelperMorphGroup(helperId, 'body', morphMat);
+        if (hmBody && helperMorphBodyMount) {
+          if (isRainbow && tieDyePattern) {
+            var bBase = limbPivots.body ? limbPivots.body.position : { x: 0, y: 0.35, z: 0 };
+            hmBody.children.forEach(function (child) {
+              if (!child.isMesh || !child.geometry) return;
+              var origG = child.geometry.clone();
+              var pos = origG.attributes.position;
+              var cols = new Float32Array(pos.count * 3);
+              var v = new THREE.Vector3();
+              child.updateMatrix();
+              for (var vi = 0; vi < pos.count; vi++) {
+                v.fromBufferAttribute(pos, vi).applyMatrix4(child.matrix);
+                var rgb = Catalog.sampleTieDyeColor(tieDyePattern, v.x + bBase.x, (v.y + bBase.y - 0.56) * 0.88, v.z + bBase.z);
+                cols[vi * 3] = rgb[0] / 255;
+                cols[vi * 3 + 1] = rgb[1] / 255;
+                cols[vi * 3 + 2] = rgb[2] / 255;
+              }
+              origG.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+              child.geometry = origG;
+            });
+          }
+          helperMorphBodyMount.add(hmBody);
+        }
+      }
 
       if (faceMat) {
         faceMat.map = getFaceTexture(data.expression || 'medium_smile');
@@ -1066,25 +1301,72 @@
         auraMesh.material.opacity = 0.0;
       }
 
-      // 5 Animal attachment slots (head, body, hands, feet, tail)
+      // 5 Rig-Parented Animal attachment slots (zero floating/gaps across all animations!)
       while (attachGroup.children.length > 0) attachGroup.remove(attachGroup.children[0]);
-      var slotOffsets = {
-        head: [0, 0.96, 0.01],
-        body: [0, 0.50, -0.14],
-        hands: [0, 0.45, 0.04],
-        feet: [0, 0.06, 0.06],
-        tail: [0, 0.24, -0.22],
-      };
-      ['head', 'body', 'hands', 'feet', 'tail'].forEach(function (slot) {
-        var animId = data.attachments && data.attachments[slot];
-        if (!animId) return;
-        var part = Attachments.buildAnimalSlotMesh(slot, animId);
-        if (part) {
-          var off = slotOffsets[slot];
-          part.position.set(off[0], off[1], off[2]);
-          attachGroup.add(part);
+      [headSocket, bodySocket, handSocketL, handSocketR, footSocketL, footSocketR, tailSocket].forEach(function (sock) {
+        if (!sock) return;
+        for (var si = sock.children.length - 1; si >= 0; si--) {
+          var ch = sock.children[si];
+          if (ch !== helperMorphHeadMount && ch !== helperMorphBodyMount) {
+            sock.remove(ch);
+          }
         }
       });
+      animalSecParts = [];
+
+      function registerSec(part) {
+        if (part && part.userData && Array.isArray(part.userData.secParts)) {
+          part.userData.secParts.forEach(function (sp) { animalSecParts.push(sp); });
+        }
+      }
+
+      var atts = data.attachments || {};
+      if (atts.head) {
+        var headPart = Attachments.buildAnimalSlotMesh('head', atts.head);
+        if (headPart) {
+          registerSec(headPart);
+          if (headSocket) headSocket.add(headPart);
+          else { headPart.position.set(0, 0.96, 0.01); attachGroup.add(headPart); }
+        }
+      }
+      if (atts.body) {
+        var bodyPart = Attachments.buildAnimalSlotMesh('body', atts.body);
+        if (bodyPart) {
+          registerSec(bodyPart);
+          if (bodySocket) bodySocket.add(bodyPart);
+          else { bodyPart.position.set(0, 0.50, -0.02); attachGroup.add(bodyPart); }
+        }
+      }
+      if (atts.hands) {
+        if (handSocketL && handSocketR) {
+          var hL = Attachments.buildAnimalSlotMesh('hands', atts.hands, -1);
+          var hR = Attachments.buildAnimalSlotMesh('hands', atts.hands, 1);
+          if (hL) { registerSec(hL); handSocketL.add(hL); }
+          if (hR) { registerSec(hR); handSocketR.add(hR); }
+        } else {
+          var hPair = Attachments.buildAnimalSlotMesh('hands', atts.hands);
+          if (hPair) { hPair.position.set(0, 0.45, 0.04); attachGroup.add(hPair); }
+        }
+      }
+      if (atts.feet) {
+        if (footSocketL && footSocketR) {
+          var fL = Attachments.buildAnimalSlotMesh('feet', atts.feet, -1);
+          var fR = Attachments.buildAnimalSlotMesh('feet', atts.feet, 1);
+          if (fL) { registerSec(fL); footSocketL.add(fL); }
+          if (fR) { registerSec(fR); footSocketR.add(fR); }
+        } else {
+          var fPair = Attachments.buildAnimalSlotMesh('feet', atts.feet);
+          if (fPair) { fPair.position.set(0, 0.06, 0.06); attachGroup.add(fPair); }
+        }
+      }
+      if (atts.tail) {
+        var tailPart = Attachments.buildAnimalSlotMesh('tail', atts.tail);
+        if (tailPart) {
+          registerSec(tailPart);
+          if (tailSocket) tailSocket.add(tailPart);
+          else { tailPart.position.set(0, 0.24, -0.22); attachGroup.add(tailPart); }
+        }
+      }
 
       // Cup uniform outfit (if requested)
       while (outfitMount.children.length > 0) outfitMount.remove(outfitMount.children[0]);
@@ -1114,10 +1396,53 @@
         if (evoAcc) evoMount.add(evoAcc);
       }
 
+      // Wearable Master Cup Olympic Gold Medal & Grand Master Championship Belt
+      // Mounted outside bodyMeshes/tintedMaterials so Rainbow Chao & animal parts NEVER tint them!
+      var tr = data.trophies || {};
+      var tt = data.trophyToggles || {};
+      var showMedal = Boolean(tr.medal && tt.medal !== false);
+      var showBelt = Boolean(tr.belt && tt.belt !== false);
+      if (showMedal && medalMount.children.length === 0 && Attachments.buildOlympicMedalMesh) {
+        medalMount.add(Attachments.buildOlympicMedalMesh());
+      }
+      medalMount.visible = showMedal;
+      if (showBelt && beltMount.children.length === 0 && Attachments.buildChampionshipBeltMesh) {
+        beltMount.add(Attachments.buildChampionshipBeltMesh());
+      }
+      beltMount.visible = showBelt;
+
       // Emotion ball: HALO ONLY WHEN EVOLVED AND HERO (Kind)!
       while (ballMount.children.length > 0) ballMount.remove(ballMount.children[0]);
       ballMount.add(Attachments.buildEmotionBall(data.alignment || 'neutral', Boolean(data.evolved)));
       ballMount.position.y = hatLayout.ballY;
+    }
+
+    function updateAnimalSecondaryMotion(t, mode, moveFactor) {
+      if (!animalSecParts.length) return;
+      var active = mode === 'walk' || mode === 'run' || mode === 'run_in_place' || mode === 'fly' || mode === 'swim' || mode === 'swim_paddle' || mode === 'happy_dance' || mode === 'big_cheer';
+      var spdMul = mode === 'fly' ? 1.8 : (mode === 'run' || mode === 'run_in_place') ? 1.65 : (mode === 'happy_dance' || mode === 'big_cheer') ? 1.55 : active ? 1.25 : 0.72;
+      var ampMul = Math.max(0.45, moveFactor !== undefined ? moveFactor : (active ? 1.25 : 0.55));
+      for (var i = 0; i < animalSecParts.length; i++) {
+        var sp = animalSecParts[i];
+        var w = Math.sin(t * sp.speed * spdMul + sp.phase + state.phase);
+        var a = sp.amp * ampMul;
+        if (sp.type === 'ear') {
+          sp.obj.rotation.x = sp.baseRotX + w * a * 0.85;
+          sp.obj.rotation.z = sp.baseRotZ + w * a * 0.45 * (sp.side || 1);
+        } else if (sp.type === 'wing') {
+          sp.obj.rotation.y = sp.baseRotY + w * a * 1.15 * (sp.side || 1);
+          sp.obj.rotation.z = sp.baseRotZ + Math.abs(w) * a * 0.45 * (sp.side || 1);
+        } else if (sp.type === 'tail') {
+          sp.obj.rotation.y = sp.baseRotY + w * a * 1.25;
+          sp.obj.rotation.x = sp.baseRotX + Math.sin(t * sp.speed * spdMul * 0.5 + sp.phase) * a * 0.35;
+        } else if (sp.type === 'fin' || sp.type === 'crest') {
+          sp.obj.rotation.x = sp.baseRotX + w * a * 0.7;
+          sp.obj.rotation.z = sp.baseRotZ + w * a * 0.35;
+        } else if (sp.type === 'antenna') {
+          sp.obj.rotation.x = sp.baseRotX + w * a * 0.75;
+          sp.obj.rotation.z = sp.baseRotZ + Math.cos(t * sp.speed * spdMul + sp.phase) * a * 0.5;
+        }
+      }
     }
 
     applyAppearance(chaoData);
@@ -1137,9 +1462,13 @@
       spinTimer: 0,
       bonkTimer: 0,
       eatTimer: 0,
+      eatRockY: 0,
+      eatExprPhase: '',
+      eating: null, // { fruitId, duration, elapsed, lastBite, onCrumb, onCelebrate, onConsume, sourceMeta, nextCrumbTimer }
+      aiState: 'idle',
       selected: false,
       swimming: false,
-      climbState: null, // null | 'to_base' | 'climbing' | 'top_pause' | 'gliding'
+      climbState: null, // null | 'to_base' | 'climbing' | 'mantling' | 'top_pause' | 'gliding'
       climbTimer: 0,
       climbCooldown: 14 + Math.random() * 16,
       hue: Math.random(),
@@ -1150,7 +1479,7 @@
       gaitWeight: 0,
       prevX: chaoData.homePos ? chaoData.homePos.x : 0,
       prevZ: chaoData.homePos ? chaoData.homePos.z : 1,
-      handoff: null, // { phase: 'face'|'dance'|'eat', timer, totalTimeout, helperX, helperZ, isFruit, onCrumb, nextCrumbTimer }
+      handoff: null, // { phase: 'face'|'dance', timer, totalTimeout, helperX, helperZ, isFruit, onCrumb, onCelebrate, itemId, sourceMeta, onConsume }
       classReaction: null, // { phase: 'dance'|'think'|'class', timer, classId }
       activeClassPropId: null,
       classFxCooldown: 0,
@@ -1430,16 +1759,162 @@
       }
     }
 
+    var CHAO_RADIUS = 0.44;
+    var EAT_DURATION = 3.0;
+    var EAT_BITE_SCALES = [1.0, 0.74, 0.48, 0.22];
+
+    function disposeObjectTree(obj) {
+      if (!obj) return;
+      obj.traverse(function (child) {
+        if (child.geometry && typeof child.geometry.dispose === 'function') {
+          child.geometry.dispose();
+        }
+        if (child.material) {
+          if (Array.isArray(child.material)) {
+            child.material.forEach(function (m) { if (m && typeof m.dispose === 'function') m.dispose(); });
+          } else if (typeof child.material.dispose === 'function') {
+            child.material.dispose();
+          }
+        }
+      });
+    }
+
+    function clearEatMount() {
+      while (eatMount.children.length > 0) {
+        var oldChild = eatMount.children[0];
+        eatMount.remove(oldChild);
+        disposeObjectTree(oldChild);
+      }
+      eatMount.visible = false;
+      eatMount.scale.setScalar(1);
+    }
+
+    function attachEatingBerry(fruitId) {
+      clearEatMount();
+      var mesh = buildDeliveryItemMesh('fruit', fruitId || 'berry');
+      mesh.scale.setScalar(0.62);
+      eatMount.add(mesh);
+      eatMount.visible = true;
+      eatMount.scale.setScalar(1.0);
+    }
+
+    function restoreBaseFace() {
+      state.eatExprPhase = '';
+      if (faceMat) {
+        faceMat.map = getFaceTexture(state.singFaceActive ? 'singing' : (chaoData.expression || 'medium_smile'));
+        faceMat.needsUpdate = true;
+      }
+    }
+
+    function beginEatingState(fruitId, onCrumb, onCelebrate, options) {
+      var opts = options || {};
+      // Cancel ground approach if heading to rock; if perched on rock top, stay perched while eating!
+      if (state.climbState === 'to_base') {
+        state.climbState = null;
+        state.climbTimer = 0;
+      }
+      if (state.climbState === 'top_pause' || state.climbState === 'climbing' || state.climbState === 'mantling') {
+        state.eatRockY = actor.position.y;
+      } else {
+        state.eatRockY = 0;
+      }
+      cancelClassReaction();
+      state.handoff = null;
+      state.bonkTimer = 0;
+      state.spinTimer = 0;
+      state.eatTimer = EAT_DURATION;
+      state.aiState = 'eating';
+      state.eatExprPhase = '';
+      var fId = fruitId || opts.itemId || 'berry';
+      state.eating = {
+        fruitId: fId,
+        duration: EAT_DURATION,
+        elapsed: 0,
+        lastBite: 0,
+        onCrumb: typeof onCrumb === 'function' ? onCrumb : null,
+        onCelebrate: typeof onCelebrate === 'function' ? onCelebrate : null,
+        onConsume: typeof opts.onConsume === 'function' ? opts.onConsume : null,
+        sourceMeta: opts.sourceMeta || null,
+        nextCrumbTimer: 0.22,
+      };
+      attachEatingBerry(fId);
+      if (!state.climbState && state.hopY <= 0.08) state.hopVel = 1.6;
+      state.squash = 0.20;
+    }
+
+    function steerAroundObstacles(curX, curZ, tgtX, tgtZ, obstacles, bounds, bodyR) {
+      var r = bodyR || CHAO_RADIUS;
+      var sx = tgtX - curX;
+      var sz = tgtZ - curZ;
+      var segLen = Math.hypot(sx, sz);
+      if (segLen < 0.001) return { x: tgtX, z: tgtZ, detoured: false };
+      var dirX = sx / segLen;
+      var dirZ = sz / segLen;
+      var bestHit = null;
+      var bestAlong = segLen;
+      for (var i = 0; i < obstacles.length; i++) {
+        var ob = obstacles[i];
+        var clearR = ob.r + r + 0.12;
+        var ox = ob.x - curX;
+        var oz = ob.z - curZ;
+        var proj = ox * dirX + oz * dirZ;
+        if (proj <= -0.1 || proj >= segLen + clearR * 0.25) continue;
+        var clamped = Math.max(0, Math.min(segLen, proj));
+        var cx = curX + dirX * clamped;
+        var cz = curZ + dirZ * clamped;
+        var perpD = Math.hypot(cx - ob.x, cz - ob.z);
+        if (perpD < clearR && clamped < bestAlong) {
+          bestAlong = clamped;
+          bestHit = { ob: ob, clearR: clearR };
+        }
+      }
+      if (!bestHit) return { x: tgtX, z: tgtZ, detoured: false };
+      var hitOb = bestHit.ob;
+      var cR = bestHit.clearR + 0.18;
+      var relX = curX - hitOb.x;
+      var relZ = curZ - hitOb.z;
+      var relD = Math.hypot(relX, relZ);
+      if (relD < 0.001) { relX = -dirX; relZ = -dirZ; relD = 1; }
+      var radX = relX / relD;
+      var radZ = relZ / relD;
+      // Pick the shorter tangent side (CW vs CCW) toward the target
+      var tanAX = -radZ, tanAZ = radX;
+      var tanBX = radZ, tanBZ = -radX;
+      var dotA = tanAX * dirX + tanAZ * dirZ;
+      var dotB = tanBX * dirX + tanBZ * dirZ;
+      var useX = dotA >= dotB ? tanAX : tanBX;
+      var useZ = dotA >= dotB ? tanAZ : tanBZ;
+      var wpX = hitOb.x + radX * cR + useX * Math.max(0.85, cR * 0.55);
+      var wpZ = hitOb.z + radZ * cR + useZ * Math.max(0.85, cR * 0.55);
+      if (bounds) {
+        // If that tangent goes out of bounds, flip to the opposite side!
+        if (wpX < bounds.minX + 0.1 || wpX > bounds.maxX - 0.1 || wpZ < bounds.minZ + 0.1 || wpZ > bounds.maxZ - 0.1) {
+          wpX = hitOb.x + radX * cR - useX * Math.max(0.85, cR * 0.55);
+          wpZ = hitOb.z + radZ * cR - useZ * Math.max(0.85, cR * 0.55);
+        }
+        wpX = Math.max(bounds.minX, Math.min(bounds.maxX, wpX));
+        wpZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, wpZ));
+      }
+      return { x: wpX, z: wpZ, detoured: true };
+    }
+
     function cancelHandoff() {
+      // Never cancel an active locked eating animation via taps or wander resets!
+      if (state.eating) return;
       if (state.handoff) {
         state.handoff = null;
         state.eatTimer = 0;
+        state.aiState = 'idle';
         state.wanderTimer = 1.4;
       }
       cancelClassReaction();
     }
 
     function triggerClassReaction(completedClasses) {
+      if (state.eating) {
+        state.squash = 0.14;
+        return false;
+      }
       var list = Array.isArray(completedClasses) && completedClasses.length > 0
         ? completedClasses
         : (Array.isArray(chaoData.completedClasses) ? chaoData.completedClasses : []);
@@ -1460,7 +1935,7 @@
     }
 
     function startHandoffFace(helperX, helperZ, kind) {
-      if (state.climbState) return;
+      if (state.climbState || state.eating) return;
       cancelClassReaction();
       state.handoff = {
         phase: 'face',
@@ -1479,8 +1954,12 @@
       state.eatTimer = 0;
     }
 
-    // FIX: Prevent infinite click flying off the map & guard against handoff lockups!
+    // FIX: Prevent infinite click flying off the map & guard against handoff/eating lockups!
     function triggerHop(power) {
+      if (state.eating) {
+        state.squash = 0.14;
+        return;
+      }
       cancelHandoff();
       if (state.climbState) return;
       if (state.hopY > 0.08 || state.hopVel > 0.2) {
@@ -1493,6 +1972,10 @@
     }
 
     function triggerBonk() {
+      if (state.eating) {
+        state.squash = -0.14;
+        return;
+      }
       cancelHandoff();
       if (state.climbState) return;
       state.bonkTimer = 0.45;
@@ -1501,22 +1984,29 @@
     }
 
     function triggerCelebrate() {
+      if (state.eating) return;
       cancelHandoff();
       if (!state.climbState && state.hopY <= 0.08) state.hopVel = 4.0;
       state.spinTimer = 0.7;
       state.squash = 0.24;
     }
 
-    function triggerUseItem(kind, helperX, helperZ, onCrumb, onCelebrate) {
+    function triggerUseItem(kind, helperX, helperZ, onCrumb, onCelebrate, options) {
+      var opts = options || {};
       var hasHelperPos = typeof helperX === 'number' && typeof helperZ === 'number';
       var isFruit = kind === 'fruit';
+      if (isFruit) {
+        beginEatingState(opts.itemId || 'berry', onCrumb, onCelebrate, opts);
+        return true;
+      }
+      if (state.eating) return false;
       cancelClassReaction();
       state.bonkTimer = 0;
       state.spinTimer = 0;
       if (!state.climbState) {
         var alreadyFacing = state.handoff && state.handoff.phase === 'face';
-        var startPhase = isFruit ? 'eat' : ((!alreadyFacing && hasHelperPos) ? 'face' : 'dance');
-        var startTimer = isFruit ? 5.0 : ((!alreadyFacing && hasHelperPos) ? 0.35 : 1.15);
+        var startPhase = (!alreadyFacing && hasHelperPos) ? 'face' : 'dance';
+        var startTimer = (!alreadyFacing && hasHelperPos) ? 0.35 : 1.15;
         state.handoff = {
           phase: startPhase,
           awaitingDelivery: false,
@@ -1524,15 +2014,19 @@
           totalTimeout: 10.5,
           helperX: hasHelperPos ? helperX : actor.position.x,
           helperZ: hasHelperPos ? helperZ : actor.position.z + 1,
-          isFruit: isFruit,
-          onCrumb: typeof onCrumb === 'function' ? onCrumb : null,
+          isFruit: false,
+          onCrumb: null,
           onCelebrate: typeof onCelebrate === 'function' ? onCelebrate : null,
+          onConsume: typeof opts.onConsume === 'function' ? opts.onConsume : null,
           nextCrumbTimer: 0.14,
         };
+      } else if (typeof opts.onConsume === 'function') {
+        opts.onConsume(opts.sourceMeta || null);
       }
-      if (!state.climbState && state.hopY <= 0.08) state.hopVel = isFruit ? 1.8 : 3.2;
+      if (!state.climbState && state.hopY <= 0.08) state.hopVel = 3.2;
       state.squash = 0.22;
-      state.eatTimer = isFruit ? 5.0 : 0;
+      state.eatTimer = 0;
+      return true;
     }
 
     function update(dt, elapsed, isSelected, onSplash, env) {
@@ -1542,8 +2036,8 @@
       var bounds = (env && env.bounds) || { minX: -5.8, maxX: 5.8, minZ: -3.5, maxZ: 4.1 };
       var onClassFx = env && env.onClassFx;
 
-      // Climbable rock autonomous adventure (paused during helper handoff or class reaction)!
-      if (rock && !state.climbState && !state.handoff && !state.classReaction) {
+      // Climbable rock autonomous adventure (paused during eating, helper handoff, or class reaction)!
+      if (rock && !state.climbState && !state.eating && !state.handoff && !state.classReaction) {
         state.climbCooldown -= dt;
         if (state.climbCooldown <= 0 && state.hopY <= 0.05 && Math.random() < 0.35) {
           state.climbState = 'to_base';
@@ -1555,9 +2049,96 @@
       var activeMode = 'breathing';
       var rockY = 0;
 
-      if (state.classReaction) {
+      if (state.eating) {
+        // Locked eating state: idle, wandering, movement, and taps cannot interrupt mid-berry!
+        var eat = state.eating;
+        eat.elapsed += dt;
+        state.aiState = 'eating';
+        state.eatTimer = Math.max(0, eat.duration - eat.elapsed);
+        state.targetX = actor.position.x;
+        state.targetZ = actor.position.z;
+        state.stuckTimer = 0;
+        state.stuckX = actor.position.x;
+        state.stuckZ = actor.position.z;
+        rockY = state.eatRockY || 0;
+        activeMode = 'eat_fruit';
+
+        var progEat = Math.min(1, eat.elapsed / eat.duration);
+        var biteIdx = Math.min(3, Math.floor(progEat * 4));
+        var targetScale = EAT_BITE_SCALES[biteIdx];
+        eatMount.visible = true;
+        // Bob berry rhythmically between hands and mouth without clipping the face
+        var chompWave = (Math.sin(elapsed * 11.5) + 1) * 0.5;
+        eatMount.position.set(0, 0.34 + chompWave * 0.08, 0.44 - chompWave * 0.06);
+        eatMount.rotation.z = Math.sin(elapsed * 9.0) * 0.14;
+        eatMount.scale.lerp(new THREE.Vector3(targetScale, targetScale, targetScale), Math.min(1, dt * 16));
+
+        // Expression swap while eating (when eyes/face are uncovered by hat)
+        if (faceMat && (!faceMesh || faceMesh.visible)) {
+          var wantExpr = chompWave > 0.62 ? 'surprised' : 'big_smile';
+          if (state.eatExprPhase !== wantExpr) {
+            state.eatExprPhase = wantExpr;
+            faceMat.map = getFaceTexture(wantExpr);
+            faceMat.needsUpdate = true;
+          }
+        }
+
+        // Bite transition: spawn crumbs + squash chomp!
+        if (biteIdx > eat.lastBite) {
+          eat.lastBite = biteIdx;
+          state.squash = -0.14;
+          if (eat.onCrumb) {
+            var bYaw = actor.rotation.y;
+            eat.onCrumb(
+              actor.position.x + Math.sin(bYaw) * 0.32,
+              actor.position.y + rockY + 0.56,
+              actor.position.z + Math.cos(bYaw) * 0.32
+            );
+          }
+        }
+
+        eat.nextCrumbTimer -= dt;
+        if (eat.nextCrumbTimer <= 0 && eat.onCrumb) {
+          eat.nextCrumbTimer = 0.42;
+          var myaw = actor.rotation.y;
+          eat.onCrumb(
+            actor.position.x + Math.sin(myaw) * 0.30,
+            actor.position.y + rockY + 0.56,
+            actor.position.z + Math.cos(myaw) * 0.30
+          );
+        }
+
+        if (eat.elapsed >= eat.duration) {
+          var onDoneConsume = eat.onConsume;
+          var onDoneEat = eat.onCelebrate;
+          var doneSource = eat.sourceMeta;
+          var finalYaw = actor.rotation.y;
+          if (eat.onCrumb) {
+            eat.onCrumb(
+              actor.position.x + Math.sin(finalYaw) * 0.30,
+              actor.position.y + rockY + 0.56,
+              actor.position.z + Math.cos(finalYaw) * 0.30
+            );
+          }
+          clearEatMount();
+          restoreBaseFace();
+          state.eating = null;
+          state.handoff = null;
+          state.eatTimer = 0;
+          state.eatRockY = 0;
+          state.aiState = 'idle';
+          state.wanderTimer = 1.8;
+          // Apply hunger/mood/XP/stat gain & celebrate on the final bite!
+          if (onDoneConsume) onDoneConsume(doneSource);
+          if (!state.climbState && state.hopY <= 0.08) state.hopVel = 4.0;
+          state.spinTimer = 0.75;
+          state.squash = 0.24;
+          if (onDoneEat) onDoneEat();
+        }
+      } else if (state.classReaction) {
         var cr = state.classReaction;
         cr.timer -= dt;
+        state.aiState = 'class';
         state.targetX = actor.position.x;
         state.targetZ = actor.position.z;
         state.stuckTimer = 0;
@@ -1596,6 +2177,7 @@
         var hf = state.handoff;
         hf.totalTimeout -= dt;
         hf.timer -= dt;
+        state.aiState = 'handoff';
         state.targetX = actor.position.x;
         state.targetZ = actor.position.z;
         state.stuckTimer = 0;
@@ -1604,6 +2186,7 @@
         if (hf.totalTimeout <= 0) {
           state.handoff = null;
           state.eatTimer = 0;
+          state.aiState = 'idle';
         } else if (hf.phase === 'face') {
           var hfdx = hf.helperX - actor.position.x;
           var hfdz = hf.helperZ - actor.position.z;
@@ -1618,6 +2201,7 @@
           if (hf.timer <= 0) {
             if (hf.awaitingDelivery) {
               state.handoff = null;
+              state.aiState = 'idle';
             } else {
               hf.phase = 'dance';
               hf.timer = 1.15;
@@ -1626,84 +2210,112 @@
         } else if (hf.phase === 'dance') {
           activeMode = 'happy_dance';
           if (hf.timer <= 0) {
-            if (hf.isFruit) {
-              hf.phase = 'eat';
-              hf.timer = 5.0;
-              hf.nextCrumbTimer = 0.14;
-              state.eatTimer = 5.0;
-            } else {
-              var onDoneDance = hf.onCelebrate;
-              state.handoff = null;
-              state.wanderTimer = 1.6;
-              if (!state.climbState && state.hopY <= 0.08) state.hopVel = 3.6;
-              state.spinTimer = 0.65;
-              state.squash = 0.22;
-              if (onDoneDance) onDoneDance();
-            }
-          }
-        } else if (hf.phase === 'eat') {
-          activeMode = 'eat_fruit';
-          state.eatTimer = Math.max(0, hf.timer);
-          hf.nextCrumbTimer -= dt;
-          if (hf.nextCrumbTimer <= 0 && hf.onCrumb) {
-            hf.nextCrumbTimer = 0.22;
-            var myaw = actor.rotation.y;
-            hf.onCrumb(
-              actor.position.x + Math.sin(myaw) * 0.30,
-              actor.position.y + 0.62,
-              actor.position.z + Math.cos(myaw) * 0.30
-            );
-          }
-          if (hf.timer <= 0) {
-            var onDoneEat = hf.onCelebrate;
+            var onDoneDance = hf.onCelebrate;
+            var onDanceConsume = hf.onConsume;
             state.handoff = null;
-            state.eatTimer = 0;
-            state.wanderTimer = 1.8;
-            // Celebrate right after finishing eating!
-            if (!state.climbState && state.hopY <= 0.08) state.hopVel = 4.0;
-            state.spinTimer = 0.75;
-            state.squash = 0.24;
-            if (onDoneEat) onDoneEat();
+            state.aiState = 'idle';
+            state.wanderTimer = 1.6;
+            if (onDanceConsume) onDanceConsume(null);
+            if (!state.climbState && state.hopY <= 0.08) state.hopVel = 3.6;
+            state.spinTimer = 0.65;
+            state.squash = 0.22;
+            if (onDoneDance) onDoneDance();
           }
         }
       } else if (state.climbState && rock) {
+        var eDirX = typeof rock.entryDirX === 'number' ? rock.entryDirX : 0.9701;
+        var eDirZ = typeof rock.entryDirZ === 'number' ? rock.entryDirZ : 0.2425;
+        var entryR = rock.baseR + CHAO_RADIUS + 0.08;
+        var entryX = Math.max(bounds.minX, Math.min(bounds.maxX, rock.x + eDirX * entryR));
+        var entryZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, rock.z + eDirZ * entryR));
+        var topX = typeof rock.topX === 'number' ? rock.topX : rock.x;
+        var topZ = typeof rock.topZ === 'number' ? rock.topZ : rock.z;
+        var getSurfR = function (yVal) {
+          var sr = typeof rock.surfaceRadiusAtY === 'function'
+            ? rock.surfaceRadiusAtY(yVal)
+            : (rock.baseR * (1 - 0.35 * Math.min(1, yVal / Math.max(0.1, rock.topY))));
+          if (typeof rock.raycastOuterRadius === 'function') {
+            var rr = rock.raycastOuterRadius(eDirX, eDirZ, yVal);
+            if (rr > sr) sr = rr;
+          }
+          return sr;
+        };
+
+        state.aiState = state.climbState;
         if (state.climbState === 'to_base') {
-          var bx = rock.x - rock.baseR * 0.85;
-          var bz = rock.z + rock.baseR * 0.75;
-          var rdx = bx - actor.position.x;
-          var rdz = bz - actor.position.z;
+          var rdx = entryX - actor.position.x;
+          var rdz = entryZ - actor.position.z;
           var rdist = Math.hypot(rdx, rdz);
-          if (rdist > 0.35) {
-            actor.position.x += (rdx / rdist) * 1.45 * dt;
-            actor.position.z += (rdz / rdist) * 1.45 * dt;
-            actor.rotation.y = Math.atan2(rdx, rdz);
+          if (rdist > 0.24) {
+            var steer = steerAroundObstacles(actor.position.x, actor.position.z, entryX, entryZ, obstacles, bounds, CHAO_RADIUS);
+            var sdx = steer.x - actor.position.x;
+            var sdz = steer.z - actor.position.z;
+            var sd = Math.hypot(sdx, sdz) || 1;
+            actor.position.x += (sdx / sd) * 1.48 * dt;
+            actor.position.z += (sdz / sd) * 1.48 * dt;
+            // Enforce solid obstacle collision while approaching rock entry
+            for (var coi = 0; coi < obstacles.length; coi++) {
+              var cob = obstacles[coi];
+              var codx = actor.position.x - cob.x;
+              var codz = actor.position.z - cob.z;
+              var cod = Math.hypot(codx, codz);
+              var cMinR = cob.r + CHAO_RADIUS;
+              if (cod < cMinR) {
+                if (cod < 0.001) { codx = eDirX; codz = eDirZ; cod = 1; }
+                actor.position.x = cob.x + (codx / cod) * cMinR;
+                actor.position.z = cob.z + (codz / cod) * cMinR;
+              }
+            }
+            actor.position.x = Math.max(bounds.minX, Math.min(bounds.maxX, actor.position.x));
+            actor.position.z = Math.max(bounds.minZ, Math.min(bounds.maxZ, actor.position.z));
+            actor.rotation.y = Math.atan2(sdx, sdz);
             moving = true;
             activeMode = 'walk';
           } else {
+            // Reached meadow-facing base strictly outside rock collider: turn to face rock wall
+            actor.position.x = entryX;
+            actor.position.z = entryZ;
+            actor.rotation.y = Math.atan2(-eDirX, -eDirZ);
             state.climbState = 'climbing';
             state.climbTimer = 0;
           }
         } else if (state.climbState === 'climbing') {
-          state.climbTimer += dt * 0.55;
+          state.climbTimer += dt * 0.56;
           var p = Math.min(1, state.climbTimer);
-          var sx = rock.x - rock.baseR * 0.85;
-          var sz = rock.z + rock.baseR * 0.75;
-          actor.position.x = sx + (rock.x - sx) * p;
-          actor.position.z = sz + (rock.z - sz) * p;
           rockY = p * rock.topY;
-          actor.rotation.y = Math.atan2(rock.x - sx, rock.z - sz);
+          // Hug actual outer rock wall radius (plus Chao half-body clearance) — zero clipping!
+          var wallR = getSurfR(rockY) + CHAO_RADIUS * 0.82;
+          actor.position.x = rock.x + eDirX * wallR;
+          actor.position.z = rock.z + eDirZ * wallR;
+          actor.rotation.y = Math.atan2(-eDirX, -eDirZ);
           moving = true;
           activeMode = 'climb';
           if (p >= 1) {
+            state.climbState = 'mantling';
+            state.climbTimer = 0;
+          }
+        } else if (state.climbState === 'mantling') {
+          state.climbTimer += dt / 0.42;
+          var mp = Math.min(1, state.climbTimer);
+          var startR = getSurfR(rock.topY) + CHAO_RADIUS * 0.82;
+          var mStartX = rock.x + eDirX * startR;
+          var mStartZ = rock.z + eDirZ * startR;
+          actor.position.x = mStartX + (topX - mStartX) * mp;
+          actor.position.z = mStartZ + (topZ - mStartZ) * mp;
+          rockY = rock.topY + Math.sin(mp * Math.PI) * 0.44;
+          actor.rotation.y = Math.atan2(topX - mStartX, topZ - mStartZ);
+          moving = true;
+          activeMode = 'hop';
+          if (mp >= 1) {
             state.climbState = 'top_pause';
-            state.climbTimer = 1.25;
+            state.climbTimer = 1.2;
           }
         } else if (state.climbState === 'top_pause') {
           state.climbTimer -= dt;
           rockY = rock.topY;
-          actor.position.x = rock.x;
-          actor.position.z = rock.z;
-          actor.rotation.y = Math.atan2(rock.glideLandX - rock.x, rock.glideLandZ - rock.z);
+          actor.position.x = topX;
+          actor.position.z = topZ;
+          actor.rotation.y = Math.atan2(rock.glideLandX - topX, rock.glideLandZ - topZ);
           activeMode = 'big_cheer';
           if (state.climbTimer <= 0) {
             state.climbState = 'gliding';
@@ -1712,15 +2324,40 @@
         } else if (state.climbState === 'gliding') {
           state.climbTimer += dt * 0.42;
           var gp = Math.min(1, state.climbTimer);
-          actor.position.x = rock.x + (rock.glideLandX - rock.x) * gp;
-          actor.position.z = rock.z + (rock.glideLandZ - rock.z) * gp;
-          // Graceful soaring arc jumping off the cliff!
-          rockY = rock.topY * (1 - gp) + Math.sin(gp * Math.PI) * 1.1;
-          actor.rotation.y = Math.atan2(rock.glideLandX - rock.x, rock.glideLandZ - rock.z);
+          var fdx = rock.glideLandX - topX;
+          var fdz = rock.glideLandZ - topZ;
+          var fdist = Math.hypot(fdx, fdz) || 1;
+          var fdirX = fdx / fdist;
+          var fdirZ = fdz / fdist;
+          var launchClearR = rock.baseR + CHAO_RADIUS + 0.36;
+          var launchX = rock.x + fdirX * launchClearR;
+          var launchZ = rock.z + fdirZ * launchClearR;
+          var launchSplit = 0.32;
+          var peakY = rock.topY + 1.15;
+          if (gp <= launchSplit) {
+            // Phase 3a: launch UPWARD and OUTWARD past rock shoulder
+            var upP = gp / launchSplit;
+            actor.position.x = topX + (launchX - topX) * upP;
+            actor.position.z = topZ + (launchZ - topZ) * upP;
+            rockY = rock.topY + Math.sin(upP * Math.PI * 0.5) * 1.15;
+          } else {
+            // Phase 3b: graceful glide & landing strictly outside rock footprint
+            var dnP = (gp - launchSplit) / (1 - launchSplit);
+            actor.position.x = launchX + (rock.glideLandX - launchX) * dnP;
+            actor.position.z = launchZ + (rock.glideLandZ - launchZ) * dnP;
+            rockY = peakY * Math.pow(1 - dnP, 1.35);
+          }
+          // Hard clearance invariant: never descend below rock.topY + 0.25 while horizontally inside rock margin
+          var horizFromRock = Math.hypot(actor.position.x - rock.x, actor.position.z - rock.z);
+          if (horizFromRock < rock.baseR + CHAO_RADIUS + 0.15) {
+            rockY = Math.max(rockY, rock.topY + 0.25);
+          }
+          actor.rotation.y = Math.atan2(fdirX, fdirZ);
           moving = true;
           activeMode = 'fly';
           if (gp >= 1) {
             state.climbState = null;
+            state.aiState = 'idle';
             state.targetX = rock.glideLandX;
             state.targetZ = rock.glideLandZ;
             state.wanderTimer = 2.8;
@@ -1743,31 +2380,39 @@
         var dz = state.targetZ - actor.position.z;
         var dist = Math.hypot(dx, dz);
         moving = dist > 0.18;
+        state.aiState = moving ? 'walk' : 'idle';
         if (moving) {
+          var wSteer = steerAroundObstacles(actor.position.x, actor.position.z, state.targetX, state.targetZ, obstacles, bounds, CHAO_RADIUS);
+          var wdx = wSteer.x - actor.position.x;
+          var wdz = wSteer.z - actor.position.z;
+          var wdist = Math.hypot(wdx, wdz) || 1;
           var spd = state.swimming ? 1.05 : 1.38;
-          actor.position.x += (dx / dist) * spd * dt;
-          actor.position.z += (dz / dist) * spd * dt;
-          var desiredYaw = Math.atan2(dx, dz);
+          actor.position.x += (wdx / wdist) * spd * dt;
+          actor.position.z += (wdz / wdist) * spd * dt;
+          var desiredYaw = Math.atan2(wdx, wdz);
           var diff = desiredYaw - actor.rotation.y;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
           actor.rotation.y += diff * Math.min(1, dt * 6);
         }
 
-        // Push outside solid building obstacles
+        // Push outside solid building/rock obstacles
         for (var oi = 0; oi < obstacles.length; oi++) {
           var ob = obstacles[oi];
           var odx = actor.position.x - ob.x;
           var odz = actor.position.z - ob.z;
           var od = Math.hypot(odx, odz);
-          var minR = ob.r + 0.45;
+          var minR = ob.r + CHAO_RADIUS;
           if (od < minR) {
             if (od < 0.001) { odx = 1; odz = 0; od = 1; }
             actor.position.x = ob.x + (odx / od) * minR;
             actor.position.z = ob.z + (odz / od) * minR;
-            // Steer target away so Chao doesn't press against buildings forever
-            state.targetX = ob.x + (odx / od) * (minR + 1.1);
-            state.targetZ = ob.z + (odz / od) * (minR + 1.1);
+            // Steer target along tangent away from rock/building so Chao smoothly rounds it
+            var tgtToOb = Math.hypot(state.targetX - ob.x, state.targetZ - ob.z);
+            if (tgtToOb < minR + 0.1) {
+              state.targetX = ob.x + (odx / od) * (minR + 1.1);
+              state.targetZ = ob.z + (odz / od) * (minR + 1.1);
+            }
           }
         }
 
@@ -1925,11 +2570,9 @@
       shadowDisc.position.y = -rockY + 0.02;
       shadowDisc.scale.setScalar(Math.max(0.45, 1 - rockY * 0.18));
 
-      if (state.isRainbow) {
-        state.hue = (state.hue + dt * 0.22) % 1;
-        var rc = new THREE.Color().setHSL(state.hue, 0.85, 0.68);
-        for (var i = 0; i < tintedMaterials.length; i++) tintedMaterials[i].color.copy(rc);
-      }
+      updateAnimalSecondaryMotion(elapsed, poseMode, poseMode === 'walk' ? (0.65 + state.gaitWeight * 0.75) : (poseMode === 'breathing' ? 0.52 : 1.15));
+
+      // Rainbow Chao uses static 4-color tie-dye vertex colors (zero frame-by-frame hue cycling!)
 
       if (isSelected && !chaoData.evolved) {
         auraMesh.material.color.set('#fff176');
@@ -1999,11 +2642,8 @@
       var baseBallY = getHatLayout(chaoData.hatId).ballY;
       ballMount.position.y = baseBallY + Math.sin((elapsed || 0) * 4.2 + state.phase) * 0.055;
       ballMount.rotation.y += (dt || 0.016) * (chaoData.alignment === 'dark' ? 3.2 : 1.4);
-      if (state.isRainbow) {
-        state.hue = (state.hue + (dt || 0.016) * 0.28) % 1;
-        var rc = new THREE.Color().setHSL(state.hue, 0.85, 0.68);
-        for (var i = 0; i < tintedMaterials.length; i++) tintedMaterials[i].color.copy(rc);
-      }
+      updateAnimalSecondaryMotion(elapsed || 0, actMode, actMode === 'breathing' ? 0.55 : 1.2);
+      // Rainbow Chao uses static 4-color tie-dye vertex colors (zero frame-by-frame hue cycling!)
       auraMesh.material.opacity = 0;
     }
 
@@ -2028,6 +2668,10 @@
       cancelClassReaction: cancelClassReaction,
       setCocoon: setCocoon,
       setManualPose: setManualPose,
+      eatMount: eatMount,
+      trophyMount: trophyMount,
+      medalMount: medalMount,
+      beltMount: beltMount,
       update: update,
     };
   }
@@ -2037,10 +2681,13 @@
     if (!chaoData || !templateData) return '';
     var snapColor = Catalog.resolveColorData ? Catalog.resolveColorData(chaoData) : (Catalog.CHAO_COLORS[chaoData.colorId] || Catalog.CHAO_COLORS.classic);
     var key = [
-      chaoData.id, chaoData.colorId, snapColor.primary, snapColor.isRainbow ? 1 : 0,
+      chaoData.id, chaoData.colorId, snapColor.id || snapColor.primary, snapColor.isRainbow ? 1 : 0,
+      chaoData.helperInfluenceId || '',
       chaoData.expression, chaoData.hatId || '',
       chaoData.alignment, chaoData.evolved ? 1 : 0,
       chaoData.attachments ? Object.values(chaoData.attachments).join(',') : '',
+      chaoData.trophies && chaoData.trophies.medal && (!chaoData.trophyToggles || chaoData.trophyToggles.medal !== false) ? 1 : 0,
+      chaoData.trophies && chaoData.trophies.belt && (!chaoData.trophyToggles || chaoData.trophyToggles.belt !== false) ? 1 : 0,
     ].join('|');
     if (snapshotCache[key]) return snapshotCache[key];
 

@@ -2,9 +2,49 @@
 (function (root) {
   'use strict';
 
+  var RACE_BGM_URL = 'https://john-m-allen.github.io/audio/chaorace.mp3';
+
   function createAudioSynth() {
     var ctx = null;
     var muted = false;
+    var raceBgm = null;
+    var raceBgmActive = false;
+
+    function ensureRaceBgm() {
+      if (typeof window === 'undefined' || typeof window.Audio !== 'function') return null;
+      if (!raceBgm) {
+        raceBgm = new window.Audio(RACE_BGM_URL);
+        raceBgm.loop = true;
+        raceBgm.volume = 0.38;
+        raceBgm.preload = 'auto';
+        raceBgm.muted = muted;
+      }
+      return raceBgm;
+    }
+
+    function playRaceMusic() {
+      raceBgmActive = true;
+      var a = ensureRaceBgm();
+      if (!a) return;
+      try {
+        a.pause();
+        a.currentTime = 0;
+        a.loop = true;
+        a.muted = muted;
+        a.volume = 0.38;
+        var p = a.play();
+        if (p && typeof p.catch === 'function') p.catch(function () {});
+      } catch {}
+    }
+
+    function stopRaceMusic() {
+      raceBgmActive = false;
+      if (!raceBgm) return;
+      try {
+        raceBgm.pause();
+        raceBgm.currentTime = 0;
+      } catch {}
+    }
 
     function ensureContext() {
       if (muted) return null;
@@ -41,9 +81,24 @@
     }
 
     return {
+      RACE_BGM_URL: RACE_BGM_URL,
       unlock: function () { ensureContext(); },
-      setMuted: function (next) { muted = Boolean(next); },
+      setMuted: function (next) {
+        muted = Boolean(next);
+        if (raceBgm) {
+          raceBgm.muted = muted;
+          if (!muted && raceBgmActive && raceBgm.paused) {
+            try {
+              var p = raceBgm.play();
+              if (p && typeof p.catch === 'function') p.catch(function () {});
+            } catch {}
+          }
+        }
+      },
       isMuted: function () { return muted; },
+      playRaceMusic: playRaceMusic,
+      stopRaceMusic: stopRaceMusic,
+      isRaceMusicActive: function () { return raceBgmActive; },
 
       playTap: function () {
         playTone(540, 720, 0.08, 'triangle', 0.11, 0);

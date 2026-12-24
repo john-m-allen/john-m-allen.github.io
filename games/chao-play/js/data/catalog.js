@@ -357,6 +357,120 @@
     .concat(buildCategoryCups(CUP_CATEGORIES[2], ARENA_TERRAINS))
     .concat(buildCategoryCups(CUP_CATEGORIES[3], SKY_TERRAINS));
 
+  // Secret Endgame Cups (NEVER rendered or mentioned until unlocked!)
+  var SECRET_CUP_CATEGORIES = [
+    {
+      id: 'master',
+      name: 'Master',
+      subtitle: '4-Stage Cup',
+      stat: 'all',
+      eventType: 'quad_race',
+      color: '#f59e0b',
+      accent: '#fff8e1',
+      secret: true,
+      singleRace: true,
+      imageUrl: './public/cups/run.png',
+    },
+    {
+      id: 'grand_master',
+      name: 'Grand Master',
+      subtitle: 'Champion Cup',
+      stat: 'all',
+      eventType: 'quad_race',
+      color: '#d97706',
+      accent: '#fef3c7',
+      secret: true,
+      singleRace: true,
+      isGrandMaster: true,
+      imageUrl: './public/cups/sky.png',
+    },
+  ];
+
+  var SECRET_CUPS = [
+    {
+      id: 'master_1',
+      categoryId: 'master',
+      level: 1,
+      name: 'Master Cup',
+      terrainName: 'Summit Gauntlet',
+      terrain: {
+        id: 'master_gauntlet',
+        name: 'Summit Gauntlet',
+        ground: '#59b97e',
+        groundAlt: '#4aa56b',
+        track: '#e7c98f',
+        cliff: '#7c6252',
+        cliffTop: '#66bb6a',
+        water: '#29b6f6',
+        waterDeep: '#0288d1',
+        skyTop: '#3b82f6',
+        skyBot: '#dcf4ff',
+        fog: '#c8ebff',
+        accent: '#f59e0b',
+        prop: 'banners',
+      },
+      tier: 'master',
+      secret: true,
+      eventType: 'quad_race',
+      stat: 'all',
+      recLevel: 15,
+      targetScore: 15,
+      aiTargetStats: [14.3, 13.6, 12.8],
+      goldReward: 400,
+      consolationGold: 80,
+      color: '#f59e0b',
+      trackTheme: 'master_gauntlet',
+      rivals: [
+        { name: 'Valiant', colorId: 'red', hatId: 'tiny_crown', alignment: 'hero', evolved: true, expression: 'big_smile', attachments: { head: 'dragon', body: 'eagle', tail: 'dragon' } },
+        { name: 'Riptide', colorId: 'blue', hatId: 'traffic_cone', alignment: 'neutral', evolved: true, expression: 'wink', attachments: { head: 'dolphin', body: 'mermaid', feet: 'cheetah' } },
+        { name: 'Cinder', colorId: 'black', hatId: 'golden_bucket', alignment: 'dark', evolved: true, expression: 'surprised', attachments: { head: 'husky', body: 'phoenix', tail: 'phoenix' } },
+      ],
+    },
+    {
+      id: 'grand_master_1',
+      categoryId: 'grand_master',
+      level: 1,
+      name: 'Grand Master Cup',
+      terrainName: 'Champion Summit',
+      terrain: {
+        id: 'grand_master_summit',
+        name: 'Champion Summit',
+        ground: '#52b788',
+        groundAlt: '#40916c',
+        track: '#f7df85',
+        cliff: '#6c5a4f',
+        cliffTop: '#f4c95d',
+        water: '#00bcd4',
+        waterDeep: '#0077b6',
+        skyTop: '#1e3a8a',
+        skyBot: '#fef3c7',
+        fog: '#e9f1ff',
+        accent: '#ffd700',
+        prop: 'banners',
+      },
+      tier: 'grand_master',
+      secret: true,
+      isGrandMaster: true,
+      eventType: 'quad_race',
+      stat: 'all',
+      recLevel: 20,
+      targetScore: 20,
+      aiTargetStats: [19.2, 18.5, 17.8],
+      goldReward: 1000,
+      consolationGold: 150,
+      color: '#d97706',
+      trackTheme: 'grand_master_summit',
+      rivals: [
+        { name: 'Apex', colorId: 'rainbow', hatId: 'tiny_crown', alignment: 'hero', evolved: true, expression: 'big_smile', attachments: { head: 'rainbow_unicorn', body: 'phoenix', feet: 'cheetah', tail: 'dragon' } },
+        { name: 'Monarch', colorId: 'yellow', hatId: 'golden_bucket', alignment: 'hero', evolved: true, expression: 'wink', attachments: { head: 'dragon', body: 'eagle', hands: 'dragon', tail: 'dragon' } },
+        { name: 'Eclipse', colorId: 'black', hatId: 'tiny_crown', alignment: 'dark', evolved: true, expression: 'neutral', attachments: { head: 'phoenix', body: 'mermaid', feet: 'cheetah', tail: 'phoenix' } },
+      ],
+    },
+  ];
+
+  var ALL_CUP_CATEGORIES = CUP_CATEGORIES.concat(SECRET_CUP_CATEGORIES);
+  var ALL_CUPS = CUPS.concat(SECRET_CUPS);
+
   // Doctor Clinic interactive idle animations unlocked by base / grades / Kind-Fierce personality
   var CLINIC_ANIMS = [
     { id: 'breathing', label: 'Relax', unlockType: 'always' },
@@ -428,6 +542,285 @@
       Number.isFinite(Number(rgb[0])) && Number.isFinite(Number(rgb[1])) && Number.isFinite(Number(rgb[2]));
   }
 
+  // Locked static 4-color tie-dye generator defaults for Rainbow Chao (zero hue cycling)
+  var RAINBOW_TIEDYE_CONFIG = Object.freeze({
+    forceBlack: false,
+    blackRgb: Object.freeze([24, 26, 30]),
+    blackHex: '#181a1e',
+    radiusBase: 0.41,
+    foldThreshold: 0.00,
+    edgeFactor: 0.90,
+    warpScale: 0.00,
+    mixPower: 5,
+  });
+
+  function hashStringSeed(str) {
+    var s = String(str || 'chao-rainbow');
+    var h = 2166136261 >>> 0;
+    for (var i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return (h >>> 0) || 0x9e3779b9;
+  }
+
+  function makeSeededRng(seed) {
+    var a = (typeof seed === 'number' ? seed : hashStringSeed(seed)) >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function hslToRgb(hDeg, s, l) {
+    var h = ((hDeg % 360) + 360) % 360 / 360;
+    var q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    var p = 2 * l - q;
+    function hue2rgb(t) {
+      var tt = t;
+      if (tt < 0) tt += 1;
+      if (tt > 1) tt -= 1;
+      if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+      if (tt < 1 / 2) return q;
+      if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+      return p;
+    }
+    return [
+      Math.round(hue2rgb(h + 1 / 3) * 255),
+      Math.round(hue2rgb(h) * 255),
+      Math.round(hue2rgb(h - 1 / 3) * 255),
+    ];
+  }
+
+  function normalizeVec3(v) {
+    var x = Number(v && v[0]) || 0;
+    var y = Number(v && v[1]) || 0;
+    var z = Number(v && v[2]) || 0;
+    var len = Math.sqrt(x * x + y * y + z * z);
+    if (len < 1e-6) return [0, 1, 0];
+    return [x / len, y / len, z / len];
+  }
+
+  function generateTieDyePattern(rngOrSeed) {
+    var rng;
+    var patternSeed;
+    if (typeof rngOrSeed === 'function') {
+      rng = rngOrSeed;
+      patternSeed = (Math.floor(rng() * 0xffffffff) >>> 0) || 1;
+    } else if (typeof rngOrSeed === 'number' || (typeof rngOrSeed === 'string' && rngOrSeed.length > 0)) {
+      patternSeed = (typeof rngOrSeed === 'number' ? (rngOrSeed >>> 0) : hashStringSeed(rngOrSeed)) || 1;
+      rng = makeSeededRng(patternSeed);
+    } else {
+      patternSeed = (Math.floor(Math.random() * 0xffffffff) >>> 0) || 1;
+      rng = makeSeededRng(patternSeed);
+    }
+
+    // 4 distinct saturated colors spaced around the hue wheel.
+    // If RNG rolls Black, use Charcoal #181a1e ([24, 26, 30]); forceBlack remains false.
+    var baseHue = rng() * 360;
+    var colorsRgb = [];
+    var colors = [];
+    var blackSlot = (!RAINBOW_TIEDYE_CONFIG.forceBlack && rng() < 0.08) ? Math.floor(rng() * 4) : -1;
+    for (var i = 0; i < 4; i++) {
+      var rgb;
+      if (i === blackSlot) {
+        rgb = [RAINBOW_TIEDYE_CONFIG.blackRgb[0], RAINBOW_TIEDYE_CONFIG.blackRgb[1], RAINBOW_TIEDYE_CONFIG.blackRgb[2]];
+      } else {
+        var hue = (baseHue + i * 90 + (rng() * 34 - 17)) % 360;
+        var sat = 0.84 + rng() * 0.14;
+        var light = 0.48 + rng() * 0.12;
+        rgb = hslToRgb(hue, sat, light);
+      }
+      colorsRgb.push(rgb);
+      colors.push(rgbToHex(rgb));
+    }
+
+    // 4 normalized 3D unit-sphere anchors separated with gentle repulsion
+    var anchors = [];
+    for (var j = 0; j < 4; j++) {
+      var z = rng() * 2 - 1;
+      var phi = rng() * Math.PI * 2;
+      var rad = Math.sqrt(Math.max(0, 1 - z * z));
+      anchors.push(normalizeVec3([rad * Math.cos(phi), z, rad * Math.sin(phi)]));
+    }
+    for (var step = 0; step < 14; step++) {
+      var forces = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      for (var a = 0; a < 4; a++) {
+        for (var b = a + 1; b < 4; b++) {
+          var dx = anchors[a][0] - anchors[b][0];
+          var dy = anchors[a][1] - anchors[b][1];
+          var dz = anchors[a][2] - anchors[b][2];
+          var d2 = dx * dx + dy * dy + dz * dz + 0.04;
+          var inv = 0.16 / d2;
+          forces[a][0] += dx * inv; forces[a][1] += dy * inv; forces[a][2] += dz * inv;
+          forces[b][0] -= dx * inv; forces[b][1] -= dy * inv; forces[b][2] -= dz * inv;
+        }
+      }
+      for (var k = 0; k < 4; k++) {
+        anchors[k] = normalizeVec3([
+          anchors[k][0] + forces[k][0],
+          anchors[k][1] + forces[k][1],
+          anchors[k][2] + forces[k][2],
+        ]);
+      }
+    }
+    // Round cleanly for compact save storage
+    anchors = anchors.map(function (v) {
+      return [
+        Math.round(v[0] * 10000) / 10000,
+        Math.round(v[1] * 10000) / 10000,
+        Math.round(v[2] * 10000) / 10000,
+      ];
+    });
+
+    return {
+      patternSeed: patternSeed,
+      colors: colors,
+      colorsRgb: colorsRgb,
+      anchors: anchors,
+      config: {
+        forceBlack: RAINBOW_TIEDYE_CONFIG.forceBlack,
+        blackRgb: [RAINBOW_TIEDYE_CONFIG.blackRgb[0], RAINBOW_TIEDYE_CONFIG.blackRgb[1], RAINBOW_TIEDYE_CONFIG.blackRgb[2]],
+        radiusBase: RAINBOW_TIEDYE_CONFIG.radiusBase,
+        foldThreshold: RAINBOW_TIEDYE_CONFIG.foldThreshold,
+        edgeFactor: RAINBOW_TIEDYE_CONFIG.edgeFactor,
+        warpScale: RAINBOW_TIEDYE_CONFIG.warpScale,
+        mixPower: RAINBOW_TIEDYE_CONFIG.mixPower,
+      },
+    };
+  }
+
+  function sanitizeTieDyePattern(raw, fallbackSeed) {
+    if (!raw || typeof raw !== 'object') {
+      return fallbackSeed !== undefined ? generateTieDyePattern(fallbackSeed) : null;
+    }
+    var okColors = Array.isArray(raw.colors) && raw.colors.length === 4;
+    var okAnchors = Array.isArray(raw.anchors) && raw.anchors.length === 4;
+    var seedNum = Number(raw.patternSeed);
+    if (!okColors || !okAnchors || !Number.isFinite(seedNum) || seedNum <= 0) {
+      return fallbackSeed !== undefined ? generateTieDyePattern(fallbackSeed) : null;
+    }
+    var colorsRgb = [];
+    var colors = [];
+    for (var i = 0; i < 4; i++) {
+      var rgb;
+      if (Array.isArray(raw.colorsRgb) && isValidRgb(raw.colorsRgb[i])) {
+        rgb = [
+          Math.max(0, Math.min(255, Math.floor(Number(raw.colorsRgb[i][0])))),
+          Math.max(0, Math.min(255, Math.floor(Number(raw.colorsRgb[i][1])))),
+          Math.max(0, Math.min(255, Math.floor(Number(raw.colorsRgb[i][2])))),
+        ];
+      } else {
+        rgb = hexToRgb(raw.colors[i]);
+      }
+      // Enforce Charcoal #181a1e if pure black slipped in
+      if (rgb[0] < 12 && rgb[1] < 12 && rgb[2] < 12) {
+        rgb = [RAINBOW_TIEDYE_CONFIG.blackRgb[0], RAINBOW_TIEDYE_CONFIG.blackRgb[1], RAINBOW_TIEDYE_CONFIG.blackRgb[2]];
+      }
+      colorsRgb.push(rgb);
+      colors.push(rgbToHex(rgb));
+    }
+    var anchors = [];
+    for (var j = 0; j < 4; j++) {
+      var n = normalizeVec3(raw.anchors[j]);
+      anchors.push([
+        Math.round(n[0] * 10000) / 10000,
+        Math.round(n[1] * 10000) / 10000,
+        Math.round(n[2] * 10000) / 10000,
+      ]);
+    }
+    return {
+      patternSeed: (seedNum >>> 0) || 1,
+      colors: colors,
+      colorsRgb: colorsRgb,
+      anchors: anchors,
+      config: {
+        forceBlack: RAINBOW_TIEDYE_CONFIG.forceBlack,
+        blackRgb: [RAINBOW_TIEDYE_CONFIG.blackRgb[0], RAINBOW_TIEDYE_CONFIG.blackRgb[1], RAINBOW_TIEDYE_CONFIG.blackRgb[2]],
+        radiusBase: RAINBOW_TIEDYE_CONFIG.radiusBase,
+        foldThreshold: RAINBOW_TIEDYE_CONFIG.foldThreshold,
+        edgeFactor: RAINBOW_TIEDYE_CONFIG.edgeFactor,
+        warpScale: RAINBOW_TIEDYE_CONFIG.warpScale,
+        mixPower: RAINBOW_TIEDYE_CONFIG.mixPower,
+      },
+    };
+  }
+
+  function getTieDyeCacheKey(pattern) {
+    if (!pattern || !Array.isArray(pattern.colors)) return 'rainbow_default';
+    return 'td_' + (pattern.patternSeed || 0) + '_' + pattern.colors.join('').replace(/#/g, '');
+  }
+
+  // Samples static 4-color tie-dye over white base [255,255,255] using locked RAINBOW_TIEDYE_CONFIG
+  function sampleTieDyeColor(pattern, nx, ny, nz) {
+    var p = pattern && Array.isArray(pattern.anchors) && Array.isArray(pattern.colorsRgb) ? pattern : null;
+    if (!p) return [255, 255, 255];
+    var len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (len < 1e-6) return [255, 255, 255];
+    var ux = nx / len;
+    var uy = ny / len;
+    var uz = nz / len;
+
+    var radius = RAINBOW_TIEDYE_CONFIG.radiusBase;
+    var edge = Math.max(0.05, radius * RAINBOW_TIEDYE_CONFIG.edgeFactor);
+    var mixPow = RAINBOW_TIEDYE_CONFIG.mixPower;
+
+    var sumW = 0;
+    var rSum = 0;
+    var gSum = 0;
+    var bSum = 0;
+    var maxT = 0;
+
+    for (var i = 0; i < 4; i++) {
+      var anc = p.anchors[i];
+      var dot = ux * anc[0] + uy * anc[1] + uz * anc[2];
+      if (dot > 1) dot = 1;
+      if (dot < -1) dot = -1;
+      var dist = Math.acos(dot) / Math.PI;
+      var t = (radius - dist) / edge;
+      if (t > 1) t = 1;
+      if (t > 0) {
+        if (t > maxT) maxT = t;
+        var w = Math.pow(t, mixPow);
+        var c = p.colorsRgb[i];
+        sumW += w;
+        rSum += c[0] * w;
+        gSum += c[1] * w;
+        bSum += c[2] * w;
+      }
+    }
+
+    if (sumW <= 1e-7) return [255, 255, 255];
+    var br = rSum / sumW;
+    var bg = gSum / sumW;
+    var bb = bSum / sumW;
+    // Soft feathered transition into crisp white base [255, 255, 255]
+    var cov = maxT * 1.48;
+    if (cov > 1) cov = 1;
+    cov = cov * cov * (3 - 2 * cov);
+    return [
+      Math.round(255 + (br - 255) * cov),
+      Math.round(255 + (bg - 255) * cov),
+      Math.round(255 + (bb - 255) * cov),
+    ];
+  }
+
+  function buildTieDyeCssGradient(pattern) {
+    var p = (pattern && Array.isArray(pattern.colors) && pattern.colors.length === 4)
+      ? pattern
+      : generateTieDyePattern('default-rainbow');
+    var c = p.colors;
+    return [
+      'radial-gradient(circle at 22% 24%, ' + c[0] + ' 0%, ' + c[0] + ' 18%, transparent 52%)',
+      'radial-gradient(circle at 78% 26%, ' + c[1] + ' 0%, ' + c[1] + ' 18%, transparent 52%)',
+      'radial-gradient(circle at 26% 78%, ' + c[2] + ' 0%, ' + c[2] + ' 18%, transparent 52%)',
+      'radial-gradient(circle at 76% 74%, ' + c[3] + ' 0%, ' + c[3] + ' 18%, transparent 52%)',
+      '#ffffff',
+    ].join(', ');
+  }
+
   function resolveColorData(entity) {
     var fallback = CHAO_COLORS.classic;
     var preset = (entity && entity.colorId && CHAO_COLORS[entity.colorId]) ? CHAO_COLORS[entity.colorId] : null;
@@ -445,7 +838,7 @@
       baseRgb = hexToRgb(fallback.primary);
     }
     var primaryHex = rgbToHex(baseRgb);
-    var isObsidian = Boolean(!isRainbow && preset && preset.isObsidian && !entity.isHybrid && rgbToHex(hexToRgb(preset.primary)) === primaryHex);
+    var isObsidian = Boolean(!isRainbow && preset && preset.isObsidian && !(entity && entity.isHybrid) && rgbToHex(hexToRgb(preset.primary)) === primaryHex);
     var bellyRgb = [
       Math.min(255, Math.floor(baseRgb[0] + (255 - baseRgb[0]) * 0.72)),
       Math.min(255, Math.floor(baseRgb[1] + (255 - baseRgb[1]) * 0.72)),
@@ -456,16 +849,25 @@
       Math.floor(baseRgb[1] * 0.62),
       Math.floor(baseRgb[2] * 0.62),
     ];
+    var tieDyePattern = null;
+    var tieDyeCss = null;
+    if (isRainbow) {
+      var fallbackSeed = (entity && (entity.id || entity.name)) ? String(entity.id || entity.name) : 'rainbow-preview';
+      tieDyePattern = sanitizeTieDyePattern(entity && entity.tieDyePattern, fallbackSeed);
+      tieDyeCss = buildTieDyeCssGradient(tieDyePattern);
+    }
     return {
-      id: isRainbow ? 'rainbow' : ('rgb_' + baseRgb[0] + '_' + baseRgb[1] + '_' + baseRgb[2]),
-      primary: isRainbow ? '#ff6ec7' : primaryHex,
-      belly: preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.belly : rgbToHex(bellyRgb),
-      tip: preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.tip : '#ffd54f',
-      accent: preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.accent : primaryHex,
-      eggSpot: preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.eggSpot : rgbToHex(spotRgb),
-      baseRgb: baseRgb,
+      id: isRainbow ? getTieDyeCacheKey(tieDyePattern) : ('rgb_' + baseRgb[0] + '_' + baseRgb[1] + '_' + baseRgb[2]),
+      primary: isRainbow ? tieDyePattern.colors[0] : primaryHex,
+      belly: isRainbow ? '#ffffff' : (preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.belly : rgbToHex(bellyRgb)),
+      tip: isRainbow ? tieDyePattern.colors[1] : (preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.tip : '#ffd54f'),
+      accent: isRainbow ? tieDyePattern.colors[2] : (preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.accent : primaryHex),
+      eggSpot: isRainbow ? tieDyePattern.colors[3] : (preset && rgbToHex(hexToRgb(preset.primary)) === primaryHex ? preset.eggSpot : rgbToHex(spotRgb)),
+      baseRgb: isRainbow ? [255, 255, 255] : baseRgb,
       isRainbow: isRainbow,
       isObsidian: isObsidian,
+      tieDyePattern: tieDyePattern,
+      tieDyeCss: tieDyeCss,
     };
   }
 
@@ -527,6 +929,12 @@
     GRADE_META: GRADE_META,
     EXPRESSIONS: EXPRESSIONS,
     CHAO_COLORS: CHAO_COLORS,
+    RAINBOW_TIEDYE_CONFIG: RAINBOW_TIEDYE_CONFIG,
+    generateTieDyePattern: generateTieDyePattern,
+    sanitizeTieDyePattern: sanitizeTieDyePattern,
+    getTieDyeCacheKey: getTieDyeCacheKey,
+    sampleTieDyeColor: sampleTieDyeColor,
+    buildTieDyeCssGradient: buildTieDyeCssGradient,
     hexToRgb: hexToRgb,
     rgbToHex: rgbToHex,
     resolveColorData: resolveColorData,
@@ -538,6 +946,10 @@
     JOBS: JOBS,
     CUP_CATEGORIES: CUP_CATEGORIES,
     CUPS: CUPS,
+    SECRET_CUP_CATEGORIES: SECRET_CUP_CATEGORIES,
+    SECRET_CUPS: SECRET_CUPS,
+    ALL_CUP_CATEGORIES: ALL_CUP_CATEGORIES,
+    ALL_CUPS: ALL_CUPS,
     CLINIC_ANIMS: CLINIC_ANIMS,
     STARTER_CLASSES: STARTER_CLASSES,
     HIDDEN_CLASSES: HIDDEN_CLASSES,

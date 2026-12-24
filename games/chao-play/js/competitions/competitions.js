@@ -9,22 +9,128 @@
     ? require('../economy/economy.js')
     : root.ChaoPlayEconomy;
 
+  function getAllCups() {
+    return Catalog.ALL_CUPS || Catalog.CUPS;
+  }
+
+  function getAllCupCategories() {
+    return Catalog.ALL_CUP_CATEGORIES || Catalog.CUP_CATEGORIES;
+  }
+
   function getCupById(cupId) {
-    return Catalog.CUPS.find(function (c) { return c.id === cupId; }) || null;
+    return getAllCups().find(function (c) { return c.id === cupId; }) || null;
+  }
+
+  function getCategoryById(categoryId) {
+    return getAllCupCategories().find(function (c) { return c.id === categoryId; }) || null;
   }
 
   function getCupsByCategory(categoryId) {
-    return Catalog.CUPS.filter(function (c) { return c.categoryId === categoryId; })
+    return getAllCups().filter(function (c) { return c.categoryId === categoryId; })
       .sort(function (a, b) { return a.level - b.level; });
+  }
+
+  function isAllBaseCupsCleared(save) {
+    var won = (save && Array.isArray(save.wonCups)) ? save.wonCups : [];
+    var baseCups = Catalog.CUPS || [];
+    if (baseCups.length === 0) return false;
+    return baseCups.every(function (c) { return won.indexOf(c.id) >= 0; });
+  }
+
+  function isMasterCupUnlocked(save) {
+    if (!save) return false;
+    return Boolean(save.masterCupUnlocked) || isAllBaseCupsCleared(save);
+  }
+
+  function isGrandMasterCupUnlocked(save) {
+    if (!save) return false;
+    var won = Array.isArray(save.wonCups) ? save.wonCups : [];
+    return Boolean(save.grandMasterCupUnlocked) || won.indexOf('master_1') >= 0;
+  }
+
+  function getVisibleCupCategories(save) {
+    var list = (Catalog.CUP_CATEGORIES || []).slice();
+    var secrets = Catalog.SECRET_CUP_CATEGORIES || [];
+    if (isMasterCupUnlocked(save)) {
+      var mCat = secrets.find(function (c) { return c.id === 'master'; });
+      if (mCat) list.push(mCat);
+    }
+    if (isGrandMasterCupUnlocked(save)) {
+      var gmCat = secrets.find(function (c) { return c.id === 'grand_master'; });
+      if (gmCat) list.push(gmCat);
+    }
+    return list;
   }
 
   function isCupLevelUnlocked(save, cupId) {
     var cup = getCupById(cupId);
     if (!cup) return false;
+    if (cup.categoryId === 'master' || cup.id === 'master_1') {
+      return isMasterCupUnlocked(save);
+    }
+    if (cup.categoryId === 'grand_master' || cup.id === 'grand_master_1') {
+      return isGrandMasterCupUnlocked(save);
+    }
     if (cup.level <= 1) return true;
     var won = (save && Array.isArray(save.wonCups)) ? save.wonCups : [];
     var prevId = cup.categoryId + '_' + (cup.level - 1);
     return won.indexOf(prevId) >= 0;
+  }
+
+  function isFirstClearEligible(save, chao, cup) {
+    if (!cup) return false;
+    if (cup.categoryId === 'master' || cup.id === 'master_1') {
+      return !(chao && (chao.firstClearMaster || (chao.trophies && chao.trophies.medal)));
+    }
+    if (cup.categoryId === 'grand_master' || cup.id === 'grand_master_1') {
+      return !(chao && (chao.firstClearGrandMaster || (chao.trophies && chao.trophies.belt)));
+    }
+    var claimed = (save && Array.isArray(save.claimedFirstClearCups)) ? save.claimedFirstClearCups : [];
+    return claimed.indexOf(cup.id) < 0;
+  }
+
+  function getFirstClearRewardInfo(save, chao, cup) {
+    var baseGold = cup ? (cup.goldReward || 30) : 0;
+    var eligible = isFirstClearEligible(save, chao, cup);
+    return {
+      baseGold: baseGold,
+      isFirstClear: eligible,
+      multiplier: eligible ? 5 : 1,
+      amount: eligible ? baseGold * 5 : baseGold,
+    };
+  }
+
+  var QUAD_LEGS = [
+    { id: 'run', stat: 'run', start: 0, end: 25 },
+    { id: 'climb', stat: 'power', start: 25, end: 50 },
+    { id: 'fly', stat: 'fly', start: 50, end: 75 },
+    { id: 'swim', stat: 'swim', start: 75, end: 100 },
+  ];
+
+  function quadLegSpeed(statLevel) {
+    var lv = Math.max(1, Number(statLevel) || 1);
+    return 2.0 + lv * 0.20;
+  }
+
+  function getQuadLegAtProg(prog) {
+    var p = Math.max(0, Math.min(100, Number(prog) || 0));
+    if (p < 25) return QUAD_LEGS[0];
+    if (p < 50) return QUAD_LEGS[1];
+    if (p < 75) return QUAD_LEGS[2];
+    return QUAD_LEGS[3];
+  }
+
+  function estimateQuadRaceTimes(statLevels) {
+    var s = statLevels || {};
+    var legs = QUAD_LEGS.map(function (lg) {
+      var lv = Math.max(1, Number(s[lg.stat]) || 1);
+      var spd = quadLegSpeed(lv);
+      var sec = 25 / spd;
+      return { id: lg.id, stat: lg.stat, level: lv, speed: spd, seconds: sec };
+    });
+    var total = legs.reduce(function (acc, item) { return acc + item.seconds; }, 0);
+    legs.forEach(function (item) { item.sharePct = (item.seconds / total) * 100; });
+    return { legs: legs, totalSeconds: total };
   }
 
   function getChaoEffectiveScore(chao, cup) {
@@ -49,12 +155,25 @@
     var cup = getCupById(cupId);
     if (!chao || !cup) return null;
     var options = opts || {};
+    if (cup.secret && options.save && !isCupLevelUnlocked(options.save, cup.id)) {
+      return null;
+    }
+    if (cup.secret && !options.save && !options.allowLockedTest) {
+      return null;
+    }
     var score = getChaoEffectiveScore(chao, cup);
     var stamScore = Economy.getEffectiveStatLevel(chao, 'stamina');
     var flyScore = Economy.getEffectiveStatLevel(chao, 'fly');
+    var quadStats = {
+      run: Economy.getEffectiveStatLevel(chao, 'run'),
+      power: Economy.getEffectiveStatLevel(chao, 'power'),
+      fly: flyScore,
+      swim: Economy.getEffectiveStatLevel(chao, 'swim'),
+    };
     var recStat = getRecommendedStat(chao, cup);
-    var baseCupLv = Math.max(1, Math.min(15, cup.targetScore || 1));
+    var baseCupLv = Math.max(1, Math.min(20, cup.targetScore || 1));
     var isArena = cup.eventType === 'arena';
+    var isQuad = cup.eventType === 'quad_race';
 
     var maxStamina = 100 + Math.min(100, (stamScore - 1) * 6);
     var playerSpeed = (5.6 + Math.min(16, score * 0.85)) * 0.5;
@@ -65,10 +184,12 @@
     ];
     var rivalCount = isArena ? 1 : 3;
     var rivalMaxStam = 95 + Math.min(90, (baseCupLv - 1) * 5.5);
+    var aiTargetStats = Array.isArray(cup.aiTargetStats) ? cup.aiTargetStats : null;
 
     var rivals = presetRivals.slice(0, rivalCount).map(function (preset, i) {
       var bias = i === 0 ? 1.0 : i === 1 ? 0.94 : 0.88;
       var targetDist = (28 + baseCupLv * 6.4) * bias;
+      var aiStatLv = aiTargetStats ? (aiTargetStats[i] || aiTargetStats[aiTargetStats.length - 1]) : (baseCupLv * bias);
       return {
         id: 'rival-' + (i + 1),
         name: preset.name,
@@ -79,8 +200,11 @@
         expression: preset.expression || 'medium_smile',
         attachments: preset.attachments || {},
         prog: 0,
+        quadLeg: 'run',
+        quadStats: { run: aiStatLv, power: aiStatLv, fly: aiStatLv, swim: aiStatLv },
         speed: (5.3 + Math.min(15, baseCupLv * 0.82)) * bias * 0.5,
         finished: false,
+        finishTime: 0,
         finishOrder: 0,
         // Rival stamina & periodic boost state (smooth scurry burst, zero teleporting!)
         maxStamina: rivalMaxStam,
@@ -90,7 +214,7 @@
         cheerTimer: 0,
         cheerScurryDist: 0,
         cheerScurryAlt: 0,
-        boostCd: 1.6 + i * 0.85,
+        boostCd: isQuad ? 999 : (1.6 + i * 0.85),
         // Fly cliff flight distance (meters)
         distance: 0,
         targetDistance: targetDist,
@@ -122,14 +246,23 @@
       chaoId: chao.id,
       chaoName: chao.name,
       chaoColorId: chao.colorId,
+      chaoIsRainbow: Boolean(chao.isRainbow || chao.colorId === 'rainbow'),
+      chaoBaseRgb: chao.baseRgb || null,
+      chaoTieDyePattern: chao.tieDyePattern || null,
+      chaoHelperInfluenceId: chao.helperInfluenceId || null,
       chaoHatId: chao.hatId || null,
       chaoAlignment: chao.alignment || 'neutral',
       chaoEvolved: Boolean(chao.evolved),
       chaoExpression: chao.expression || 'big_smile',
       chaoAttachments: chao.attachments || {},
+      chaoTrophies: chao.trophies ? { medal: Boolean(chao.trophies.medal), belt: Boolean(chao.trophies.belt) } : { medal: false, belt: false },
+      chaoTrophyToggles: chao.trophyToggles ? { medal: Boolean(chao.trophyToggles.medal), belt: Boolean(chao.trophyToggles.belt) } : { medal: false, belt: false },
       score: score,
       flyScore: flyScore,
       stamScore: stamScore,
+      quadStats: quadStats,
+      playerQuadLeg: 'run',
+      playerFinishTime: 0,
       recStat: recStat,
       phase: introDuration > 0 ? 'intro' : 'running',
       introDuration: introDuration,
@@ -208,6 +341,11 @@
         match.cheerScurryAlt = Math.min(14, (match.cheerScurryAlt || 0) + 4.75);
         match.cheerScurryDist = Math.min(10, (match.cheerScurryDist || 0) + (1.1 + match.flyScore * 0.125));
       }
+      return true;
+    }
+
+    if (match.cup.eventType === 'quad_race') {
+      match.cheerScurryDist = Math.min(2.2, (match.cheerScurryDist || 0) + 0.42);
       return true;
     }
 
@@ -468,6 +606,58 @@
     return match;
   }
 
+  function stepQuadMatch(match, step) {
+    if (!match.playerFinished) {
+      var pLeg = getQuadLegAtProg(match.playerProg);
+      var pStatLv = (match.quadStats && match.quadStats[pLeg.stat]) || 1;
+      var pBaseSpd = quadLegSpeed(pStatLv);
+      var pStamMult = match.exhausted ? 0.68 : 1.0;
+      var pCheerAdd = match.exhausted ? 0 : Math.min(0.95, match.cheerBoost * 0.14);
+      var pScurry = match.exhausted ? 0 : drainScurry(match, 'cheerScurryDist', step);
+      match.playerProg = Math.min(100, match.playerProg + (pBaseSpd * pStamMult + pCheerAdd) * step + pScurry);
+      match.playerQuadLeg = getQuadLegAtProg(match.playerProg).id;
+      if (match.playerProg >= 100) {
+        match.playerFinished = true;
+        match.playerFinishTime = match.elapsed;
+        match.finishCount += 1;
+        match.playerPlace = match.finishCount;
+        match.finished = true;
+        match.phase = 'done';
+        match.won = match.playerPlace === 1;
+      }
+    }
+
+    var allRivalsDone = true;
+    for (var i = 0; i < match.rivals.length; i++) {
+      var rv = match.rivals[i];
+      if (!rv.finished) {
+        var rLeg = getQuadLegAtProg(rv.prog);
+        var rStatLv = (rv.quadStats && rv.quadStats[rLeg.stat]) || 1;
+        var rSpd = quadLegSpeed(rStatLv);
+        rv.prog = Math.min(100, rv.prog + rSpd * step);
+        rv.quadLeg = getQuadLegAtProg(rv.prog).id;
+        if (rv.prog >= 100) {
+          rv.finished = true;
+          rv.finishTime = match.elapsed;
+          match.finishCount += 1;
+          rv.finishOrder = match.finishCount;
+        } else {
+          allRivalsDone = false;
+        }
+      }
+    }
+    match.rivalProg = match.rivals[0] ? match.rivals[0].prog : 0;
+    match.rival2Prog = match.rivals[1] ? match.rivals[1].prog : 0;
+
+    if (!match.playerFinished && allRivalsDone) {
+      match.finished = true;
+      match.phase = 'done';
+      match.playerPlace = match.rivals.length + 1;
+      match.won = false;
+    }
+    return match;
+  }
+
   function stepMatch(match, dt) {
     if (!match || match.finished) return match;
     var step = Math.min(0.05, Math.max(0.001, dt || 0.016));
@@ -494,6 +684,7 @@
 
     if (match.cup.eventType === 'fly_distance') return stepSkyMatch(match, step);
     if (match.cup.eventType === 'arena') return stepArenaMatch(match, step);
+    if (match.cup.eventType === 'quad_race') return stepQuadMatch(match, step);
 
     // Run & Swim race progression (smooth scurry burst replaces instant cheer teleport!)
     if (!match.playerFinished) {
@@ -551,11 +742,17 @@
       id: match.chaoId,
       name: match.chaoName,
       colorId: match.chaoColorId,
+      isRainbow: Boolean(match.chaoIsRainbow || match.chaoColorId === 'rainbow'),
+      baseRgb: match.chaoBaseRgb || null,
+      tieDyePattern: match.chaoTieDyePattern || null,
+      helperInfluenceId: match.chaoHelperInfluenceId || null,
       hatId: match.chaoHatId || null,
       alignment: match.chaoAlignment || 'neutral',
       evolved: Boolean(match.chaoEvolved),
       expression: match.chaoExpression || 'big_smile',
       attachments: match.chaoAttachments || {},
+      trophies: match.chaoTrophies || { medal: false, belt: false },
+      trophyToggles: match.chaoTrophyToggles || { medal: false, belt: false },
       finishOrder: match.playerPlace || 0,
       sortScore: isFly
         ? match.playerDistance
@@ -596,14 +793,91 @@
   function finalizeMatchResult(save, match) {
     if (!save || !match || !match.finished) return { ok: false };
     var prevUnlocks = Economy.getUnlockState(save);
+    var prevMasterUnlocked = isMasterCupUnlocked(save);
+    var prevGrandMasterUnlocked = isGrandMasterCupUnlocked(save);
     var newlyUnlocked = [];
     var newlyUnlockedClasses = [];
-    var goldEarned = match.won ? (match.cup.goldReward || 30) : (match.cup.consolationGold || 8);
+    var newlyUnlockedMasterCup = false;
+    var newlyUnlockedGrandMasterCup = false;
+    var awardedTrophy = null;
+    var firstClearBonusAwarded = false;
+    var winner = Array.isArray(save.chao)
+      ? save.chao.find(function (c) { return c.id === match.chaoId; })
+      : null;
+
+    var baseGold = match.cup.goldReward || 30;
+    var goldEarned = match.cup.consolationGold || 8;
+    if (match.won) {
+      if (!Array.isArray(save.claimedFirstClearCups)) save.claimedFirstClearCups = [];
+      if (match.cup.id === 'master_1') {
+        if (winner && !winner.firstClearMaster && !(winner.trophies && winner.trophies.medal)) {
+          firstClearBonusAwarded = true;
+          winner.firstClearMaster = true;
+          goldEarned = baseGold * 5;
+        } else {
+          goldEarned = baseGold;
+        }
+      } else if (match.cup.id === 'grand_master_1') {
+        if (winner && !winner.firstClearGrandMaster && !(winner.trophies && winner.trophies.belt)) {
+          firstClearBonusAwarded = true;
+          winner.firstClearGrandMaster = true;
+          goldEarned = baseGold * 5;
+        } else {
+          goldEarned = baseGold;
+        }
+      } else {
+        if (save.claimedFirstClearCups.indexOf(match.cup.id) < 0) {
+          save.claimedFirstClearCups.push(match.cup.id);
+          firstClearBonusAwarded = true;
+          goldEarned = baseGold * 5;
+        } else {
+          goldEarned = baseGold;
+        }
+      }
+    }
+
     save.gold = (save.gold || 0) + goldEarned;
     if (match.won) {
+      if (!Array.isArray(save.wonCups)) save.wonCups = [];
       if (save.wonCups.indexOf(match.cup.id) < 0) {
         save.wonCups.push(match.cup.id);
       }
+
+      // Permanent wearable trophy awards (idempotent, default toggle = ON on first win)
+      if (winner) {
+        if (!winner.trophies || typeof winner.trophies !== 'object') {
+          winner.trophies = { medal: false, belt: false };
+        }
+        if (!winner.trophyToggles || typeof winner.trophyToggles !== 'object') {
+          winner.trophyToggles = { medal: false, belt: false };
+        }
+        if (match.cup.id === 'master_1') {
+          if (!winner.trophies.medal) {
+            winner.trophies.medal = true;
+            winner.trophyToggles.medal = true;
+            awardedTrophy = 'medal';
+          }
+          winner.firstClearMaster = true;
+        } else if (match.cup.id === 'grand_master_1') {
+          if (!winner.trophies.belt) {
+            winner.trophies.belt = true;
+            winner.trophyToggles.belt = true;
+            awardedTrophy = 'belt';
+          }
+          winner.firstClearGrandMaster = true;
+        }
+      }
+
+      // Secret Cup unlock transitions
+      if (!prevMasterUnlocked && isAllBaseCupsCleared(save)) {
+        save.masterCupUnlocked = true;
+        newlyUnlockedMasterCup = true;
+      }
+      if (match.cup.id === 'master_1' && !prevGrandMasterUnlocked) {
+        save.grandMasterCupUnlocked = true;
+        newlyUnlockedGrandMasterCup = true;
+      }
+
       var nextUnlocks = Economy.getUnlockState(save);
       if (!prevUnlocks.intermediateHatsUnlocked && nextUnlocks.intermediateHatsUnlocked) {
         newlyUnlocked.push('Silly Shop Hats');
@@ -614,12 +888,9 @@
       if (!prevUnlocks.rainbowEggUnlocked && nextUnlocks.rainbowEggUnlocked) {
         newlyUnlocked.push('Rainbow Egg & Gold Bucket');
       }
-      if (Economy.unlockNextCupClass && Array.isArray(save.chao)) {
-        var winner = save.chao.find(function (c) { return c.id === match.chaoId; });
-        if (winner) {
-          var newClassId = Economy.unlockNextCupClass(winner);
-          if (newClassId) newlyUnlockedClasses.push(newClassId);
-        }
+      if (Economy.unlockNextCupClass && winner) {
+        var newClassId = Economy.unlockNextCupClass(winner);
+        if (newClassId) newlyUnlockedClasses.push(newClassId);
       }
     }
     return {
@@ -628,7 +899,12 @@
       place: match.playerPlace || (match.won ? 1 : (match.rivals.length + 1)),
       cup: match.cup,
       recStat: match.recStat,
+      baseGold: baseGold,
       goldEarned: goldEarned,
+      firstClearBonusAwarded: firstClearBonusAwarded,
+      awardedTrophy: awardedTrophy,
+      newlyUnlockedMasterCup: newlyUnlockedMasterCup,
+      newlyUnlockedGrandMasterCup: newlyUnlockedGrandMasterCup,
       distanceMeters: match.cup.eventType === 'fly_distance' ? Math.round(match.playerDistance) : null,
       standings: getStandings(match),
       newlyUnlocked: newlyUnlocked,
@@ -638,8 +914,18 @@
 
   var api = {
     getCupById: getCupById,
+    getCategoryById: getCategoryById,
     getCupsByCategory: getCupsByCategory,
+    isAllBaseCupsCleared: isAllBaseCupsCleared,
+    isMasterCupUnlocked: isMasterCupUnlocked,
+    isGrandMasterCupUnlocked: isGrandMasterCupUnlocked,
+    getVisibleCupCategories: getVisibleCupCategories,
     isCupLevelUnlocked: isCupLevelUnlocked,
+    isFirstClearEligible: isFirstClearEligible,
+    getFirstClearRewardInfo: getFirstClearRewardInfo,
+    quadLegSpeed: quadLegSpeed,
+    getQuadLegAtProg: getQuadLegAtProg,
+    estimateQuadRaceTimes: estimateQuadRaceTimes,
     getChaoEffectiveScore: getChaoEffectiveScore,
     getRecommendedStat: getRecommendedStat,
     createMatch: createMatch,

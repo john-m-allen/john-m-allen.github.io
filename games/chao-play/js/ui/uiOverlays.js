@@ -52,7 +52,7 @@
       return '<img class="cp-chao-thumb" src="' + url + '" alt="' + chao.name + '" width="' + sz + '" height="' + sz + '" draggable="false" />';
     }
     var cd = Catalog.resolveColorData ? Catalog.resolveColorData(chao) : (Catalog.CHAO_COLORS[chao.colorId] || Catalog.CHAO_COLORS.classic);
-    return Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, sz);
+    return Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, sz, cd.tieDyePattern);
   }
 
   function getJobBadgeLabel(jobId) {
@@ -486,70 +486,197 @@
     });
   }
 
-  // ---- 4. Chao Cups Redesign (EXACTLY 4 Category Buttons -> 8 Sequential Levels -> Live 3D Events) ----
-  function renderCompetitionsModal(body, ctx, selectedCategoryId) {
+  // ---- 4. Chao Cups Redesign (Step 1: Select Chao -> Step 2: Select Cup -> Step 3: Select Cup Level -> Live 3D Events) ----
+  function renderCompetitionsModal(body, ctx, selectedCategoryId, stepOrChaoId) {
     var save = ctx.save;
     var activeChao = getActiveChao(save);
+    var flowStep = 'chao';
+    var chosenChaoId = activeChao.id;
+    var chosenCatId = selectedCategoryId || null;
 
-    if (!selectedCategoryId) {
-      var cats = Catalog.CUP_CATEGORIES || [];
-      var cardsHtml = cats.map(function (cat) {
-        var levelCups = Competitions.getCupsByCategory(cat.id);
-        var cleared = levelCups.filter(function (c) { return save.wonCups.indexOf(c.id) >= 0; }).length;
-        return '<button type="button" class="cp-cup-cat-card" data-cup-cat="' + cat.id + '" data-testid="cup-cat-' + cat.id + '" style="border-color:' + cat.color + ';background:' + cat.accent + '">' +
-          '<div class="cp-cup-cat-img-wrap">' +
-          '<img class="cp-cup-cat-img" src="' + cat.imageUrl + '" alt="' + cat.name + '" draggable="false" />' +
+    if (stepOrChaoId && typeof stepOrChaoId === 'object') {
+      flowStep = stepOrChaoId.step || (chosenCatId ? 'level' : 'cup');
+      chosenChaoId = stepOrChaoId.chaoId || activeChao.id;
+      if (stepOrChaoId.categoryId !== undefined) chosenCatId = stepOrChaoId.categoryId;
+    } else if (chosenCatId) {
+      flowStep = 'level';
+    }
+
+    var racer = save.chao.find(function (c) { return c.id === chosenChaoId; }) || activeChao;
+
+    // Step 1 — Select Chao FIRST (zero mention or hints of unearned hidden cups or trophies!)
+    if (flowStep === 'chao') {
+      var chaoCardsHtml = save.chao.map(function (c) {
+        var st = c.stats || {};
+        var trophies = c.trophies || {};
+        var badgeRow = '';
+        if (trophies.medal || trophies.belt) {
+          badgeRow = '<div class="cp-cup-trophy-row">' +
+            (trophies.medal ? '<span class="cp-cup-trophy-mini" title="Gold Medal">' + Icons.ui('medal', 20) + '</span>' : '') +
+            (trophies.belt ? '<span class="cp-cup-trophy-mini" title="Championship Belt">' + Icons.ui('belt', 22) + '</span>' : '') +
+            '</div>';
+        }
+        return '<button type="button" class="cp-cup-chao-card ' + (c.id === racer.id ? 'is-selected' : '') + '" data-race-chao="' + c.id + '" data-testid="race-chao-' + c.id + '">' +
+          '<div class="cp-cup-chao-top">' +
+          chaoThumbHtml(c, 58) +
+          badgeRow +
           '</div>' +
-          '<strong class="cp-cup-cat-name">' + cat.name + '</strong>' +
-          '<span class="cp-cup-cat-sub">' + cat.subtitle + '</span>' +
-          '<span class="cp-cup-cat-prog">' + Icons.ui('trophy', 16) + cleared + ' / 8</span>' +
+          '<strong class="cp-cup-chao-name">' + c.name + '</strong>' +
+          '<div class="cp-cup-chao-stats">' +
+          '<span>Ru ' + ((st.run && st.run.level) || 1) + '</span>' +
+          '<span>Sw ' + ((st.swim && st.swim.level) || 1) + '</span>' +
+          '<span>Fl ' + ((st.fly && st.fly.level) || 1) + '</span>' +
+          '<span>Po ' + ((st.power && st.power.level) || 1) + '</span>' +
+          '<span>St ' + ((st.stamina && st.stamina.level) || 1) + '</span>' +
+          '</div>' +
+          '<span class="cp-cup-lv-tag">Race!</span>' +
           '</button>';
       }).join('');
 
-      body.innerHTML = '<div class="cp-cup-cat-grid" data-testid="cup-cat-grid">' + cardsHtml + '</div>';
-      body.querySelectorAll('[data-cup-cat]').forEach(function (btn) {
+      body.innerHTML =
+        '<div class="cp-cup-step-head" data-testid="cup-step-chao">' +
+        '<div class="cp-cup-lv-title"><strong>Choose Your Chao</strong><span>Step 1 of 3</span></div>' +
+        '</div>' +
+        '<div class="cp-cup-chao-grid" data-testid="cup-chao-grid">' + chaoCardsHtml + '</div>';
+
+      body.querySelectorAll('[data-race-chao]').forEach(function (btn) {
         btn.addEventListener('click', function () {
+          var cid = btn.getAttribute('data-race-chao');
+          save.selectedChaoId = cid;
           Audio.playTap();
-          renderCompetitionsModal(body, ctx, btn.getAttribute('data-cup-cat'));
+          ctx.onPersist();
+          ctx.onSyncGarden();
+          renderCompetitionsModal(body, ctx, null, { step: 'cup', chaoId: cid });
         });
       });
       return;
     }
 
-    var cat = (Catalog.CUP_CATEGORIES || []).find(function (c) { return c.id === selectedCategoryId; });
-    var cups = Competitions.getCupsByCategory(selectedCategoryId);
+    // Step 2 — Select Cup (ONLY unlocked cups! Zero spoilers, balanced grid for 4, 5, or 6 cups!)
+    if (flowStep === 'cup' || !chosenCatId) {
+      var cats = Competitions.getVisibleCupCategories
+        ? Competitions.getVisibleCupCategories(save)
+        : (Catalog.CUP_CATEGORIES || []);
+      var gridCountCls = 'is-count-' + cats.length;
+      var cardsHtml = cats.map(function (cat) {
+        var levelCups = Competitions.getCupsByCategory(cat.id);
+        var cleared = levelCups.filter(function (c) { return save.wonCups.indexOf(c.id) >= 0; }).length;
+        var hasAnyFirstClear = levelCups.some(function (c) {
+          return Competitions.isFirstClearEligible ? Competitions.isFirstClearEligible(save, racer, c) : false;
+        });
+        var isSecretSingle = Boolean(cat.singleRace);
+        var singleCup = isSecretSingle ? levelCups[0] : null;
+        var singleReward = singleCup && Competitions.getFirstClearRewardInfo
+          ? Competitions.getFirstClearRewardInfo(save, racer, singleCup)
+          : null;
+        var cardCls = 'cp-cup-cat-card' +
+          (cat.id === 'master' ? ' is-master' : '') +
+          (cat.id === 'grand_master' ? ' is-grand-master' : '');
+        var artHtml = cat.id === 'master'
+          ? '<div class="cp-cup-cat-emblem">' + Icons.ui('medal', 76) + '</div>'
+          : cat.id === 'grand_master'
+            ? '<div class="cp-cup-cat-emblem">' + Icons.ui('belt', 86) + '</div>'
+            : '<img class="cp-cup-cat-img" src="' + cat.imageUrl + '" alt="' + cat.name + '" draggable="false" />';
+        var progHtml = isSecretSingle && singleReward
+          ? ('<span class="cp-cup-cat-prog">' + Icons.coin(16) + ' ' + singleReward.amount + '</span>')
+          : ('<span class="cp-cup-cat-prog">' + Icons.ui('trophy', 16) + cleared + ' / ' + levelCups.length + '</span>');
+        var bonusBadge = (isSecretSingle && hasAnyFirstClear)
+          ? '<span class="cp-first-clear-badge" data-testid="cat-5x-' + cat.id + '">5x First Clear</span>'
+          : '';
+        return '<button type="button" class="' + cardCls + '" data-cup-cat="' + cat.id + '" data-testid="cup-cat-' + cat.id + '" style="border-color:' + cat.color + ';background:' + cat.accent + '">' +
+          bonusBadge +
+          '<div class="cp-cup-cat-img-wrap">' + artHtml + '</div>' +
+          '<strong class="cp-cup-cat-name">' + cat.name + '</strong>' +
+          '<span class="cp-cup-cat-sub">' + cat.subtitle + '</span>' +
+          progHtml +
+          '</button>';
+      }).join('');
+
+      body.innerHTML =
+        '<div class="cp-cup-lv-head" data-testid="cup-step-cup">' +
+        '<button type="button" class="cp-btn cp-btn-soft cp-cup-back" id="cp-cup-back-chao" data-testid="cup-back-chao">' + Icons.ui('close', 20) + '<span>Chao</span></button>' +
+        '<div class="cp-cup-lv-title"><strong>Choose Cup</strong><span>' + chaoThumbHtml(racer, 24) + ' ' + racer.name + '</span></div>' +
+        '</div>' +
+        '<div class="cp-cup-cat-grid ' + gridCountCls + '" data-testid="cup-cat-grid">' + cardsHtml + '</div>';
+
+      body.querySelector('#cp-cup-back-chao').addEventListener('click', function () {
+        Audio.playTap();
+        renderCompetitionsModal(body, ctx, null, { step: 'chao', chaoId: racer.id });
+      });
+      body.querySelectorAll('[data-cup-cat]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          Audio.playTap();
+          renderCompetitionsModal(body, ctx, btn.getAttribute('data-cup-cat'), { step: 'level', chaoId: racer.id });
+        });
+      });
+      return;
+    }
+
+    // Step 3 — Select Cup Level (with accurate payout & 5x First-Clear badge for selected Chao!)
+    var cat = Competitions.getCategoryById
+      ? Competitions.getCategoryById(chosenCatId)
+      : (Catalog.CUP_CATEGORIES || []).find(function (c) { return c.id === chosenCatId; });
+    if (!cat || (cat.secret && !Competitions.isCupLevelUnlocked(save, cat.id + '_1'))) {
+      renderCompetitionsModal(body, ctx, null, { step: 'cup', chaoId: racer.id });
+      return;
+    }
+
+    var cups = Competitions.getCupsByCategory(chosenCatId);
     var levelsHtml = cups.map(function (cup) {
       var won = save.wonCups.indexOf(cup.id) >= 0;
       var unlocked = Competitions.isCupLevelUnlocked(save, cup.id);
-      return '<button type="button" class="cp-cup-lv-card ' + (won ? 'is-won' : '') + ' ' + (!unlocked ? 'is-locked' : '') + '" data-cup="' + cup.id + '" data-testid="cup-lv-' + cup.id + '"' + (!unlocked ? ' disabled' : '') + ' style="border-color:' + (unlocked ? cup.color : '#cbd5e1') + '">' +
+      var reward = Competitions.getFirstClearRewardInfo
+        ? Competitions.getFirstClearRewardInfo(save, racer, cup)
+        : { baseGold: cup.goldReward, isFirstClear: false, multiplier: 1, amount: cup.goldReward };
+      var isSingleSecret = Boolean(cup.secret);
+      var bonusTag = (unlocked && reward.isFirstClear)
+        ? '<span class="cp-first-clear-badge" data-testid="lv-5x-' + cup.id + '">5x First Clear</span>'
+        : '';
+      var topIcon = cup.id === 'master_1'
+        ? Icons.ui('medal', 26)
+        : cup.id === 'grand_master_1'
+          ? Icons.ui('belt', 28)
+          : (won ? Icons.ui('trophy', 22) : (!unlocked ? Icons.ui('lock', 20) : Icons.stat(cup.stat, 22)));
+      var lvLabel = isSingleSecret ? (cup.isGrandMaster ? 'Championship' : '4-Stage Cup') : ('Lv. ' + cup.level);
+      var wonForRacer = cup.id === 'master_1'
+        ? Boolean(racer.trophies && racer.trophies.medal)
+        : cup.id === 'grand_master_1'
+          ? Boolean(racer.trophies && racer.trophies.belt)
+          : won;
+      return '<button type="button" class="cp-cup-lv-card ' + (wonForRacer ? 'is-won' : '') + ' ' + (isSingleSecret ? 'is-secret-launch' : '') + ' ' + (cup.isGrandMaster ? 'is-grand-master' : '') + ' ' + (!unlocked ? 'is-locked' : '') + '" data-cup="' + cup.id + '" data-testid="cup-lv-' + cup.id + '"' + (!unlocked ? ' disabled' : '') + ' style="border-color:' + (unlocked ? cup.color : '#cbd5e1') + '">' +
+        bonusTag +
         '<div class="cp-cup-lv-top">' +
-        '<span class="cp-cup-lv-num">Lv. ' + cup.level + '</span>' +
-        (won ? Icons.ui('trophy', 22) : (!unlocked ? Icons.ui('lock', 20) : Icons.stat(cup.stat, 22))) +
+        '<span class="cp-cup-lv-num">' + lvLabel + '</span>' +
+        topIcon +
         '</div>' +
         '<strong class="cp-cup-lv-name">' + (cup.terrain && cup.terrain.name ? cup.terrain.name : cup.name) + '</strong>' +
-        '<span class="cp-cup-lv-gold">' + Icons.coin(18) + ' ' + cup.goldReward + '</span>' +
-        '<span class="cp-cup-lv-tag">' + (won ? 'Won!' : unlocked ? 'Play' : 'Win Lv.' + (cup.level - 1)) + '</span>' +
+        '<span class="cp-cup-lv-gold">' + Icons.coin(18) + ' ' + reward.amount + ' Gold</span>' +
+        (reward.isFirstClear ? '<span class="cp-cup-lv-sub">Base ' + reward.baseGold + ' x5</span>' : '') +
+        (isSingleSecret ? '<span class="cp-cup-lv-sub">Run · Climb · Fly · Swim</span>' : '') +
+        '<span class="cp-cup-lv-tag">' + (wonForRacer ? 'Won!' : unlocked ? 'Play' : 'Win Lv.' + (cup.level - 1)) + '</span>' +
         '</button>';
     }).join('');
 
     body.innerHTML =
-      '<div class="cp-cup-lv-head">' +
-      '<button type="button" class="cp-btn cp-btn-soft cp-cup-back" id="cp-cup-back">' + Icons.ui('close', 20) + '<span>Back</span></button>' +
-      '<div class="cp-cup-lv-title"><strong>' + (cat ? cat.name : 'Cups') + ' Cups</strong><span>' + activeChao.name + '</span></div>' +
+      '<div class="cp-cup-lv-head" data-testid="cup-step-level">' +
+      '<button type="button" class="cp-btn cp-btn-soft cp-cup-back" id="cp-cup-back">' + Icons.ui('close', 20) + '<span>Cups</span></button>' +
+      '<div class="cp-cup-lv-title"><strong>' + cat.name + ' Cup</strong><span>' + chaoThumbHtml(racer, 24) + ' ' + racer.name + '</span></div>' +
       '</div>' +
-      '<div class="cp-cup-lv-grid" data-testid="cup-lv-grid">' + levelsHtml + '</div>';
+      '<div class="cp-cup-lv-grid' + (cat.singleRace ? ' is-single' : '') + '" data-testid="cup-lv-grid">' + levelsHtml + '</div>';
 
     body.querySelector('#cp-cup-back').addEventListener('click', function () {
       Audio.playTap();
-      renderCompetitionsModal(body, ctx, null);
+      renderCompetitionsModal(body, ctx, null, { step: 'cup', chaoId: racer.id });
     });
 
     body.querySelectorAll('[data-cup]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var cupId = btn.getAttribute('data-cup');
-        var match = Competitions.createMatch(activeChao, cupId);
+        var match = Competitions.createMatch(racer, cupId, { save: save });
         if (!match) return;
         Audio.playTap();
+        // Start single looping chaorace.mp3 synchronously inside the user gesture!
+        if (Audio.playRaceMusic) Audio.playRaceMusic();
         runLiveMatch(body, match, ctx);
       });
     });
@@ -566,6 +693,7 @@
     var eventType = match.cup.eventType || 'race';
     var isArena = eventType === 'arena';
     var isSky = eventType === 'fly_distance';
+    var isQuad = eventType === 'quad_race';
     var actionLabel = isArena ? 'BOP!' : isSky ? 'FLAP!' : 'CHEER!';
 
     var extraHudHtml = '';
@@ -583,10 +711,18 @@
         '<div class="cp-sky-stat"><span>Distance</span><strong id="cp-sky-dist">0 m</strong></div>' +
         '<div class="cp-sky-alt-wrap"><span>Height</span><div class="cp-hp-bar"><div class="cp-hp-fill is-sky" id="cp-sky-alt" style="width:100%"></div></div></div>' +
         '</div>';
+    } else if (isQuad) {
+      extraHudHtml =
+        '<div class="cp-quad-leg-strip" id="cp-quad-legs">' +
+        '<span class="cp-quad-leg is-active" data-qleg="run">Run</span>' +
+        '<span class="cp-quad-leg" data-qleg="climb">Climb</span>' +
+        '<span class="cp-quad-leg" data-qleg="fly">Fly</span>' +
+        '<span class="cp-quad-leg" data-qleg="swim">Swim</span>' +
+        '</div>';
     }
 
     body.innerHTML =
-      '<div class="cp-race-stage" data-event="' + eventType + '">' +
+      '<div class="cp-race-stage' + (match.cup.isGrandMaster ? ' is-grand-master' : '') + '" data-event="' + eventType + '">' +
       '<div class="cp-race-hud">' +
       '<div class="cp-sa2-stamina-wrap">' +
       '<div class="cp-sa2-stamina-label"><span>' + (match.cup.terrain && match.cup.terrain.name ? match.cup.terrain.name : match.cup.name) + '</span><strong>' + (isArena ? 'ENERGY' : 'STAMINA') + '</strong></div>' +
@@ -673,6 +809,12 @@
         }
         if (placeBadge) placeBadge.textContent = formatPlace(better + 1);
       } else {
+        if (isQuad) {
+          var qLeg = match.playerQuadLeg || 'run';
+          body.querySelectorAll('[data-qleg]').forEach(function (tag) {
+            tag.classList.toggle('is-active', tag.getAttribute('data-qleg') === qLeg);
+          });
+        }
         var ahead = 0;
         for (var i = 0; i < (match.rivals || []).length; i++) {
           if (match.rivals[i].prog > match.playerProg) ahead += 1;
@@ -696,6 +838,7 @@
 
     function cleanupRace() {
       window.clearTimeout(timerId);
+      if (Audio.stopRaceMusic) Audio.stopRaceMusic();
       if (race3d) {
         race3d.dispose();
         race3d = null;
@@ -725,6 +868,26 @@
         } else {
           Audio.playGentleTry();
         }
+        var bonusNote = res.firstClearBonusAwarded
+          ? '<div class="cp-pill-note cp-first-clear-pill" data-testid="result-5x-bonus">' + Icons.ui('star', 20) + '<span>5x First-Clear Bonus!</span></div>'
+          : '';
+        var trophyNote = res.awardedTrophy === 'medal'
+          ? '<div class="cp-pill-note cp-trophy-pill" data-testid="awarded-medal">' + Icons.ui('medal', 24) + '<span>Olympic Gold Medal!</span></div>'
+          : res.awardedTrophy === 'belt'
+            ? '<div class="cp-pill-note cp-trophy-pill" data-testid="awarded-belt">' + Icons.ui('belt', 26) + '<span>Championship Belt!</span></div>'
+            : '';
+        var secretBanner = '';
+        if (res.newlyUnlockedMasterCup) {
+          secretBanner = '<div class="cp-secret-unlock-banner" data-testid="secret-unlock-master">' +
+            Icons.ui('medal', 34) +
+            '<div><strong>New Cup Unlocked!</strong><span>Master Cup is now open!</span></div>' +
+            '</div>';
+        } else if (res.newlyUnlockedGrandMasterCup) {
+          secretBanner = '<div class="cp-secret-unlock-banner is-grand-master" data-testid="secret-unlock-grand-master">' +
+            Icons.ui('belt', 38) +
+            '<div><strong>New Cup Unlocked!</strong><span>Grand Master Cup is now open!</span></div>' +
+            '</div>';
+        }
         var unlockNote = res.newlyUnlocked.length
           ? '<div class="cp-pill-note">' + Icons.ui('star', 22) + '<span>New in Shop: ' + res.newlyUnlocked.join(', ') + '</span></div>'
           : '';
@@ -745,11 +908,14 @@
 
         body.innerHTML =
           '<div class="cp-podium-stage" data-testid="podium-stage">' +
+          secretBanner +
           '<div class="cp-podium-head">' +
           '<div class="cp-big-label">' + (res.won ? '1st Place!' : formatPlace(res.place) + ' Place') + '</div>' +
           '<div class="cp-podium-notes">' +
           distNote +
           '<div class="cp-pill-note">' + Icons.coin(22) + '<span>+' + res.goldEarned + ' Gold</span></div>' +
+          bonusNote +
+          trophyNote +
           (res.won ? (unlockNote + classUnlockNote) : '<div class="cp-pill-note">' + Icons.stat(res.recStat, 22) + '<span>Boost ' + Catalog.STAT_META[res.recStat].label + '</span></div>') +
           '</div></div>' +
           '<div class="cp-podium-canvas" id="cp-podium-canvas"></div>' +
@@ -769,16 +935,19 @@
           console.warn('3D podium scene fallback:', err);
         }
         ctx.setCleanup(function () {
+          if (Audio.stopRaceMusic) Audio.stopRaceMusic();
           if (podScene) { podScene.dispose(); podScene = null; }
         });
 
         body.querySelector('#cp-match-back').addEventListener('click', function () {
+          if (Audio.stopRaceMusic) Audio.stopRaceMusic();
           if (podScene) { podScene.dispose(); podScene = null; }
-          renderCompetitionsModal(body, ctx, match.cup.categoryId);
+          renderCompetitionsModal(body, ctx, match.cup.categoryId, { step: 'level', chaoId: match.chaoId });
         });
         body.querySelector('#cp-match-cats').addEventListener('click', function () {
+          if (Audio.stopRaceMusic) Audio.stopRaceMusic();
           if (podScene) { podScene.dispose(); podScene = null; }
-          renderCompetitionsModal(body, ctx, null);
+          renderCompetitionsModal(body, ctx, null, { step: 'cup', chaoId: match.chaoId });
         });
         return;
       }
@@ -1138,6 +1307,33 @@
         '<div class="cp-stat-bar"><div class="cp-stat-fill" style="width:' + pct + '%;background:' + Catalog.STAT_META[k].color + '"></div></div></div></div>';
     }).join('');
 
+    var tr = chao.trophies || {};
+    var tt = chao.trophyToggles || {};
+    var trophyButtons = [];
+    if (tr.medal) {
+      var medalOn = tt.medal !== false;
+      trophyButtons.push(
+        '<button type="button" class="cp-trophy-toggle ' + (medalOn ? 'is-on' : '') + '" data-trophy-toggle="medal" data-testid="toggle-trophy-medal" aria-pressed="' + (medalOn ? 'true' : 'false') + '">' +
+        Icons.ui('medal', 30) +
+        '<span>Gold Medal</span>' +
+        '<strong>' + (medalOn ? 'ON' : 'OFF') + '</strong>' +
+        '</button>'
+      );
+    }
+    if (tr.belt) {
+      var beltOn = tt.belt !== false;
+      trophyButtons.push(
+        '<button type="button" class="cp-trophy-toggle ' + (beltOn ? 'is-on' : '') + '" data-trophy-toggle="belt" data-testid="toggle-trophy-belt" aria-pressed="' + (beltOn ? 'true' : 'false') + '">' +
+        Icons.ui('belt', 34) +
+        '<span>Championship Belt</span>' +
+        '<strong>' + (beltOn ? 'ON' : 'OFF') + '</strong>' +
+        '</button>'
+      );
+    }
+    var trophiesSectionHtml = trophyButtons.length
+      ? '<div class="cp-trophy-toggles" data-testid="care-trophy-toggles">' + trophyButtons.join('') + '</div>'
+      : '';
+
     body.innerHTML =
       '<div class="cp-chao-switcher">' + chaoSwitcher + '</div>' +
       '<div class="cp-care-head">' +
@@ -1147,12 +1343,26 @@
       '<button type="button" class="cp-mini-act is-pet" id="cp-act-pet" aria-label="Pet Chao">' + Icons.ui('heart', 24) + '<span>Pet</span></button>' +
       '<button type="button" class="cp-mini-act is-bonk" id="cp-act-bonk" aria-label="Bonk Chao">' + Icons.ui('bonk', 24) + '<span>Bonk</span></button>' +
       '</div></div>' +
+      trophiesSectionHtml +
       '<div class="cp-stats-list">' + statsHtml + '</div>' +
       '<div class="cp-action-row" style="margin-top:4px">' +
       '<button type="button" class="cp-btn cp-btn-primary" id="cp-care-bin">' + Icons.ui('storage', 22) + '<span>Storage Bin</span></button>' +
       '<button type="button" class="cp-btn cp-btn-soft" id="cp-open-daycare" data-testid="btn-open-daycare">' + Icons.ui('heart', 22) + '<span>Daycare (' + daycareCount + '/' + maxDaycare + ')</span></button>' +
       '</div>' +
       '<div class="cp-legal-links"><a href="../../privacy.html" target="_blank" rel="noopener">Privacy</a><a href="../../terms.html" target="_blank" rel="noopener">Terms</a></div>';
+
+    body.querySelectorAll('[data-trophy-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-trophy-toggle');
+        if (!chao.trophies || !chao.trophies[key]) return;
+        chao.trophyToggles = chao.trophyToggles || { medal: Boolean(chao.trophies.medal), belt: Boolean(chao.trophies.belt) };
+        chao.trophyToggles[key] = !(chao.trophyToggles[key] !== false);
+        Audio.playTap();
+        ctx.onPersist();
+        ctx.onSyncGarden();
+        renderCareModal(body, ctx);
+      });
+    });
 
     body.querySelector('#cp-care-bin').addEventListener('click', function () {
       Audio.playTap();

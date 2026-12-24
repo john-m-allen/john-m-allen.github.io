@@ -42,6 +42,8 @@
     hudJobPill: document.getElementById('cp-hud-job-pill'),
     hudHelperPill: document.getElementById('cp-hud-helper-pill'),
     btnSound: document.getElementById('cp-btn-sound'),
+    btnZoomIn: document.getElementById('cp-zoom-in'),
+    btnZoomOut: document.getElementById('cp-zoom-out'),
     btnJobs: document.getElementById('cp-dock-jobs'),
     btnCups: document.getElementById('cp-dock-cups'),
     btnClassroom: document.getElementById('cp-dock-classroom'),
@@ -77,6 +79,8 @@
   // Inject crisp inline SVG icons + clear short labels (ZERO emojis!)
   renderSoundButton();
   renderClassroomButton();
+  if (el.btnZoomIn) el.btnZoomIn.innerHTML = Icons.ui('zoom_in', 34);
+  if (el.btnZoomOut) el.btnZoomOut.innerHTML = Icons.ui('zoom_out', 34);
   el.modalClose.innerHTML = Icons.ui('close', 24);
   el.btnJobs.innerHTML = Icons.ui('board', 24) + '<span>Jobs</span>';
   el.btnCups.innerHTML = Icons.ui('trophy', 24) + '<span>Cups</span>';
@@ -84,6 +88,18 @@
   el.btnDaycare.innerHTML = Icons.ui('daycare', 24) + '<span>Daycare</span>';
   el.btnDoctor.innerHTML = Icons.ui('doctor', 24) + '<span>Doctor</span>';
   el.btnCare.innerHTML = Icons.ui('heart', 24) + '<span>Chao</span>';
+
+  function syncZoomButtons(z) {
+    if (!z) return;
+    if (el.btnZoomIn) {
+      el.btnZoomIn.disabled = Boolean(z.atMin);
+      el.btnZoomIn.classList.toggle('is-disabled', Boolean(z.atMin));
+    }
+    if (el.btnZoomOut) {
+      el.btnZoomOut.disabled = Boolean(z.atMax);
+      el.btnZoomOut.classList.toggle('is-disabled', Boolean(z.atMax));
+    }
+  }
 
   function showToast(text, colorHex) {
     if (!el.toast) return;
@@ -129,7 +145,7 @@
     var cd = Catalog.resolveColorData ? Catalog.resolveColorData(active) : (Catalog.CHAO_COLORS[active.colorId] || Catalog.CHAO_COLORS.classic);
     var photoHtml = chaoPhotoUrl
       ? '<img class="cp-sb-photo" src="' + chaoPhotoUrl + '" alt="' + active.name + '" draggable="false" />'
-      : Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 48);
+      : Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 48, cd.tieDyePattern);
 
     el.statSidebar.innerHTML =
       '<div class="cp-sb-left">' +
@@ -273,19 +289,25 @@
           ? ((Catalog.STAT_META[itemId] && Catalog.STAT_META[itemId].label + ' Drive') || 'drive')
           : ((Catalog.HATS[itemId] && Catalog.HATS[itemId].name) || 'hat');
 
-    showToast(helperDef.name + ' is fetching ' + itemLabel + '!', helperDef.color);
+    var hasActiveHelper = Boolean(save.activeHelperId);
+    var sourceMeta = { source: hasActiveHelper ? 'helper' : 'player', helperId: hasActiveHelper ? save.activeHelperId : null };
+    showToast(hasActiveHelper ? (helperDef.name + ' is fetching ' + itemLabel + '!') : (chao.name + ' is eating ' + itemLabel + '!'), helperDef.color);
 
-    var applyDeliveredItem = function () {
+    var applyDeliveredItem = function (finalSourceMeta) {
       var target = save.chao.find(function (c) { return c.id === chaoId; });
       if (!target) return;
       var unlockedClassMsg = false;
       if (kind === 'fruit') {
-        var fr = Economy.applyFruitToChao(save, chaoId, itemId);
+        var fr = Economy.applyFruitToChao(save, chaoId, itemId, finalSourceMeta || sourceMeta);
         if (fr && fr.ok) {
           if (fr.levelUp) Audio.playLevelUp();
           else Audio.playChime();
           unlockedClassMsg = Boolean(fr.newlyUnlockedClasses && fr.newlyUnlockedClasses.length);
-          showToast(unlockedClassMsg ? 'New Class!' : (target.name + ' ate ' + itemLabel + '!'), unlockedClassMsg ? '#5c6bc0' : '#66bb6a');
+          if (fr.helperInfluenceChanged && fr.helperInfluenceId) {
+            showToast(target.name + ' looks a bit like ' + helperDef.name + '!', helperDef.color || '#66bb6a');
+          } else {
+            showToast(unlockedClassMsg ? 'New Class!' : (target.name + ' ate ' + itemLabel + '!'), unlockedClassMsg ? '#5c6bc0' : '#66bb6a');
+          }
         }
       } else if (kind === 'animal') {
         var ar = Economy.applyAnimalToChao(save, chaoId, itemId);
@@ -323,12 +345,12 @@
     };
 
     if (gardenScene && gardenScene.queueHelperDelivery) {
-      var accepted = gardenScene.queueHelperDelivery(chaoId, kind, itemId, applyDeliveredItem);
+      var accepted = gardenScene.queueHelperDelivery(chaoId, kind, itemId, applyDeliveredItem, sourceMeta);
       if (!accepted) {
         showToast('Helper is busy right now!', '#ffb74d');
       }
     } else {
-      applyDeliveredItem();
+      applyDeliveredItem(sourceMeta);
     }
   }
 
@@ -414,7 +436,7 @@
 
   function openCupsModal() {
     openModal('Chao Cups', function (body) {
-      Overlays.renderCompetitionsModal(body, makeCtx(), null);
+      Overlays.renderCompetitionsModal(body, makeCtx(), null, { step: 'chao', chaoId: save.selectedChaoId });
     }, true);
   }
 
@@ -513,7 +535,11 @@
     if (!save.settings.soundMuted) Audio.playTap();
     persist();
   });
-  el.modalClose.addEventListener('click', function () { Audio.playTap(); closeModal(); });
+  el.modalClose.addEventListener('click', function () {
+    Audio.playTap();
+    if (Audio.stopRaceMusic) Audio.stopRaceMusic();
+    closeModal();
+  });
   el.hudJobPill.addEventListener('click', function () { Audio.playTap(); openJobsModal(); });
   el.hudHelperPill.addEventListener('click', function () { Audio.playTap(); openShopPanel('helpers'); });
   el.btnJobs.addEventListener('click', function () { Audio.playTap(); openJobsModal(); });
@@ -547,10 +573,31 @@
     navigator.serviceWorker.register('./sw.js').catch(function () {});
   }
 
+  function bindZoomButton(btn, fn) {
+    if (!btn) return;
+    ['pointerdown', 'pointerup', 'touchstart'].forEach(function (evName) {
+      btn.addEventListener(evName, function (e) { e.stopPropagation(); }, { passive: false });
+    });
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      e.preventDefault();
+      Audio.unlock();
+      if (!gardenScene) return;
+      var z = fn();
+      if (z) {
+        Audio.playTap();
+        syncZoomButtons(z);
+      }
+    });
+  }
+  bindZoomButton(el.btnZoomIn, function () { return gardenScene.zoomIn ? gardenScene.zoomIn() : null; });
+  bindZoomButton(el.btnZoomOut, function () { return gardenScene.zoomOut ? gardenScene.zoomOut() : null; });
+
   function boot() {
     try {
       gardenScene = Garden.createGardenScene(el.canvasMount, {
         onSplash: function () { Audio.playSplash(); },
+        onZoomChange: syncZoomButtons,
         onHelperPet: function (chaoId, helperDef) {
           var ch = save.chao.find(function (c) { return c.id === chaoId; });
           if (!ch) return;

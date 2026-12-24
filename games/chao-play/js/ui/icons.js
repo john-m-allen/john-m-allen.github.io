@@ -90,15 +90,30 @@
     );
   }
 
-  function egg(colorHex, spotHex, size) {
+  function egg(colorHex, spotHex, size, tieDyePattern) {
     var col = colorHex || '#4dd0e1';
     var sp = spotHex || '#00838f';
     if (colorHex === 'rainbow') {
+      var cols = (tieDyePattern && Array.isArray(tieDyePattern.colors) && tieDyePattern.colors.length === 4)
+        ? tieDyePattern.colors
+        : ['#ff5ea8', '#ffe047', '#3de8b0', '#448aff'];
+      var uid = 'rbEgg_' + (tieDyePattern && tieDyePattern.patternSeed ? tieDyePattern.patternSeed : 'def');
       return wrap(
-        '<defs><linearGradient id="rbEgg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ff6ec7"/><stop offset="33%" stop-color="#ffe066"/><stop offset="66%" stop-color="#66fff2"/><stop offset="100%" stop-color="#7c4dff"/></linearGradient></defs>' +
-        '<path d="M16 4C9.5 4 6 13 6 19.5A10 10 0 0026 19.5C26 13 22.5 4 16 4Z" fill="url(#rbEgg)" stroke="#4a148c" stroke-width="2.2"/>' +
-        '<circle cx="12.5" cy="16" r="2.6" fill="rgba(255,255,255,0.75)"/>' +
-        '<circle cx="19" cy="21" r="2.2" fill="rgba(255,255,255,0.65)"/>',
+        '<defs>' +
+        '<radialGradient id="' + uid + '_0" cx="25%" cy="28%" r="52%"><stop offset="0%" stop-color="' + cols[0] + '"/><stop offset="100%" stop-color="' + cols[0] + '" stop-opacity="0"/></radialGradient>' +
+        '<radialGradient id="' + uid + '_1" cx="76%" cy="30%" r="52%"><stop offset="0%" stop-color="' + cols[1] + '"/><stop offset="100%" stop-color="' + cols[1] + '" stop-opacity="0"/></radialGradient>' +
+        '<radialGradient id="' + uid + '_2" cx="28%" cy="76%" r="52%"><stop offset="0%" stop-color="' + cols[2] + '"/><stop offset="100%" stop-color="' + cols[2] + '" stop-opacity="0"/></radialGradient>' +
+        '<radialGradient id="' + uid + '_3" cx="74%" cy="76%" r="52%"><stop offset="0%" stop-color="' + cols[3] + '"/><stop offset="100%" stop-color="' + cols[3] + '" stop-opacity="0"/></radialGradient>' +
+        '<clipPath id="' + uid + '_clip"><path d="M16 4C9.5 4 6 13 6 19.5A10 10 0 0026 19.5C26 13 22.5 4 16 4Z"/></clipPath>' +
+        '</defs>' +
+        '<path d="M16 4C9.5 4 6 13 6 19.5A10 10 0 0026 19.5C26 13 22.5 4 16 4Z" fill="#ffffff" stroke="#263238" stroke-width="2.2"/>' +
+        '<g clip-path="url(#' + uid + '_clip)">' +
+        '<rect x="4" y="2" width="24" height="28" fill="url(#' + uid + '_0)"/>' +
+        '<rect x="4" y="2" width="24" height="28" fill="url(#' + uid + '_1)"/>' +
+        '<rect x="4" y="2" width="24" height="28" fill="url(#' + uid + '_2)"/>' +
+        '<rect x="4" y="2" width="24" height="28" fill="url(#' + uid + '_3)"/>' +
+        '</g>' +
+        '<path d="M16 4C9.5 4 6 13 6 19.5A10 10 0 0026 19.5C26 13 22.5 4 16 4Z" fill="none" stroke="#263238" stroke-width="2.2"/>',
         size
       );
     }
@@ -264,6 +279,29 @@
           '<rect x="14" y="20" width="4" height="4" fill="#b8860b"/><rect x="10" y="24" width="12" height="3" rx="1" fill="#ffd54f" stroke="#b8860b" stroke-width="1.6"/>',
           size
         );
+      case 'medal':
+        return wrap(
+          '<polygon points="9,3 14.5,14 11,14 5.5,3" fill="#1d4ed8"/>' +
+          '<polygon points="23,3 17.5,14 21,14 26.5,3" fill="#d32f2f"/>' +
+          '<polygon points="13,3 16,13.5 19,3" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.6"/>' +
+          '<circle cx="16" cy="20.5" r="8.5" fill="#ffd54f" stroke="#b45309" stroke-width="2.2"/>' +
+          '<circle cx="16" cy="20.5" r="6" fill="#ffec80" stroke="#d97706" stroke-width="1.4"/>' +
+          '<circle cx="14" cy="20" r="1.8" fill="none" stroke="#1d4ed8" stroke-width="1.3"/>' +
+          '<circle cx="18" cy="20" r="1.8" fill="none" stroke="#d32f2f" stroke-width="1.3"/>' +
+          '<circle cx="16" cy="22.1" r="1.8" fill="none" stroke="#16a34a" stroke-width="1.3"/>',
+          size
+        );
+      case 'belt':
+        return wrap(
+          '<rect x="2" y="11" width="28" height="10" rx="3.5" fill="#1e293b" stroke="#0f172a" stroke-width="1.8"/>' +
+          '<rect x="4" y="12.8" width="4.8" height="6.4" rx="1.2" fill="#ffd54f" stroke="#b45309" stroke-width="1.2"/>' +
+          '<rect x="23.2" y="12.8" width="4.8" height="6.4" rx="1.2" fill="#ffd54f" stroke="#b45309" stroke-width="1.2"/>' +
+          '<rect x="9.5" y="9" width="13" height="14" rx="3" fill="#ffd54f" stroke="#b45309" stroke-width="2"/>' +
+          '<rect x="11.8" y="11.4" width="8.4" height="9.2" rx="1.8" fill="#1e293b"/>' +
+          '<polygon points="16,12.2 19,16 16,19.8 13,16" fill="#ffec80" stroke="#d97706" stroke-width="1"/>' +
+          '<circle cx="16" cy="16" r="1.5" fill="#ef4444"/>',
+          size
+        );
       case 'play':
         return wrap('<polygon points="9,6 26,16 9,26" fill="currentColor"/>', size);
       case 'close':
@@ -418,6 +456,20 @@
           '<path d="M8 15.5V22c0 2.2 3.6 4 8 4s8-1.8 8-4v-6.5" fill="#5c6bc0" stroke="#1a237e" stroke-width="1.8" stroke-linejoin="round"/>' +
           '<line x1="27" y1="13.5" x2="27" y2="23" stroke="#ffd54f" stroke-width="2.2" stroke-linecap="round"/>' +
           '<circle cx="27" cy="24" r="2.2" fill="#ffd54f" stroke="#b8860b" stroke-width="1"/>',
+          size
+        );
+      case 'zoom_in':
+        return wrap(
+          '<circle cx="14" cy="14" r="9.2" fill="#ffffff" fill-opacity="0.3" stroke="currentColor" stroke-width="3.2"/>' +
+          '<line x1="20.8" y1="20.8" x2="28" y2="28" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>' +
+          '<path d="M14 9.5v9M9.5 14h9" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>',
+          size
+        );
+      case 'zoom_out':
+        return wrap(
+          '<circle cx="14" cy="14" r="9.2" fill="#ffffff" fill-opacity="0.3" stroke="currentColor" stroke-width="3.2"/>' +
+          '<line x1="20.8" y1="20.8" x2="28" y2="28" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>' +
+          '<path d="M9.5 14h9" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/>',
           size
         );
       default:

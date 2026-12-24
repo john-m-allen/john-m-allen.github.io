@@ -4,6 +4,11 @@
 
   var SAVE_KEY = 'chaoGarden_save_v1';
   var SAVE_VERSION = 1;
+  var Catalog = (typeof module !== 'undefined' && module.exports)
+    ? require('../data/catalog.js')
+    : root.ChaoPlayCatalog;
+
+  var HELPER_MORPH_THRESHOLD = 100;
 
   var VALID_GRADES = ['E', 'D', 'C', 'B', 'A', 'S'];
   var VALID_EXPRESSIONS = [
@@ -64,12 +69,19 @@
     var expr = VALID_EXPRESSIONS.indexOf(expression) >= 0 ? expression : rollExpression();
     var resolvedColorId = colorId || 'classic';
     var isRainbow = resolvedColorId === 'rainbow';
+    var tieDyePattern = (isRainbow && Catalog && Catalog.generateTieDyePattern)
+      ? Catalog.generateTieDyePattern(id || 'starter-rainbow')
+      : null;
     return {
       id: id,
       name: name,
       colorId: resolvedColorId,
       baseRgb: sanitizeRgb(null, resolvedColorId),
       isRainbow: isRainbow,
+      tieDyePattern: tieDyePattern,
+      helperFeedCounts: {},
+      helperReached100Order: [],
+      helperInfluenceId: null,
       expression: expr,
       alignment: 'neutral',
       alignmentScore: 0,
@@ -103,6 +115,10 @@
       unlockedClasses: ['band', 'archeology', 'choir'],
       completedClasses: [],
       unseenClasses: [],
+      firstClearMaster: false,
+      firstClearGrandMaster: false,
+      trophies: { medal: false, belt: false },
+      trophyToggles: { medal: false, belt: false },
       homePos: { x: -1.1, z: 0.9 },
     };
   }
@@ -163,6 +179,9 @@
       unlockedHelpers: ['sonic'],
       activeHelperId: 'sonic',
       wonCups: [],
+      claimedFirstClearCups: [],
+      masterCupUnlocked: false,
+      grandMasterCupUnlocked: false,
       pendingEvolutionIds: [],
       activeJob: null,
       learning: {
@@ -214,6 +233,47 @@
     var align = raw.alignment === 'hero' || raw.alignment === 'dark' ? raw.alignment : 'neutral';
     base.baseRgb = sanitizeRgb(raw.baseRgb, base.colorId);
     base.isRainbow = typeof raw.isRainbow === 'boolean' ? raw.isRainbow : (base.colorId === 'rainbow');
+    if (base.isRainbow && Catalog && Catalog.sanitizeTieDyePattern) {
+      // Preserve saved tieDyePattern verbatim; migrate legacy Rainbow Chao deterministically ONCE from chao.id
+      base.tieDyePattern = Catalog.sanitizeTieDyePattern(raw.tieDyePattern, base.id);
+    } else {
+      base.tieDyePattern = null;
+    }
+    var counts = {};
+    if (raw.helperFeedCounts && typeof raw.helperFeedCounts === 'object') {
+      Object.keys(raw.helperFeedCounts).forEach(function (hid) {
+        if (typeof hid === 'string' && hid) {
+          var v = Math.floor(Number(raw.helperFeedCounts[hid]) || 0);
+          if (v > 0) counts[hid] = v;
+        }
+      });
+    }
+    base.helperFeedCounts = counts;
+    var order = [];
+    if (Array.isArray(raw.helperReached100Order)) {
+      raw.helperReached100Order.forEach(function (hid) {
+        if (typeof hid === 'string' && hid && (counts[hid] || 0) >= HELPER_MORPH_THRESHOLD && order.indexOf(hid) < 0) {
+          order.push(hid);
+        }
+      });
+    }
+    Object.keys(counts).forEach(function (hid) {
+      if (counts[hid] >= HELPER_MORPH_THRESHOLD && order.indexOf(hid) < 0) {
+        order.push(hid);
+      }
+    });
+    base.helperReached100Order = order;
+    // Resolve winning helper influence (highest count >= 100, tie-break by first in order)
+    var bestHid = null;
+    var bestCount = HELPER_MORPH_THRESHOLD - 1;
+    order.forEach(function (hid) {
+      var c = counts[hid] || 0;
+      if (c > bestCount) {
+        bestCount = c;
+        bestHid = hid;
+      }
+    });
+    base.helperInfluenceId = bestHid;
     base.alignment = align;
     base.alignmentScore = clampNum(raw.alignmentScore, -100, 100, 0);
     base.evolved = Boolean(raw.evolved);
@@ -258,6 +318,17 @@
     base.unlockedClasses = unlocked;
     base.completedClasses = completed;
     base.unseenClasses = unseen;
+    var rawTrophies = raw.trophies && typeof raw.trophies === 'object' ? raw.trophies : {};
+    var hasMedal = Boolean(rawTrophies.medal);
+    var hasBelt = Boolean(rawTrophies.belt);
+    base.trophies = { medal: hasMedal, belt: hasBelt };
+    var rawToggles = raw.trophyToggles && typeof raw.trophyToggles === 'object' ? raw.trophyToggles : {};
+    base.trophyToggles = {
+      medal: hasMedal ? (typeof rawToggles.medal === 'boolean' ? rawToggles.medal : true) : false,
+      belt: hasBelt ? (typeof rawToggles.belt === 'boolean' ? rawToggles.belt : true) : false,
+    };
+    base.firstClearMaster = Boolean(raw.firstClearMaster || hasMedal);
+    base.firstClearGrandMaster = Boolean(raw.firstClearGrandMaster || hasBelt);
     if (raw.homePos && typeof raw.homePos === 'object') {
       base.homePos = {
         x: clampNum(raw.homePos.x, -9, 9, base.homePos.x),
@@ -334,6 +405,21 @@
     if (Array.isArray(raw.wonCups)) {
       out.wonCups = Array.from(new Set(raw.wonCups.filter(function (x) { return typeof x === 'string'; })));
     }
+    var BASE_CATS = ['run', 'swim', 'arena', 'sky'];
+    var ALL_BASE_IDS = [];
+    BASE_CATS.forEach(function (cid) {
+      for (var lv = 1; lv <= 8; lv++) ALL_BASE_IDS.push(cid + '_' + lv);
+    });
+    if (Array.isArray(raw.claimedFirstClearCups)) {
+      out.claimedFirstClearCups = Array.from(new Set(raw.claimedFirstClearCups.filter(function (x) { return typeof x === 'string'; })));
+    } else {
+      // Pre-existing save migration: treat already-won base cups as already claimed globally
+      out.claimedFirstClearCups = out.wonCups.filter(function (id) { return ALL_BASE_IDS.indexOf(id) >= 0; });
+    }
+    var allBaseCleared = ALL_BASE_IDS.every(function (id) { return out.wonCups.indexOf(id) >= 0; });
+    out.masterCupUnlocked = Boolean(raw.masterCupUnlocked) || allBaseCleared;
+    var hasMasterWin = out.wonCups.indexOf('master_1') >= 0 || out.chao.some(function (c) { return c.trophies && c.trophies.medal; }) || out.daycare.some(function (c) { return c.trophies && c.trophies.medal; });
+    out.grandMasterCupUnlocked = Boolean(raw.grandMasterCupUnlocked) || hasMasterWin;
     if (Array.isArray(raw.pendingEvolutionIds)) {
       out.pendingEvolutionIds = Array.from(new Set(raw.pendingEvolutionIds.filter(function (x) {
         return typeof x === 'string' && out.chao.some(function (c) { return c.id === x && !c.evolved; });

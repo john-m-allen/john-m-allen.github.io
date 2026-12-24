@@ -581,7 +581,7 @@ test('classroom defaults, hidden 14 unlocks, level milestones, cup wins, and per
   assert.equal(Economy.getTotalUnseenClasses(save), 4);
 });
 
-test('all 16 animal photos, all 17 classroom photos, 5 face-covering hats, 3x eat timer, and top-left schoolhouse', () => {
+test('all 16 animal photos, all 17 classroom photos, 5 face-covering hats, 4-bite eat state, camera lock, rock collider, and top-left schoolhouse', () => {
   const gameDir = path.resolve(__dirname, '..');
   const animalIds = Object.keys(Catalog.ANIMALS);
   assert.equal(animalIds.length, 16);
@@ -598,20 +598,427 @@ test('all 16 animal photos, all 17 classroom photos, 5 face-covering hats, 3x ea
     assert.ok(fs.statSync(p).size > 2000, 'Classroom photo unexpectedly tiny: ' + cid);
   }
   const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
-  assert.equal(/hf\.timer\s*=\s*5\.0/.test(loaderText), true, 'Eating timer must be 5.0s');
-  assert.equal(/state\.eatTimer\s*=\s*5\.0/.test(loaderText), true, 'state.eatTimer must be 5.0s');
+  assert.equal(/EAT_DURATION\s*=\s*3\.0/.test(loaderText), true, 'Eating duration must be 3.0s');
+  assert.equal(/EAT_BITE_SCALES\s*=\s*\[1\.0,\s*0\.74,\s*0\.48,\s*0\.22\]/.test(loaderText), true, 'Eating must step down berry scale across 4 bites');
+  assert.equal(/eatMount\.name\s*=\s*'chao_eat_mount'/.test(loaderText), true, 'Chao must have visible eatMount for berry');
+  assert.equal(/steerAroundObstacles/.test(loaderText) && /'mantling'/.test(loaderText), true, 'Rock climbing must steer around obstacles and mantle onto summit');
   assert.equal(/onDoneEat/.test(loaderText) && /autoSkinFromExistingBones/.test(loaderText), true, 'Must trigger celebration after eating and auto-skin unskinned helpers');
   const appText = fs.readFileSync(path.join(gameDir, 'js/app.js'), 'utf8');
   assert.equal(/if \(!usingHandoff\)/.test(appText), true, 'app.js must not cancel fruit eating handoff with immediate celebrateChao');
+  assert.equal(/bindZoomButton/.test(appText), true, 'app.js must wire toddler-friendly zoom buttons');
   for (const hatId of ['cardboard_box', 'bucket', 'golden_bucket', 'flower_pot', 'traffic_cone']) {
     assert.equal(new RegExp(hatId + ':[^}]*coversEyes:\\s*true').test(loaderText), true, 'Missing coversEyes for ' + hatId);
   }
   const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
   assert.equal(/name:\s*'classroom',\s*x:\s*-5\.2,\s*z:\s*-5\.1/.test(gardenText), true, 'Classroom obstacle must sit at top left');
+  assert.equal(/CAMERA_FOV\s*=\s*45/.test(gardenText), true, 'Garden camera FOV must be 45 degrees');
+  assert.equal(/degToRad\(50\)/.test(gardenText), true, 'Garden camera pitch must be 50 degrees');
+  assert.equal(/MIN_ZOOM\s*=\s*8/.test(gardenText) && /MAX_ZOOM\s*=\s*26/.test(gardenText), true, 'Zoom must clamp between 8 and 26');
+  assert.equal(/baseR:\s*1\.38/.test(gardenText) && /r:\s*ROCK_CFG\.baseR/.test(gardenText), true, 'Rock collider must match actual ground radius 1.38');
   const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v13'"), true);
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v16'"), true);
   for (const cid of classIds) {
     assert.equal(swText.includes('public/classes/' + cid + '.png'), true, 'sw.js missing class photo ' + cid);
   }
 });
+
+test('applyFruitToChao records player vs helper source metadata cleanly', () => {
+  const save = Storage.createDefaultSave();
+  save.inventory.fruits.berry = 3;
+  const chao = save.chao[0];
+  const rPlayer = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'player', helperId: null });
+  assert.equal(rPlayer.ok, true);
+  assert.equal(rPlayer.source.source, 'player');
+  assert.equal(rPlayer.source.helperId, null);
+  assert.equal(rPlayer.source.itemId, 'berry');
+  assert.equal(chao.lastFedBy.source, 'player');
+
+  const rHelper = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'sonic' });
+  assert.equal(rHelper.ok, true);
+  assert.equal(rHelper.source.source, 'helper');
+  assert.equal(rHelper.source.helperId, 'sonic');
+  assert.equal(chao.lastFedBy.helperId, 'sonic');
+  assert.equal(save.inventory.fruits.berry, 1);
+
+  const rLegacy = Economy.applyFruitToChao(save, chao.id, 'berry');
+  assert.equal(rLegacy.ok, true);
+  assert.equal(rLegacy.source.source, 'player');
+  assert.equal(save.inventory.fruits.berry, 0);
+});
+
+test('stat cap is 20, zero-spoiler secret cups unlock at 32/32 and master_1, createMatch guards locked cups', () => {
+  assert.ok(Catalog.MAX_LEVEL >= 20);
+  const save = Storage.createDefaultSave();
+  assert.equal(Competitions.isAllBaseCupsCleared(save), false);
+  assert.equal(Competitions.isMasterCupUnlocked(save), false);
+  assert.equal(Competitions.isGrandMasterCupUnlocked(save), false);
+
+  // Fresh save exposes strictly 4 base cups (zero spoilers!)
+  assert.deepEqual(Array.from(Competitions.getVisibleCupCategories(save).map((c) => c.id)), ['run', 'swim', 'arena', 'sky']);
+  assert.equal(Competitions.isCupLevelUnlocked(save, 'master_1'), false);
+  assert.equal(Competitions.isCupLevelUnlocked(save, 'grand_master_1'), false);
+  assert.equal(Competitions.createMatch(save.chao[0], 'master_1', { save }), null);
+  assert.equal(Competitions.createMatch(save.chao[0], 'grand_master_1', { save }), null);
+  assert.equal(Competitions.createMatch(save.chao[0], 'master_1'), null);
+
+  // Clearing 31/32 base cups does NOT unlock Master Cup
+  save.wonCups = Catalog.CUPS.slice(0, 31).map((c) => c.id);
+  assert.equal(Competitions.isAllBaseCupsCleared(save), false);
+  assert.equal(Competitions.isMasterCupUnlocked(save), false);
+  assert.equal(Competitions.getVisibleCupCategories(save).length, 4);
+
+  // Clearing all 32/32 base cups unlocks Master Cup (5 cups visible, Grand Master still hidden!)
+  save.wonCups = Catalog.CUPS.map((c) => c.id);
+  assert.equal(Competitions.isAllBaseCupsCleared(save), true);
+  assert.equal(Competitions.isMasterCupUnlocked(save), true);
+  assert.equal(Competitions.isGrandMasterCupUnlocked(save), false);
+  assert.deepEqual(Array.from(Competitions.getVisibleCupCategories(save).map((c) => c.id)), ['run', 'swim', 'arena', 'sky', 'master']);
+  assert.equal(Competitions.isCupLevelUnlocked(save, 'master_1'), true);
+  assert.equal(Competitions.isCupLevelUnlocked(save, 'grand_master_1'), false);
+  assert.equal(Competitions.createMatch(save.chao[0], 'grand_master_1', { save }), null);
+  assert.equal(Competitions.createMatch(save.chao[0], 'master_1', { save }).cup.id, 'master_1');
+
+  // Winning master_1 unlocks Grand Master Cup (6 cups visible!)
+  save.wonCups.push('master_1');
+  assert.equal(Competitions.isGrandMasterCupUnlocked(save), true);
+  assert.deepEqual(Array.from(Competitions.getVisibleCupCategories(save).map((c) => c.id)), ['run', 'swim', 'arena', 'sky', 'master', 'grand_master']);
+  assert.equal(Competitions.isCupLevelUnlocked(save, 'grand_master_1'), true);
+  const gmMatch = Competitions.createMatch(save.chao[0], 'grand_master_1', { save });
+  assert.equal(gmMatch.cup.id, 'grand_master_1');
+});
+
+test('5x first-clear gold: global for base cups, per-Chao for Master & Grand Master, idempotent trophies & migration', () => {
+  const save = Storage.createDefaultSave();
+  const c1 = save.chao[0];
+  const h = Economy.hatchEgg(save, 'egg-1', 'Nova', () => 0.5);
+  const c2 = h.chao;
+
+  // Base cup first clear (run_1 base = 25 -> 5x = 125)
+  const run1 = Competitions.getCupById('run_1');
+  const infoBase1 = Competitions.getFirstClearRewardInfo(save, c1, run1);
+  assert.equal(infoBase1.isFirstClear, true);
+  assert.equal(infoBase1.multiplier, 5);
+  assert.equal(infoBase1.amount, 125);
+
+  const runWin1 = {
+    cup: run1,
+    cupId: 'run_1',
+    chaoId: c1.id,
+    won: true,
+    place: 1,
+    finished: true,
+    rivals: [{ id: 'npc', name: 'NPC', isPlayer: false, prog: 80 }],
+  };
+  const rBase1 = Competitions.finalizeMatchResult(save, runWin1);
+  assert.equal(rBase1.firstClearBonusAwarded, true);
+  assert.equal(rBase1.goldEarned, 125);
+  assert.equal(save.claimedFirstClearCups.includes('run_1'), true);
+
+  // Different Chao winning the SAME base cup gets ONLY 1x (25 gold)!
+  const infoBase2 = Competitions.getFirstClearRewardInfo(save, c2, run1);
+  assert.equal(infoBase2.isFirstClear, false);
+  assert.equal(infoBase2.multiplier, 1);
+  assert.equal(infoBase2.amount, 25);
+  const runWin2 = { ...runWin1, chaoId: c2.id };
+  const rBase2 = Competitions.finalizeMatchResult(save, runWin2);
+  assert.equal(rBase2.firstClearBonusAwarded, false);
+  assert.equal(rBase2.goldEarned, 25);
+
+  // Unlock Master Cup for both Chao
+  save.wonCups = Catalog.CUPS.map((c) => c.id);
+  const masterCup = Competitions.getCupById('master_1');
+  const gmCup = Competitions.getCupById('grand_master_1');
+
+  // c1 first clear Master Cup: 400 * 5 = 2000 + Olympic Gold Medal (default ON) + unlocks Grand Master!
+  assert.equal(Competitions.getFirstClearRewardInfo(save, c1, masterCup).amount, 2000);
+  const mWin1 = { cup: masterCup, cupId: 'master_1', chaoId: c1.id, won: true, place: 1, finished: true, rivals: [] };
+  const rm1 = Competitions.finalizeMatchResult(save, mWin1);
+  assert.equal(rm1.firstClearBonusAwarded, true);
+  assert.equal(rm1.goldEarned, 2000);
+  assert.equal(rm1.newlyUnlockedGrandMasterCup, true);
+  assert.equal(rm1.awardedTrophy, 'medal');
+  assert.equal(c1.firstClearMaster, true);
+  assert.equal(c1.trophies.medal, true);
+  assert.equal(c1.trophyToggles.medal, true);
+  assert.equal(c1.trophies.belt, false);
+
+  // c1 repeat Master Cup: 1x (400), trophy stays idempotent (toggle stays OFF if player turned it OFF)
+  c1.trophyToggles.medal = false;
+  const rm1Repeat = Competitions.finalizeMatchResult(save, mWin1);
+  assert.equal(rm1Repeat.firstClearBonusAwarded, false);
+  assert.equal(rm1Repeat.goldEarned, 400);
+  assert.equal(rm1Repeat.awardedTrophy, null);
+  assert.equal(c1.trophies.medal, true);
+  assert.equal(c1.trophyToggles.medal, false, 'repeat win must NOT overwrite user toggle preference');
+
+  // c2 first clear Master Cup: STILL 5x (2000) because Master is per-Chao!
+  assert.equal(Competitions.getFirstClearRewardInfo(save, c2, masterCup).isFirstClear, true);
+  assert.equal(Competitions.getFirstClearRewardInfo(save, c2, masterCup).amount, 2000);
+  const mWin2 = { ...mWin1, chaoId: c2.id };
+  const rm2 = Competitions.finalizeMatchResult(save, mWin2);
+  assert.equal(rm2.firstClearBonusAwarded, true);
+  assert.equal(rm2.goldEarned, 2000);
+  assert.equal(c2.trophies.medal, true);
+  assert.equal(c2.trophyToggles.medal, true);
+
+  // c1 first clear Grand Master Cup: 1000 * 5 = 5000 + Championship Belt (default ON)
+  assert.equal(Competitions.getFirstClearRewardInfo(save, c1, gmCup).amount, 5000);
+  const gmWin1 = { cup: gmCup, cupId: 'grand_master_1', chaoId: c1.id, won: true, place: 1, finished: true, rivals: [] };
+  const rgm1 = Competitions.finalizeMatchResult(save, gmWin1);
+  assert.equal(rgm1.firstClearBonusAwarded, true);
+  assert.equal(rgm1.goldEarned, 5000);
+  assert.equal(rgm1.awardedTrophy, 'belt');
+  assert.equal(c1.trophies.belt, true);
+  assert.equal(c1.trophyToggles.belt, true);
+  assert.equal(Competitions.finalizeMatchResult(save, gmWin1).goldEarned, 1000);
+
+  // Pre-existing save migration marks already-won base cups as claimed globally & recomputes secret unlocks
+  const oldSave = Storage.migrateSave({
+    wonCups: Catalog.CUPS.map((c) => c.id),
+    chao: [
+      { id: 'old1', name: 'OldPip', trophies: { medal: true } },
+    ],
+  });
+  assert.equal(oldSave.claimedFirstClearCups.length, 32);
+  assert.equal(oldSave.masterCupUnlocked, true);
+  assert.equal(oldSave.grandMasterCupUnlocked, true, 'existing medal winner unlocks Grand Master on migration');
+  assert.equal(oldSave.chao[0].trophies.medal, true);
+  assert.equal(oldSave.chao[0].trophyToggles.medal, true);
+  assert.equal(oldSave.chao[0].firstClearMaster, true);
+  assert.equal(oldSave.chao[0].trophies.belt, false);
+
+  const oldNoMedal = Storage.migrateSave({
+    wonCups: Catalog.CUPS.map((c) => c.id),
+    chao: [{ id: 'old2', name: 'OldNom' }],
+  });
+  assert.equal(oldNoMedal.masterCupUnlocked, true);
+  assert.equal(oldNoMedal.grandMasterCupUnlocked, false);
+});
+
+test('quad_race balance: 25% per leg, 15s beat Master AI, 20s beat Grand Master AI, lower/unbalanced lose', () => {
+  function makeGradeCChao(run, power, fly, swim) {
+    const c = Storage.createDefaultSave().chao[0];
+    c.evolved = false;
+    c.alignment = 'neutral';
+    ['run', 'power', 'fly', 'swim', 'stamina'].forEach((k) => {
+      c.grades[k] = 'C';
+      c.stats[k].level = 1;
+    });
+    c.stats.run.level = run;
+    c.stats.power.level = power;
+    c.stats.fly.level = fly;
+    c.stats.swim.level = swim;
+    return c;
+  }
+
+  function simQuadZeroCheer(chao, cupId) {
+    const m = Competitions.createMatch(chao, cupId, { allowLockedTest: true });
+    assert.equal(m.cup.eventType, 'quad_race');
+    for (let i = 0; i < 2000 && !m.finished; i++) {
+      Competitions.stepMatch(m, 0.05);
+    }
+    assert.equal(m.finished, true, cupId + ' should finish');
+    return m;
+  }
+
+  // Exact 25% leg split check at 15/15/15/15
+  const est15 = Competitions.estimateQuadRaceTimes({ run: 15, power: 15, fly: 15, swim: 15 });
+  assert.equal(est15.legs.length, 4);
+  for (const lg of est15.legs) {
+    assert.equal(Number(lg.sharePct.toFixed(1)), 25);
+  }
+  assert.equal(Number(est15.totalSeconds.toFixed(2)), 20);
+
+  // Master Cup (target 15/15/15/15)
+  assert.equal(simQuadZeroCheer(makeGradeCChao(15, 15, 15, 15), 'master_1').won, true);
+  assert.equal(simQuadZeroCheer(makeGradeCChao(14, 14, 14, 14), 'master_1').won, false);
+  assert.equal(simQuadZeroCheer(makeGradeCChao(12, 12, 12, 12), 'master_1').won, false);
+  assert.equal(simQuadZeroCheer(makeGradeCChao(15, 15, 15, 10), 'master_1').won, false);
+
+  // Grand Master Cup (target 20/20/20/20)
+  assert.equal(simQuadZeroCheer(makeGradeCChao(20, 20, 20, 20), 'grand_master_1').won, true);
+  assert.equal(simQuadZeroCheer(makeGradeCChao(19, 19, 19, 19), 'grand_master_1').won, false);
+  assert.equal(simQuadZeroCheer(makeGradeCChao(15, 15, 15, 15), 'grand_master_1').won, false);
+  assert.equal(simQuadZeroCheer(makeGradeCChao(20, 20, 20, 15), 'grand_master_1').won, false);
+});
+
+test('audioSynth wires direct looping race MP3 URL with mute sync and safe play().catch()', () => {
+  const gameDir = path.resolve(__dirname, '..');
+  const audioText = fs.readFileSync(path.join(gameDir, 'js/audio/audioSynth.js'), 'utf8');
+  assert.equal(audioText.includes('https://john-m-allen.github.io/audio/chaorace.mp3'), true);
+  assert.equal(/\.loop\s*=\s*true/.test(audioText), true);
+  assert.equal(/p\.catch\(/.test(audioText), true);
+  assert.equal(/playRaceMusic/.test(audioText) && /stopRaceMusic/.test(audioText), true);
+  assert.equal(/raceBgm\.muted\s*=/.test(audioText), true);
+});
+
+test('static Rainbow tie-dye config, hatch uniqueness, legacy migration, sampling, and cycling removal', () => {
+  const cfg = Catalog.RAINBOW_TIEDYE_CONFIG;
+  assert.equal(cfg.forceBlack, false);
+  assert.deepEqual(Array.from(cfg.blackRgb), [24, 26, 30]);
+  assert.equal(cfg.radiusBase, 0.41);
+  assert.equal(cfg.foldThreshold, 0.00);
+  assert.equal(cfg.edgeFactor, 0.90);
+  assert.equal(cfg.warpScale, 0.00);
+  assert.equal(cfg.mixPower, 5);
+
+  // Hatch-time uniqueness for two Rainbow eggs
+  const save = Storage.createDefaultSave();
+  save.eggs.push({ id: 'egg-rb-1', colorId: 'rainbow', laidAtMs: 0, baseRgb: [255, 255, 255] });
+  save.eggs.push({ id: 'egg-rb-2', colorId: 'rainbow', laidAtMs: 0, baseRgb: [255, 255, 255] });
+  let seedTick = 0.13;
+  const rng1 = () => { seedTick = (seedTick + 0.27) % 1; return seedTick; };
+  const rb1 = Economy.hatchEgg(save, 'egg-rb-1', 'Prism', rng1).chao;
+  const rb2 = Economy.hatchEgg(save, 'egg-rb-2', 'Opal', rng1).chao;
+  assert.ok(rb1.tieDyePattern && rb1.tieDyePattern.colors.length === 4 && rb1.tieDyePattern.anchors.length === 4);
+  assert.ok(rb2.tieDyePattern && rb2.tieDyePattern.colors.length === 4 && rb2.tieDyePattern.anchors.length === 4);
+  assert.notEqual(rb1.tieDyePattern.patternSeed, rb2.tieDyePattern.patternSeed);
+  assert.notEqual(Catalog.getTieDyeCacheKey(rb1.tieDyePattern), Catalog.getTieDyeCacheKey(rb2.tieDyePattern));
+  assert.notEqual(Catalog.resolveColorData(rb1).id, Catalog.resolveColorData(rb2).id);
+  assert.deepEqual(Array.from(Catalog.resolveColorData(rb1).baseRgb), [255, 255, 255]);
+
+  // Legacy migration deterministically creates a pattern once and preserves saved patterns verbatim
+  const legacy1 = Storage.migrateSave({ chao: [{ id: 'legacy-rb', name: 'Legacy', colorId: 'rainbow', isRainbow: true }] });
+  const legacy2 = Storage.migrateSave({ chao: [{ id: 'legacy-rb', name: 'Legacy', colorId: 'rainbow', isRainbow: true }] });
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(legacy1.chao[0].tieDyePattern)),
+    JSON.parse(JSON.stringify(legacy2.chao[0].tieDyePattern)),
+  );
+  const preservedSeed = rb1.tieDyePattern.patternSeed;
+  const reloaded = Storage.migrateSave(JSON.parse(JSON.stringify(save)));
+  const rb1After = reloaded.chao.find((c) => c.id === rb1.id);
+  assert.equal(rb1After.tieDyePattern.patternSeed, preservedSeed);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(rb1After.tieDyePattern)),
+    JSON.parse(JSON.stringify(rb1.tieDyePattern)),
+  );
+
+  // Sampling yields valid RGB channels and falls back to crisp white far from anchors
+  const sampleFar = Catalog.sampleTieDyeColor({
+    patternSeed: 99,
+    colors: ['#ff0000', '#00ff00', '#0000ff', '#ffff00'],
+    colorsRgb: [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]],
+    anchors: [[0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0]],
+    config: cfg,
+  }, 0, -1, 0);
+  assert.deepEqual(Array.from(sampleFar), [255, 255, 255]);
+  for (const a of rb1.tieDyePattern.anchors) {
+    const s = Catalog.sampleTieDyeColor(rb1.tieDyePattern, a[0], a[1], a[2]);
+    for (const ch of s) {
+      assert.equal(Number.isFinite(ch), true);
+      assert.ok(ch >= 0 && ch <= 255);
+    }
+  }
+  const css = Catalog.buildTieDyeCssGradient(rb1.tieDyePattern);
+  assert.equal(css.includes('#ffffff'), true);
+  assert.equal(css.includes('radial-gradient'), true);
+
+  // Confirm Rainbow hue cycling removed from loader.js and garden.js
+  const gameDir = path.resolve(__dirname, '..');
+  const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
+  const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
+  assert.equal(/state\.hue/.test(loaderText), false, 'Rainbow hue cycling state.hue must be removed from loader.js');
+  assert.equal(/eggRainbowHue/.test(gardenText), false, 'eggRainbowHue cycling must be removed from garden.js');
+  assert.equal(/shellMat\.color\.setHSL/.test(gardenText), false, 'Rainbow egg shellMat HSL cycling must be removed');
+  assert.equal(/buildTieDyeEggTexture/.test(gardenText), true, 'garden.js must paint static tie-dye egg texture');
+});
+
+test('helperFeedCounts strictly counts helper deliveries, triggers 100-berry morphs, handles ties, and persists', () => {
+  const save = Storage.createDefaultSave();
+  save.inventory.fruits.berry = 400;
+  const chao = save.chao[0];
+  assert.equal(chao.helperInfluenceId, null);
+
+  // Player taps NEVER increment helperFeedCounts
+  for (let i = 0; i < 105; i++) {
+    Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'player', helperId: null });
+  }
+  assert.equal(Object.keys(chao.helperFeedCounts).length, 0);
+  assert.equal(chao.helperInfluenceId, null);
+
+  // 99 helper feeds from Sonic -> still null
+  for (let i = 0; i < 99; i++) {
+    const r = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'sonic' });
+    assert.equal(r.ok, true);
+    assert.equal(r.helperInfluenceId, null);
+  }
+  assert.equal(chao.helperFeedCounts.sonic, 99);
+  assert.equal(chao.helperInfluenceId, null);
+
+  // 100th helper feed from Sonic -> unlocks Sonic morph!
+  const r100 = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'sonic' });
+  assert.equal(r100.helperFeedCount, 100);
+  assert.equal(r100.helperInfluenceId, 'sonic');
+  assert.equal(r100.helperInfluenceChanged, true);
+
+  // Knuckles reaches 100 -> tie broken by first-to-100 (sonic stays!)
+  for (let i = 0; i < 100; i++) {
+    Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'knuckles' });
+  }
+  assert.equal(chao.helperFeedCounts.knuckles, 100);
+  assert.equal(chao.helperInfluenceId, 'sonic');
+  assert.deepEqual(Array.from(chao.helperReached100Order), ['sonic', 'knuckles']);
+
+  // Knuckles reaches 101 -> higher count wins!
+  const rWin = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'knuckles' });
+  assert.equal(rWin.helperInfluenceId, 'knuckles');
+  assert.equal(rWin.helperInfluenceChanged, true);
+
+  // Persists cleanly through save migration
+  const migrated = Storage.migrateSave(JSON.parse(JSON.stringify(save)));
+  assert.equal(migrated.chao[0].helperFeedCounts.sonic, 100);
+  assert.equal(migrated.chao[0].helperFeedCounts.knuckles, 101);
+  assert.equal(migrated.chao[0].helperInfluenceId, 'knuckles');
+});
+
+test('all 17 helper morph specs and all 16 animal part builders run cleanly against real Three.js', () => {
+  const gameDir = path.resolve(__dirname, '..');
+  const threeCode = fs.readFileSync(path.join(gameDir, 'vendor/three.global.js'), 'utf8');
+  const attachCode = fs.readFileSync(path.join(gameDir, 'js/chao-model/attachments.js'), 'utf8');
+  const ctx = {
+    console, Math, Date, Number, String, Boolean, Array, Object, Set, Map, JSON, RegExp, isFinite,
+    Uint8Array, Uint16Array, Uint32Array, Int8Array, Int16Array, Int32Array, Float32Array, Float64Array,
+    ArrayBuffer, DataView, Promise, Error, TypeError, RangeError,
+    self: undefined,
+    document: { createElement: () => ({ getContext: () => null, style: {} }) },
+    performance: { now: () => 0 },
+  };
+  ctx.window = ctx;
+  ctx.self = ctx;
+  ctx.globalThis = ctx;
+  ctx.ChaoPlayCatalog = Catalog;
+  vm.createContext(ctx);
+  vm.runInContext(threeCode, ctx, { filename: 'three.global.js' });
+  vm.runInContext(attachCode, ctx, { filename: 'attachments.js' });
+  const THREE = ctx.THREE;
+  const Attachments = ctx.ChaoPlayAttachments;
+
+  // All 17 helpers have morph specs & build head/body groups cleanly
+  const helperIds = Catalog.HELPERS.map((h) => h.id);
+  assert.equal(helperIds.length, 17);
+  for (const hid of helperIds) {
+    assert.ok(Attachments.HELPER_MORPH_SPECS[hid], 'Missing helper morph spec: ' + hid);
+    const hg = Attachments.buildHelperMorphGroup(hid, 'head', new THREE.MeshStandardMaterial({ color: 0x4dd0e1 }));
+    const bg = Attachments.buildHelperMorphGroup(hid, 'body', new THREE.MeshStandardMaterial({ color: 0x4dd0e1 }));
+    const count = (hg ? hg.children.length : 0) + (bg ? bg.children.length : 0);
+    assert.ok(count > 0, 'Empty head+body morph for helper: ' + hid);
+  }
+
+  // All 16 animals build non-empty geometry across all 5 slots (including left/right single limb mode)
+  const animalIds = Object.keys(Catalog.ANIMALS);
+  assert.equal(animalIds.length, 16);
+  for (const aid of animalIds) {
+    for (const slot of ['head', 'body', 'tail']) {
+      const g = Attachments.buildAnimalSlotMesh(slot, aid);
+      assert.ok(g && g.children.length > 0, `Empty ${slot} mesh for animal: ${aid}`);
+    }
+    for (const slot of ['hands', 'feet']) {
+      const gl = Attachments.buildAnimalSlotMesh(slot, aid, -1);
+      const gr = Attachments.buildAnimalSlotMesh(slot, aid, 1);
+      assert.ok(gl && gl.children.length > 0, `Empty left ${slot} mesh for animal: ${aid}`);
+      assert.ok(gr && gr.children.length > 0, `Empty right ${slot} mesh for animal: ${aid}`);
+    }
+  }
+});
+
 

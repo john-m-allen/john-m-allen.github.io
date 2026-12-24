@@ -134,7 +134,7 @@ body {
   top: var(--safe-t);
   left: var(--safe-l);
   right: var(--safe-r);
-  z-index: 25;
+  z-index: 44;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -148,6 +148,55 @@ body {
   align-items: center;
   gap: 10px;
   pointer-events: auto;
+}
+
+.cp-zoom-controls {
+  position: fixed;
+  top: var(--safe-t);
+  right: 228px;
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: auto;
+}
+
+.cp-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  border-radius: 18px;
+  background: rgba(255, 253, 247, 0.96);
+  border: 3.5px solid #1c3a7a;
+  box-shadow: 0 5px 0 rgba(28, 58, 122, 0.35), 0 8px 18px rgba(18, 40, 87, 0.22);
+  color: #1c3a7a;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.08s ease, opacity 0.16s ease, box-shadow 0.08s ease;
+}
+
+.cp-zoom-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 rgba(28, 58, 122, 0.35), 0 4px 10px rgba(18, 40, 87, 0.2);
+}
+
+.cp-zoom-btn:disabled,
+.cp-zoom-btn.is-disabled {
+  opacity: 0.42;
+  cursor: default;
+  box-shadow: 0 2px 0 rgba(28, 58, 122, 0.2);
+}
+
+.cp-zoom-btn svg {
+  width: 34px;
+  height: 34px;
+  pointer-events: none;
 }
 
 .cp-pill {
@@ -1325,6 +1374,10 @@ body {
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
+  }
+  .cp-zoom-controls {
+    top: calc(var(--safe-t) + 138px);
+    right: 12px;
   }
   .cp-gear-btn {
     width: 56px;
@@ -3034,4 +3087,308 @@ body {
   background: #e8eaf6;
   border: 4px solid #7986cb;
   box-shadow: 0 8px 20px rgba(57, 73, 171, 0.2);
+}
+
+/* ---- Cup Race 3-Step Flow (Chao -> Cup -> Level), Secret Cups & Wearable Trophy Toggles ---- */
+.cp-cup-step-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.cp-cup-chao-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.cp-cup-chao-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 10px;
+  border-radius: 22px;
+  border: 4px solid #cde9f7;
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(36, 59, 83, 0.12);
+  transition: transform 0.12s ease;
+}
+
+.cp-cup-chao-card.is-selected {
+  border-color: #29b6f6;
+  background: #f0faff;
+}
+
+.cp-cup-chao-card:active {
+  transform: scale(0.96);
+}
+
+.cp-cup-chao-top {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.cp-cup-trophy-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.cp-cup-trophy-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: #fff8e1;
+  border: 1.5px solid #f59e0b;
+}
+
+.cp-cup-chao-name {
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.cp-cup-chao-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.cp-cup-chao-stats span {
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  font-size: 11px;
+  font-weight: 800;
+  color: #334155;
+}
+
+/* Balanced Cup Grids for 4, 5, and 6 visible cups */
+.cp-cup-cat-grid.is-count-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cp-cup-cat-grid.is-count-5 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.cp-cup-cat-grid.is-count-5 > .cp-cup-cat-card:nth-child(-n+3) {
+  grid-column: span 2;
+}
+.cp-cup-cat-grid.is-count-5 > .cp-cup-cat-card:nth-child(n+4) {
+  grid-column: span 3;
+}
+
+.cp-cup-cat-grid.is-count-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 599px) {
+  .cp-cup-cat-grid.is-count-5,
+  .cp-cup-cat-grid.is-count-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cp-cup-cat-grid.is-count-5 > .cp-cup-cat-card {
+    grid-column: auto !important;
+  }
+  .cp-cup-cat-grid.is-count-5 > .cp-cup-cat-card:last-child {
+    grid-column: span 2 !important;
+  }
+}
+
+.cp-cup-cat-card {
+  position: relative;
+}
+
+.cp-cup-cat-card.is-master {
+  box-shadow: 0 8px 18px rgba(245, 158, 11, 0.28);
+}
+
+.cp-cup-cat-card.is-grand-master {
+  box-shadow: 0 8px 22px rgba(217, 119, 6, 0.38);
+  border-width: 4px;
+}
+
+.cp-cup-cat-emblem {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, #fffdf0 0%, #fde68a 100%);
+}
+
+.cp-cup-cat-card.is-grand-master .cp-cup-cat-emblem {
+  background: radial-gradient(circle, #fef9c3 0%, #f59e0b 100%);
+}
+
+.cp-cup-lv-card {
+  position: relative;
+}
+
+.cp-cup-lv-grid.is-single {
+  grid-template-columns: minmax(0, 320px);
+  justify-content: center;
+}
+
+.cp-cup-lv-card.is-secret-launch {
+  padding: 20px 16px;
+  background: linear-gradient(180deg, #fffdf5 0%, #fef3c7 100%);
+}
+
+.cp-cup-lv-card.is-grand-master {
+  background: linear-gradient(180deg, #fef9c3 0%, #fde68a 100%);
+}
+
+.cp-cup-lv-sub {
+  font-size: 11px;
+  font-weight: 800;
+  color: #92400e;
+}
+
+.cp-first-clear-badge {
+  position: absolute;
+  top: -9px;
+  right: -6px;
+  z-index: 3;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  box-shadow: 0 3px 8px rgba(180, 83, 9, 0.35);
+  white-space: nowrap;
+}
+
+.cp-first-clear-pill {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.cp-trophy-pill {
+  background: #fffbeb;
+  border-color: #d97706;
+  color: #78350f;
+}
+
+.cp-secret-unlock-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+  border: 3px solid #f59e0b;
+  color: #78350f;
+  box-shadow: 0 8px 22px rgba(245, 158, 11, 0.3);
+}
+
+.cp-secret-unlock-banner.is-grand-master {
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+  border-color: #ffd54f;
+  color: #fffbeb;
+}
+
+.cp-secret-unlock-banner div {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.cp-secret-unlock-banner strong {
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.cp-secret-unlock-banner span {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.cp-quad-leg-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+
+.cp-quad-leg {
+  text-align: center;
+  padding: 4px 6px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 2px solid #cbd5e1;
+  font-size: 12px;
+  font-weight: 900;
+  color: #475569;
+}
+
+.cp-quad-leg.is-active {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.cp-race-stage.is-grand-master .cp-race-canvas {
+  border-color: #f59e0b;
+  box-shadow: 0 10px 26px rgba(217, 119, 6, 0.35);
+}
+
+/* My Chao Earned-Only Trophy Toggles */
+.cp-trophy-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+}
+
+.cp-trophy-toggle {
+  flex: 1 1 160px;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 18px;
+  border: 3px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 14px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.cp-trophy-toggle.is-on {
+  border-color: #f59e0b;
+  background: linear-gradient(180deg, #fffdf0 0%, #fef3c7 100%);
+  color: #78350f;
+}
+
+.cp-trophy-toggle strong {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 12px;
+}
+
+.cp-trophy-toggle.is-on strong {
+  background: #f59e0b;
+  color: #ffffff;
 }
