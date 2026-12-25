@@ -58,7 +58,7 @@
     return VALID_EXPRESSIONS[Math.floor(Math.random() * VALID_EXPRESSIONS.length) % VALID_EXPRESSIONS.length];
   }
 
-  function createStarterChao(id, name, colorId, presetGrades, expression) {
+  function createStarterChao(id, name, colorId, presetGrades, expression, eyeId, mouthId) {
     var grades = presetGrades || {
       swim: rollStarterGrade(),
       fly: rollStarterGrade(),
@@ -67,6 +67,8 @@
       stamina: rollStarterGrade(),
     };
     var expr = VALID_EXPRESSIONS.indexOf(expression) >= 0 ? expression : rollExpression();
+    var resolvedEyeId = (Catalog && Catalog.sanitizeEyeId) ? Catalog.sanitizeEyeId(eyeId) : null;
+    var resolvedMouthId = (Catalog && Catalog.sanitizeMouthId) ? Catalog.sanitizeMouthId(mouthId) : null;
     var resolvedColorId = colorId || 'classic';
     var isRainbow = resolvedColorId === 'rainbow';
     var tieDyePattern = (isRainbow && Catalog && Catalog.generateTieDyePattern)
@@ -83,6 +85,8 @@
       helperReached100Order: [],
       helperInfluenceId: null,
       expression: expr,
+      eyeId: resolvedEyeId,
+      mouthId: resolvedMouthId,
       alignment: 'neutral',
       alignmentScore: 0,
       evolved: false,
@@ -223,12 +227,16 @@
     var expr = (typeof raw.expression === 'string' && VALID_EXPRESSIONS.indexOf(raw.expression) >= 0)
       ? raw.expression
       : undefined;
+    var rawEyeId = (Catalog && Catalog.sanitizeEyeId) ? Catalog.sanitizeEyeId(raw.eyeId) : null;
+    var rawMouthId = (Catalog && Catalog.sanitizeMouthId) ? Catalog.sanitizeMouthId(raw.mouthId) : null;
     var base = createStarterChao(
       typeof raw.id === 'string' && raw.id ? raw.id : 'chao-' + (idx + 1),
       typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 16) : 'Pip',
       typeof raw.colorId === 'string' ? raw.colorId : 'classic',
       raw.grades ? sanitizeGrades(raw.grades) : undefined,
-      expr
+      expr,
+      rawEyeId && rawMouthId ? rawEyeId : null,
+      rawEyeId && rawMouthId ? rawMouthId : null
     );
     var align = raw.alignment === 'hero' || raw.alignment === 'dark' ? raw.alignment : 'neutral';
     base.baseRgb = sanitizeRgb(raw.baseRgb, base.colorId);
@@ -362,6 +370,9 @@
       out.eggs = raw.eggs.slice(0, 6).map(function (e, i) {
         var laid = Number(e.laidAtMs);
         var eColorId = typeof e.colorId === 'string' && e.colorId ? e.colorId : 'classic';
+        var eEye = (Catalog && Catalog.sanitizeEyeId) ? Catalog.sanitizeEyeId(e.eyeId) : null;
+        var eMouth = (Catalog && Catalog.sanitizeMouthId) ? Catalog.sanitizeMouthId(e.mouthId) : null;
+        var eExpr = (typeof e.expression === 'string' && VALID_EXPRESSIONS.indexOf(e.expression) >= 0) ? e.expression : null;
         return {
           id: typeof e.id === 'string' && e.id ? e.id : 'egg-' + (i + 1),
           colorId: eColorId,
@@ -370,6 +381,9 @@
           slotIndex: Math.floor(clampNum(e.slotIndex, 0, 5, i)),
           laidAtMs: Number.isFinite(laid) && laid >= 0 ? laid : 0,
           inheritedGrades: e.inheritedGrades ? sanitizeGrades(e.inheritedGrades) : null,
+          eyeId: eEye && eMouth ? eEye : null,
+          mouthId: eEye && eMouth ? eMouth : null,
+          expression: eExpr,
         };
       });
     }

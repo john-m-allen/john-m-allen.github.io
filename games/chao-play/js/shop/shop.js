@@ -136,7 +136,7 @@
     return { ok: true, hat: hat };
   }
 
-  function buyEgg(save, colorId, nowMs) {
+  function buyEgg(save, colorId, nowMs, rngFn) {
     var c = Catalog.CHAO_COLORS[colorId];
     if (!c) return { ok: false, reason: 'invalid' };
     if (!isEggUnlocked(save, colorId)) return { ok: false, reason: 'locked' };
@@ -144,14 +144,25 @@
     if (save.eggs.length >= 6) return { ok: false, reason: 'nest_full' };
     save.gold -= c.price;
     var rgb = Catalog.hexToRgb ? Catalog.hexToRgb(c.primary) : [77, 208, 225];
+    var tieDyePattern = null;
+    if (c.isRainbow && Catalog.generateTieDyePattern) {
+      tieDyePattern = Catalog.generateTieDyePattern(rngFn);
+    }
+    var faceCombo = (Catalog.rollFaceCombo)
+      ? Catalog.rollFaceCombo(rngFn)
+      : { expression: 'medium_smile', eyeId: null, mouthId: null };
     var egg = {
       id: 'egg-' + (save.nextId++),
       colorId: colorId,
       baseRgb: [rgb[0], rgb[1], rgb[2]],
       isRainbow: Boolean(c.isRainbow),
+      tieDyePattern: tieDyePattern,
       slotIndex: save.eggs.length,
       laidAtMs: Number.isFinite(nowMs) ? nowMs : Date.now(),
       inheritedGrades: null,
+      eyeId: faceCombo.eyeId || null,
+      mouthId: faceCombo.mouthId || null,
+      expression: faceCombo.expression || null,
     };
     save.eggs.push(egg);
     return { ok: true, egg: egg, color: c };

@@ -6,57 +6,134 @@
   var RACE_BGM_URL = (typeof window !== 'undefined' && window.location && window.location.href)
     ? new URL(RACE_BGM_REL, window.location.href).href
     : RACE_BGM_REL;
+  var OVERWORLD_BGM_REL = '../../audio/chao_garden_overworld.mp3';
+  var OVERWORLD_BGM_URL = (typeof window !== 'undefined' && window.location && window.location.href)
+    ? new URL(OVERWORLD_BGM_REL, window.location.href).href
+    : OVERWORLD_BGM_REL;
+
+  var OVERWORLD_VOLUME = 0.26;
+  var RACE_VOLUME = 0.36;
 
   function createAudioSynth() {
     var ctx = null;
     var muted = false;
+    var unlocked = false;
+    var pageHidden = false;
+    var bgmMode = 'overworld'; // 'overworld' | 'race' | 'none'
+
     var raceBgm = null;
     var raceBgmActive = false;
     var raceBgmBlobUrl = null;
     var raceBgmFallbackBusy = false;
 
-    function tryOfflineBlobFallback(audioEl) {
-      if (raceBgmFallbackBusy || !audioEl) return;
-      if (typeof caches === 'undefined' || !caches.match) return;
-      if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
-      if (raceBgmBlobUrl && audioEl.src === raceBgmBlobUrl) return;
-      raceBgmFallbackBusy = true;
-      var startPlayFromBlob = function (blobUrl) {
-        raceBgmFallbackBusy = false;
-        if (!raceBgmActive || !blobUrl) return;
-        try {
-          if (audioEl.src !== blobUrl) {
-            audioEl.src = blobUrl;
-          }
-          audioEl.loop = true;
-          audioEl.volume = 0.38;
-          audioEl.muted = muted;
-          audioEl.currentTime = 0;
-          var p2 = audioEl.play();
-          if (p2 && typeof p2.catch === 'function') p2.catch(function () {});
-        } catch {}
+    var overworldBgm = null;
+    var overworldBgmBlobUrl = null;
+    var overworldBgmFallbackBusy = false;
+    var pendingAutoplayTrack = null;
+
+    function postReleaseAudioCache(targetUrl) {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.controller) {
+          var payload = { type: 'RELEASE_AUDIO_CACHE' };
+          if (targetUrl) payload.url = targetUrl;
+          navigator.serviceWorker.controller.postMessage(payload);
+        }
+      } catch {}
+    }
+
+    function getTrackState(trackKey) {
+      if (trackKey === 'overworld') {
+        return {
+          url: OVERWORLD_BGM_URL,
+          vol: OVERWORLD_VOLUME,
+          getBlobUrl: function () { return overworldBgmBlobUrl; },
+          setBlobUrl: function (u) { overworldBgmBlobUrl = u; },
+          isBusy: function () { return overworldBgmFallbackBusy; },
+          setBusy: function (b) { overworldBgmFallbackBusy = b; },
+          isActive: function () { return bgmMode === 'overworld' && !muted && !pageHidden; },
+        };
+      }
+      return {
+        url: RACE_BGM_URL,
+        vol: RACE_VOLUME,
+        getBlobUrl: function () { return raceBgmBlobUrl; },
+        setBlobUrl: function (u) { raceBgmBlobUrl = u; },
+        isBusy: function () { return raceBgmFallbackBusy; },
+        setBusy: function (b) { raceBgmFallbackBusy = b; },
+        isActive: function () { return raceBgmActive && bgmMode === 'race' && !muted && !pageHidden; },
       };
-      if (raceBgmBlobUrl) {
-        startPlayFromBlob(raceBgmBlobUrl);
+    }
+
+    function tryOfflineBlobFallback(trackKey, audioEl, err) {
+      if (err && err.name === 'NotAllowedError') {
+        pendingAutoplayTrack = trackKey;
         return;
       }
-      caches.match(RACE_BGM_URL)
+      var st = getTrackState(trackKey);
+      if (st.isBusy() || !audioEl) return;
+      if (typeof caches === 'undefined' || !caches.match) return;
+      if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+      var existingBlob = st.getBlobUrl();
+      if (existingBlob && audioEl.src === existingBlob) return;
+      st.setBusy(true);
+      var startPlayFromBlob = function (blobUrl) {
+        st.setBusy(false);
+        if (!st.isActive() || !blobUrl) return;
+        try {
+          if (audioEl.src !== blobUrl) audioEl.src = blobUrl;
+          audioEl.loop = true;
+          audioEl.volume = st.vol;
+          audioEl.muted = muted;
+          if (audioEl.currentTime > 0 && audioEl.ended) {
+            audioEl.currentTime = 0;
+          }
+          var p2 = audioEl.play();
+          if (p2 && typeof p2.catch === 'function') {
+            p2.catch(function (e2) {
+              if (e2 && e2.name === 'NotAllowedError') pendingAutoplayTrack = trackKey;
+            });
+          }
+        } catch {}
+      };
+      if (existingBlob) {
+        startPlayFromBlob(existingBlob);
+        return;
+      }
+      caches.match(st.url)
         .then(function (res) {
-          if (!res) return caches.match(RACE_BGM_URL, { ignoreSearch: true });
+          if (!res) return caches.match(st.url, { ignoreSearch: true });
           return res;
         })
         .then(function (res) {
-          if (!res || !res.ok) { raceBgmFallbackBusy = false; return null; }
+          if (!res || !res.ok) { st.setBusy(false); return null; }
           return res.blob();
         })
         .then(function (blob) {
-          if (!blob) { raceBgmFallbackBusy = false; return; }
-          raceBgmBlobUrl = URL.createObjectURL(blob);
-          startPlayFromBlob(raceBgmBlobUrl);
+          if (!blob) { st.setBusy(false); return; }
+          var newBlobUrl = URL.createObjectURL(blob);
+          st.setBlobUrl(newBlobUrl);
+          startPlayFromBlob(newBlobUrl);
         })
         .catch(function () {
-          raceBgmFallbackBusy = false;
+          st.setBusy(false);
         });
+    }
+
+    function ensureOverworldBgm() {
+      if (typeof window === 'undefined' || typeof window.Audio !== 'function') return null;
+      if (!overworldBgm) {
+        overworldBgm = new window.Audio(OVERWORLD_BGM_URL);
+        overworldBgm.loop = true;
+        overworldBgm.volume = OVERWORLD_VOLUME;
+        overworldBgm.preload = 'auto';
+        overworldBgm.muted = muted;
+        if (typeof overworldBgm.addEventListener === 'function') {
+          overworldBgm.addEventListener('error', function () {
+            if (bgmMode === 'overworld') tryOfflineBlobFallback('overworld', overworldBgm, null);
+          });
+        }
+      }
+      return overworldBgm;
     }
 
     function ensureRaceBgm() {
@@ -64,46 +141,179 @@
       if (!raceBgm) {
         raceBgm = new window.Audio(RACE_BGM_URL);
         raceBgm.loop = true;
-        raceBgm.volume = 0.38;
+        raceBgm.volume = RACE_VOLUME;
         raceBgm.preload = 'auto';
         raceBgm.muted = muted;
         if (typeof raceBgm.addEventListener === 'function') {
           raceBgm.addEventListener('error', function () {
-            if (raceBgmActive) tryOfflineBlobFallback(raceBgm);
+            if (raceBgmActive) tryOfflineBlobFallback('race', raceBgm, null);
           });
         }
       }
       return raceBgm;
     }
 
+    function pauseOverworldMusic() {
+      if (!overworldBgm) return;
+      try {
+        overworldBgm.pause();
+      } catch {}
+    }
+
+    function startOverworldPlayback() {
+      if (bgmMode !== 'overworld' || muted || pageHidden) return;
+      var a = ensureOverworldBgm();
+      if (!a) return;
+      try {
+        a.loop = true;
+        a.muted = muted;
+        a.volume = OVERWORLD_VOLUME;
+        if (!a.paused) return;
+        var p = a.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function (err) {
+            if (err && err.name === 'NotAllowedError') {
+              pendingAutoplayTrack = 'overworld';
+              return;
+            }
+            if (bgmMode === 'overworld') tryOfflineBlobFallback('overworld', a, err);
+          });
+        }
+      } catch (err) {
+        if (err && err.name === 'NotAllowedError') {
+          pendingAutoplayTrack = 'overworld';
+          return;
+        }
+        if (bgmMode === 'overworld') tryOfflineBlobFallback('overworld', a, err);
+      }
+    }
+
+    function playOverworldMusic() {
+      bgmMode = 'overworld';
+      raceBgmActive = false;
+      if (raceBgm) {
+        try { raceBgm.pause(); } catch {}
+      }
+      startOverworldPlayback();
+    }
+
     function playRaceMusic() {
+      bgmMode = 'race';
       raceBgmActive = true;
+      pauseOverworldMusic();
+      if (muted || pageHidden) return;
       var a = ensureRaceBgm();
       if (!a) return;
       try {
         a.pause();
-        a.currentTime = 0;
+        if (a.currentTime !== 0) a.currentTime = 0;
         a.loop = true;
         a.muted = muted;
-        a.volume = 0.38;
+        a.volume = RACE_VOLUME;
         var p = a.play();
         if (p && typeof p.catch === 'function') {
-          p.catch(function () {
-            if (raceBgmActive) tryOfflineBlobFallback(a);
+          p.catch(function (err) {
+            if (err && err.name === 'NotAllowedError') {
+              pendingAutoplayTrack = 'race';
+              return;
+            }
+            if (raceBgmActive) tryOfflineBlobFallback('race', a, err);
           });
         }
-      } catch {
-        if (raceBgmActive) tryOfflineBlobFallback(a);
+      } catch (err) {
+        if (err && err.name === 'NotAllowedError') {
+          pendingAutoplayTrack = 'race';
+          return;
+        }
+        if (raceBgmActive) tryOfflineBlobFallback('race', a, err);
       }
     }
 
     function stopRaceMusic() {
+      var wasRace = raceBgmActive || bgmMode === 'race';
       raceBgmActive = false;
-      if (!raceBgm) return;
-      try {
-        raceBgm.pause();
-        raceBgm.currentTime = 0;
-      } catch {}
+      postReleaseAudioCache(RACE_BGM_URL);
+      if (raceBgm) {
+        try {
+          raceBgm.pause();
+          if (raceBgm.currentTime !== 0) raceBgm.currentTime = 0;
+        } catch {}
+      }
+      if (wasRace) {
+        bgmMode = 'overworld';
+        if (!muted && !pageHidden) {
+          startOverworldPlayback();
+        }
+      }
+    }
+
+    function setBgmMode(nextMode) {
+      var mode = nextMode === 'race' ? 'race' : nextMode === 'none' ? 'none' : 'overworld';
+      if (mode === 'race') {
+        playRaceMusic();
+        return;
+      }
+      if (mode === 'none') {
+        bgmMode = 'none';
+        raceBgmActive = false;
+        pauseOverworldMusic();
+        if (raceBgm) {
+          try { raceBgm.pause(); } catch {}
+        }
+        return;
+      }
+      // Overworld
+      if (raceBgmActive) {
+        stopRaceMusic();
+      } else {
+        playOverworldMusic();
+      }
+    }
+
+    function handleVisibilityChange(hidden) {
+      pageHidden = Boolean(hidden);
+      if (pageHidden) {
+        pauseOverworldMusic();
+        if (raceBgm) {
+          try { raceBgm.pause(); } catch {}
+        }
+        return;
+      }
+      if (muted || !unlocked) return;
+      if (bgmMode === 'race' && raceBgmActive) {
+        var r = ensureRaceBgm();
+        if (r && r.paused) {
+          try {
+            var pr = r.play();
+            if (pr && typeof pr.catch === 'function') pr.catch(function () {});
+          } catch {}
+        }
+      } else if (bgmMode === 'overworld') {
+        startOverworldPlayback();
+      }
+    }
+
+    function dispose() {
+      bgmMode = 'none';
+      raceBgmActive = false;
+      pendingAutoplayTrack = null;
+      pauseOverworldMusic();
+      if (raceBgm) {
+        try { raceBgm.pause(); if (raceBgm.currentTime !== 0) raceBgm.currentTime = 0; } catch {}
+      }
+      postReleaseAudioCache();
+      if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        if (raceBgmBlobUrl) {
+          try { URL.revokeObjectURL(raceBgmBlobUrl); } catch {}
+        }
+        if (overworldBgmBlobUrl) {
+          try { URL.revokeObjectURL(overworldBgmBlobUrl); } catch {}
+        }
+      }
+      raceBgmBlobUrl = null;
+      overworldBgmBlobUrl = null;
+      raceBgmFallbackBusy = false;
+      overworldBgmFallbackBusy = false;
     }
 
     function ensureContext() {
@@ -142,23 +352,62 @@
 
     return {
       RACE_BGM_URL: RACE_BGM_URL,
-      unlock: function () { ensureContext(); },
-      setMuted: function (next) {
-        muted = Boolean(next);
-        if (raceBgm) {
-          raceBgm.muted = muted;
-          if (!muted && raceBgmActive && raceBgm.paused) {
+      OVERWORLD_BGM_URL: OVERWORLD_BGM_URL,
+      OVERWORLD_BGM_REL: OVERWORLD_BGM_REL,
+      RACE_BGM_REL: RACE_BGM_REL,
+      unlock: function () {
+        unlocked = true;
+        ensureContext();
+        if (muted || pageHidden) return;
+        var resumeTrack = pendingAutoplayTrack || bgmMode;
+        pendingAutoplayTrack = null;
+        if (resumeTrack === 'race' && bgmMode === 'race') {
+          var r = ensureRaceBgm();
+          if (r && r.paused) {
             try {
-              var p = raceBgm.play();
-              if (p && typeof p.catch === 'function') p.catch(function () {});
+              var pr = r.play();
+              if (pr && typeof pr.catch === 'function') pr.catch(function () {});
             } catch {}
           }
+        } else if (bgmMode === 'overworld') {
+          startOverworldPlayback();
+        }
+      },
+      setMuted: function (next) {
+        muted = Boolean(next);
+        if (raceBgm) raceBgm.muted = muted;
+        if (overworldBgm) overworldBgm.muted = muted;
+        if (muted) {
+          pauseOverworldMusic();
+          if (raceBgm) {
+            try { raceBgm.pause(); } catch {}
+          }
+          return;
+        }
+        if (pageHidden) return;
+        if (bgmMode === 'race' && raceBgmActive) {
+          var r = ensureRaceBgm();
+          if (r && r.paused) {
+            try {
+              var pr = r.play();
+              if (pr && typeof pr.catch === 'function') pr.catch(function () {});
+            } catch {}
+          }
+        } else if (bgmMode === 'overworld') {
+          startOverworldPlayback();
         }
       },
       isMuted: function () { return muted; },
+      getBgmMode: function () { return bgmMode; },
+      setBgmMode: setBgmMode,
+      playOverworldMusic: playOverworldMusic,
+      pauseOverworldMusic: pauseOverworldMusic,
       playRaceMusic: playRaceMusic,
       stopRaceMusic: stopRaceMusic,
+      handleVisibilityChange: handleVisibilityChange,
+      dispose: dispose,
       isRaceMusicActive: function () { return raceBgmActive; },
+      isOverworldMusicActive: function () { return bgmMode === 'overworld' && !muted && !pageHidden; },
 
       playTap: function () {
         playTone(540, 720, 0.08, 'triangle', 0.11, 0);

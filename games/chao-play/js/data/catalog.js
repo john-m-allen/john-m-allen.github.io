@@ -36,6 +36,582 @@
     { id: 'wink', label: 'Wink' },
   ];
 
+  // Additive vector-style eye variations (paired with MOUTH_STYLES; legacy EXPRESSIONS remain intact)
+  var EYE_STYLES = [
+    { id: 'normal_blue_oval', label: 'Blue Oval' },
+    { id: 'flat_lid_blue', label: 'Sleepy Lid' },
+    { id: 'slanted_double_lid', label: 'Double Lid' },
+    { id: 'sharp_wedge', label: 'Sharp Wedge' },
+    { id: 'spiral_dizzy', label: 'Swirl Dizzy' },
+  ];
+
+  // Additive vector-style mouth variations
+  var MOUTH_STYLES = [
+    { id: 'smile_v', label: 'Tiny Smile' },
+    { id: 'frown_caret', label: 'Tiny Pout' },
+    { id: 'oval_red_o', label: 'O Mouth' },
+    { id: 'none', label: 'No Mouth' },
+    { id: 'wide_smile_red', label: 'Wide Smile' },
+    { id: 'sharp_teeth_grin', label: 'Toothy Grin' },
+    { id: 'wide_frown_red', label: 'Big Frown' },
+    { id: 'wavy_squiggle', label: 'Wavy' },
+  ];
+
+  // 14 unique classic pairings combining the additive eye & mouth styles
+  var FACE_PRESETS = [
+    { id: 'classic_blue_smile', eyeId: 'normal_blue_oval', mouthId: 'smile_v', expression: 'small_smile' },
+    { id: 'classic_blue_frown', eyeId: 'normal_blue_oval', mouthId: 'frown_caret', expression: 'sad' },
+    { id: 'classic_blue_o', eyeId: 'normal_blue_oval', mouthId: 'oval_red_o', expression: 'surprised' },
+    { id: 'classic_blue_grin', eyeId: 'normal_blue_oval', mouthId: 'sharp_teeth_grin', expression: 'big_smile' },
+    { id: 'sleepy_blank', eyeId: 'flat_lid_blue', mouthId: 'none', expression: 'neutral' },
+    { id: 'double_lid_o', eyeId: 'slanted_double_lid', mouthId: 'oval_red_o', expression: 'surprised' },
+    { id: 'double_lid_wide_smile', eyeId: 'slanted_double_lid', mouthId: 'wide_smile_red', expression: 'big_smile' },
+    { id: 'double_lid_smile', eyeId: 'slanted_double_lid', mouthId: 'smile_v', expression: 'medium_smile' },
+    { id: 'double_lid_frown', eyeId: 'slanted_double_lid', mouthId: 'frown_caret', expression: 'sad' },
+    { id: 'double_lid_wavy', eyeId: 'slanted_double_lid', mouthId: 'wavy_squiggle', expression: 'confused' },
+    { id: 'wedge_frown', eyeId: 'sharp_wedge', mouthId: 'wide_frown_red', expression: 'sad' },
+    { id: 'wedge_smile', eyeId: 'sharp_wedge', mouthId: 'smile_v', expression: 'small_smile' },
+    { id: 'wedge_grin', eyeId: 'sharp_wedge', mouthId: 'sharp_teeth_grin', expression: 'big_smile' },
+    { id: 'dizzy_frown', eyeId: 'spiral_dizzy', mouthId: 'wide_frown_red', expression: 'confused' },
+  ];
+
+  var EYE_STYLE_IDS = EYE_STYLES.map(function (e) { return e.id; });
+  var MOUTH_STYLE_IDS = MOUTH_STYLES.map(function (m) { return m.id; });
+  var MOUTH_TO_FALLBACK_EXPR = {
+    smile_v: 'small_smile',
+    frown_caret: 'sad',
+    oval_red_o: 'surprised',
+    none: 'neutral',
+    wide_smile_red: 'big_smile',
+    sharp_teeth_grin: 'big_smile',
+    wide_frown_red: 'sad',
+    wavy_squiggle: 'confused',
+  };
+
+  function sanitizeEyeId(id) {
+    return (typeof id === 'string' && EYE_STYLE_IDS.indexOf(id) >= 0) ? id : null;
+  }
+
+  function sanitizeMouthId(id) {
+    return (typeof id === 'string' && MOUTH_STYLE_IDS.indexOf(id) >= 0) ? id : null;
+  }
+
+  function rollFaceCombo(rngFn) {
+    var rng = rngFn || Math.random;
+    var bucket = rng();
+    // 30% legacy expressions, 45% curated 14 classic presets, 25% free eye+mouth mix-and-match
+    if (bucket < 0.30) {
+      var legacy = EXPRESSIONS[Math.floor(rng() * EXPRESSIONS.length) % EXPRESSIONS.length];
+      return { expression: legacy.id, eyeId: null, mouthId: null };
+    }
+    if (bucket < 0.75) {
+      var preset = FACE_PRESETS[Math.floor(rng() * FACE_PRESETS.length) % FACE_PRESETS.length];
+      return { expression: preset.expression, eyeId: preset.eyeId, mouthId: preset.mouthId };
+    }
+    var eye = EYE_STYLES[Math.floor(rng() * EYE_STYLES.length) % EYE_STYLES.length];
+    var mouth = MOUTH_STYLES[Math.floor(rng() * MOUTH_STYLES.length) % MOUTH_STYLES.length];
+    return {
+      expression: MOUTH_TO_FALLBACK_EXPR[mouth.id] || 'medium_smile',
+      eyeId: eye.id,
+      mouthId: mouth.id,
+    };
+  }
+
+  function getFaceLabel(exprId, eyeId, mouthId) {
+    var eId = sanitizeEyeId(eyeId);
+    var mId = sanitizeMouthId(mouthId);
+    if (eId && mId) {
+      var eDef = EYE_STYLES.find(function (x) { return x.id === eId; });
+      var mDef = MOUTH_STYLES.find(function (x) { return x.id === mId; });
+      if (eDef && mDef) return eDef.label + ' + ' + mDef.label;
+    }
+    for (var i = 0; i < EXPRESSIONS.length; i++) {
+      if (EXPRESSIONS[i].id === exprId) return EXPRESSIONS[i].label;
+    }
+    return 'Happy';
+  }
+
+  // ---- 35 Autonomous Chao Idle Animations (Data-Driven Registry + Tendency Blending + Pure Pose Evaluator) ----
+  var IDLE_TENDENCY_GROUPS = ['happy_kind', 'fierce', 'calm_serious', 'sad_low', 'silly_dizzy'];
+
+  var CHAO_IDLE_ANIMS = [
+    { id: 'happy', label: 'Happy', duration: 2.6, tendencyGroup: 'happy_kind', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'wide_smile_red' }, ballProp: 'none', fx: 'none' },
+    { id: 'sad', label: 'Sad', duration: 3.2, tendencyGroup: 'sad_low', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'wide_frown_red' }, ballProp: 'none', fx: 'none' },
+    { id: 'angry', label: 'Angry', duration: 2.8, tendencyGroup: 'fierce', faceOverride: { eyeId: 'sharp_wedge', mouthId: 'frown_caret' }, ballProp: 'none', fx: 'none' },
+    { id: 'confused', label: 'Confused', duration: 3.0, tendencyGroup: 'silly_dizzy', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'wavy_squiggle' }, ballProp: 'question', fx: 'none' },
+    { id: 'pleased', label: 'Pleased', duration: 2.8, tendencyGroup: 'happy_kind', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'smile_v' }, ballProp: 'none', fx: 'none' },
+    { id: 'pain', label: 'Oops/Bonk', duration: 2.6, tendencyGroup: 'silly_dizzy', faceOverride: { eyeId: 'sharp_wedge', mouthId: 'wavy_squiggle' }, ballProp: 'swirl', fx: 'none' },
+    { id: 'scared', label: 'Scared', duration: 2.8, tendencyGroup: 'sad_low', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'wavy_squiggle' }, ballProp: 'none', fx: 'none' },
+    { id: 'serious', label: 'Serious', duration: 3.2, tendencyGroup: 'calm_serious', faceOverride: { eyeId: 'flat_lid_blue', mouthId: 'none' }, ballProp: 'none', fx: 'none' },
+    { id: 'silly', label: 'Silly', duration: 2.8, tendencyGroup: 'silly_dizzy', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'wide_smile_red' }, ballProp: 'swirl', fx: 'none' },
+    { id: 'flirty', label: 'Flirty', duration: 2.9, tendencyGroup: 'happy_kind', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'smile_v' }, ballProp: 'heart', fx: 'sparkle' },
+    { id: 'nervous', label: 'Nervous', duration: 2.9, tendencyGroup: 'sad_low', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'wavy_squiggle' }, ballProp: 'none', fx: 'none' },
+    { id: 'tired', label: 'Tired', duration: 3.6, tendencyGroup: 'calm_serious', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'oval_red_o' }, ballProp: 'none', fx: 'none' },
+    { id: 'shocked', label: 'Shocked', duration: 2.2, tendencyGroup: 'silly_dizzy', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'oval_red_o' }, ballProp: 'exclamation', fx: 'none' },
+    { id: 'irritated', label: 'Irritated', duration: 2.8, tendencyGroup: 'fierce', faceOverride: { eyeId: 'flat_lid_blue', mouthId: 'frown_caret' }, ballProp: 'none', fx: 'none' },
+    { id: 'baffled', label: 'Whoa?!', duration: 2.7, tendencyGroup: 'silly_dizzy', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'oval_red_o' }, ballProp: 'none', fx: 'none' },
+    { id: 'rage', label: 'Big Tantrum', duration: 3.0, tendencyGroup: 'fierce', faceOverride: { eyeId: 'sharp_wedge', mouthId: 'wide_frown_red' }, ballProp: 'none', fx: 'dust' },
+    { id: 'disgusted', label: 'Disgusted', duration: 2.7, tendencyGroup: 'sad_low', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'wavy_squiggle' }, ballProp: 'none', fx: 'none' },
+    { id: 'confident', label: 'Confident', duration: 2.9, tendencyGroup: 'happy_kind', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'smile_v' }, ballProp: 'none', fx: 'none' },
+    { id: 'dizzy', label: 'Dizzy', duration: 3.2, tendencyGroup: 'silly_dizzy', faceOverride: { eyeId: 'spiral_dizzy', mouthId: 'wavy_squiggle' }, ballProp: 'none', fx: 'none' },
+    { id: 'concerned', label: 'Concerned', duration: 2.9, tendencyGroup: 'sad_low', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'oval_red_o' }, ballProp: 'none', fx: 'none' },
+    { id: 'curious', label: 'Curious', duration: 3.0, tendencyGroup: 'happy_kind', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'oval_red_o' }, ballProp: 'question', fx: 'none' },
+    { id: 'pouty', label: 'Pouty', duration: 3.0, tendencyGroup: 'sad_low', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'frown_caret' }, ballProp: 'none', fx: 'none' },
+    { id: 'sick', label: 'Sniffly/Woozy', duration: 3.4, tendencyGroup: 'sad_low', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'wide_frown_red' }, ballProp: 'none', fx: 'none' },
+    { id: 'laughing', label: 'Laughing', duration: 2.6, tendencyGroup: 'happy_kind', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'wide_smile_red' }, ballProp: 'none', fx: 'none' },
+    { id: 'embarrassed', label: 'Shy', duration: 3.0, tendencyGroup: 'sad_low', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'frown_caret' }, ballProp: 'none', fx: 'none' },
+    { id: 'incredulous', label: 'Really?', duration: 2.9, tendencyGroup: 'calm_serious', faceOverride: { eyeId: 'flat_lid_blue', mouthId: 'frown_caret' }, ballProp: 'none', fx: 'none' },
+    { id: 'bored', label: 'Bored', duration: 3.6, tendencyGroup: 'calm_serious', faceOverride: { eyeId: 'flat_lid_blue', mouthId: 'frown_caret' }, ballProp: 'none', fx: 'none' },
+    { id: 'snooty', label: 'Snooty', duration: 3.0, tendencyGroup: 'fierce', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'smile_v' }, ballProp: 'none', fx: 'none' },
+    { id: 'cold', label: 'Cold', duration: 3.1, tendencyGroup: 'sad_low', faceOverride: { eyeId: 'slanted_double_lid', mouthId: 'wavy_squiggle' }, ballProp: 'none', fx: 'water_chill' },
+    { id: 'calm', label: 'Calm', duration: 3.4, tendencyGroup: 'calm_serious', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'smile_v' }, ballProp: 'none', fx: 'none' },
+    { id: 'crying', label: 'Crying', duration: 3.1, tendencyGroup: 'sad_low', faceOverride: { eyeId: 'sharp_wedge', mouthId: 'wide_frown_red' }, ballProp: 'none', fx: 'teardrops' },
+    { id: 'devious', label: 'Devious', duration: 3.0, tendencyGroup: 'fierce', faceOverride: { eyeId: 'sharp_wedge', mouthId: 'sharp_teeth_grin' }, ballProp: 'none', fx: 'dust' },
+    { id: 'pensive', label: 'Pensive', duration: 3.4, tendencyGroup: 'calm_serious', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'none' }, ballProp: 'none', fx: 'none' },
+    { id: 'excited', label: 'Excited', duration: 2.5, tendencyGroup: 'happy_kind', faceOverride: { eyeId: 'normal_blue_oval', mouthId: 'wide_smile_red' }, ballProp: 'heart', fx: 'sparkle' },
+    { id: 'triumph', label: 'Triumph', duration: 2.8, tendencyGroup: 'happy_kind', faceOverride: { eyeId: 'sharp_wedge', mouthId: 'smile_v' }, ballProp: 'none', fx: 'sparkle' },
+  ];
+
+  var CHAO_IDLE_ANIM_MAP = {};
+  CHAO_IDLE_ANIMS.forEach(function (a) { CHAO_IDLE_ANIM_MAP[a.id] = a; });
+
+  var EYE_TENDENCY_MAP = {
+    normal_blue_oval: 'happy_kind',
+    flat_lid_blue: 'calm_serious',
+    slanted_double_lid: 'calm_serious',
+    sharp_wedge: 'fierce',
+    spiral_dizzy: 'silly_dizzy',
+  };
+
+  var MOUTH_TENDENCY_MAP = {
+    smile_v: 'happy_kind',
+    wide_smile_red: 'happy_kind',
+    oval_red_o: 'happy_kind',
+    sharp_teeth_grin: 'fierce',
+    none: 'calm_serious',
+    frown_caret: 'sad_low',
+    wide_frown_red: 'sad_low',
+    wavy_squiggle: 'sad_low',
+  };
+
+  var LEGACY_EXPR_TENDENCY_MAP = {
+    big_smile: 'happy_kind',
+    medium_smile: 'happy_kind',
+    small_smile: 'happy_kind',
+    wink: 'happy_kind',
+    neutral: 'calm_serious',
+    sad: 'sad_low',
+    surprised: 'silly_dizzy',
+    confused: 'silly_dizzy',
+  };
+
+  function getChaoFaceTendency(eyeId, mouthId, expression) {
+    var weights = {
+      happy_kind: 0.25,
+      fierce: 0.25,
+      calm_serious: 0.25,
+      sad_low: 0.25,
+      silly_dizzy: 0.25,
+    };
+    var safeEye = sanitizeEyeId(eyeId);
+    var safeMouth = sanitizeMouthId(mouthId);
+    var legacyArg = (!safeEye && !safeMouth && typeof eyeId === 'string' && LEGACY_EXPR_TENDENCY_MAP[eyeId])
+      ? eyeId
+      : (typeof expression === 'string' ? expression : null);
+    var eyeGroup = safeEye ? EYE_TENDENCY_MAP[safeEye] : null;
+    var mouthGroup = safeMouth ? MOUTH_TENDENCY_MAP[safeMouth] : null;
+    var legacyGroup = legacyArg ? (LEGACY_EXPR_TENDENCY_MAP[legacyArg] || 'happy_kind') : null;
+
+    if (eyeGroup) weights[eyeGroup] += 4.2;
+    if (mouthGroup) weights[mouthGroup] += 4.2;
+    if (eyeGroup && mouthGroup && eyeGroup === mouthGroup) {
+      weights[eyeGroup] += 2.6;
+    }
+    // Cross-group affinity nudges matching prompt tendency groups
+    if (safeEye === 'slanted_double_lid') weights.sad_low += 1.0;
+    if (safeEye === 'sharp_wedge') weights.happy_kind += 0.35;
+    if (safeMouth === 'oval_red_o') weights.silly_dizzy += 1.3;
+    if (!eyeGroup && !mouthGroup && legacyGroup) {
+      weights[legacyGroup] += 8.0;
+    }
+    return { weights: weights, eyeGroup: eyeGroup || legacyGroup || null, mouthGroup: mouthGroup || legacyGroup || null };
+  }
+
+  function pickWeightedAnim(candidates, weights, rng) {
+    var total = 0;
+    for (var i = 0; i < candidates.length; i++) {
+      total += Math.max(0.05, weights[candidates[i].tendencyGroup] || 0.25);
+    }
+    var roll = rng() * total;
+    var acc = 0;
+    for (var j = 0; j < candidates.length; j++) {
+      acc += Math.max(0.05, weights[candidates[j].tendencyGroup] || 0.25);
+      if (roll < acc) return candidates[j];
+    }
+    return candidates[candidates.length - 1];
+  }
+
+  function selectIdleAction(chao, opts) {
+    var options = opts || {};
+    var rng = typeof options.rng === 'function' ? options.rng : Math.random;
+    var lastId = options.lastId || null;
+    var c = chao || {};
+    var completed = Array.isArray(c.completedClasses)
+      ? c.completedClasses.filter(function (id) { return typeof id === 'string' && id.length > 0; })
+      : [];
+
+    var r = rng();
+    var pickClass = false;
+    var pickTendency = false;
+
+    if (completed.length > 0) {
+      // Exact 1/2 tendency · 1/4 uniform random across all 35 · 1/4 learned class activity
+      if (r < 0.50) {
+        pickTendency = true;
+      } else if (r < 0.75) {
+        pickTendency = false;
+      } else {
+        pickClass = true;
+      }
+    } else {
+      // Exact conditional redistribution when 0 completed classes: 2/3 tendency · 1/3 uniform random
+      if (r < (2 / 3)) {
+        pickTendency = true;
+      } else {
+        pickTendency = false;
+      }
+    }
+
+    if (pickClass) {
+      var classPool = completed.length > 1
+        ? completed.filter(function (id) { return id !== lastId; })
+        : completed;
+      if (classPool.length === 0) classPool = completed;
+      var clsId = classPool[Math.floor(rng() * classPool.length) % classPool.length];
+      return { type: 'class', id: clsId, classId: clsId };
+    }
+
+    var exprPool = CHAO_IDLE_ANIMS.length > 1
+      ? CHAO_IDLE_ANIMS.filter(function (a) { return a.id !== lastId; })
+      : CHAO_IDLE_ANIMS;
+    if (exprPool.length === 0) exprPool = CHAO_IDLE_ANIMS;
+
+    if (!pickTendency) {
+      var uni = exprPool[Math.floor(rng() * exprPool.length) % exprPool.length];
+      return { type: 'expression', id: uni.id, anim: uni };
+    }
+
+    var tend = getChaoFaceTendency(c.eyeId || null, c.mouthId || null, c.expression || null);
+    var w = tend.weights;
+    // Mild secondary mood/belly nudges so face personality stays dominant
+    var mood = typeof c.mood === 'number' ? c.mood : 85;
+    var belly = typeof c.belly === 'number' ? c.belly : 85;
+    if (mood < 45 || belly < 40) {
+      w.sad_low += 0.9;
+    } else if (mood >= 85 && belly >= 80) {
+      w.happy_kind += 0.6;
+    }
+    var picked = pickWeightedAnim(exprPool, w, rng);
+    return { type: 'expression', id: picked.id, anim: picked };
+  }
+
+  function smooth01(x) {
+    var v = Math.max(0, Math.min(1, x));
+    return v * v * (3 - 2 * v);
+  }
+
+  function evaluateIdlePose(animId, rawT) {
+    var t = Number.isFinite(rawT) ? Math.max(0, Math.min(1, rawT)) : 0;
+    var blendIn = smooth01(t / 0.16);
+    var blendOut = smooth01((1 - t) / 0.16);
+    var env = Math.min(blendIn, blendOut);
+    var pi = Math.PI;
+    var s1 = Math.sin(t * pi * 2);
+    var s2 = Math.sin(t * pi * 4);
+    var s3 = Math.sin(t * pi * 6);
+    var s4 = Math.sin(t * pi * 8);
+    var s6 = Math.sin(t * pi * 12);
+    var c1 = Math.cos(t * pi * 2);
+
+    var pose = {
+      blend: env,
+      body: { posY: 0, rotX: 0, rotY: 0, rotZ: 0 },
+      head: { rotX: 0, rotY: 0, rotZ: 0 },
+      armL: { rotX: 0, rotY: 0, rotZ: 0 },
+      armR: { rotX: 0, rotY: 0, rotZ: 0 },
+      legL: { rotX: 0, rotY: 0, rotZ: 0 },
+      legR: { rotX: 0, rotY: 0, rotZ: 0 },
+      wingL: { rotX: 0, rotY: 0, rotZ: 0 },
+      wingR: { rotX: 0, rotY: 0, rotZ: 0 },
+      tail: { rotX: 0, rotY: 0, rotZ: 0 },
+      ball: { offsetX: 0, offsetY: 0, offsetZ: 0, rotZ: 0, scale: 1, spin: 0 },
+    };
+
+    switch (animId) {
+      case 'happy':
+        pose.body.posY = Math.abs(s2) * 0.12;
+        pose.body.rotZ = s1 * 0.08;
+        pose.armL.rotZ = -1.25; pose.armL.rotX = -0.35 + s2 * 0.18;
+        pose.armR.rotZ = 1.25; pose.armR.rotX = -0.35 - s2 * 0.18;
+        pose.head.rotX = -0.14; pose.head.rotZ = s1 * 0.10;
+        pose.wingL.rotY = s3 * 0.35; pose.wingR.rotY = -s3 * 0.35;
+        pose.ball.offsetY = Math.abs(s2) * 0.10;
+        break;
+      case 'sad':
+        pose.body.rotX = 0.16; pose.body.rotZ = -0.22;
+        pose.head.rotX = 0.32; pose.head.rotZ = -0.18;
+        pose.armL.rotZ = -0.10; pose.armR.rotZ = 0.10;
+        pose.armL.rotX = 0.25; pose.armR.rotX = 0.25;
+        pose.wingL.rotZ = -0.35; pose.wingR.rotZ = 0.35;
+        pose.ball.offsetX = -0.20; pose.ball.offsetY = -0.14;
+        break;
+      case 'angry':
+        pose.body.posY = Math.abs(s2) * 0.04;
+        pose.body.rotX = 0.20;
+        pose.head.rotX = 0.16; pose.head.rotZ = s2 * 0.06;
+        pose.armL.rotZ = -0.62; pose.armL.rotX = -0.38;
+        pose.armR.rotZ = 0.62; pose.armR.rotX = -0.38;
+        pose.ball.offsetY = Math.abs(s3) * 0.06;
+        break;
+      case 'confused':
+        pose.head.rotZ = 0.30 * s1; pose.head.rotY = 0.18 * c1;
+        pose.armL.rotZ = -0.92; pose.armL.rotX = -0.55;
+        pose.armR.rotZ = 0.92; pose.armR.rotX = -0.55;
+        pose.ball.offsetY = 0.10 + Math.abs(s1) * 0.08;
+        break;
+      case 'pleased':
+        pose.body.posY = Math.abs(s1) * 0.04;
+        pose.head.rotZ = s1 * 0.09; pose.head.rotX = -0.06;
+        pose.armL.rotX = -0.68; pose.armL.rotZ = 0.38;
+        pose.armR.rotX = -0.68; pose.armR.rotZ = -0.38;
+        pose.tail.rotY = s2 * 0.22;
+        break;
+      case 'pain':
+        pose.body.posY = 0.22;
+        pose.body.rotZ = 1.05; pose.body.rotX = 0.18;
+        pose.head.rotZ = -0.25 + s3 * 0.12;
+        pose.armL.rotX = -0.9 + s4 * 0.45; pose.armR.rotX = -0.9 - s4 * 0.45;
+        pose.legL.rotX = s4 * 0.55; pose.legR.rotX = -s4 * 0.55;
+        pose.ball.offsetY = 0.14; pose.ball.spin = 4.2;
+        break;
+      case 'scared':
+        pose.body.posY = Math.abs(s6) * 0.015;
+        pose.body.rotX = 0.14; pose.body.rotZ = s6 * 0.06;
+        pose.head.rotX = 0.12; pose.head.rotZ = s6 * 0.05;
+        pose.armL.rotX = -1.05; pose.armL.rotZ = 0.52;
+        pose.armR.rotX = -1.05; pose.armR.rotZ = -0.52;
+        pose.legL.rotZ = 0.12; pose.legR.rotZ = -0.12;
+        pose.ball.offsetY = -0.05;
+        break;
+      case 'serious':
+        pose.body.posY = (s1 * 0.5 + 0.5) * 0.015;
+        pose.armL.rotZ = -0.18; pose.armR.rotZ = 0.18;
+        pose.head.rotX = 0.02;
+        break;
+      case 'silly':
+        pose.body.posY = Math.abs(s2) * 0.08;
+        pose.body.rotZ = s1 * 0.16;
+        pose.head.rotZ = -s1 * 0.24;
+        pose.armL.rotZ = -0.55; pose.armR.rotX = -1.25; pose.armR.rotZ = 0.45 + s3 * 0.28;
+        pose.ball.offsetY = 0.10 + s2 * 0.05; pose.ball.spin = 3.0;
+        break;
+      case 'flirty':
+        pose.body.rotX = 0.12; pose.body.rotY = s1 * 0.16;
+        pose.head.rotZ = 0.22 * s1; pose.head.rotX = -0.08;
+        pose.armL.rotX = -0.98; pose.armL.rotZ = 0.42;
+        pose.armR.rotX = -0.98; pose.armR.rotZ = -0.42;
+        pose.ball.offsetY = 0.12 + Math.abs(s1) * 0.06;
+        break;
+      case 'nervous':
+        pose.body.rotZ = 0.14 + s2 * 0.09;
+        pose.head.rotY = s1 * 0.26; pose.head.rotZ = -0.12;
+        pose.armL.rotX = -0.35; pose.armL.rotZ = 0.22;
+        pose.armR.rotX = -0.35; pose.armR.rotZ = -0.22;
+        pose.legL.rotX = s3 * 0.14; pose.legR.rotX = -s3 * 0.14;
+        break;
+      case 'tired':
+        pose.body.posY = 0.14;
+        pose.body.rotX = -0.62;
+        pose.head.rotX = -0.38;
+        pose.armL.rotX = 0.45; pose.armL.rotZ = -0.65;
+        pose.armR.rotX = 0.45; pose.armR.rotZ = 0.65;
+        pose.ball.offsetX = -0.16; pose.ball.offsetY = -0.12;
+        break;
+      case 'shocked':
+        pose.body.posY = Math.sin(Math.min(1, t * 2) * pi) * 0.20;
+        pose.body.rotX = -0.26; pose.body.rotZ = s6 * 0.04;
+        pose.armL.rotZ = -1.45; pose.armL.rotX = -0.25;
+        pose.armR.rotZ = 1.45; pose.armR.rotX = -0.25;
+        pose.ball.offsetY = 0.16; pose.ball.scale = 1.15;
+        break;
+      case 'irritated':
+        pose.body.rotX = 0.08;
+        pose.armL.rotX = -0.92; pose.armL.rotZ = 0.56;
+        pose.armR.rotX = -0.92; pose.armR.rotZ = -0.56;
+        pose.head.rotZ = -0.12 + s2 * 0.05;
+        pose.legR.rotX = Math.max(0, s3) * 0.36;
+        break;
+      case 'baffled':
+        pose.body.posY = Math.abs(s1) * 0.09;
+        pose.body.rotZ = -0.14 * s1;
+        pose.armL.rotZ = -1.18; pose.armL.rotX = -0.35;
+        pose.armR.rotX = -1.25; pose.armR.rotZ = 0.25;
+        pose.head.rotZ = 0.20;
+        break;
+      case 'rage':
+        pose.body.posY = 0.32;
+        pose.body.rotX = -1.22; pose.body.rotZ = s4 * 0.12;
+        pose.armL.rotX = -1.3 + s4 * 0.65; pose.armR.rotX = -1.3 - s4 * 0.65;
+        pose.legL.rotX = -0.8 + s4 * 0.65; pose.legR.rotX = -0.8 - s4 * 0.65;
+        pose.head.rotZ = s4 * 0.18;
+        break;
+      case 'disgusted':
+        pose.body.rotY = -0.35; pose.body.rotZ = -0.14;
+        pose.head.rotY = -0.24; pose.head.rotX = -0.12;
+        pose.armL.rotX = -0.85; pose.armL.rotZ = -0.45 + s2 * 0.24;
+        pose.armR.rotX = -0.85; pose.armR.rotZ = 0.45 + s2 * 0.24;
+        break;
+      case 'confident':
+        pose.body.posY = Math.abs(s1) * 0.05;
+        pose.body.rotX = 0.10;
+        pose.head.rotX = -0.14; pose.head.rotZ = s1 * 0.06;
+        pose.armL.rotX = -0.88; pose.armL.rotZ = 0.44;
+        pose.armR.rotX = -0.88; pose.armR.rotZ = -0.44;
+        break;
+      case 'dizzy':
+        pose.body.rotZ = 0.26 + s1 * 0.18; pose.body.rotX = c1 * 0.14;
+        pose.head.rotZ = -s1 * 0.28; pose.head.rotY = c1 * 0.22;
+        pose.armL.rotZ = -0.82; pose.armR.rotZ = 0.42;
+        pose.ball.offsetX = s1 * 0.18; pose.ball.rotZ = s1 * 0.4;
+        break;
+      case 'concerned':
+        pose.body.rotX = 0.18; pose.body.rotZ = s1 * 0.06;
+        pose.head.rotZ = 0.16; pose.head.rotX = 0.08;
+        pose.armL.rotX = -1.02; pose.armL.rotZ = 0.34;
+        pose.armR.rotX = -1.02; pose.armR.rotZ = -0.34;
+        break;
+      case 'curious':
+        pose.body.rotX = 0.28; pose.body.rotZ = 0.12 * s1;
+        pose.head.rotX = 0.20; pose.head.rotZ = 0.24 * c1;
+        pose.armL.rotX = -0.68; pose.armR.rotX = -0.68;
+        pose.ball.offsetY = 0.10 + Math.abs(s1) * 0.06;
+        break;
+      case 'pouty':
+        pose.body.rotX = 0.14; pose.body.posY = Math.abs(s2) * 0.025;
+        pose.head.rotX = 0.20;
+        pose.armL.rotX = -0.86; pose.armL.rotZ = 0.58;
+        pose.armR.rotX = -0.86; pose.armR.rotZ = -0.58;
+        break;
+      case 'sick':
+        pose.body.rotX = 0.38; pose.body.rotZ = s2 * 0.08;
+        pose.head.rotX = 0.34;
+        pose.armL.rotX = 0.20; pose.armR.rotX = 0.20;
+        pose.ball.offsetX = 0.22; pose.ball.offsetY = -0.18;
+        break;
+      case 'laughing':
+        pose.body.posY = Math.abs(s4) * 0.09;
+        pose.body.rotX = -0.26;
+        pose.head.rotX = -0.18 + s4 * 0.09;
+        pose.armL.rotZ = -1.15; pose.armL.rotX = -0.35 + s4 * 0.2;
+        pose.armR.rotZ = 1.15; pose.armR.rotX = -0.35 + s4 * 0.2;
+        pose.ball.offsetY = Math.abs(s4) * 0.11;
+        break;
+      case 'embarrassed':
+        pose.body.rotY = s1 * 0.22; pose.body.rotX = 0.16;
+        pose.head.rotX = 0.30; pose.head.rotZ = s1 * 0.14;
+        pose.armL.rotX = -1.02; pose.armL.rotZ = 0.48;
+        pose.armR.rotX = -1.02; pose.armR.rotZ = -0.48;
+        break;
+      case 'incredulous':
+        pose.head.rotZ = -0.24; pose.head.rotX = -0.06;
+        pose.armL.rotZ = -0.22; pose.armR.rotZ = 0.22;
+        pose.head.rotY = s1 * 0.10;
+        break;
+      case 'bored':
+        pose.body.posY = 0.02;
+        pose.body.rotX = 0.26; pose.body.rotZ = s1 * 0.06;
+        pose.head.rotX = 0.22;
+        pose.armL.rotX = 0.36; pose.armR.rotX = 0.36;
+        pose.armL.rotZ = -0.12; pose.armR.rotZ = 0.12;
+        pose.ball.offsetY = -0.08;
+        break;
+      case 'snooty':
+        pose.body.rotY = 0.42; pose.body.rotZ = -0.06;
+        pose.head.rotX = -0.28; pose.head.rotY = -0.12;
+        pose.armR.rotX = -1.05; pose.armR.rotZ = -0.35;
+        pose.armL.rotZ = -0.45; pose.armL.rotX = 0.22;
+        break;
+      case 'cold':
+        pose.body.rotX = 0.18; pose.body.rotZ = s6 * 0.07;
+        pose.head.rotZ = s6 * 0.06; pose.head.rotX = 0.14;
+        pose.armL.rotX = -0.96; pose.armL.rotZ = 0.54;
+        pose.armR.rotX = -0.96; pose.armR.rotZ = -0.54;
+        break;
+      case 'calm':
+        pose.body.posY = (s1 * 0.5 + 0.5) * 0.035;
+        pose.armL.rotZ = -0.22; pose.armR.rotZ = 0.22;
+        pose.wingL.rotY = s1 * 0.08; pose.wingR.rotY = -s1 * 0.08;
+        break;
+      case 'crying':
+        pose.body.posY = Math.abs(s4) * 0.04;
+        pose.body.rotX = 0.14;
+        pose.head.rotX = 0.16; pose.head.rotZ = s4 * 0.07;
+        pose.armL.rotX = -1.28 + s3 * 0.16; pose.armL.rotZ = 0.40;
+        pose.armR.rotX = -1.28 - s3 * 0.16; pose.armR.rotZ = -0.40;
+        break;
+      case 'devious':
+        pose.body.posY = 0.06;
+        pose.body.rotX = 0.52; pose.body.rotZ = s1 * 0.08;
+        pose.head.rotX = -0.34; pose.head.rotZ = s2 * 0.16;
+        pose.armL.rotX = -0.95 + s3 * 0.20; pose.armL.rotZ = 0.36;
+        pose.armR.rotX = -0.95 - s3 * 0.20; pose.armR.rotZ = -0.36;
+        break;
+      case 'pensive':
+        pose.head.rotZ = 0.16 * s1; pose.head.rotX = 0.14;
+        pose.armL.rotX = -0.72; pose.armL.rotZ = 0.42;
+        pose.armR.rotX = -0.72; pose.armR.rotZ = -0.42;
+        break;
+      case 'excited':
+        pose.body.posY = Math.abs(s3) * 0.18;
+        pose.armL.rotZ = -1.42; pose.armL.rotX = -0.75 + s3 * 0.22;
+        pose.armR.rotZ = 1.42; pose.armR.rotX = -0.75 + s3 * 0.22;
+        pose.head.rotX = -0.18;
+        pose.wingL.rotY = s4 * 0.42; pose.wingR.rotY = -s4 * 0.42;
+        pose.ball.offsetY = 0.14 + Math.abs(s3) * 0.09;
+        break;
+      case 'triumph':
+        pose.body.posY = Math.abs(s2) * 0.10;
+        pose.body.rotX = -0.10;
+        pose.head.rotX = -0.22;
+        pose.armL.rotZ = -1.48; pose.armL.rotX = -0.95;
+        pose.armR.rotZ = 1.48; pose.armR.rotX = -0.95;
+        pose.ball.offsetY = 0.12 + Math.abs(s2) * 0.06;
+        break;
+      default:
+        break;
+    }
+
+    // Apply smooth ease-in/out envelope so every idle blends gently to/from neutral
+    pose.body.posY = Math.max(0, pose.body.posY * env);
+    pose.body.rotX *= env; pose.body.rotY *= env; pose.body.rotZ *= env;
+    pose.head.rotX *= env; pose.head.rotY *= env; pose.head.rotZ *= env;
+    pose.armL.rotX *= env; pose.armL.rotY *= env; pose.armL.rotZ *= env;
+    pose.armR.rotX *= env; pose.armR.rotY *= env; pose.armR.rotZ *= env;
+    pose.legL.rotX *= env; pose.legL.rotY *= env; pose.legL.rotZ *= env;
+    pose.legR.rotX *= env; pose.legR.rotY *= env; pose.legR.rotZ *= env;
+    pose.wingL.rotX *= env; pose.wingL.rotY *= env; pose.wingL.rotZ *= env;
+    pose.wingR.rotX *= env; pose.wingR.rotY *= env; pose.wingR.rotZ *= env;
+    pose.tail.rotX *= env; pose.tail.rotY *= env; pose.tail.rotZ *= env;
+    pose.ball.offsetX *= env; pose.ball.offsetY *= env; pose.ball.offsetZ *= env;
+    pose.ball.rotZ *= env;
+    pose.ball.scale = 1 + (pose.ball.scale - 1) * env;
+    pose.ball.spin *= env;
+    return pose;
+  }
+
+
+
+
   var CHAO_COLORS = {
     classic: {
       id: 'classic',
@@ -174,10 +750,10 @@
   };
 
   var FRUITS = {
-    berry: { id: 'berry', name: 'Sweet Berry', price: 15, color: '#ec407a', moodBoost: 12, bellyBoost: 18, staminaBoost: 10, desc: 'A plump garden berry that fills belly and boosts cheer.' },
-    garden_fruit: { id: 'garden_fruit', name: 'Garden Apple', price: 25, color: '#66bb6a', moodBoost: 14, bellyBoost: 24, staminaBoost: 16, desc: 'Crisp and sweet! Great for belly and stamina.' },
-    star_fruit: { id: 'star_fruit', name: 'Star Fruit', price: 35, color: '#ffca28', moodBoost: 18, bellyBoost: 20, staminaBoost: 22, desc: 'Sparkly star snack for extra race pep!' },
-    heart_fruit: { id: 'heart_fruit', name: 'Heart Pear', price: 45, color: '#ff7043', moodBoost: 25, bellyBoost: 28, staminaBoost: 18, desc: 'Warm and cozy fruit that makes Chao super happy.' },
+    berry: { id: 'berry', name: 'Sweet Berry', price: 15, color: '#ec407a', moodBoost: 12, bellyBoost: 18, staminaBoost: 10, staminaXp: 6, helperBondGain: 1, desc: 'A plump garden berry that fills belly and boosts cheer.' },
+    garden_fruit: { id: 'garden_fruit', name: 'Garden Apple', price: 25, color: '#66bb6a', moodBoost: 14, bellyBoost: 24, staminaBoost: 16, staminaXp: 8, helperBondGain: 1, desc: 'Crisp and sweet! Great for belly and stamina.' },
+    star_fruit: { id: 'star_fruit', name: 'Star Fruit', price: 35, color: '#ffca28', moodBoost: 18, bellyBoost: 20, staminaBoost: 22, staminaXp: 10, helperBondGain: 2, desc: 'Sparkly star snack for extra race pep!' },
+    heart_fruit: { id: 'heart_fruit', name: 'Heart Pear', price: 45, color: '#ff7043', moodBoost: 25, bellyBoost: 28, staminaBoost: 18, staminaXp: 12, helperBondGain: 2, desc: 'Warm and cozy fruit that makes Chao super happy.' },
   };
 
   var HATS = {
@@ -489,26 +1065,72 @@
 
   // Much slower alignment shifts so Chao remain Balanced for a long time!
   var HELPERS = [
-    { id: 'sonic', name: 'Sonic', tier: 'early', price: 0, alignment: 'hero', shiftDelta: 1.5, color: '#2196f3', modelUrl: '../../models/sonic-the-hedgehog/sonic-hd.glb', portraitUrl: './public/helpers/sonic.png', unlockRule: null, unlockLabel: '', desc: 'Fast blue friend! Races around the meadow, taps his foot, and brings items.' },
-    { id: 'tails', name: 'Tails', tier: 'early', price: 350, alignment: 'hero', shiftDelta: 1.5, color: '#ff9800', modelUrl: '../../models/sonic-the-hedgehog/tails_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/tails.png', unlockRule: null, unlockLabel: '', desc: 'Kind inventor fox who loves bringing snacks and toys to your Chao.' },
-    { id: 'eggman', name: 'Eggman', tier: 'early', price: 350, alignment: 'dark', shiftDelta: -1.5, color: '#e53935', modelUrl: '../../models/sonic-the-hedgehog/sonic_forces_-_dr._eggman.glb', portraitUrl: './public/helpers/eggman.png', unlockRule: null, unlockLabel: '', desc: 'Loud mustachioed genius who stomps around keeping an eye on the garden.' },
-    { id: 'shadow', name: 'Shadow', tier: 'early', price: 450, alignment: 'dark', shiftDelta: -1.8, color: '#37474f', modelUrl: '../../models/sonic-the-hedgehog/shadow_movie_sonic_movie_3.glb', portraitUrl: './public/helpers/shadow.png', unlockRule: null, unlockLabel: '', desc: 'Quiet, cool speedster who always delivers treats right on time.' },
+    { id: 'sonic', name: 'Sonic', tier: 'early', price: 0, alignment: 'hero', waveStyle: 'friendly', popAnim: 'spin_ball_jump', shiftDelta: 1.5, color: '#2196f3', modelUrl: '../../models/sonic-the-hedgehog/sonic-hd.glb', portraitUrl: './public/helpers/sonic.png', unlockRule: null, unlockLabel: '', desc: 'Fast blue friend! Races around the meadow, taps his foot, and brings items.' },
+    { id: 'tails', name: 'Tails', tier: 'early', price: 350, alignment: 'hero', waveStyle: 'friendly', popAnim: 'tail_propeller', shiftDelta: 1.5, color: '#ff9800', modelUrl: '../../models/sonic-the-hedgehog/tails_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/tails.png', unlockRule: null, unlockLabel: '', desc: 'Kind inventor fox who loves bringing snacks and toys to your Chao.' },
+    { id: 'eggman', name: 'Eggman', tier: 'early', price: 350, alignment: 'dark', waveStyle: 'dismissive', popAnim: 'hover_drone', shiftDelta: -1.5, color: '#e53935', modelUrl: '../../models/sonic-the-hedgehog/sonic_forces_-_dr._eggman.glb', portraitUrl: './public/helpers/eggman.png', unlockRule: null, unlockLabel: '', desc: 'Loud mustachioed genius who stomps around keeping an eye on the garden.' },
+    { id: 'shadow', name: 'Shadow', tier: 'early', price: 450, alignment: 'dark', waveStyle: 'dismissive', popAnim: 'pistol_shot', shiftDelta: -1.8, color: '#37474f', modelUrl: '../../models/sonic-the-hedgehog/shadow_movie_sonic_movie_3.glb', portraitUrl: './public/helpers/shadow.png', unlockRule: null, unlockLabel: '', desc: 'Quiet, cool speedster who always delivers treats right on time.' },
     // Mid-game unlocks
-    { id: 'knuckles', name: 'Knuckles', tier: 'mid', price: 1100, alignment: 'hero', shiftDelta: 1.8, color: '#ef5350', modelUrl: '../../models/sonic-the-hedgehog/knuckles_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/knuckles.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Tough guardian who takes great care of every Chao in the meadow.' },
-    { id: 'amy', name: 'Amy Rose', tier: 'mid', price: 1200, alignment: 'hero', shiftDelta: 2.0, color: '#f06292', modelUrl: '../../models/sonic-the-hedgehog/amy_rose_sonic_rumble.glb', portraitUrl: './public/helpers/amy.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Cheerful pal who gives extra big hugs and brings bright smiles.' },
-    { id: 'rouge', name: 'Rouge', tier: 'mid', price: 1250, alignment: 'dark', shiftDelta: -1.8, color: '#ab47bc', modelUrl: '../../models/sonic-the-hedgehog/rouge_the_bat_sonic_prime.glb', portraitUrl: './public/helpers/rouge.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Clever treasure hunter who glides by to check on your Chao.' },
-    { id: 'mighty', name: 'Mighty', tier: 'mid', price: 1500, alignment: 'hero', shiftDelta: 1.7, color: '#5c6bc0', modelUrl: '../../models/sonic-the-hedgehog/mighty_the_armadillo_modern_sonic_blitz.glb', portraitUrl: './public/helpers/mighty.png', unlockRule: 'intermediate_1', unlockLabel: 'Win 2 Cups', desc: 'Steady, dependable armadillo pal who loves cozy afternoons.' },
-    { id: 'tikal', name: 'Tikal', tier: 'mid', price: 1650, alignment: 'hero', shiftDelta: 2.2, color: '#ffa726', modelUrl: '../../models/sonic-the-hedgehog/tikal_the_echidna_modern_sonic_blitz.glb', portraitUrl: './public/helpers/tikal.png', unlockRule: 'intermediate_1', unlockLabel: 'Win 2 Cups', desc: 'Gentle ancient friend who brings peaceful sunshine wherever she goes.' },
-    { id: 'silver', name: 'Silver', tier: 'mid', price: 1900, alignment: 'hero', shiftDelta: 2.0, color: '#90a4ae', modelUrl: '../../models/sonic-the-hedgehog/silver_the_hedgehog.glb', portraitUrl: './public/helpers/silver.png', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', desc: 'Friendly traveler from the future watching over your garden.' },
+    { id: 'knuckles', name: 'Knuckles', tier: 'mid', price: 1100, alignment: 'hero', waveStyle: 'friendly', popAnim: 'rock_throw', shiftDelta: 1.8, color: '#ef5350', modelUrl: '../../models/sonic-the-hedgehog/knuckles_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/knuckles.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Tough guardian who takes great care of every Chao in the meadow.' },
+    { id: 'amy', name: 'Amy Rose', tier: 'mid', price: 1200, alignment: 'hero', waveStyle: 'friendly', popAnim: 'hammer_rock_baseball', shiftDelta: 2.0, color: '#f06292', modelUrl: '../../models/sonic-the-hedgehog/amy_rose_sonic_rumble.glb', portraitUrl: './public/helpers/amy.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Cheerful pal who gives extra big hugs and brings bright smiles.' },
+    { id: 'rouge', name: 'Rouge', tier: 'mid', price: 1250, alignment: 'dark', waveStyle: 'dismissive', popAnim: 'heart_glide_pop', shiftDelta: -1.8, color: '#ab47bc', modelUrl: '../../models/sonic-the-hedgehog/rouge_the_bat_sonic_prime.glb', portraitUrl: './public/helpers/rouge.png', unlockRule: 'beginner_1', unlockLabel: 'Win 1 Cup', desc: 'Clever treasure hunter who glides by to check on your Chao.' },
+    { id: 'mighty', name: 'Mighty', tier: 'mid', price: 1500, alignment: 'hero', waveStyle: 'friendly', popAnim: 'shell_roll_bounce', shiftDelta: 1.7, color: '#5c6bc0', modelUrl: '../../models/sonic-the-hedgehog/mighty_the_armadillo_modern_sonic_blitz.glb', portraitUrl: './public/helpers/mighty.png', unlockRule: 'intermediate_1', unlockLabel: 'Win 2 Cups', desc: 'Steady, dependable armadillo pal who loves cozy afternoons.' },
+    { id: 'tikal', name: 'Tikal', tier: 'mid', price: 1650, alignment: 'hero', waveStyle: 'friendly', popAnim: 'chao_light_orb', shiftDelta: 2.2, color: '#ffa726', modelUrl: '../../models/sonic-the-hedgehog/tikal_the_echidna_modern_sonic_blitz.glb', portraitUrl: './public/helpers/tikal.png', unlockRule: 'intermediate_1', unlockLabel: 'Win 2 Cups', desc: 'Gentle ancient friend who brings peaceful sunshine wherever she goes.' },
+    { id: 'silver', name: 'Silver', tier: 'mid', price: 1900, alignment: 'hero', waveStyle: 'friendly', popAnim: 'psychic_burst', shiftDelta: 2.0, color: '#90a4ae', modelUrl: '../../models/sonic-the-hedgehog/silver_the_hedgehog.glb', portraitUrl: './public/helpers/silver.png', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', desc: 'Friendly traveler from the future watching over your garden.' },
     // End-game unlocks
-    { id: 'gamma', name: 'E-102 Gamma', tier: 'end', price: 2400, alignment: 'neutral', shiftDelta: 0, color: '#d84315', modelUrl: '../../models/sonic-the-hedgehog/e-102_gamma-_sonic_adventure_dx_directors_cut.glb', portraitUrl: './public/helpers/gamma.png', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', desc: 'Polite robot pal who delivers every berry and hat with precision.' },
-    { id: 'omega', name: 'E-123 Omega', tier: 'end', price: 2800, alignment: 'dark', shiftDelta: -2.1, color: '#b71c1c', modelUrl: '../../models/sonic-the-hedgehog/sonic_generations_-_e-123_omega_statue.glb', portraitUrl: './public/helpers/omega.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Heavy-duty bot stomping around like a gentle giant.' },
-    { id: 'chaos', name: 'Chaos', tier: 'end', price: 3200, alignment: 'hero', shiftDelta: 2.1, color: '#00bcd4', modelUrl: '../../models/sonic-the-hedgehog/chaos_sonic.glb', portraitUrl: './public/helpers/chaos.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Splashy water guardian who loves hanging out beside the pond!' },
-    { id: 'big', name: 'Big the Cat', tier: 'end', price: 3000, alignment: 'neutral', shiftDelta: 0.6, color: '#7e57c2', modelUrl: '../../models/sonic-the-hedgehog/sonic_generations_-_big_the_cat_statue.glb', portraitUrl: './public/helpers/big.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Cozy fishing buddy who keeps the garden super relaxed.' },
-    { id: 'rusty_rose', name: 'Rusty Rose', tier: 'end', price: 3600, alignment: 'dark', shiftDelta: -2.2, color: '#78909c', modelUrl: '../../models/sonic-the-hedgehog/rusty_rose_-__sonic_dash.glb', portraitUrl: './public/helpers/rusty_rose.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Cyber metal helper zooming around the checkered meadow!' },
-    { id: 'metal_sonic', name: 'Metal Sonic', tier: 'end', price: 3800, alignment: 'dark', shiftDelta: -2.4, color: '#1565c0', modelUrl: '../../models/sonic-the-hedgehog/sonic_blitz_-_metal_sonic.glb', portraitUrl: './public/helpers/metal_sonic.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Sleek metal speedster patrolling the garden at top speed.' },
-    { id: 'super_sonic', name: 'Super Sonic', tier: 'end', price: 4500, alignment: 'hero', shiftDelta: 2.5, color: '#ffd54f', modelUrl: '../../models/sonic-the-hedgehog/super_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/super_sonic.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Golden legend shining brightly over your Chao garden!' },
+    { id: 'gamma', name: 'E-102 Gamma', tier: 'end', price: 2400, alignment: 'neutral', waveStyle: 'friendly', popAnim: 'lockon_laser', shiftDelta: 0, color: '#d84315', modelUrl: '../../models/sonic-the-hedgehog/e-102_gamma-_sonic_adventure_dx_directors_cut.glb', portraitUrl: './public/helpers/gamma.png', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', desc: 'Polite robot pal who delivers every berry and hat with precision.' },
+    { id: 'omega', name: 'E-123 Omega', tier: 'end', price: 2800, alignment: 'dark', waveStyle: 'dismissive', popAnim: 'shoulder_rocket', shiftDelta: -2.1, color: '#b71c1c', modelUrl: '../../models/sonic-the-hedgehog/sonic_generations_-_e-123_omega_statue.glb', portraitUrl: './public/helpers/omega.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Heavy-duty bot stomping around like a gentle giant.' },
+    { id: 'chaos', name: 'Chaos', tier: 'end', price: 3200, alignment: 'hero', waveStyle: 'friendly', popAnim: 'water_geyser', shiftDelta: 2.1, color: '#00bcd4', modelUrl: '../../models/sonic-the-hedgehog/chaos_sonic.glb', portraitUrl: './public/helpers/chaos.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Splashy water guardian who loves hanging out beside the pond!' },
+    { id: 'big', name: 'Big the Cat', tier: 'end', price: 3000, alignment: 'neutral', waveStyle: 'friendly', popAnim: 'fishing_bobber_cast', shiftDelta: 0.6, color: '#7e57c2', modelUrl: '../../models/sonic-the-hedgehog/sonic_generations_-_big_the_cat_statue.glb', portraitUrl: './public/helpers/big.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Cozy fishing buddy who keeps the garden super relaxed.' },
+    { id: 'rusty_rose', name: 'Rusty Rose', tier: 'end', price: 3600, alignment: 'dark', waveStyle: 'dismissive', popAnim: 'cyber_hammer_toss', shiftDelta: -2.2, color: '#78909c', modelUrl: '../../models/sonic-the-hedgehog/rusty_rose_-__sonic_dash.glb', portraitUrl: './public/helpers/rusty_rose.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Cyber metal helper zooming around the checkered meadow!' },
+    { id: 'metal_sonic', name: 'Metal Sonic', tier: 'end', price: 3800, alignment: 'dark', waveStyle: 'dismissive', popAnim: 'jet_dash_arc', shiftDelta: -2.4, color: '#1565c0', modelUrl: '../../models/sonic-the-hedgehog/sonic_blitz_-_metal_sonic.glb', portraitUrl: './public/helpers/metal_sonic.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Sleek metal speedster patrolling the garden at top speed.' },
+    { id: 'super_sonic', name: 'Super Sonic', tier: 'end', price: 4500, alignment: 'hero', waveStyle: 'friendly', popAnim: 'golden_chaos_nova', shiftDelta: 2.5, color: '#ffd54f', modelUrl: '../../models/sonic-the-hedgehog/super_sonic_the_hedgehog.glb', portraitUrl: './public/helpers/super_sonic.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Golden legend shining brightly over your Chao garden!' },
   ];
+
+  var BALLOON_CONFIG = Object.freeze({
+    minSpawnSec: 60,
+    maxSpawnSec: 180,
+    crossingSec: 30,
+  });
+
+  var BALLOON_STAT_COLORS = Object.freeze({
+    swim: STAT_META.swim.color,
+    fly: STAT_META.fly.color,
+    run: STAT_META.run.color,
+    power: '#e53935', // Red for Strength / Power
+    stamina: STAT_META.stamina.color,
+    neutral: '#ff6ec7',
+  });
+
+  function resolveHelperObj(helperOrId) {
+    if (!helperOrId) return null;
+    if (typeof helperOrId === 'string') {
+      return HELPERS.find(function (h) { return h.id === helperOrId; }) || null;
+    }
+    return helperOrId;
+  }
+
+  function getHelperWaveStyle(helperOrId) {
+    var h = resolveHelperObj(helperOrId);
+    if (!h) return 'friendly';
+    if (h.waveStyle === 'dismissive' || h.waveStyle === 'friendly') return h.waveStyle;
+    return h.alignment === 'dark' ? 'dismissive' : 'friendly';
+  }
+
+  function getHelperPopAnim(helperOrId) {
+    var h = resolveHelperObj(helperOrId);
+    if (!h || !h.popAnim) return 'jump_pop';
+    return h.popAnim;
+  }
+
+  function getBalloonColorForAnimal(animalOrId) {
+    var a = typeof animalOrId === 'string' ? ANIMALS[animalOrId] : animalOrId;
+    if (!a || !a.primaryStat || a.primaryStat === 'all' || a.primaryStat === 'neutral') {
+      return { stat: 'neutral', hex: BALLOON_STAT_COLORS.neutral, multicolor: true, isRare: Boolean(a && a.rare) };
+    }
+    var st = a.primaryStat;
+    var hex = BALLOON_STAT_COLORS[st] || (STAT_META[st] && STAT_META[st].color) || BALLOON_STAT_COLORS.neutral;
+    return { stat: st, hex: hex, multicolor: Boolean(a.rare), isRare: Boolean(a.rare) };
+  }
 
   var CHAO_NAMES = [
     'Pip', 'Bloop', 'Mochi', 'Sunny', 'Lulu', 'Tofu',
@@ -928,6 +1550,19 @@
     GRADE_WEIGHTS: GRADE_WEIGHTS,
     GRADE_META: GRADE_META,
     EXPRESSIONS: EXPRESSIONS,
+    EYE_STYLES: EYE_STYLES,
+    MOUTH_STYLES: MOUTH_STYLES,
+    FACE_PRESETS: FACE_PRESETS,
+    sanitizeEyeId: sanitizeEyeId,
+    sanitizeMouthId: sanitizeMouthId,
+    rollFaceCombo: rollFaceCombo,
+    getFaceLabel: getFaceLabel,
+    IDLE_TENDENCY_GROUPS: IDLE_TENDENCY_GROUPS,
+    CHAO_IDLE_ANIMS: CHAO_IDLE_ANIMS,
+    CHAO_IDLE_ANIM_MAP: CHAO_IDLE_ANIM_MAP,
+    getChaoFaceTendency: getChaoFaceTendency,
+    selectIdleAction: selectIdleAction,
+    evaluateIdlePose: evaluateIdlePose,
     CHAO_COLORS: CHAO_COLORS,
     RAINBOW_TIEDYE_CONFIG: RAINBOW_TIEDYE_CONFIG,
     generateTieDyePattern: generateTieDyePattern,
@@ -958,6 +1593,11 @@
     CLASS_LEVEL_MILESTONES: CLASS_LEVEL_MILESTONES,
     CLASS_CUP_ORDER: CLASS_CUP_ORDER,
     HELPERS: HELPERS,
+    BALLOON_CONFIG: BALLOON_CONFIG,
+    BALLOON_STAT_COLORS: BALLOON_STAT_COLORS,
+    getHelperWaveStyle: getHelperWaveStyle,
+    getHelperPopAnim: getHelperPopAnim,
+    getBalloonColorForAnimal: getBalloonColorForAnimal,
     CHAO_NAMES: CHAO_NAMES,
     ALIGNMENTS: ALIGNMENTS,
     CHAO_MODEL_URL: '../../models/sonic-the-hedgehog/chao.glb',

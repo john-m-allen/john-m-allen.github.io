@@ -34,6 +34,14 @@
     });
   }
 
+  function disposeMiniRenderer(renderer) {
+    if (!renderer) return;
+    try { renderer.dispose(); } catch {}
+    try {
+      if (typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss();
+    } catch {}
+  }
+
   function createMiniRenderer(mountEl, isSoftwareGl, bgHex) {
     var renderer = new THREE.WebGLRenderer({ antialias: !isSoftwareGl, powerPreference: 'default', alpha: false });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -44,6 +52,17 @@
     mountEl.innerHTML = '';
     mountEl.appendChild(renderer.domElement);
 
+    var state = { lost: false };
+    var onLost = function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      state.lost = true;
+    };
+    var onRestored = function () {
+      state.lost = false;
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onRestored, false);
+
     var scene = new THREE.Scene();
     scene.background = new THREE.Color(bgHex || '#e3f2fd');
     var hemi = new THREE.HemisphereLight(0xffffff, 0x8fa3ad, 1.35);
@@ -52,36 +71,99 @@
     key.position.set(2.5, 4.5, 4.2); scene.add(key);
     var rim = new THREE.DirectionalLight(0xb3e5fc, 0.55);
     rim.position.set(-3.0, 2.5, -2.5); scene.add(rim);
-    return { renderer: renderer, scene: scene };
+    return {
+      renderer: renderer,
+      scene: scene,
+      isLost: function () {
+        if (state.lost) return true;
+        try {
+          var gl = renderer.getContext();
+          return Boolean(gl && typeof gl.isContextLost === 'function' && gl.isContextLost());
+        } catch { return true; }
+      },
+      disposeRenderer: function () {
+        try {
+          renderer.domElement.removeEventListener('webglcontextlost', onLost, false);
+          renderer.domElement.removeEventListener('webglcontextrestored', onRestored, false);
+        } catch {}
+        disposeMiniRenderer(renderer);
+      },
+    };
   }
 
-  function attachPacedLoop(renderer, isSoftwareGl, onFrame) {
+  function attachPacedLoop(renderer, isSoftwareGl, onFrame, isLostFn) {
     var running = true;
     var rafId = 0;
+    var activeSync = null;
+    var activeGl = null;
     var lastMs = performance.now();
     var elapsed = 0;
 
-    function afterDraw(cb) {
-      var gl = renderer.getContext();
-      if (!gl || !gl.fenceSync) { rafId = window.setTimeout(cb, 90); return; }
-      var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      function poll() {
-        if (!running) { gl.deleteSync(sync); return; }
-        var st = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (st === gl.UNSIGNALED) rafId = window.setTimeout(poll, 6);
-        else { gl.deleteSync(sync); rafId = window.setTimeout(cb, 90); }
+    function deleteActiveSync() {
+      if (activeSync && activeGl) {
+        try { activeGl.deleteSync(activeSync); } catch {}
       }
-      rafId = window.setTimeout(poll, 6);
+      activeSync = null;
+      activeGl = null;
+    }
+
+    function afterDraw(cb) {
+      try {
+        var gl = renderer.getContext();
+        if (!gl || !gl.fenceSync || (typeof gl.isContextLost === 'function' && gl.isContextLost())) {
+          rafId = window.setTimeout(cb, 90);
+          return;
+        }
+        var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!sync) {
+          rafId = window.setTimeout(cb, 90);
+          return;
+        }
+        activeSync = sync;
+        activeGl = gl;
+        gl.flush();
+        var polls = 0;
+        function poll() {
+          if (!running) { deleteActiveSync(); return; }
+          polls += 1;
+          try {
+            if (typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+              deleteActiveSync();
+              rafId = window.setTimeout(cb, 90);
+              return;
+            }
+            var st = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+            if (st === gl.UNSIGNALED && polls < 20) {
+              rafId = window.setTimeout(poll, 6);
+              return;
+            }
+          } catch {}
+          deleteActiveSync();
+          rafId = window.setTimeout(cb, 90);
+        }
+        rafId = window.setTimeout(poll, 6);
+      } catch {
+        deleteActiveSync();
+        rafId = window.setTimeout(cb, 90);
+      }
     }
 
     function step() {
       if (!running) return;
       var nowMs = performance.now();
-      var dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
+      var dt = (nowMs - lastMs) / 1000;
+      if (!Number.isFinite(dt)) dt = 0.016;
+      dt = Math.min(0.05, Math.max(0.001, dt));
       lastMs = nowMs;
-      elapsed += dt;
-      onFrame(dt, elapsed);
+      if (!(isLostFn && isLostFn())) {
+        elapsed = Number.isFinite(elapsed + dt) ? (elapsed + dt) : 0;
+        try {
+          onFrame(dt, elapsed);
+        } catch (err) {
+          console.warn('MiniScene frame error:', err);
+        }
+      }
+      if (!running) return;
       if (isSoftwareGl) afterDraw(step);
       else rafId = window.requestAnimationFrame(step);
     }
@@ -91,6 +173,7 @@
       running = false;
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(rafId);
+      deleteActiveSync();
     };
   }
 
@@ -119,8 +202,9 @@
     var animMode = initialAnimMode || 'breathing';
 
     function resize() {
-      var w = Math.max(1, mountEl.clientWidth || 180);
-      var h = Math.max(1, mountEl.clientHeight || 180);
+      var w = mountEl.clientWidth || 180;
+      var h = mountEl.clientHeight || 180;
+      if (w <= 0 || h <= 0) return;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -136,12 +220,13 @@
       var yaw = animMode === 'victory_spin' ? elapsed * 4.2 : Math.sin(elapsed * 0.9) * 0.08;
       actor.setManualPose(0, 0, 0, yaw, bob, nod, roll, dt, elapsed, animMode);
       renderer.render(scene, camera);
-    });
+    }, ctx.isLost);
 
     function dispose() {
       stop();
       window.removeEventListener('resize', resize);
-      renderer.dispose();
+      if (actor && actor.dispose) actor.dispose();
+      ctx.disposeRenderer();
     }
 
     return {
@@ -173,8 +258,9 @@
     camera.lookAt(0, 0.68, 0);
 
     function resize() {
-      var w = Math.max(1, mountEl.clientWidth || 180);
-      var h = Math.max(1, mountEl.clientHeight || 180);
+      var w = mountEl.clientWidth || 180;
+      var h = mountEl.clientHeight || 180;
+      if (w <= 0 || h <= 0) return;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -187,12 +273,13 @@
       var hop = Math.abs(Math.sin(elapsed * 4.2)) * 0.08;
       actor.setManualPose(0, 0, 0, Math.sin(elapsed * 1.4) * 0.16, hop, 0, Math.sin(elapsed * 3.1) * 0.05, dt, elapsed, 'wave');
       renderer.render(scene, camera);
-    });
+    }, ctx.isLost);
 
     function dispose() {
       stop();
       window.removeEventListener('resize', resize);
-      renderer.dispose();
+      if (actor && actor.dispose) actor.dispose();
+      ctx.disposeRenderer();
     }
 
     return { dispose: dispose };
@@ -325,8 +412,9 @@
     }
 
     function resize() {
-      var w = Math.max(1, mountEl.clientWidth || 320);
-      var h = Math.max(1, mountEl.clientHeight || 160);
+      var w = mountEl.clientWidth || 320;
+      var h = mountEl.clientHeight || 160;
+      if (w <= 0 || h <= 0) return;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -375,12 +463,13 @@
         else { sp.vy -= 4.2 * dt; sp.mesh.position.x += sp.vx * dt; sp.mesh.position.y += sp.vy * dt; sp.mesh.position.z += sp.vz * dt; sp.mesh.material.opacity = sp.life / sp.maxLife; }
       }
       renderer.render(scene, camera);
-    });
+    }, ctx.isLost);
 
     function dispose() {
       stop();
       window.removeEventListener('resize', resize);
-      renderer.dispose();
+      if (actor && actor.dispose) actor.dispose();
+      ctx.disposeRenderer();
     }
     return { dispose: dispose };
   }
@@ -481,8 +570,9 @@
     }
 
     function resize() {
-      var w = Math.max(1, mountEl.clientWidth || 320);
-      var h = Math.max(1, mountEl.clientHeight || 220);
+      var w = mountEl.clientWidth || 320;
+      var h = mountEl.clientHeight || 220;
+      if (w <= 0 || h <= 0) return;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -556,14 +646,15 @@
         done = true;
         if (opts.onComplete) opts.onComplete();
       }
-    });
+    }, ctx.isLost);
 
     function dispose() {
       stop();
       window.removeEventListener('resize', resize);
       fxList.forEach(function (fp) { if (fp.mesh.material) fp.mesh.material.dispose(); });
       noteSprites.forEach(function (np) { if (np.sprite.material) np.sprite.material.dispose(); });
-      renderer.dispose();
+      if (actor && actor.dispose) actor.dispose();
+      ctx.disposeRenderer();
     }
     return {
       getElapsed: function () { return curElapsed; },

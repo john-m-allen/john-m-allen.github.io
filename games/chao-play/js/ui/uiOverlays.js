@@ -828,8 +828,13 @@
       refreshRaceUi();
     });
 
+    var finishPanTimer = 0;
+    var finishTransitionStarted = false;
+
     function cleanupRace() {
       window.clearTimeout(timerId);
+      window.clearTimeout(finishPanTimer);
+      finishPanTimer = 0;
       if (Audio.stopRaceMusic) Audio.stopRaceMusic();
       if (race3d) {
         race3d.dispose();
@@ -837,6 +842,21 @@
       }
     }
     ctx.setCleanup(cleanupRace);
+
+    function showPodiumResult() {
+      if (!document.body.contains(body)) { cleanupRace(); return; }
+      cleanupRace();
+      var res = Competitions.finalizeMatchResult(ctx.save, match);
+      ctx.onPersist();
+      if (res.won) {
+        renderConfetti(body);
+        Audio.playCheer();
+        ctx.onCelebrate(match.chaoId, '#ffd54f');
+      } else {
+        Audio.playGentleTry();
+      }
+      paintPodiumHtml(res);
+    }
 
     function tickMatch() {
       if (!document.body.contains(cheerBtn)) { cleanupRace(); return; }
@@ -850,16 +870,22 @@
       }
       refreshRaceUi();
       if (match.finished) {
-        cleanupRace();
-        var res = Competitions.finalizeMatchResult(ctx.save, match);
-        ctx.onPersist();
-        if (res.won) {
-          renderConfetti(body);
-          Audio.playCheer();
-          ctx.onCelebrate(match.chaoId, '#ffd54f');
-        } else {
-          Audio.playGentleTry();
+        if (!finishTransitionStarted) {
+          finishTransitionStarted = true;
+          cheerBtn.disabled = true;
+          if (race3d && typeof race3d.startFinishPan === 'function') {
+            race3d.startFinishPan(match.won);
+            finishPanTimer = window.setTimeout(showPodiumResult, 2000);
+            return;
+          }
+          showPodiumResult();
         }
+        return;
+      }
+      timerId = window.setTimeout(tickMatch, 50);
+    }
+
+    function paintPodiumHtml(res) {
         var bonusNote = res.firstClearBonusAwarded
           ? '<div class="cp-pill-note cp-first-clear-pill" data-testid="result-5x-bonus">' + Icons.ui('star', 20) + '<span>5x First-Clear Bonus!</span></div>'
           : '';
@@ -941,9 +967,6 @@
           if (podScene) { podScene.dispose(); podScene = null; }
           renderCompetitionsModal(body, ctx, null, { step: 'cup', chaoId: match.chaoId });
         });
-        return;
-      }
-      timerId = window.setTimeout(tickMatch, 50);
     }
     refreshRaceUi();
     timerId = window.setTimeout(tickMatch, 50);
@@ -1326,10 +1349,28 @@
       ? '<div class="cp-trophy-toggles" data-testid="care-trophy-toggles">' + trophyButtons.join('') + '</div>'
       : '';
 
+    var bondRingHtml = '';
+    if (save.activeHelperId) {
+      var hDef = (Catalog.HELPERS || []).find(function (h) { return h.id === save.activeHelperId; });
+      var bCount = (chao.helperFeedCounts && chao.helperFeedCounts[save.activeHelperId]) || 0;
+      if (hDef && bCount >= 10) {
+        var bPct = Math.max(0, Math.min(1, bCount / 100));
+        var bCirc = 2 * Math.PI * 16;
+        var bOff = (bCirc * (1 - bPct)).toFixed(2);
+        bondRingHtml =
+          '<span class="cp-bond-ring" data-testid="helper-bond-ring" aria-label="' + hDef.name + ' bond ' + Math.min(100, bCount) + '/100">' +
+          '<svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">' +
+          '<circle cx="20" cy="20" r="16" fill="none" stroke="#e2e8f0" stroke-width="5" />' +
+          '<circle cx="20" cy="20" r="16" fill="none" stroke="' + (hDef.color || '#f06292') + '" stroke-width="5" stroke-linecap="round" stroke-dasharray="' + bCirc.toFixed(2) + '" stroke-dashoffset="' + bOff + '" transform="rotate(-90 20 20)" />' +
+          '<path d="M20 26.5c-4-2.8-6.5-5-6.5-7.6a3.4 3.4 0 016.5-1.4 3.4 3.4 0 016.5 1.4c0 2.6-2.5 4.8-6.5 7.6z" fill="' + (hDef.color || '#f06292') + '" />' +
+          '</svg></span>';
+      }
+    }
+
     body.innerHTML =
       '<div class="cp-chao-switcher">' + chaoSwitcher + '</div>' +
       '<div class="cp-care-head">' +
-      chaoThumbHtml(chao, 48) +
+      '<div class="cp-care-portrait">' + chaoThumbHtml(chao, 48) + bondRingHtml + '</div>' +
       '<div><strong>' + chao.name + '</strong><div class="cp-care-align">Garden ' + save.chao.length + '/' + (Catalog.MAX_ACTIVE_CHAO || 5) + '</div></div>' +
       '<div class="cp-care-btns">' +
       '<button type="button" class="cp-mini-act is-pet" id="cp-act-pet" aria-label="Pet Chao">' + Icons.ui('heart', 24) + '<span>Pet</span></button>' +
@@ -1894,6 +1935,11 @@
     var unseenSet = new Set(Array.isArray(chao.unseenClasses) ? chao.unseenClasses : []);
     var doneCount = Array.isArray(chao.completedClasses) ? chao.completedClasses.length : 0;
 
+    var totalClasses = Array.isArray(Catalog.CLASSES) ? Catalog.CLASSES.length : 17;
+    var emptyMsg = doneCount >= totalClasses
+      ? (chao.name + ' completed every class! All classes complete!')
+      : (chao.name + ' finished every open class! Try playing jobs or cups to discover more.');
+
     var cardsHtml = available.length
       ? '<div class="cp-class-grid" data-testid="classroom-list">' + available.map(function (cid) {
           var def = (Catalog.CLASS_MAP && Catalog.CLASS_MAP[cid]) || { id: cid, name: cid, desc: '', color: '#ffb300', bg: '#fff3e0' };
@@ -1905,7 +1951,7 @@
             '<span>' + (def.desc || '') + '</span>' +
             '</button>';
         }).join('') + '</div>'
-      : '<div class="cp-empty-note" data-testid="classroom-empty">' + chao.name + ' finished every open class! Try playing jobs or cups to discover more.</div>';
+      : '<div class="cp-empty-note" data-testid="classroom-empty">' + emptyMsg + '</div>';
 
     body.innerHTML =
       '<div class="cp-chao-switcher" data-testid="classroom-switcher">' + chaoSwitcher + '</div>' +

@@ -58,6 +58,7 @@ body {
 .cp-canvas-mount {
   position: fixed;
   inset: 0;
+  z-index: 0;
   width: 100%;
   height: 100%;
   touch-action: none;
@@ -1376,7 +1377,7 @@ body {
     gap: 8px;
   }
   .cp-zoom-controls {
-    top: calc(var(--safe-t) + 138px);
+    top: calc(var(--safe-t) + 176px);
     right: 12px;
   }
   .cp-gear-btn {
@@ -1402,7 +1403,7 @@ body {
     border-radius: 10px;
   }
   .cp-toast {
-    top: 132px;
+    top: 186px;
     font-size: 13px;
     padding: 8px 14px;
   }
@@ -3195,7 +3196,8 @@ body {
   .cp-cup-chao-grid.is-count-5 > .cp-cup-chao-card {
     grid-column: auto !important;
   }
-  .cp-cup-chao-grid.is-count-5 > .cp-cup-chao-card:last-child {
+  .cp-cup-chao-grid.is-count-5 > .cp-cup-chao-card:last-child,
+  .cp-cup-chao-grid.is-count-3 > .cp-cup-chao-card:last-child {
     grid-column: 1 / -1 !important;
     max-width: 220px;
     width: 100%;
@@ -3428,4 +3430,121 @@ body {
 .cp-trophy-toggle.is-on strong {
   background: #f59e0b;
   color: #ffffff;
+}
+
+.cp-care-portrait {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cp-bond-ring {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+}
+
+/* Quick Feed "Feed 1 More" Floating Chip & Sidebar Pinned Button */
+.cp-quick-feed-chip {
+  position: fixed;
+  left: 50%;
+  bottom: calc(max(82px, env(safe-area-inset-bottom) + 78px));
+  transform: translateX(-50%);
+  z-index: 48;
+  pointer-events: auto;
+}
+
+.cp-quick-feed-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 54px;
+  padding: 8px 18px 8px 12px;
+  border-radius: 999px;
+  border: 4px solid #f48fb1;
+  background: linear-gradient(180deg, #fffdf7 0%, #fce4ec 100%);
+  color: #880e4f;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(136, 14, 79, 0.28);
+  transition: transform 0.12s ease;
+  white-space: nowrap;
+}
+
+.cp-quick-feed-btn:active {
+  transform: scale(0.94);
+}
+
+.cp-quick-feed-count {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ec407a;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.cp-quick-feed-sidebar-btn {
+  order: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 10px;
+  border-radius: 14px;
+  border: 3px solid #f48fb1;
+  background: linear-gradient(180deg, #fffdf7 0%, #fce4ec 100%);
+  color: #880e4f;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 4px 10px rgba(136, 14, 79, 0.18);
+  transition: transform 0.12s ease;
+}
+
+.cp-quick-feed-sidebar-btn:active {
+  transform: scale(0.95);
+}
+
+.cp-quick-feed-sidebar-btn strong {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ec407a;
+  color: #ffffff;
+  font-size: 11px;
+}
+
+@media (max-width: 600px) {
+  .cp-quick-feed-chip {
+    bottom: calc(max(76px, env(safe-area-inset-bottom) + 72px));
+    max-width: calc(100vw - 48px);
+  }
+  .cp-quick-feed-btn {
+    min-height: 50px;
+    font-size: 14px;
+    padding: 6px 14px 6px 10px;
+  }
+  .cp-quick-feed-sidebar-btn {
+    min-height: 32px;
+    padding: 2px 6px;
+    font-size: 11px;
+    border-width: 2px;
+    border-radius: 10px;
+    gap: 3px;
+    width: auto;
+  }
+  .cp-quick-feed-sidebar-btn svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+  }
 }

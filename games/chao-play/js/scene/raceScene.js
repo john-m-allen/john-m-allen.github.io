@@ -102,6 +102,18 @@
     mountEl.innerHTML = '';
     mountEl.appendChild(renderer.domElement);
 
+    var contextLost = false;
+    function onRaceCtxLost(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      contextLost = true;
+    }
+    function onRaceCtxRestored() {
+      contextLost = false;
+      resize();
+    }
+    renderer.domElement.addEventListener('webglcontextlost', onRaceCtxLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onRaceCtxRestored, false);
+
     var catId = (match.cup && match.cup.categoryId) || 'run';
     var eventType = (match.cup && match.cup.eventType) || 'race';
     var t = (match.cup && match.cup.terrain) || {};
@@ -131,6 +143,8 @@
       helperInfluenceId: match.chaoHelperInfluenceId || null,
       hatId: match.chaoHatId, alignment: match.chaoAlignment, evolved: match.chaoEvolved,
       expression: match.chaoExpression || 'big_smile',
+      eyeId: match.chaoEyeId || null,
+      mouthId: match.chaoMouthId || null,
       attachments: match.chaoAttachments || {},
       trophies: match.chaoTrophies || { medal: false, belt: false },
       trophyToggles: match.chaoTrophyToggles || { medal: false, belt: false },
@@ -289,8 +303,8 @@
       qStartBar.position.set(-16.0, 3.85, 0);
       scene.add(qStartP1, qStartP2, qStartBar);
 
-      // Leg 2: Solid vertical cliff wall (west outer face strictly at x = -3.4, top y = 7.4)
-      var qCliffW = 9.0;
+      // Leg 2: Solid vertical cliff wall (west outer face strictly at x = -3.4, east edge at x = 0.8, top y = 7.4)
+      var qCliffW = 4.2;
       var qCliffH = 7.4;
       var qCliff = new THREE.Mesh(new THREE.BoxGeometry(qCliffW, qCliffH, 9.6), makeMat(t.cliff || '#7c6252', 0.92));
       qCliff.position.set(-3.4 + qCliffW * 0.5, qCliffH * 0.5, 0);
@@ -309,15 +323,15 @@
 
       // Cliff top jump-off trim marker
       var jumpEdge = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 8.2), makeMat(isGrandMaster ? 0xffd700 : 0xffffff, 0.38, 0.35));
-      jumpEdge.position.set(5.45, qCliffH + 0.08, 0);
+      jumpEdge.position.set(0.62, qCliffH + 0.08, 0);
       scene.add(jumpEdge);
 
-      // Leg 3: Fluffy clouds spanning the sky glide gap (x = 5..14)
+      // Leg 3: Fluffy clouds spanning the sky glide gap (x = 1.6..13.0)
       var qCloudMat = makeMat(0xffffff, 0.9);
       for (var qci = 0; qci < 8; qci++) {
         var qPuff = new THREE.Mesh(new THREE.SphereGeometry(1.0 + (qci % 2) * 0.3, 10, 8), qCloudMat);
         qPuff.scale.set(1.5, 0.55, 1.0);
-        qPuff.position.set(6.4 + qci * 1.35, 3.0 + (qci % 3) * 1.1, (qci % 2 === 0 ? -5.8 : 5.8));
+        qPuff.position.set(1.6 + qci * 1.45, 3.0 + (qci % 3) * 1.1, (qci % 2 === 0 ? -5.8 : 5.8));
         scene.add(qPuff);
       }
 
@@ -350,9 +364,9 @@
         // Extra grand gold championship banners along cliff summit & far side
         scene.add(buildArenaProp('banners', 0x1e3a8a, -1.2, -5.2));
         scene.add(buildArenaProp('banners', 0xffd700, 3.0, -5.2));
-        var topFlagL = buildArenaProp('banners', 0xffd700, 0.5, -4.1);
+        var topFlagL = buildArenaProp('banners', 0xffd700, -2.2, -4.1);
         topFlagL.position.y = qCliffH;
-        var topFlagR = buildArenaProp('banners', 0x1e3a8a, 4.0, -4.1);
+        var topFlagR = buildArenaProp('banners', 0x1e3a8a, 0.15, -4.1);
         topFlagR.position.y = qCliffH;
         scene.add(topFlagL, topFlagR);
       }
@@ -409,8 +423,9 @@
     }
 
     function resize() {
-      var w = Math.max(1, mountEl.clientWidth || 640);
-      var h = Math.max(1, mountEl.clientHeight || 360);
+      var w = mountEl.clientWidth || 0;
+      var h = mountEl.clientHeight || 0;
+      if (w <= 0 || h <= 0) return;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -422,15 +437,33 @@
     var lastMs = performance.now();
     var splashedActors = {};
 
+    var finishPan = null;
+    var finishConfetti = [];
+    var finishConfGeo = new THREE.BoxGeometry(0.14, 0.05, 0.14);
+    var finishConfCols = [0xffd54f, 0xec407a, 0x4fc3f7, 0x66bb6a, 0xab47bc, 0xff7043];
+
+    function getSharedQuadLeg(p) {
+      if (root.ChaoPlayCompetitions && root.ChaoPlayCompetitions.getQuadLegAtProg) {
+        return root.ChaoPlayCompetitions.getQuadLegAtProg(p);
+      }
+      if (p < 25) return { id: 'run', leg: 'run', start: 0, end: 25 };
+      if (p < 50) return { id: 'climb', leg: 'climb', start: 25, end: 50 };
+      if (p < 58) return { id: 'run', leg: 'run', subId: 'cliff_run', start: 50, end: 58 };
+      if (p < 77) return { id: 'fly', leg: 'fly', start: 58, end: 77 };
+      return { id: 'swim', leg: 'swim', start: 77, end: 100 };
+    }
+
     function getQuadPoseAtProg(prog, laneZVal, animTime, isBoost) {
       var p = Math.max(0, Math.min(100, prog || 0));
+      var legObj = getSharedQuadLeg(p);
       var cliffFaceX = -3.4;
       var cliffClimbX = cliffFaceX - 0.56; // strictly outside solid cliff wall!
+      var cliffEdgeX = 0.60;
       var cliffTopY = 7.4;
-      if (p < 25) {
-        var f1 = p / 25;
+      if (legObj.start === 0) {
+        var f1 = p / (legObj.end - legObj.start);
         return {
-          leg: 'run',
+          leg: legObj.leg,
           x: -16.0 + f1 * (cliffClimbX - (-16.0)),
           y: 0,
           z: laneZVal,
@@ -441,10 +474,10 @@
           mode: 'run',
         };
       }
-      if (p < 50) {
-        var f2 = (p - 25) / 25;
+      if (legObj.leg === 'climb') {
+        var f2 = (p - legObj.start) / (legObj.end - legObj.start);
         return {
-          leg: 'climb',
+          leg: legObj.leg,
           x: cliffClimbX, // stays strictly on outer face, never clips inside!
           y: f2 * cliffTopY,
           z: laneZVal,
@@ -455,12 +488,12 @@
           mode: 'climb',
         };
       }
-      if (p < 54) {
-        var f2b = (p - 50) / 4;
+      if (legObj.leg === 'run') {
+        var f2b = (p - legObj.start) / (legObj.end - legObj.start);
         return {
-          leg: 'run',
-          x: cliffClimbX + f2b * (5.2 - cliffClimbX),
-          y: cliffTopY + Math.sin(f2b * Math.PI) * 0.25,
+          leg: legObj.leg,
+          x: cliffClimbX + f2b * (cliffEdgeX - cliffClimbX),
+          y: cliffTopY + Math.sin(f2b * Math.PI) * 0.22,
           z: laneZVal,
           rotY: Math.PI * 0.5,
           bob: Math.abs(Math.sin(animTime * 11)) * 0.09,
@@ -469,14 +502,14 @@
           mode: 'run',
         };
       }
-      if (p < 75) {
-        var f3 = (p - 54) / 21;
+      if (legObj.leg === 'fly') {
+        var f3 = (p - legObj.start) / (legObj.end - legObj.start);
         // Graceful upward leap then downward glide onto water surface at x = 13.0, y = 0
         var arc = Math.sin(f3 * Math.PI) * 2.1;
         var baseDrop = cliffTopY * (1 - f3);
         return {
-          leg: 'fly',
-          x: 5.2 + f3 * (13.0 - 5.2),
+          leg: legObj.leg,
+          x: cliffEdgeX + f3 * (13.0 - cliffEdgeX),
           y: Math.max(0.0, baseDrop + arc),
           z: laneZVal,
           rotY: Math.PI * 0.5,
@@ -486,9 +519,9 @@
           mode: 'fly',
         };
       }
-      var f4 = (p - 75) / 25;
+      var f4 = (p - legObj.start) / Math.max(1, legObj.end - legObj.start);
       return {
-        leg: 'swim',
+        leg: legObj.leg,
         x: 13.0 + f4 * (24.0 - 13.0),
         y: -0.22,
         z: laneZVal,
@@ -498,6 +531,29 @@
         roll: isBoost ? Math.sin(animTime * 18) * 0.09 : 0,
         mode: 'swim',
       };
+    }
+
+    function startFinishPan(won) {
+      if (finishPan) return;
+      finishPan = { elapsed: 0, duration: 2.0, won: Boolean(won) };
+      var fx = playerActor.group.position.x;
+      var fy = playerActor.group.position.y;
+      var fz = playerActor.group.position.z;
+      for (var ci = 0; ci < 26; ci++) {
+        var cMesh = new THREE.Mesh(
+          finishConfGeo,
+          new THREE.MeshBasicMaterial({ color: finishConfCols[ci % finishConfCols.length] })
+        );
+        cMesh.position.set(fx + (Math.random() - 0.5) * 4.5, fy + 1.2 + Math.random() * 2.8, fz + (Math.random() - 0.5) * 3.8);
+        scene.add(cMesh);
+        finishConfetti.push({
+          mesh: cMesh,
+          vx: (Math.random() - 0.5) * 1.4,
+          vy: 1.4 + Math.random() * 1.8,
+          vz: (Math.random() - 0.5) * 1.4,
+          spin: 2.0 + Math.random() * 3.0,
+        });
+      }
     }
 
     function updateExcl(mark, active, phaseOffset) {
@@ -615,7 +671,7 @@
         var pqPose = getQuadPoseAtProg(match.playerProg, laneZ[0], elapsed * (pqBoost ? 1.55 : 1.0), pqBoost);
         playerActor.setManualPose(pqPose.x, pqPose.y, pqPose.z, pqPose.rotY, pqPose.bob, pqPose.pitch, pqPose.roll, dt, elapsed * (pqBoost ? 1.55 : 1.0), pqPose.mode);
         updateExcl(exclMark, pqBoost, 0);
-        if (match.playerProg >= 75 && !splashedActors.player) {
+        if (match.playerProg >= 77 && !splashedActors.player) {
           splashedActors.player = true;
           spawnHitSpark(pqPose.x, 0.25, pqPose.z, '#81d4fa');
           if (root.ChaoPlayAudio && root.ChaoPlayAudio.playSplash) root.ChaoPlayAudio.playSplash();
@@ -623,10 +679,11 @@
 
         rivalActors.forEach(function (entry, i) {
           var rv = entry.data;
-          var rqPose = getQuadPoseAtProg(rv.prog, laneZ[i + 1], elapsed + i * 0.7, false);
-          entry.actor.setManualPose(rqPose.x, rqPose.y, rqPose.z, rqPose.rotY, rqPose.bob, rqPose.pitch, rqPose.roll, dt, elapsed + i * 0.7, rqPose.mode);
-          updateExcl(entry.exclMark, false, i + 1);
-          if (rv.prog >= 75 && !splashedActors[rv.id]) {
+          var rqBoost = rv.cheerTimer > 0 && !rv.exhausted;
+          var rqPose = getQuadPoseAtProg(rv.prog, laneZ[i + 1], (elapsed + i * 0.7) * (rqBoost ? 1.4 : 1.0), rqBoost);
+          entry.actor.setManualPose(rqPose.x, rqPose.y, rqPose.z, rqPose.rotY, rqPose.bob, rqPose.pitch, rqPose.roll, dt, (elapsed + i * 0.7) * (rqBoost ? 1.4 : 1.0), rqPose.mode);
+          updateExcl(entry.exclMark, rqBoost, i + 1);
+          if (rv.prog >= 77 && !splashedActors[rv.id]) {
             splashedActors[rv.id] = true;
             spawnHitSpark(rqPose.x, 0.25, rqPose.z, '#b3e5fc');
           }
@@ -687,28 +744,96 @@
       }
     }
 
-    function afterDraw(cb) {
-      var gl = renderer.getContext();
-      if (!gl || !gl.fenceSync) { rafId = window.setTimeout(cb, 70); return; }
-      var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      function poll() {
-        if (!running) { gl.deleteSync(sync); return; }
-        var st = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (st === gl.UNSIGNALED) rafId = window.setTimeout(poll, 5);
-        else { gl.deleteSync(sync); rafId = window.setTimeout(cb, 70); }
+    var activeRaceSync = null;
+    var activeRaceGl = null;
+    function deleteRaceSync() {
+      if (activeRaceSync && activeRaceGl) {
+        try { activeRaceGl.deleteSync(activeRaceSync); } catch {}
       }
-      rafId = window.setTimeout(poll, 5);
+      activeRaceSync = null;
+      activeRaceGl = null;
+    }
+
+    function afterDraw(cb) {
+      try {
+        var gl = renderer.getContext();
+        if (!gl || !gl.fenceSync || (typeof gl.isContextLost === 'function' && gl.isContextLost())) {
+          rafId = window.setTimeout(cb, 70);
+          return;
+        }
+        var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!sync) {
+          rafId = window.setTimeout(cb, 70);
+          return;
+        }
+        activeRaceSync = sync;
+        activeRaceGl = gl;
+        gl.flush();
+        var polls = 0;
+        function poll() {
+          if (!running) { deleteRaceSync(); return; }
+          polls += 1;
+          try {
+            if (typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+              deleteRaceSync();
+              rafId = window.setTimeout(cb, 70);
+              return;
+            }
+            var st = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+            if (st === gl.UNSIGNALED && polls < 20) {
+              rafId = window.setTimeout(poll, 5);
+              return;
+            }
+          } catch {}
+          deleteRaceSync();
+          rafId = window.setTimeout(cb, 70);
+        }
+        rafId = window.setTimeout(poll, 5);
+      } catch {
+        deleteRaceSync();
+        rafId = window.setTimeout(cb, 70);
+      }
     }
 
     function tick() {
       if (!running) return;
       var nowMs = performance.now();
-      var dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
+      var rawDt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
-      elapsed += dt;
-      updateActors(dt);
-      renderer.render(scene, camera);
+      try {
+        var gl = renderer.getContext();
+        var lost = contextLost || Boolean(gl && typeof gl.isContextLost === 'function' && gl.isContextLost());
+        if (!lost) {
+          if (finishPan) {
+            finishPan.elapsed += rawDt;
+            var slowDt = rawDt * 0.35;
+            elapsed += slowDt;
+            updateActors(slowDt);
+            var fp = Math.min(1, finishPan.elapsed / finishPan.duration);
+            var px = playerActor.group.position.x;
+            var py = playerActor.group.position.y;
+            var pz = playerActor.group.position.z;
+            var ang = fp * 0.72 - 0.36;
+            camera.position.set(px + Math.sin(ang) * 5.4, py + 2.6 + fp * 0.8, pz + Math.cos(ang) * 5.4);
+            camera.lookAt(px, py + 0.8, pz);
+            finishConfetti.forEach(function (cf) {
+              cf.vy -= 2.4 * rawDt;
+              cf.mesh.position.x += cf.vx * rawDt;
+              cf.mesh.position.y += cf.vy * rawDt;
+              cf.mesh.position.z += cf.vz * rawDt;
+              cf.mesh.rotation.x += cf.spin * rawDt;
+              cf.mesh.rotation.y += cf.spin * 0.7 * rawDt;
+            });
+          } else {
+            elapsed += rawDt;
+            updateActors(rawDt);
+          }
+          renderer.render(scene, camera);
+        }
+      } catch (err) {
+        console.warn('RaceScene frame error:', err);
+      }
+      if (!running) return;
       if (isSoftwareGl) afterDraw(tick);
       else rafId = window.requestAnimationFrame(tick);
     }
@@ -721,12 +846,26 @@
 
     return {
       resize: resize,
+      startFinishPan: startFinishPan,
       dispose: function () {
         running = false;
         window.cancelAnimationFrame(rafId);
         window.clearTimeout(rafId);
+        deleteRaceSync();
         window.removeEventListener('resize', resize);
-        renderer.dispose();
+        try {
+          renderer.domElement.removeEventListener('webglcontextlost', onRaceCtxLost, false);
+          renderer.domElement.removeEventListener('webglcontextrestored', onRaceCtxRestored, false);
+        } catch {}
+        finishConfetti.forEach(function (cf) {
+          scene.remove(cf.mesh);
+          cf.mesh.material.dispose();
+        });
+        finishConfetti = [];
+        if (playerActor && playerActor.dispose) playerActor.dispose();
+        rivalActors.forEach(function (ra) { if (ra.actor && ra.actor.dispose) ra.actor.dispose(); });
+        try { renderer.dispose(); } catch {}
+        try { if (typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss(); } catch {}
       },
     };
   }
@@ -763,6 +902,17 @@
     renderer.shadowMap.enabled = !isSoftwareGl;
     mountEl.innerHTML = '';
     mountEl.appendChild(renderer.domElement);
+    var podContextLost = false;
+    function onPodCtxLost(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      podContextLost = true;
+    }
+    function onPodCtxRestored() {
+      podContextLost = false;
+      resize();
+    }
+    renderer.domElement.addEventListener('webglcontextlost', onPodCtxLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onPodCtxRestored, false);
 
     var scene = new THREE.Scene();
     scene.background = new THREE.Color('#c8f0ff');
@@ -867,8 +1017,9 @@
     }
 
     function resize() {
-      var w = Math.max(1, mountEl.clientWidth || 560);
-      var h = Math.max(1, mountEl.clientHeight || 260);
+      var w = mountEl.clientWidth || 560;
+      var h = mountEl.clientHeight || 260;
+      if (w <= 0 || h <= 0) return;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -899,18 +1050,55 @@
       camera.lookAt(0, 1.85, 0);
     }
 
-    function afterDraw(cb) {
-      var gl = renderer.getContext();
-      if (!gl || !gl.fenceSync) { rafId = window.setTimeout(cb, 80); return; }
-      var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      function poll() {
-        if (!running) { gl.deleteSync(sync); return; }
-        var st = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (st === gl.UNSIGNALED) rafId = window.setTimeout(poll, 5);
-        else { gl.deleteSync(sync); rafId = window.setTimeout(cb, 80); }
+    var activePodSync = null;
+    var activePodGl = null;
+    function deletePodSync() {
+      if (activePodSync && activePodGl) {
+        try { activePodGl.deleteSync(activePodSync); } catch {}
       }
-      rafId = window.setTimeout(poll, 5);
+      activePodSync = null;
+      activePodGl = null;
+    }
+
+    function afterDraw(cb) {
+      try {
+        var gl = renderer.getContext();
+        if (!gl || !gl.fenceSync || (typeof gl.isContextLost === 'function' && gl.isContextLost())) {
+          rafId = window.setTimeout(cb, 80);
+          return;
+        }
+        var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!sync) {
+          rafId = window.setTimeout(cb, 80);
+          return;
+        }
+        activePodSync = sync;
+        activePodGl = gl;
+        gl.flush();
+        var polls = 0;
+        function poll() {
+          if (!running) { deletePodSync(); return; }
+          polls += 1;
+          try {
+            if (typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+              deletePodSync();
+              rafId = window.setTimeout(cb, 80);
+              return;
+            }
+            var st = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+            if (st === gl.UNSIGNALED && polls < 20) {
+              rafId = window.setTimeout(poll, 5);
+              return;
+            }
+          } catch {}
+          deletePodSync();
+          rafId = window.setTimeout(cb, 80);
+        }
+        rafId = window.setTimeout(poll, 5);
+      } catch {
+        deletePodSync();
+        rafId = window.setTimeout(cb, 80);
+      }
     }
 
     function tick() {
@@ -918,9 +1106,18 @@
       var nowMs = performance.now();
       var dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
       lastMs = nowMs;
-      elapsed += dt;
-      stepFrame(dt);
-      renderer.render(scene, camera);
+      try {
+        var gl = renderer.getContext();
+        var lost = podContextLost || Boolean(gl && typeof gl.isContextLost === 'function' && gl.isContextLost());
+        if (!lost) {
+          elapsed += dt;
+          stepFrame(dt);
+          renderer.render(scene, camera);
+        }
+      } catch (err) {
+        console.warn('PodiumScene frame error:', err);
+      }
+      if (!running) return;
       if (isSoftwareGl) afterDraw(tick);
       else rafId = window.requestAnimationFrame(tick);
     }
@@ -937,8 +1134,15 @@
         running = false;
         window.cancelAnimationFrame(rafId);
         window.clearTimeout(rafId);
+        deletePodSync();
         window.removeEventListener('resize', resize);
-        renderer.dispose();
+        try {
+          renderer.domElement.removeEventListener('webglcontextlost', onPodCtxLost, false);
+          renderer.domElement.removeEventListener('webglcontextrestored', onPodCtxRestored, false);
+        } catch {}
+        actors.forEach(function (a) { if (a.actor && a.actor.dispose) a.actor.dispose(); });
+        try { renderer.dispose(); } catch {}
+        try { if (typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss(); } catch {}
       },
     };
   }

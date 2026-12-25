@@ -2,7 +2,9 @@
 (function (root) {
   'use strict';
 
-  var Catalog = root.ChaoPlayCatalog;
+  var Catalog = (typeof module !== 'undefined' && module.exports)
+    ? require('../data/catalog.js')
+    : root.ChaoPlayCatalog;
   var Attachments = root.ChaoPlayAttachments;
 
   var templatePromise = null;
@@ -11,7 +13,11 @@
   var helperTemplateCache = Object.create(null);
   var recolorTexCache = Object.create(null);
   var faceTexCache = Object.create(null);
+  var emotionPropTexCache = Object.create(null);
+  var emotionPropMatCache = Object.create(null);
   var snapshotCache = Object.create(null);
+  var snapshotOrder = [];
+  var MAX_SNAPSHOT_CACHE = 30;
 
   var HAT_LAYOUT = {
     cardboard_box: { y: 0.44, z: 0.02, ballY: 1.56, coversEyes: true },
@@ -554,16 +560,305 @@
     }
   }
 
-  // ---- Crisp Procedural CanvasTexture Facial Expressions (8 Toddler-Recognizable Emotions) ----
-  function getFaceTexture(exprId) {
-    var id = exprId || 'medium_smile';
-    if (faceTexCache[id]) return faceTexCache[id];
+  // ---- High-DPI Crisp Procedural Face Renderer (8 Legacy + 5 Vector Eye Styles x 8 Vector Mouth Styles) ----
+  var FACE_CANVAS_W = 512;
+  var FACE_CANVAS_H = 384;
 
-    var canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 192;
-    var ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, 256, 192);
+  function resolveFaceSpec(exprId, eyeId, mouthId) {
+    var safeEye = (Catalog && Catalog.sanitizeEyeId) ? Catalog.sanitizeEyeId(eyeId) : null;
+    var safeMouth = (Catalog && Catalog.sanitizeMouthId) ? Catalog.sanitizeMouthId(mouthId) : null;
+    var expr = exprId || 'medium_smile';
+    if (safeEye || safeMouth) {
+      var key = 'vec:' + (safeEye || '') + ':' + (safeMouth || '') + ':' + (safeEye && safeMouth ? '' : expr);
+      return { key: key, mode: 'vector', expression: expr, eyeId: safeEye, mouthId: safeMouth };
+    }
+    return { key: 'legacy:' + expr, mode: 'legacy', expression: expr, eyeId: null, mouthId: null };
+  }
+
+  function drawVectorEye(ctx, cx, cy, side, eyeId) {
+    var dir = side === 'left' ? 1 : -1;
+    var ink = '#0c0f15';
+    var irisBlue = '#145b82';
+
+    if (eyeId === 'normal_blue_oval') {
+      // Thick black outer border, thin crisp white inner rim, solid dark cyan-blue vertical iris oval
+      ctx.fillStyle = ink;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 30, 40, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 22, 32, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = irisBlue;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 1.5, 16.5, 26.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
+    if (eyeId === 'flat_lid_blue') {
+      // Upright rounded oval: ~35% white top, flat black lid line, ~50% cyan-blue band, ~15% white bottom rim
+      var rx = 27;
+      var ry = 36;
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(cx - rx - 2, cy - ry - 2, rx * 2 + 4, ry * 2 + 4);
+      var lidY = cy - ry * 0.28;
+      var botY = cy + ry * 0.70;
+      ctx.fillStyle = irisBlue;
+      ctx.fillRect(cx - rx - 2, lidY, rx * 2 + 4, botY - lidY);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - rx - 4, lidY);
+      ctx.lineTo(cx + rx + 4, lidY);
+      ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 8.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      return;
+    }
+
+    if (eyeId === 'slanted_double_lid') {
+      // Pure white ovals tilted gently inward-down (\ left, / right) with two parallel dark lid lines
+      var angle = dir * 0.22;
+      var sRx = 27;
+      var sRy = 33;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, sRx, sRy, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-sRx - 2, -sRy - 2, sRx * 2 + 4, sRy * 2 + 4);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(-sRx - 4, -8);
+      ctx.lineTo(sRx + 4, -8);
+      ctx.moveTo(-sRx - 4, 8);
+      ctx.lineTo(sRx + 4, 8);
+      ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, sRx, sRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (eyeId === 'sharp_wedge') {
+      // Slanted white oval with two crisp black lines converging to a sharp inward point (> left, < right)
+      var wAngle = dir * 0.24;
+      var wRx = 27;
+      var wRy = 32;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(wAngle);
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, wRx, wRy, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-wRx - 2, -wRy - 2, wRx * 2 + 4, wRy * 2 + 4);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-dir * (wRx + 2), -14);
+      ctx.lineTo(dir * (wRx * 0.56), 0);
+      ctx.lineTo(-dir * (wRx + 2), 14);
+      ctx.stroke();
+      ctx.restore();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, wRx, wRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (eyeId === 'spiral_dizzy') {
+      // Rounded upright white oval with crisp concentric inward-spiraling black swirl
+      var dRx = 27;
+      var dRy = 34;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, dRx, dRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 4.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      var maxT = Math.PI * 5.2;
+      var steps = 48;
+      for (var si = 0; si <= steps; si++) {
+        var frac = si / steps;
+        var ang = frac * maxT;
+        var radX = (1 - frac * 0.92) * (dRx - 7);
+        var radY = (1 - frac * 0.92) * (dRy - 8);
+        var px = cx + Math.cos(ang) * radX;
+        var py = cy + Math.sin(ang) * radY;
+        if (si === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function drawVectorMouth(ctx, mouthId) {
+    var ink = '#0c0f15';
+    var redFill = '#e8453c';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (mouthId === 'none') return;
+
+    if (mouthId === 'smile_v') {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(112, 134);
+      ctx.lineTo(128, 149);
+      ctx.lineTo(144, 134);
+      ctx.stroke();
+      return;
+    }
+
+    if (mouthId === 'frown_caret') {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(112, 149);
+      ctx.lineTo(128, 134);
+      ctx.lineTo(144, 149);
+      ctx.stroke();
+      return;
+    }
+
+    if (mouthId === 'oval_red_o') {
+      ctx.fillStyle = redFill;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.ellipse(128, 142, 14.5, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      return;
+    }
+
+    if (mouthId === 'wide_smile_red') {
+      ctx.fillStyle = redFill;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 7.5;
+      ctx.beginPath();
+      ctx.moveTo(84, 126);
+      ctx.quadraticCurveTo(128, 132, 172, 126);
+      ctx.quadraticCurveTo(166, 174, 128, 174);
+      ctx.quadraticCurveTo(90, 174, 84, 126);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      return;
+    }
+
+    if (mouthId === 'wide_frown_red') {
+      ctx.fillStyle = redFill;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 7.5;
+      ctx.beginPath();
+      ctx.moveTo(84, 164);
+      ctx.quadraticCurveTo(90, 120, 128, 120);
+      ctx.quadraticCurveTo(166, 120, 172, 164);
+      ctx.quadraticCurveTo(128, 156, 84, 164);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      return;
+    }
+
+    if (mouthId === 'sharp_teeth_grin') {
+      function traceGrinPath() {
+        ctx.beginPath();
+        ctx.moveTo(76, 128);
+        ctx.quadraticCurveTo(128, 138, 180, 128);
+        ctx.quadraticCurveTo(170, 172, 128, 172);
+        ctx.quadraticCurveTo(86, 172, 76, 128);
+        ctx.closePath();
+      }
+      ctx.save();
+      traceGrinPath();
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 4.8;
+      ctx.beginPath();
+      var tx0 = 76;
+      var tx1 = 180;
+      var peaks = 11;
+      for (var ti = 0; ti <= peaks; ti++) {
+        var frac = ti / peaks;
+        var px = tx0 + (tx1 - tx0) * frac;
+        var py = (ti % 2 === 0 ? 140 : 160) - Math.pow((frac - 0.5) * 2, 2) * 5;
+        if (ti === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+      ctx.restore();
+      traceGrinPath();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 7.5;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    if (mouthId === 'wavy_squiggle') {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 7.5;
+      ctx.beginPath();
+      var wx0 = 84;
+      var wx1 = 172;
+      var wSteps = 32;
+      for (var wi = 0; wi <= wSteps; wi++) {
+        var wf = wi / wSteps;
+        var wx = wx0 + (wx1 - wx0) * wf;
+        var wy = 142 + Math.sin(wf * Math.PI * 4.5) * 7.5;
+        if (wi === 0) ctx.moveTo(wx, wy);
+        else ctx.lineTo(wx, wy);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function drawFaceCanvas(ctx, w, h, spec) {
+    var width = w || FACE_CANVAS_W;
+    var height = h || FACE_CANVAS_H;
+    ctx.clearRect(0, 0, width, height);
+    ctx.save();
+    ctx.scale(width / 256, height / 192);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    var s = (spec && typeof spec === 'object')
+      ? resolveFaceSpec(spec.expression, spec.eyeId, spec.mouthId)
+      : resolveFaceSpec(spec, null, null);
 
     function drawRoundEye(cx, cy, rx, ry, lookY) {
       ctx.fillStyle = '#0e1726';
@@ -580,13 +875,13 @@
       ctx.fill();
     }
 
-    function drawHappyArcEye(cx, cy, w, dir) {
+    function drawHappyArcEye(cx, cy, arcW, dir) {
       ctx.strokeStyle = '#0e1726';
       ctx.lineWidth = 10;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      if (dir === 'up') ctx.arc(cx, cy + 8, w, Math.PI * 1.15, Math.PI * 1.85);
-      else ctx.arc(cx, cy - 8, w, Math.PI * 0.15, Math.PI * 0.85);
+      if (dir === 'up') ctx.arc(cx, cy + 8, arcW, Math.PI * 1.15, Math.PI * 1.85);
+      else ctx.arc(cx, cy - 8, arcW, Math.PI * 0.15, Math.PI * 0.85);
       ctx.stroke();
     }
 
@@ -597,9 +892,28 @@
       ctx.beginPath(); ctx.ellipse(214, 118, 22, 12, 0, 0, Math.PI * 2); ctx.fill();
     }
 
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    if (s.mode === 'vector') {
+      if (s.eyeId) {
+        drawVectorEye(ctx, 74, 82, 'left', s.eyeId);
+        drawVectorEye(ctx, 182, 82, 'right', s.eyeId);
+      } else {
+        drawRoundEye(74, 82, 23, 30);
+        drawRoundEye(182, 82, 23, 30);
+      }
+      if (s.mouthId) {
+        drawVectorMouth(ctx, s.mouthId);
+      } else {
+        ctx.strokeStyle = '#0c0f15';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(128, 118, 24, Math.PI * 0.18, Math.PI * 0.82);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return s;
+    }
 
+    var id = s.expression || 'medium_smile';
     if (id === 'big_smile') {
       drawCheeks(0.55);
       drawHappyArcEye(74, 80, 26, 'up');
@@ -716,12 +1030,125 @@
       ctx.fill();
     }
 
+    ctx.restore();
+    return s;
+  }
+
+  function getFaceTexture(exprId, eyeId, mouthId) {
+    var spec = resolveFaceSpec(exprId, eyeId, mouthId);
+    if (faceTexCache[spec.key]) return faceTexCache[spec.key];
+
+    var canvas = document.createElement('canvas');
+    canvas.width = FACE_CANVAS_W;
+    canvas.height = FACE_CANVAS_H;
+    var ctx = canvas.getContext('2d');
+    drawFaceCanvas(ctx, FACE_CANVAS_W, FACE_CANVAS_H, spec);
+
     var tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.needsUpdate = true;
-    faceTexCache[id] = tex;
+    faceTexCache[spec.key] = tex;
     return tex;
   }
+
+  // ---- Shared Reusable Floating Emotion-Ball Props (Yellow Black-Outlined Vector Sprites, Zero Emojis!) ----
+  function getEmotionPropTexture(kind) {
+    if (!kind || kind === 'none') return null;
+    if (emotionPropTexCache[kind]) return emotionPropTexCache[kind];
+    if (typeof document === 'undefined') return null;
+
+    var size = 192;
+    var canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, size, size);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    var fillCol = '#ffeb3b';
+    var shineCol = '#fff9c4';
+    var ink = '#10141c';
+
+    if (kind === 'question') {
+      ctx.font = '900 144px "Arial Black", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 22;
+      ctx.strokeStyle = ink;
+      ctx.strokeText('?', 96, 102);
+      ctx.fillStyle = fillCol;
+      ctx.fillText('?', 96, 102);
+    } else if (kind === 'exclamation') {
+      ctx.font = '900 148px "Arial Black", "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 22;
+      ctx.strokeStyle = ink;
+      ctx.strokeText('!', 96, 102);
+      ctx.fillStyle = fillCol;
+      ctx.fillText('!', 96, 102);
+    } else if (kind === 'heart') {
+      ctx.beginPath();
+      ctx.moveTo(96, 152);
+      ctx.bezierCurveTo(34, 114, 24, 62, 58, 42);
+      ctx.bezierCurveTo(78, 30, 92, 46, 96, 58);
+      ctx.bezierCurveTo(100, 46, 114, 30, 134, 42);
+      ctx.bezierCurveTo(168, 62, 158, 114, 96, 152);
+      ctx.closePath();
+      ctx.lineWidth = 18;
+      ctx.strokeStyle = ink;
+      ctx.stroke();
+      ctx.fillStyle = fillCol;
+      ctx.fill();
+      ctx.fillStyle = shineCol;
+      ctx.beginPath();
+      ctx.ellipse(66, 66, 10, 14, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === 'swirl') {
+      var drawSpiral = function () {
+        ctx.beginPath();
+        var turns = Math.PI * 5.2;
+        var steps = 56;
+        for (var i = 0; i <= steps; i++) {
+          var f = i / steps;
+          var ang = f * turns;
+          var r = 10 + f * 58;
+          var x = 96 + Math.cos(ang) * r;
+          var y = 96 + Math.sin(ang) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+      };
+      drawSpiral();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 24;
+      ctx.stroke();
+      drawSpiral();
+      ctx.strokeStyle = fillCol;
+      ctx.lineWidth = 11;
+      ctx.stroke();
+    }
+
+    var tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    emotionPropTexCache[kind] = tex;
+    return tex;
+  }
+
+  function getEmotionPropMaterial(kind) {
+    if (!kind || kind === 'none') return null;
+    if (emotionPropMatCache[kind]) return emotionPropMatCache[kind];
+    var tex = getEmotionPropTexture(kind);
+    if (!tex) return null;
+    var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    emotionPropMatCache[kind] = mat;
+    return mat;
+  }
+
+
 
   // Split a BufferGeometry into Left (x < 0) and Right (x >= 0) triangles in actor-normalized space
   function splitGeometryLeftRight(mesh, rootInverseMatrix, normScale, yOffset) {
@@ -932,6 +1359,70 @@
     ballMount.position.set(0, 1.48, 0.01);
     pivot.add(ballMount);
 
+    var idlePropMount = new THREE.Group();
+    idlePropMount.name = 'chao_idle_prop_mount';
+    idlePropMount.position.set(0, 1.56, 0.04);
+    idlePropMount.visible = false;
+    pivot.add(idlePropMount);
+
+    var idlePropSprite = (typeof THREE !== 'undefined' && THREE.Sprite)
+      ? new THREE.Sprite()
+      : null;
+    if (idlePropSprite) {
+      idlePropSprite.scale.set(0.56, 0.56, 1);
+      idlePropMount.add(idlePropSprite);
+    }
+
+    var idleFxMount = new THREE.Group();
+    idleFxMount.name = 'chao_idle_fx_mount';
+    idleFxMount.visible = false;
+    pivot.add(idleFxMount);
+
+    // Lightweight per-actor pooled FX objects (reused across all idle anims, disposed on actor.dispose())
+    var idleFxPool = {
+      chillRing: null,
+      tears: [],
+      sparkles: [],
+      dust: [],
+    };
+    if (typeof THREE !== 'undefined' && THREE.Mesh) {
+      var chillGeo = new THREE.TorusGeometry(0.46, 0.032, 8, 22);
+      var chillMat = new THREE.MeshBasicMaterial({ color: 0x81d4fa, transparent: true, opacity: 0.65, depthWrite: false });
+      var chillRing = new THREE.Mesh(chillGeo, chillMat);
+      chillRing.rotation.x = Math.PI * 0.5;
+      chillRing.position.set(0, 0.52, 0);
+      chillRing.visible = false;
+      idleFxMount.add(chillRing);
+      idleFxPool.chillRing = chillRing;
+
+      var tearGeo = new THREE.SphereGeometry(0.045, 7, 7);
+      var tearMat = new THREE.MeshBasicMaterial({ color: 0x4fc3f7, transparent: true, opacity: 0.9, depthWrite: false });
+      for (var ti = 0; ti < 4; ti++) {
+        var tm = new THREE.Mesh(tearGeo, tearMat);
+        tm.visible = false;
+        idleFxMount.add(tm);
+        idleFxPool.tears.push(tm);
+      }
+
+      var spkGeo = new THREE.OctahedronGeometry(0.055, 0);
+      var spkMat = new THREE.MeshBasicMaterial({ color: 0xfff176, transparent: true, opacity: 0.95, depthWrite: false });
+      for (var si = 0; si < 4; si++) {
+        var sm = new THREE.Mesh(spkGeo, spkMat);
+        sm.visible = false;
+        idleFxMount.add(sm);
+        idleFxPool.sparkles.push(sm);
+      }
+
+      var dstGeo = new THREE.SphereGeometry(0.068, 6, 6);
+      var dstMat = new THREE.MeshBasicMaterial({ color: 0xd7ccc8, transparent: true, opacity: 0.72, depthWrite: false });
+      for (var di = 0; di < 4; di++) {
+        var dm = new THREE.Mesh(dstGeo, dstMat);
+        dm.visible = false;
+        idleFxMount.add(dm);
+        idleFxPool.dust.push(dm);
+      }
+    }
+
     var classPropMount = new THREE.Group();
     classPropMount.name = 'chao_class_prop_mount';
     pivot.add(classPropMount);
@@ -978,6 +1469,7 @@
     actor.add(auraMesh);
 
     var tintedMaterials = [];
+    var lastMorphMat = null;
     var limbPivots = {
       armL: null, armR: null,
       footL: null, footR: null,
@@ -987,6 +1479,27 @@
     };
     var faceMesh = null;
     var faceMat = null;
+    // Single pooled face canvas + CanvasTexture per actor (zero per-swap allocations or leaks)
+    var faceCanvas = null;
+    var faceCtx = null;
+    var faceTex = null;
+    var currentFaceKey = '';
+    function setActorFace(exprOverride, sourceData) {
+      if (!faceMat || !faceCtx || !faceTex) return;
+      var src = sourceData || chaoData || {};
+      var spec;
+      if (exprOverride && typeof exprOverride === 'object') {
+        spec = resolveFaceSpec(src.expression || 'medium_smile', exprOverride.eyeId || null, exprOverride.mouthId || null);
+      } else if (exprOverride) {
+        spec = resolveFaceSpec(exprOverride, null, null);
+      } else {
+        spec = resolveFaceSpec(src.expression || 'medium_smile', src.eyeId || null, src.mouthId || null);
+      }
+      if (spec.key === currentFaceKey) return;
+      drawFaceCanvas(faceCtx, FACE_CANVAS_W, FACE_CANVAS_H, spec);
+      currentFaceKey = spec.key;
+      faceTex.needsUpdate = true;
+    }
     var bodyMeshes = [];
 
     if (templateData && templateData.parts) {
@@ -1000,9 +1513,11 @@
         bEntry.mesh.userData.__baseMat = P.chao_belly.material;
         pivot.add(bEntry.pivot);
         bodyMeshes.push(bEntry.mesh);
-        // Reparent wearable trophies under torso pivot so medals & belts scale/move with body morphs & animations
+        // Reparent wearable trophies & cup outfits under torso pivot so they scale/move with body morphs & animations
         limbPivots.body.add(trophyMount);
         trophyMount.position.set(0, -0.35, 0);
+        limbPivots.body.add(outfitMount);
+        outfitMount.position.set(0, -0.35, 0);
       }
       if (P.chao_head) {
         var hBox = P.chao_head.geo.boundingBox;
@@ -1025,13 +1540,20 @@
           fp.setZ(vi, fz);
         }
         fGeo.computeVertexNormals();
+        faceCanvas = document.createElement('canvas');
+        faceCanvas.width = FACE_CANVAS_W;
+        faceCanvas.height = FACE_CANVAS_H;
+        faceCtx = faceCanvas.getContext('2d');
+        faceTex = new THREE.CanvasTexture(faceCanvas);
+        faceTex.colorSpace = THREE.SRGBColorSpace;
         faceMat = new THREE.MeshBasicMaterial({
-          map: getFaceTexture(chaoData.expression || 'medium_smile'),
+          map: faceTex,
           transparent: true,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2,
         });
+        setActorFace(null, chaoData);
         faceMesh = new THREE.Mesh(fGeo, faceMat);
         // Position cleanly on front (+Z) surface of the Chao's head
         var faceY = (headBoxCenter.y - (hBox.min.y + 0.06)) - 0.04;
@@ -1153,7 +1675,16 @@
       var tieDyePattern = isRainbow ? colorDef.tieDyePattern : null;
       var helperId = data.helperInfluenceId || null;
       var morphSpec = (Attachments.getHelperMorphSpec && helperId) ? Attachments.getHelperMorphSpec(helperId) : null;
+      if (tintedMaterials.length > 0) {
+        tintedMaterials.forEach(function (oldMat) {
+          if (oldMat && typeof oldMat.dispose === 'function') oldMat.dispose();
+        });
+      }
       tintedMaterials = [];
+      if (lastMorphMat && typeof lastMorphMat.dispose === 'function') {
+        lastMorphMat.dispose();
+      }
+      lastMorphMat = null;
       var helperSkinMat = null;
 
       bodyMeshes.forEach(function (mesh) {
@@ -1233,13 +1764,14 @@
       if (helperId && helperSkinMat && Attachments.buildHelperMorphGroup) {
         // Use a non-textured skin material match so curved Tube/Extrude helper morphs shade cleanly with vertex colors or primary color
         var morphMat = helperSkinMat.clone();
+        lastMorphMat = morphMat;
         morphMat.map = null;
         if (isRainbow && tieDyePattern) {
           morphMat.vertexColors = true;
           morphMat.color = new THREE.Color(0xffffff);
         } else {
           morphMat.vertexColors = false;
-          morphMat.color = new THREE.Color(colorDef.primary || '#4dd0e1');
+          morphMat.color = new THREE.Color(colorDef.primary || '#4dd0e1').multiplyScalar(0.88);
         }
         morphMat.needsUpdate = true;
 
@@ -1296,8 +1828,7 @@
       }
 
       if (faceMat) {
-        faceMat.map = getFaceTexture(data.expression || 'medium_smile');
-        faceMat.needsUpdate = true;
+        setActorFace(null, data);
       }
 
       if (data.evolved) {
@@ -1412,10 +1943,12 @@
         medalMount.add(Attachments.buildOlympicMedalMesh());
       }
       medalMount.visible = showMedal;
+      medalMount.position.z = (data.cupOutfit === 'track' || data.cupOutfit === 'karate') ? 0.08 : 0;
       if (showBelt && beltMount.children.length === 0 && Attachments.buildChampionshipBeltMesh) {
         beltMount.add(Attachments.buildChampionshipBeltMesh());
       }
       beltMount.visible = showBelt;
+      beltMount.position.z = data.cupOutfit === 'swim' ? 0.14 : (data.cupOutfit ? 0.08 : 0);
 
       // Emotion ball: HALO ONLY WHEN EVOLVED AND HERO (Kind)!
       while (ballMount.children.length > 0) ballMount.remove(ballMount.children[0]);
@@ -1495,6 +2028,10 @@
       classFxCooldown: 0,
       singFaceActive: false,
       idleClassCooldown: 7 + Math.random() * 10,
+      idleAnim: null, // { id, def, elapsed, duration }
+      lastIdleId: null,
+      idleRollCooldown: 2.2 + Math.random() * 2.8,
+      activeDrag: false,
       stuckTimer: 0,
       stuckX: chaoData.homePos ? chaoData.homePos.x : 0,
       stuckZ: chaoData.homePos ? chaoData.homePos.z : 1,
@@ -1512,8 +2049,7 @@
       var wantsSing = classId === 'choir';
       if (faceMat && wantsSing !== state.singFaceActive) {
         state.singFaceActive = wantsSing;
-        faceMat.map = getFaceTexture(wantsSing ? 'singing' : (chaoData.expression || 'medium_smile'));
-        faceMat.needsUpdate = true;
+        setActorFace(wantsSing ? 'singing' : null, chaoData);
       }
     }
 
@@ -1760,6 +2296,122 @@
       }
     }
 
+    function hideAllIdleFx() {
+      idleFxMount.visible = false;
+      if (idleFxPool.chillRing) idleFxPool.chillRing.visible = false;
+      for (var i = 0; i < idleFxPool.tears.length; i++) idleFxPool.tears[i].visible = false;
+      for (var j = 0; j < idleFxPool.sparkles.length; j++) idleFxPool.sparkles[j].visible = false;
+      for (var k = 0; k < idleFxPool.dust.length; k++) idleFxPool.dust[k].visible = false;
+    }
+
+    function updateIdleFxVisuals(fxKind, t) {
+      if (!fxKind || fxKind === 'none') {
+        hideAllIdleFx();
+        return;
+      }
+      idleFxMount.visible = true;
+      if (idleFxPool.chillRing) {
+        if (fxKind === 'water_chill') {
+          idleFxPool.chillRing.visible = true;
+          var pulse = 1 + Math.sin(t * Math.PI * 10) * 0.08;
+          idleFxPool.chillRing.scale.set(pulse, pulse, 1);
+          idleFxPool.chillRing.position.y = 0.48 + Math.sin(t * Math.PI * 6) * 0.03;
+          idleFxPool.chillRing.material.opacity = 0.45 + Math.sin(t * Math.PI * 4) * 0.18;
+        } else {
+          idleFxPool.chillRing.visible = false;
+        }
+      }
+      for (var i = 0; i < idleFxPool.tears.length; i++) {
+        var tm = idleFxPool.tears[i];
+        if (fxKind === 'teardrops') {
+          tm.visible = true;
+          var phase = (t * 2.6 + i * 0.25) % 1;
+          var side = (i % 2 === 0) ? -1 : 1;
+          tm.position.set(side * (0.20 + phase * 0.16), 0.86 - phase * 0.56, 0.24);
+          tm.scale.setScalar(1 - phase * 0.45);
+        } else {
+          tm.visible = false;
+        }
+      }
+      for (var j = 0; j < idleFxPool.sparkles.length; j++) {
+        var sm = idleFxPool.sparkles[j];
+        if (fxKind === 'sparkle') {
+          sm.visible = true;
+          var sPhase = (t * 1.9 + j * 0.25) % 1;
+          var sAng = j * (Math.PI * 0.5) + t * 2.2;
+          sm.position.set(Math.cos(sAng) * 0.56, 0.52 + sPhase * 0.92, Math.sin(sAng) * 0.42);
+          sm.rotation.y = t * 5;
+          sm.scale.setScalar(0.55 + Math.sin(sPhase * Math.PI) * 0.75);
+        } else {
+          sm.visible = false;
+        }
+      }
+      for (var k = 0; k < idleFxPool.dust.length; k++) {
+        var dm = idleFxPool.dust[k];
+        if (fxKind === 'dust') {
+          dm.visible = true;
+          var dPhase = (t * 2.4 + k * 0.25) % 1;
+          var dSide = (k % 2 === 0) ? -1 : 1;
+          dm.position.set(dSide * (0.26 + dPhase * 0.34), 0.10 + dPhase * 0.28, (k < 2 ? 0.18 : -0.18));
+          dm.scale.setScalar(0.5 + dPhase * 0.85);
+        } else {
+          dm.visible = false;
+        }
+      }
+    }
+
+    function cancelIdleAnim() {
+      var hadIdle = Boolean(state.idleAnim);
+      state.idleAnim = null;
+      idlePropMount.visible = false;
+      idlePropMount.position.set(0, getHatLayout(chaoData.hatId).ballY, 0.04);
+      idlePropMount.rotation.set(0, 0, 0);
+      ballMount.visible = true;
+      hideAllIdleFx();
+      if (hadIdle) {
+        resetLimbs();
+        pivot.position.set(0, state.hopY || 0, 0);
+        pivot.rotation.set(0, 0, 0);
+        if (faceMat && !state.eating) {
+          setActorFace(state.singFaceActive ? 'singing' : null, chaoData);
+        }
+        if (state.aiState === 'idle_anim') state.aiState = 'idle';
+      }
+      return hadIdle;
+    }
+
+    function playIdleAnim(animId) {
+      if (state.eating || state.climbState || state.handoff || state.swimming || state.activeDrag) return false;
+      var def = Catalog && Catalog.CHAO_IDLE_ANIM_MAP ? Catalog.CHAO_IDLE_ANIM_MAP[animId] : null;
+      if (!def) return false;
+      cancelClassReaction();
+      cancelIdleAnim();
+      state.idleAnim = {
+        id: def.id,
+        def: def,
+        elapsed: 0,
+        duration: def.duration || 2.8,
+      };
+      state.lastIdleId = def.id;
+      state.aiState = 'idle_anim';
+      if (def.faceOverride && faceMat && (!faceMesh || faceMesh.visible)) {
+        setActorFace(def.faceOverride, chaoData);
+      }
+      if (def.ballProp && def.ballProp !== 'none') {
+        var propMat = getEmotionPropMaterial(def.ballProp);
+        if (idlePropSprite && propMat) {
+          idlePropSprite.material = propMat;
+          idlePropMount.visible = true;
+          ballMount.visible = false;
+        }
+      } else {
+        idlePropMount.visible = false;
+        ballMount.visible = true;
+      }
+      updateIdleFxVisuals(def.fx, 0);
+      return true;
+    }
+
     function cancelClassReaction() {
       if (state.classReaction) {
         state.classReaction = null;
@@ -1811,8 +2463,7 @@
     function restoreBaseFace() {
       state.eatExprPhase = '';
       if (faceMat) {
-        faceMat.map = getFaceTexture(state.singFaceActive ? 'singing' : (chaoData.expression || 'medium_smile'));
-        faceMat.needsUpdate = true;
+        setActorFace(state.singFaceActive ? 'singing' : null, chaoData);
       }
     }
 
@@ -1829,6 +2480,7 @@
         state.eatRockY = 0;
       }
       cancelClassReaction();
+      cancelIdleAnim();
       state.handoff = null;
       state.bonkTimer = 0;
       state.spinTimer = 0;
@@ -1929,6 +2581,7 @@
         ? completedClasses
         : (Array.isArray(chaoData.completedClasses) ? chaoData.completedClasses : []);
       cancelHandoff();
+      cancelIdleAnim();
       if (state.climbState) return false;
       if (!list.length) {
         triggerHop(3.2);
@@ -1947,6 +2600,7 @@
     function startHandoffFace(helperX, helperZ, kind) {
       if (state.climbState || state.eating) return;
       cancelClassReaction();
+      cancelIdleAnim();
       state.handoff = {
         phase: 'face',
         awaitingDelivery: true,
@@ -1971,6 +2625,7 @@
         return;
       }
       cancelHandoff();
+      cancelIdleAnim();
       if (state.climbState) return;
       if (state.hopY > 0.08 || state.hopVel > 0.2) {
         // Gentle squish feedback instead of stacking infinite air velocity!
@@ -1987,6 +2642,7 @@
         return;
       }
       cancelHandoff();
+      cancelIdleAnim();
       if (state.climbState) return;
       state.bonkTimer = 0.45;
       if (state.hopY <= 0.08) state.hopVel = 2.6;
@@ -1996,6 +2652,7 @@
     function triggerCelebrate() {
       if (state.eating) return;
       cancelHandoff();
+      cancelIdleAnim();
       if (!state.climbState && state.hopY <= 0.08) state.hopVel = 4.0;
       state.spinTimer = 0.7;
       state.squash = 0.24;
@@ -2012,6 +2669,7 @@
       }
       if (state.eating) return false;
       cancelClassReaction();
+      cancelIdleAnim();
       state.bonkTimer = 0;
       state.spinTimer = 0;
       if (!state.climbState) {
@@ -2047,8 +2705,8 @@
       var bounds = (env && env.bounds) || { minX: -5.8, maxX: 5.8, minZ: -3.5, maxZ: 4.1 };
       var onClassFx = env && env.onClassFx;
 
-      // Climbable rock autonomous adventure (paused during eating, helper handoff, or class reaction)!
-      if (rock && !state.climbState && !state.eating && !state.handoff && !state.classReaction) {
+      // Climbable rock autonomous adventure (paused during eating, helper handoff, class reaction, or idle anim)!
+      if (rock && !state.climbState && !state.eating && !state.handoff && !state.classReaction && !state.idleAnim) {
         state.climbCooldown -= dt;
         if (state.climbCooldown <= 0 && state.hopY <= 0.05 && Math.random() < 0.35) {
           state.climbState = 'to_base';
@@ -2089,8 +2747,7 @@
           var wantExpr = chompWave > 0.62 ? 'surprised' : 'big_smile';
           if (state.eatExprPhase !== wantExpr) {
             state.eatExprPhase = wantExpr;
-            faceMat.map = getFaceTexture(wantExpr);
-            faceMat.needsUpdate = true;
+            setActorFace(wantExpr, chaoData);
           }
         }
 
@@ -2183,6 +2840,22 @@
           if (cr.timer <= 0) {
             cancelClassReaction();
           }
+        }
+      } else if (state.idleAnim) {
+        var ia = state.idleAnim;
+        var pausedIdle = Boolean((env && env.paused) || (typeof document !== 'undefined' && document.hidden));
+        if (!pausedIdle) {
+          ia.elapsed += dt;
+        }
+        state.aiState = 'idle_anim';
+        state.targetX = actor.position.x;
+        state.targetZ = actor.position.z;
+        state.stuckTimer = 0;
+        activeMode = 'idle_anim';
+        if (ia.elapsed >= ia.duration) {
+          cancelIdleAnim();
+          state.idleRollCooldown = 3.0 + Math.random() * 4.5;
+          state.wanderTimer = 1.6 + Math.random() * 2.0;
         }
       } else if (state.handoff) {
         var hf = state.handoff;
@@ -2377,21 +3050,35 @@
           }
         }
       } else {
-        // Normal wandering inside grass clearing & pond
-        state.wanderTimer -= dt;
-        if (state.wanderTimer <= 0) {
-          state.wanderTimer = 3.2 + Math.random() * 4.0;
-          var ang = Math.random() * Math.PI * 2;
-          var rad = 1.0 + Math.random() * 4.5;
-          state.targetX = Math.max(bounds.minX, Math.min(bounds.maxX, Math.cos(ang) * rad));
-          state.targetZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, Math.sin(ang) * rad));
+        // Seek tossed bush fruit before random wandering!
+        if (state.seekFruit) {
+          state.targetX = state.seekFruit.x;
+          state.targetZ = state.seekFruit.z;
+          state.wanderTimer = 2.0;
+          var sfDx = state.seekFruit.x - actor.position.x;
+          var sfDz = state.seekFruit.z - actor.position.z;
+          if (Math.hypot(sfDx, sfDz) <= 0.58) {
+            var arrived = state.seekFruit;
+            state.seekFruit = null;
+            if (typeof arrived.onArrive === 'function') arrived.onArrive();
+          }
+        } else {
+          // Normal wandering inside grass clearing & pond
+          state.wanderTimer -= dt;
+          if (state.wanderTimer <= 0) {
+            state.wanderTimer = 3.2 + Math.random() * 4.0;
+            var ang = Math.random() * Math.PI * 2;
+            var rad = 1.0 + Math.random() * 4.5;
+            state.targetX = Math.max(bounds.minX, Math.min(bounds.maxX, Math.cos(ang) * rad));
+            state.targetZ = Math.max(bounds.minZ, Math.min(bounds.maxZ, Math.sin(ang) * rad));
+          }
         }
 
         var dx = state.targetX - actor.position.x;
         var dz = state.targetZ - actor.position.z;
         var dist = Math.hypot(dx, dz);
         moving = dist > 0.18;
-        state.aiState = moving ? 'walk' : 'idle';
+        state.aiState = state.seekFruit ? 'seek_fruit' : (moving ? 'walk' : 'idle');
         if (moving) {
           var wSteer = steerAroundObstacles(actor.position.x, actor.position.z, state.targetX, state.targetZ, obstacles, bounds, CHAO_RADIUS);
           var wdx = wSteer.x - actor.position.x;
@@ -2468,14 +3155,21 @@
         state.swimming = inWater;
         activeMode = inWater ? 'swim' : (moving ? 'walk' : 'breathing');
 
-        // Autonomous overworld completed-class idle loop (unique to THAT Chao!)
-        if (!inWater && !moving && Array.isArray(chaoData.completedClasses) && chaoData.completedClasses.length > 0) {
-          state.idleClassCooldown -= dt;
-          if (state.idleClassCooldown <= 0) {
-            state.idleClassCooldown = 14 + Math.random() * 14;
-            var autoClass = chaoData.completedClasses[Math.floor(Math.random() * chaoData.completedClasses.length) % chaoData.completedClasses.length];
-            state.classReaction = { phase: 'class', timer: 3.4, classId: autoClass };
-            state.classFxCooldown = 0.35;
+        // Autonomous idle roll: 1/2 tendency · 1/4 random across all 35 · 1/4 completed class activity
+        // (When 0 completed classes: 2/3 tendency · 1/3 random across all 35). Paused when document.hidden or env.paused!
+        var isIdlePaused = Boolean((env && env.paused) || (typeof document !== 'undefined' && document.hidden));
+        if (!isIdlePaused && !inWater && !moving && !state.seekFruit && !state.activeDrag && Catalog && Catalog.selectIdleAction) {
+          state.idleRollCooldown -= dt;
+          if (state.idleRollCooldown <= 0) {
+            state.idleRollCooldown = 4.5 + Math.random() * 5.0;
+            var idleAction = Catalog.selectIdleAction(chaoData, { lastId: state.lastIdleId });
+            if (idleAction && idleAction.type === 'class' && idleAction.classId) {
+              state.lastIdleId = idleAction.classId;
+              state.classReaction = { phase: 'class', timer: 3.4, classId: idleAction.classId };
+              state.classFxCooldown = 0.35;
+            } else if (idleAction && idleAction.type === 'expression' && idleAction.id) {
+              playIdleAnim(idleAction.id);
+            }
           }
         }
       }
@@ -2545,37 +3239,83 @@
         waddle += Math.sin(elapsed * 14) * 0.07;
       }
 
-      actor.position.y = rockY;
-      pivot.position.y = state.hopY + bob + waterDrop;
-      pivot.rotation.z = waddle;
-      pivot.rotation.x = activeMode === 'swim'
-        ? 0.42
-        : activeMode === 'fly'
-          ? 0.32
-          : activeMode === 'climb'
-            ? 0.16
-            : activeMode === 'eat_fruit'
-              ? 0.10 + Math.sin(t * 2.2) * 0.11
-              : (0.11 * state.gaitWeight) + (state.eatTimer > 0 ? Math.sin(elapsed * 18) * 0.14 : 0);
+      var baseBallY = getHatLayout(chaoData.hatId).ballY;
+      var activeIdlePose = (activeMode === 'idle_anim' && state.idleAnim && Catalog && Catalog.evaluateIdlePose)
+        ? Catalog.evaluateIdlePose(state.idleAnim.id, Math.min(1, state.idleAnim.elapsed / Math.max(0.01, state.idleAnim.duration)))
+        : null;
 
-      var poseMode = (activeMode === 'breathing' && state.gaitWeight > 0.04) ? 'walk' : activeMode;
-      if (poseMode.indexOf('class:') === 0) {
-        var cid = poseMode.slice(6);
-        setClassPropVisible(cid);
-        applyClassPose(cid, elapsed * 4.8 + state.phase);
+      if (activeIdlePose) {
+        actor.position.y = rockY;
+        pivot.position.y = Math.max(0, state.hopY + activeIdlePose.body.posY);
+        pivot.rotation.set(activeIdlePose.body.rotX, activeIdlePose.body.rotY, activeIdlePose.body.rotZ);
+        resetLimbs();
+        if (limbPivots.head) limbPivots.head.rotation.set(activeIdlePose.head.rotX, activeIdlePose.head.rotY, activeIdlePose.head.rotZ);
+        if (limbPivots.armL) limbPivots.armL.rotation.set(activeIdlePose.armL.rotX, activeIdlePose.armL.rotY, activeIdlePose.armL.rotZ);
+        if (limbPivots.armR) limbPivots.armR.rotation.set(activeIdlePose.armR.rotX, activeIdlePose.armR.rotY, activeIdlePose.armR.rotZ);
+        if (limbPivots.footL) limbPivots.footL.rotation.set(activeIdlePose.legL.rotX, activeIdlePose.legL.rotY, activeIdlePose.legL.rotZ);
+        if (limbPivots.footR) limbPivots.footR.rotation.set(activeIdlePose.legR.rotX, activeIdlePose.legR.rotY, activeIdlePose.legR.rotZ);
+        if (limbPivots.wingL) limbPivots.wingL.rotation.set(activeIdlePose.wingL.rotX, activeIdlePose.wingL.rotY, activeIdlePose.wingL.rotZ);
+        if (limbPivots.wingR) limbPivots.wingR.rotation.set(activeIdlePose.wingR.rotX, activeIdlePose.wingR.rotY, activeIdlePose.wingR.rotZ);
+        if (limbPivots.tail) limbPivots.tail.rotation.set(activeIdlePose.tail.rotX, activeIdlePose.tail.rotY, activeIdlePose.tail.rotZ);
+
+        ballMount.position.set(
+          activeIdlePose.ball.offsetX,
+          baseBallY + activeIdlePose.ball.offsetY + Math.sin(elapsed * 3.4 + state.phase) * 0.04,
+          activeIdlePose.ball.offsetZ
+        );
+        ballMount.rotation.z = activeIdlePose.ball.rotZ;
+        ballMount.rotation.y += dt * ((chaoData.alignment === 'dark' ? 2.8 : 1.3) + activeIdlePose.ball.spin);
+        ballMount.scale.setScalar(activeIdlePose.ball.scale || 1);
+
+        if (idlePropMount.visible) {
+          idlePropMount.position.set(
+            activeIdlePose.ball.offsetX,
+            baseBallY + 0.14 + activeIdlePose.ball.offsetY + Math.sin(elapsed * 4.2 + state.phase) * 0.05,
+            0.06
+          );
+          if (idlePropSprite && idlePropSprite.material) {
+            idlePropSprite.material.rotation = activeIdlePose.ball.rotZ - (activeIdlePose.ball.spin > 0 ? elapsed * activeIdlePose.ball.spin : 0);
+          }
+        }
+        updateIdleFxVisuals(state.idleAnim.def.fx, state.idleAnim.elapsed / Math.max(0.01, state.idleAnim.duration));
       } else {
-        if (!state.classReaction && state.activeClassPropId) setClassPropVisible(null);
-        applyLimbPose(poseMode, poseMode === 'walk' ? state.walkPhase : t, poseMode === 'walk' ? state.gaitWeight : 1);
+        actor.position.y = rockY;
+        pivot.position.y = state.hopY + bob + waterDrop;
+        pivot.rotation.z = waddle;
+        pivot.rotation.y = 0;
+        pivot.rotation.x = activeMode === 'swim'
+          ? 0.42
+          : activeMode === 'fly'
+            ? 0.32
+            : activeMode === 'climb'
+              ? 0.16
+              : activeMode === 'eat_fruit'
+                ? 0.10 + Math.sin(t * 2.2) * 0.11
+                : (0.11 * state.gaitWeight) + (state.eatTimer > 0 ? Math.sin(elapsed * 18) * 0.14 : 0);
+
+        var poseMode = (activeMode === 'breathing' && state.gaitWeight > 0.04) ? 'walk' : activeMode;
+        if (poseMode.indexOf('class:') === 0) {
+          var cid = poseMode.slice(6);
+          setClassPropVisible(cid);
+          applyClassPose(cid, elapsed * 4.8 + state.phase);
+        } else {
+          if (!state.classReaction && state.activeClassPropId) setClassPropVisible(null);
+          applyLimbPose(poseMode, poseMode === 'walk' ? state.walkPhase : t, poseMode === 'walk' ? state.gaitWeight : 1);
+        }
+
+        ballMount.position.set(0, baseBallY + Math.sin(elapsed * 3.4 + state.phase) * 0.065, 0.01);
+        ballMount.rotation.z = 0;
+        ballMount.rotation.y += dt * (chaoData.alignment === 'dark' ? 2.8 : 1.3);
+        ballMount.scale.setScalar(1);
+        ballMount.visible = true;
+        idlePropMount.visible = false;
+        hideAllIdleFx();
       }
 
       var baseScale = chaoData.evolved ? 1.05 : 1.0;
       var sqY = baseScale * (1 + state.squash);
       var sqXZ = baseScale * (1 - state.squash * 0.48);
       pivot.scale.set(sqXZ, sqY, sqXZ);
-
-      var baseBallY = getHatLayout(chaoData.hatId).ballY;
-      ballMount.position.y = baseBallY + Math.sin(elapsed * 3.4 + state.phase) * 0.065;
-      ballMount.rotation.y += dt * (chaoData.alignment === 'dark' ? 2.8 : 1.3);
 
       // Keep shadow under Chao on ground when gliding off rock
       shadowDisc.position.y = -rockY + 0.02;
@@ -2677,34 +3417,138 @@
       startHandoffFace: startHandoffFace,
       cancelHandoff: cancelHandoff,
       cancelClassReaction: cancelClassReaction,
+      playIdleAnim: playIdleAnim,
+      cancelIdleAnim: cancelIdleAnim,
       setCocoon: setCocoon,
       setManualPose: setManualPose,
       eatMount: eatMount,
       trophyMount: trophyMount,
       medalMount: medalMount,
       beltMount: beltMount,
+      ballMount: ballMount,
+      idlePropMount: idlePropMount,
+      idleFxMount: idleFxMount,
+      limbPivots: limbPivots,
+      assignSeekFruit: function (x, z, fruitId, onArrive) {
+        if (state.eating || state.climbState) return false;
+        cancelIdleAnim();
+        state.seekFruit = { x: x, z: z, fruitId: fruitId || 'berry', onArrive: onArrive || null };
+        state.targetX = x;
+        state.targetZ = z;
+        return true;
+      },
+      clearSeekFruit: function () {
+        state.seekFruit = null;
+      },
       update: update,
+      dispose: function () {
+        cancelIdleAnim();
+        cancelClassReaction();
+        tintedMaterials.forEach(function (m) {
+          if (m && typeof m.dispose === 'function') m.dispose();
+        });
+        tintedMaterials = [];
+        if (lastMorphMat && typeof lastMorphMat.dispose === 'function') {
+          lastMorphMat.dispose();
+          lastMorphMat = null;
+        }
+        if (faceTex && typeof faceTex.dispose === 'function') {
+          faceTex.dispose();
+          faceTex = null;
+        }
+        if (faceMat && typeof faceMat.dispose === 'function') {
+          faceMat.dispose();
+          faceMat = null;
+        }
+        if (faceMesh && faceMesh.geometry && typeof faceMesh.geometry.dispose === 'function') {
+          faceMesh.geometry.dispose();
+        }
+        faceCtx = null;
+        faceCanvas = null;
+        if (idleFxPool.chillRing) {
+          if (idleFxPool.chillRing.geometry && idleFxPool.chillRing.geometry.dispose) idleFxPool.chillRing.geometry.dispose();
+          if (idleFxPool.chillRing.material && idleFxPool.chillRing.material.dispose) idleFxPool.chillRing.material.dispose();
+          idleFxPool.chillRing = null;
+        }
+        [idleFxPool.tears, idleFxPool.sparkles, idleFxPool.dust].forEach(function (list) {
+          if (list.length > 0) {
+            if (list[0].geometry && list[0].geometry.dispose) list[0].geometry.dispose();
+            if (list[0].material && list[0].material.dispose) list[0].material.dispose();
+          }
+          list.length = 0;
+        });
+      },
     };
   }
 
-  // ---- Offscreen WebGL Thumbnail Snapshot Generator (Clinic Switcher Icons!) ----
-  function renderChaoSnapshotDataUrl(chaoData) {
-    if (!chaoData || !templateData) return '';
+  var snapshotRendererLost = false;
+  var _snapPrevViewport = null;
+  var _snapPrevClearColor = null;
+
+  function disposeSnapshotRenderer() {
+    var r = renderChaoSnapshotDataUrl._renderer;
+    var a = renderChaoSnapshotDataUrl._actor;
+    if (a && a.dispose) {
+      try { a.dispose(); } catch {}
+    }
+    renderChaoSnapshotDataUrl._actor = null;
+    renderChaoSnapshotDataUrl._scene = null;
+    renderChaoSnapshotDataUrl._cam = null;
+    if (r) {
+      try {
+        if (renderChaoSnapshotDataUrl._onLost) r.domElement.removeEventListener('webglcontextlost', renderChaoSnapshotDataUrl._onLost, false);
+        if (renderChaoSnapshotDataUrl._onRestored) r.domElement.removeEventListener('webglcontextrestored', renderChaoSnapshotDataUrl._onRestored, false);
+      } catch {}
+      try { r.dispose(); } catch {}
+      try { if (typeof r.forceContextLoss === 'function') r.forceContextLoss(); } catch {}
+    }
+    renderChaoSnapshotDataUrl._renderer = null;
+    snapshotRendererLost = false;
+  }
+
+  function getSnapshotKey(chaoData) {
+    if (!chaoData) return '';
     var snapColor = Catalog.resolveColorData ? Catalog.resolveColorData(chaoData) : (Catalog.CHAO_COLORS[chaoData.colorId] || Catalog.CHAO_COLORS.classic);
-    var key = [
+    return [
       chaoData.id, chaoData.colorId, snapColor.id || snapColor.primary, snapColor.isRainbow ? 1 : 0,
       chaoData.helperInfluenceId || '',
-      chaoData.expression, chaoData.hatId || '',
+      chaoData.expression || '', chaoData.eyeId || '', chaoData.mouthId || '',
+      chaoData.hatId || '',
       chaoData.alignment, chaoData.evolved ? 1 : 0,
       chaoData.attachments ? Object.values(chaoData.attachments).join(',') : '',
       chaoData.trophies && chaoData.trophies.medal && (!chaoData.trophyToggles || chaoData.trophyToggles.medal !== false) ? 1 : 0,
       chaoData.trophies && chaoData.trophies.belt && (!chaoData.trophyToggles || chaoData.trophyToggles.belt !== false) ? 1 : 0,
     ].join('|');
-    if (snapshotCache[key]) return snapshotCache[key];
+  }
 
+  // ---- Offscreen WebGL Thumbnail Snapshot Generator (Clinic Switcher Icons!) ----
+  function renderChaoSnapshotDataUrl(chaoData) {
+    if (!chaoData || !templateData) return '';
+    var key = getSnapshotKey(chaoData);
+    if (snapshotCache[key]) {
+      var hitIdx = snapshotOrder.indexOf(key);
+      if (hitIdx >= 0) {
+        snapshotOrder.splice(hitIdx, 1);
+        snapshotOrder.push(key);
+      }
+      return snapshotCache[key];
+    }
+
+    var renderer = renderChaoSnapshotDataUrl._renderer;
+    var prevTarget = null;
+    var prevScissorTest = false;
+    var prevPixelRatio = 1;
+    var prevClearAlpha = 1;
+    var savedState = false;
     try {
       var size = 256;
-      var renderer = renderChaoSnapshotDataUrl._renderer;
+      if (renderer) {
+        var existingGl = null;
+        try { existingGl = renderer.getContext(); } catch {}
+        if (snapshotRendererLost || (existingGl && typeof existingGl.isContextLost === 'function' && existingGl.isContextLost())) {
+          return '';
+        }
+      }
       if (!renderer) {
         var canvas = document.createElement('canvas');
         canvas.width = size;
@@ -2713,29 +3557,85 @@
         renderer.setSize(size, size, false);
         renderer.setPixelRatio(1);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderChaoSnapshotDataUrl._onLost = function (e) {
+          if (e && e.preventDefault) e.preventDefault();
+          snapshotRendererLost = true;
+        };
+        renderChaoSnapshotDataUrl._onRestored = function () {
+          snapshotRendererLost = false;
+        };
+        renderer.domElement.addEventListener('webglcontextlost', renderChaoSnapshotDataUrl._onLost, false);
+        renderer.domElement.addEventListener('webglcontextrestored', renderChaoSnapshotDataUrl._onRestored, false);
         renderChaoSnapshotDataUrl._renderer = renderer;
       }
-      var scene = new THREE.Scene();
-      var cam = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
-      cam.position.set(0.28, 1.04, 3.35);
-      cam.lookAt(0, 0.72, 0);
-      scene.add(new THREE.HemisphereLight(0xfffdf5, 0x8bc34a, 1.4));
-      var keyL = new THREE.DirectionalLight(0xfff5e0, 1.5);
-      keyL.position.set(2.5, 4.0, 3.2);
-      scene.add(keyL);
-      var fillL = new THREE.DirectionalLight(0x90caf9, 0.6);
-      fillL.position.set(-2.5, 2.0, -2.0);
-      scene.add(fillL);
 
-      var actor = createChaoActor(chaoData);
+      if (typeof renderer.getRenderTarget === 'function') prevTarget = renderer.getRenderTarget();
+      if (typeof renderer.getScissorTest === 'function') prevScissorTest = renderer.getScissorTest();
+      if (typeof renderer.getPixelRatio === 'function') prevPixelRatio = renderer.getPixelRatio();
+      if (typeof renderer.getViewport === 'function') {
+        _snapPrevViewport = _snapPrevViewport || new THREE.Vector4();
+        renderer.getViewport(_snapPrevViewport);
+      }
+      if (typeof renderer.getClearColor === 'function' && typeof renderer.getClearAlpha === 'function') {
+        _snapPrevClearColor = _snapPrevClearColor || new THREE.Color();
+        renderer.getClearColor(_snapPrevClearColor);
+        prevClearAlpha = renderer.getClearAlpha();
+      }
+      savedState = true;
+
+      var scene = renderChaoSnapshotDataUrl._scene;
+      var cam = renderChaoSnapshotDataUrl._cam;
+      if (!scene) {
+        scene = new THREE.Scene();
+        cam = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
+        cam.position.set(0.28, 1.04, 3.35);
+        cam.lookAt(0, 0.72, 0);
+        scene.add(new THREE.HemisphereLight(0xfffdf5, 0x8bc34a, 1.4));
+        var keyL = new THREE.DirectionalLight(0xfff5e0, 1.5);
+        keyL.position.set(2.5, 4.0, 3.2);
+        scene.add(keyL);
+        var fillL = new THREE.DirectionalLight(0x90caf9, 0.6);
+        fillL.position.set(-2.5, 2.0, -2.0);
+        scene.add(fillL);
+        renderChaoSnapshotDataUrl._scene = scene;
+        renderChaoSnapshotDataUrl._cam = cam;
+      }
+
+      var actor = renderChaoSnapshotDataUrl._actor;
+      if (!actor) {
+        actor = createChaoActor(chaoData);
+        scene.add(actor.group);
+        renderChaoSnapshotDataUrl._actor = actor;
+      } else {
+        actor.updateData(chaoData);
+      }
       actor.setManualPose(0, 0, 0, -0.14, 0, 0, 0, 0.016, 0.4, 'breathing');
-      scene.add(actor.group);
+      renderer.setRenderTarget(null);
+      renderer.setScissorTest(false);
+      renderer.setPixelRatio(1);
+      renderer.setViewport(0, 0, size, size);
+      renderer.setClearColor(0x000000, 0);
       renderer.render(scene, cam);
       var url = renderer.domElement.toDataURL('image/png');
       snapshotCache[key] = url;
+      snapshotOrder.push(key);
+      while (snapshotOrder.length > MAX_SNAPSHOT_CACHE) {
+        var evictKey = snapshotOrder.shift();
+        if (evictKey) delete snapshotCache[evictKey];
+      }
       return url;
     } catch {
       return '';
+    } finally {
+      if (renderer && savedState) {
+        try {
+          if (typeof renderer.setRenderTarget === 'function') renderer.setRenderTarget(prevTarget);
+          if (_snapPrevViewport && typeof renderer.setViewport === 'function') renderer.setViewport(_snapPrevViewport);
+          if (typeof renderer.setScissorTest === 'function') renderer.setScissorTest(prevScissorTest);
+          if (_snapPrevClearColor && typeof renderer.setClearColor === 'function') renderer.setClearColor(_snapPrevClearColor, prevClearAlpha);
+          if (typeof renderer.setPixelRatio === 'function') renderer.setPixelRatio(prevPixelRatio);
+        } catch {}
+      }
     }
   }
 
@@ -2878,6 +3778,14 @@
     deliveryMount.name = 'helper_delivery_mount';
     deliveryMount.position.set(0, 0.88, 0.55);
     pivot.add(deliveryMount);
+
+    var tapHitbox = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.68, 0.72, 2.05, 10),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    tapHitbox.position.y = 1.02;
+    tapHitbox.userData = { kind: 'helper', helperId: helperDef.id };
+    actor.add(tapHitbox);
 
     // Map real skeleton bones for realistic walking, foot tap, jump, and hand-to-head idle!
     var rig = {
@@ -3074,6 +3982,10 @@
       prevZ: -1.6,
       phase: Math.random() * Math.PI * 2,
       delivery: null, // { phase: 'to_bin'|'pickup'|'to_chao'|'handoff', chaoId, kind, itemId, pauseTimer, onDelivered, onHandoffStart }
+      animalPickup: null, // { phase: 'to_animal'|'pickup'|'to_chao'|'handoff', animalId, ax, az, chaoId, pauseTimer, onDelivered, onAbort }
+      wave: null, // { style: 'friendly'|'dismissive', elapsed, duration }
+      popAnim: null, // { id, targetPos, elapsed, duration, popAt, popFired, onPopMoment, onDone, origX, origZ, origYaw }
+      pendingPop: null,
       stuckTimer: 0,
       stuckX: 2.8,
       stuckZ: -1.6,
@@ -3136,7 +4048,7 @@
     }
 
     // Strict two-stage delivery from Storage Bin -> Chao! Returns false if already busy.
-    function queueDeliveryFromBin(chaoId, kind, itemId, onDelivered, onHandoffStart) {
+    function queueDeliveryFromBin(chaoId, kind, itemId, onDelivered, onHandoffStart, onAbort) {
       if (state.delivery) return false;
       clearDeliveryMount();
       state.delivery = {
@@ -3147,11 +4059,163 @@
         pauseTimer: 0,
         onDelivered: onDelivered,
         onHandoffStart: typeof onHandoffStart === 'function' ? onHandoffStart : null,
+        onAbort: typeof onAbort === 'function' ? onAbort : null,
       };
       state.idleMode = null;
       state.idleTimer = 0;
       state.petGestureTimer = 0;
       return true;
+    }
+
+    function cancelDeliveryForChao(chaoId) {
+      if (state.delivery && state.delivery.chaoId === chaoId) {
+        var aborted = state.delivery;
+        state.delivery = null;
+        clearDeliveryMount();
+        if (aborted.onAbort) aborted.onAbort('target_removed');
+      }
+    }
+
+    function triggerWave(style) {
+      var resolvedStyle = style === 'dismissive' ? 'dismissive' : 'friendly';
+      state.wave = {
+        style: resolvedStyle,
+        elapsed: 0,
+        duration: resolvedStyle === 'dismissive' ? 1.15 : 1.32,
+      };
+      state.idleMode = null;
+      state.idleTimer = 0;
+      return state.wave;
+    }
+
+    var POP_ANIM_META = {
+      pistol_shot: { duration: 1.05, popAt: 0.42 },
+      hover_drone: { duration: 1.35, popAt: 0.72 },
+      rock_throw: { duration: 1.18, popAt: 0.60 },
+      tail_propeller: { duration: 1.35, popAt: 0.66 },
+      spin_ball_jump: { duration: 1.02, popAt: 0.50 },
+      water_geyser: { duration: 1.25, popAt: 0.58 },
+      hammer_rock_baseball: { duration: 1.32, popAt: 0.66 },
+      heart_glide_pop: { duration: 1.24, popAt: 0.62 },
+      shell_roll_bounce: { duration: 1.10, popAt: 0.54 },
+      chao_light_orb: { duration: 1.22, popAt: 0.60 },
+      psychic_burst: { duration: 1.18, popAt: 0.56 },
+      lockon_laser: { duration: 1.16, popAt: 0.58 },
+      shoulder_rocket: { duration: 1.26, popAt: 0.62 },
+      fishing_bobber_cast: { duration: 1.30, popAt: 0.66 },
+      cyber_hammer_toss: { duration: 1.22, popAt: 0.60 },
+      jet_dash_arc: { duration: 1.06, popAt: 0.52 },
+      golden_chaos_nova: { duration: 1.24, popAt: 0.60 },
+      jump_pop: { duration: 0.98, popAt: 0.48 },
+    };
+
+    function startPopAnimNow(req) {
+      var id = POP_ANIM_META[req.id] ? req.id : 'jump_pop';
+      var meta = POP_ANIM_META[id];
+      var tx = req.targetPos ? req.targetPos.x : actor.position.x;
+      var tz = req.targetPos ? req.targetPos.z : actor.position.z;
+      var ty = req.targetPos ? req.targetPos.y : 3.2;
+      state.popAnim = {
+        id: id,
+        targetPos: { x: tx, y: ty, z: tz },
+        elapsed: 0,
+        duration: meta.duration,
+        popAt: meta.popAt,
+        popFired: false,
+        onPopMoment: req.onPopMoment || null,
+        onDone: req.onDone || null,
+        origX: actor.position.x,
+        origZ: actor.position.z,
+        origYaw: actor.rotation.y,
+      };
+      state.idleMode = null;
+      state.idleTimer = 0;
+      state.wave = null;
+      return true;
+    }
+
+    function triggerPopAnim(popAnimId, balloonWorldPos, onPopMoment, onDone) {
+      var req = {
+        id: popAnimId || (helperDef && helperDef.popAnim) || 'jump_pop',
+        targetPos: balloonWorldPos ? { x: balloonWorldPos.x, y: balloonWorldPos.y, z: balloonWorldPos.z } : { x: actor.position.x, y: 3.2, z: actor.position.z },
+        onPopMoment: typeof onPopMoment === 'function' ? onPopMoment : null,
+        onDone: typeof onDone === 'function' ? onDone : null,
+      };
+      if (state.delivery || state.animalPickup) {
+        state.pendingPop = req;
+        return { queued: true, id: req.id };
+      }
+      startPopAnimNow(req);
+      return { queued: false, id: POP_ANIM_META[req.id] ? req.id : 'jump_pop' };
+    }
+
+    function clearPopState() {
+      state.pendingPop = null;
+      if (state.popAnim) {
+        var pa = state.popAnim;
+        state.popAnim = null;
+        actor.position.set(pa.origX, 0, pa.origZ);
+        actor.rotation.y = pa.origYaw;
+      }
+      pivot.position.set(0, 0, 0);
+      pivot.rotation.set(0, 0, 0);
+      pivot.scale.set(1, 1, 1);
+      resetRig();
+    }
+
+    function queueAnimalPickup(animalId, x, z, chaoId, onDelivered, onAbort) {
+      if (state.animalPickup) {
+        if (typeof onAbort === 'function') onAbort('pickup_busy');
+        return false;
+      }
+      state.animalPickup = {
+        phase: 'to_animal',
+        animalId: animalId,
+        ax: x,
+        az: z,
+        chaoId: chaoId || null,
+        pauseTimer: 0,
+        onDelivered: typeof onDelivered === 'function' ? onDelivered : null,
+        onAbort: typeof onAbort === 'function' ? onAbort : null,
+      };
+      state.idleMode = null;
+      state.idleTimer = 0;
+      return true;
+    }
+
+    function getPopAnimState() {
+      if (state.popAnim) {
+        return { active: true, queued: false, id: state.popAnim.id, elapsed: state.popAnim.elapsed, duration: state.popAnim.duration };
+      }
+      if (state.pendingPop) {
+        return { active: false, queued: true, id: state.pendingPop.id, elapsed: 0, duration: 0 };
+      }
+      return { active: false, queued: false, id: null, elapsed: 0, duration: 0 };
+    }
+
+    function getWaveState() {
+      return state.wave ? { active: true, style: state.wave.style, elapsed: state.wave.elapsed, duration: state.wave.duration } : { active: false, style: null, elapsed: 0, duration: 0 };
+    }
+
+    function dispose() {
+      clearPopState();
+      clearDeliveryMount();
+      state.wave = null;
+      state.delivery = null;
+      state.animalPickup = null;
+      if (mixer) {
+        try { mixer.stopAllAction(); } catch {}
+        mixer = null;
+      }
+      actor.traverse(function (node) {
+        if (!node.isMesh) return;
+        if (node.geometry && typeof node.geometry.dispose === 'function' && (node === shadowDisc || node === auraRing || node === tapHitbox)) {
+          node.geometry.dispose();
+        }
+        if (node.material && (node === shadowDisc || node === auraRing || node === tapHitbox)) {
+          if (typeof node.material.dispose === 'function') node.material.dispose();
+        }
+      });
     }
 
     // Continuous multi-angle path evaluator: avoids ALL static buildings/obstacles AND other Chao every frame!
@@ -3243,6 +4307,124 @@
       var binPos = (env && env.storagePos) || { x: 4.9, z: 2.3 };
       var bounds = (env && env.bounds) || { minX: -5.8, maxX: 5.8, minZ: -3.5, maxZ: 4.1 };
 
+      if (state.wave) {
+        state.wave.elapsed += dt;
+        if (state.wave.elapsed >= state.wave.duration) {
+          state.wave = null;
+        }
+      }
+
+      if (!state.delivery && !state.popAnim && state.pendingPop) {
+        var nextPop = state.pendingPop;
+        state.pendingPop = null;
+        startPopAnimNow(nextPop);
+      }
+
+      if (state.popAnim) {
+        var pAct = state.popAnim;
+        pAct.elapsed += dt;
+        state.moving = false;
+        var pp = Math.min(1, pAct.elapsed / Math.max(0.01, pAct.duration));
+        var popPt = pAct.popAt / Math.max(0.01, pAct.duration);
+        var toBx = pAct.targetPos.x - pAct.origX;
+        var toBz = pAct.targetPos.z - pAct.origZ;
+        var faceBalloonYaw = Math.atan2(toBx, toBz);
+
+        if (!pAct.popFired && pAct.elapsed >= pAct.popAt) {
+          pAct.popFired = true;
+          if (pAct.onPopMoment) pAct.onPopMoment(pAct.id, actor.position.x, actor.position.y, actor.position.z);
+        }
+
+        // Update helper body kinematics for signature pop animations
+        var hBob = 0;
+        var hPitch = 0;
+        var hRoll = 0;
+        var hYaw = faceBalloonYaw;
+        var hScaleX = 1, hScaleY = 1, hScaleZ = 1;
+        var pArc = Math.sin(pp * Math.PI);
+
+        if (pAct.id === 'spin_ball_jump' || pAct.id === 'shell_roll_bounce' || pAct.id === 'jet_dash_arc') {
+          var travel = pAct.id === 'jet_dash_arc' ? 0.45 : 0.35;
+          actor.position.x = pAct.origX + toBx * pArc * travel;
+          actor.position.z = pAct.origZ + toBz * pArc * travel;
+          hBob = pArc * (pAct.targetPos.y * 0.72);
+          hPitch = pAct.id === 'jet_dash_arc' ? 0.55 : pp * Math.PI * 6;
+          if (pAct.id === 'spin_ball_jump' || pAct.id === 'shell_roll_bounce') {
+            hScaleX = 0.88; hScaleY = 0.76; hScaleZ = 0.88;
+          }
+        } else if (pAct.id === 'tail_propeller' || pAct.id === 'heart_glide_pop') {
+          actor.position.x = pAct.origX + toBx * pArc * 0.4;
+          actor.position.z = pAct.origZ + toBz * pArc * 0.4;
+          hBob = pArc * (pAct.targetPos.y * 0.68);
+          hPitch = 0.25 * pArc;
+          hYaw = faceBalloonYaw + (pAct.id === 'tail_propeller' ? Math.sin(pp * Math.PI * 4) * 0.2 : 0);
+        } else if (pAct.id === 'pistol_shot' || pAct.id === 'lockon_laser' || pAct.id === 'shoulder_rocket') {
+          var recoil = (pp >= popPt && pp < popPt + 0.25) ? Math.sin(((pp - popPt) / 0.25) * Math.PI) : 0;
+          hPitch = -recoil * 0.24;
+          hBob = recoil * 0.06;
+        } else if (pAct.id === 'rock_throw' || pAct.id === 'cyber_hammer_toss' || pAct.id === 'fishing_bobber_cast') {
+          var windup = pp < popPt ? (pp / Math.max(0.01, popPt)) : 0;
+          hPitch = pp < popPt ? -0.18 * windup : 0.24 * Math.sin(((pp - popPt) / Math.max(0.01, 1 - popPt)) * Math.PI);
+          hBob = Math.sin(pp * Math.PI) * 0.2;
+        } else if (pAct.id === 'hammer_rock_baseball') {
+          var swingProg = Math.min(1, Math.max(0, (pp - 0.3) / 0.35));
+          hYaw = faceBalloonYaw + (pp < 0.35 ? -0.85 : -0.85 + swingProg * 1.9);
+          hBob = Math.sin(pp * Math.PI) * 0.16;
+        } else if (pAct.id === 'hover_drone' || pAct.id === 'water_geyser' || pAct.id === 'chao_light_orb' || pAct.id === 'psychic_burst' || pAct.id === 'golden_chaos_nova') {
+          hBob = Math.sin(pp * Math.PI) * (pAct.id === 'golden_chaos_nova' ? 0.55 : 0.22);
+          hPitch = -0.16 * pArc;
+        } else {
+          // jump_pop fallback
+          hBob = pArc * 1.65;
+          hPitch = pArc * 0.2;
+        }
+
+        actor.rotation.y = hYaw;
+        resetRig();
+        var popArmR = -1.65;
+        var popArmL = -0.35;
+        if (pAct.id === 'pistol_shot') {
+          popArmR = -1.85; popArmL = -1.0;
+        } else if (pAct.id === 'hammer_rock_baseball' || pAct.id === 'cyber_hammer_toss') {
+          popArmR = -2.2 + Math.sin(pp * Math.PI) * 1.4;
+          popArmL = -2.0 + Math.sin(pp * Math.PI) * 1.3;
+        } else if (pAct.id === 'rock_throw' || pAct.id === 'fishing_bobber_cast') {
+          popArmR = pp < popPt ? -2.7 : -0.65;
+          popArmL = -0.5;
+        } else if (pAct.id === 'golden_chaos_nova' || pAct.id === 'psychic_burst' || pAct.id === 'water_geyser' || pAct.id === 'chao_light_orb') {
+          popArmL = -2.35; popArmR = -2.35;
+        } else if (pAct.id === 'hover_drone' || pAct.id === 'lockon_laser') {
+          popArmR = -1.45; popArmL = -0.45;
+        }
+        setActorBone(rig.upperArmL, popArmL, 0, 0.14, true);
+        setActorBone(rig.upperArmR, popArmR, 0, -0.14, true);
+        setActorBone(rig.foreArmR, -0.25, 0, 0, false);
+        setActorBone(rig.head, -0.35 * pArc, 0, 0, false);
+        if (pAct.id === 'tail_propeller') {
+          for (var ptb = 0; ptb < rig.tails.length; ptb++) {
+            setActorBone(rig.tails[ptb], elapsed * 24, 0, elapsed * 18, false);
+          }
+        }
+        pivot.position.y = hBob;
+        pivot.rotation.x = hPitch;
+        pivot.rotation.z = hRoll;
+        pivot.scale.set(hScaleX, hScaleY, hScaleZ);
+        auraRing.material.opacity = 0.9;
+
+        if (pAct.elapsed >= pAct.duration) {
+          var donePop = state.popAnim;
+          state.popAnim = null;
+          actor.position.set(donePop.origX, 0, donePop.origZ);
+          actor.rotation.y = donePop.origYaw;
+          pivot.position.set(0, 0, 0);
+          pivot.rotation.set(0, 0, 0);
+          pivot.scale.set(1, 1, 1);
+          resetRig();
+          if (donePop.onDone) donePop.onDone(donePop.id);
+        }
+        return;
+      }
+
       if (state.delivery) {
         var del = state.delivery;
         var targetChao = (chaoList || []).find(function (c) { return c.id === del.chaoId; }) || (chaoList && chaoList[0]) || null;
@@ -3330,11 +4512,65 @@
             state.petCooldown = 22.0;
             if (finished.onDelivered && targetChao) {
               finished.onDelivered(finished.chaoId, finished.kind, finished.itemId, targetChao.x, targetChao.z, actor.position.x, actor.position.z);
+            } else if (finished.onAbort) {
+              finished.onAbort('target_missing');
             }
           }
         } else {
+          var abortedDel = state.delivery;
           state.delivery = null;
           clearDeliveryMount();
+          if (abortedDel && abortedDel.onAbort) abortedDel.onAbort('target_missing');
+        }
+      } else if (state.animalPickup) {
+        var ap = state.animalPickup;
+        var apTarget = (chaoList || []).find(function (c) { return c.id === ap.chaoId; }) || (chaoList && chaoList[0]) || null;
+        if (ap.phase === 'to_animal') {
+          var aDist = steerToward(ap.ax, ap.az, 3.35, dt, obstacles, chaoList, null, bounds);
+          state.moving = aDist > 0.35;
+          if (aDist <= 0.65) {
+            state.moving = false;
+            ap.phase = 'pickup';
+            ap.pauseTimer = 0.38;
+          }
+        } else if (ap.phase === 'pickup') {
+          state.moving = false;
+          ap.pauseTimer -= dt;
+          if (ap.pauseTimer <= 0) {
+            clearDeliveryMount();
+            deliveryMount.add(buildDeliveryItemMesh('animal', ap.animalId));
+            ap.phase = 'to_chao';
+          }
+        } else if (ap.phase === 'to_chao' && apTarget) {
+          var apCgX = apTarget.x + 0.85;
+          var apCgZ = apTarget.z + 0.25;
+          var apCDist = steerToward(apCgX, apCgZ, 3.15, dt, obstacles, chaoList, apTarget.id, bounds);
+          var apDistToChao = Math.hypot(actor.position.x - apTarget.x, actor.position.z - apTarget.z);
+          state.moving = apCDist > 0.38;
+          deliveryMount.position.y = 0.92 + Math.abs(Math.sin(elapsed * 10)) * 0.08;
+          deliveryMount.rotation.y += dt * 2.2;
+          if (apCDist <= 0.55 || apDistToChao <= 1.38) {
+            state.moving = false;
+            ap.phase = 'handoff';
+            ap.pauseTimer = 0.55;
+            actor.rotation.y = Math.atan2(apTarget.x - actor.position.x, apTarget.z - actor.position.z);
+          }
+        } else if (ap.phase === 'handoff') {
+          state.moving = false;
+          ap.pauseTimer -= dt;
+          deliveryMount.position.y = 0.9 + Math.sin(elapsed * 12) * 0.09;
+          if (ap.pauseTimer <= 0) {
+            var finAp = state.animalPickup;
+            state.animalPickup = null;
+            clearDeliveryMount();
+            if (apTarget && finAp.onDelivered) finAp.onDelivered(apTarget.id, finAp.animalId);
+            else if (finAp.onAbort) finAp.onAbort('target_missing');
+          }
+        } else {
+          var abAp = state.animalPickup;
+          state.animalPickup = null;
+          clearDeliveryMount();
+          if (abAp && abAp.onAbort) abAp.onAbort('target_missing');
         }
       } else {
         // INDEPENDENT roaming around the whole garden (NOT glued to Chao!)
@@ -3457,7 +4693,10 @@
       state.walkPhase += dt * (state.moving ? (3.4 + state.smoothSpeed * 3.1) : 2.2);
 
       resetRig();
-      var carrying = Boolean(state.delivery && (state.delivery.phase === 'to_chao' || state.delivery.phase === 'handoff'));
+      var carrying = Boolean(
+        (state.delivery && (state.delivery.phase === 'to_chao' || state.delivery.phase === 'handoff')) ||
+        (state.animalPickup && (state.animalPickup.phase === 'to_chao' || state.animalPickup.phase === 'handoff'))
+      );
       var w = state.gaitWeight;
       var swing = Math.sin(state.walkPhase);
       var breath = Math.sin(elapsed * 2.4 + state.phase);
@@ -3493,7 +4732,44 @@
       }
 
       if (w < 0.25 && !carrying) {
-        if (state.petGestureTimer > 0) {
+        if (state.wave) {
+          var wp = state.wave.elapsed / Math.max(0.01, state.wave.duration);
+          var wEnv = Math.sin(wp * Math.PI);
+          if (state.wave.style === 'friendly') {
+            // Turn warmly toward camera with upbeat bounce + raised high brisk wave!
+            var camYawDiff = 0 - actor.rotation.y;
+            while (camYawDiff > Math.PI) camYawDiff -= Math.PI * 2;
+            while (camYawDiff < -Math.PI) camYawDiff += Math.PI * 2;
+            actor.rotation.y += camYawDiff * Math.min(1, dt * 10);
+            var brisk = Math.sin(state.wave.elapsed * 16);
+            bob = Math.abs(Math.sin(state.wave.elapsed * 9.5)) * 0.14 * wEnv;
+            roll = brisk * 0.08 * wEnv;
+            pitch = -0.05 * wEnv;
+            armRrx = -2.55 * wEnv;
+            armRrz = (-0.38 + brisk * 0.34) * wEnv;
+            fArmRrx = -0.45 * wEnv;
+            armLrx = 0.06 * wEnv;
+            armLrz = 0.18 * wEnv;
+            setActorBone(rig.head, -0.08 * wEnv, brisk * 0.08 * wEnv, 0.12 * wEnv, false);
+          } else {
+            // Dismissive villain wave: angle slightly away, unimpressed head shake, low shoo/flick hand
+            var awayYaw = 0.62;
+            var aDiff = awayYaw - actor.rotation.y;
+            while (aDiff > Math.PI) aDiff -= Math.PI * 2;
+            while (aDiff < -Math.PI) aDiff += Math.PI * 2;
+            actor.rotation.y += aDiff * Math.min(1, dt * 7);
+            var flick = Math.sin(state.wave.elapsed * 8.5);
+            bob = -0.02 * wEnv;
+            roll = -0.04 * wEnv;
+            pitch = 0.04 * wEnv;
+            armRrx = -1.12 * wEnv;
+            armRrz = (-0.18 + flick * 0.22) * wEnv;
+            fArmRrx = (-0.52 + flick * 0.28) * wEnv;
+            armLrx = 0.05 * wEnv;
+            armLrz = 0.1 * wEnv;
+            setActorBone(rig.head, 0.05 * wEnv, Math.sin(state.wave.elapsed * 10) * 0.28 * wEnv, -0.08 * wEnv, false);
+          }
+        } else if (state.petGestureTimer > 0) {
           bob = Math.abs(Math.sin(elapsed * 10)) * 0.08;
           pitch = 0.14;
           armRrx = -1.15 + Math.sin(elapsed * 14) * 0.25;
@@ -3559,18 +4835,51 @@
       isDeliveryBusy: isDeliveryBusy,
       queueDelivery: queueDeliveryFromBin,
       queueDeliveryFromBin: queueDeliveryFromBin,
+      cancelDeliveryForChao: cancelDeliveryForChao,
+      triggerWave: triggerWave,
+      triggerPopAnim: triggerPopAnim,
+      queueAnimalPickup: queueAnimalPickup,
+      clearPopState: clearPopState,
+      getPopAnimState: getPopAnimState,
+      getWaveState: getWaveState,
+      dispose: dispose,
       update: update,
     };
   }
 
-  root.ChaoPlayModelLoader = {
+  function playChaoIdleAnim(actor, animId) {
+    if (!actor || typeof actor.playIdleAnim !== 'function') return false;
+    return actor.playIdleAnim(animId);
+  }
+
+  function cancelChaoIdleAnim(actor) {
+    if (!actor) return false;
+    var cancelled = false;
+    if (typeof actor.cancelIdleAnim === 'function') cancelled = actor.cancelIdleAnim() || cancelled;
+    if (typeof actor.cancelClassReaction === 'function') actor.cancelClassReaction();
+    return cancelled;
+  }
+
+  var api = {
     loadChaoTemplate: loadChaoTemplate,
     createChaoActor: createChaoActor,
     renderChaoSnapshotDataUrl: renderChaoSnapshotDataUrl,
+    getSnapshotKey: getSnapshotKey,
+    disposeSnapshotRenderer: disposeSnapshotRenderer,
     getFaceTexture: getFaceTexture,
+    drawFaceCanvas: drawFaceCanvas,
+    resolveFaceSpec: resolveFaceSpec,
+    getEmotionPropTexture: getEmotionPropTexture,
+    playChaoIdleAnim: playChaoIdleAnim,
+    cancelChaoIdleAnim: cancelChaoIdleAnim,
+    evaluateIdlePose: function (animId, t) { return Catalog && Catalog.evaluateIdlePose ? Catalog.evaluateIdlePose(animId, t) : null; },
+    getChaoFaceTendency: function (eyeId, mouthId, expr) { return Catalog && Catalog.getChaoFaceTendency ? Catalog.getChaoFaceTendency(eyeId, mouthId, expr) : null; },
+    selectIdleAction: function (chao, opts) { return Catalog && Catalog.selectIdleAction ? Catalog.selectIdleAction(chao, opts) : null; },
     loadHelperTemplate: loadHelperTemplate,
     createHelperActor: createHelperActor,
     attachSpecGlossPlugin: attachSpecGlossPlugin,
     getTemplateInfo: function () { return templateData; },
   };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.ChaoPlayModelLoader = api;
 })(typeof window !== 'undefined' ? window : globalThis);

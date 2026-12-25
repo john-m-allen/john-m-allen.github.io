@@ -6,21 +6,28 @@
   var Economy = root.ChaoPlayEconomy;
   var ModelLoader = root.ChaoPlayModelLoader;
 
+  var _cachedGlProbe = null;
   function detectSoftwareGl() {
+    if (_cachedGlProbe) return _cachedGlProbe;
     try {
       var probe = document.createElement('canvas');
       var gl = probe.getContext('webgl2') || probe.getContext('webgl');
-      if (!gl) return { noWebgl: true, isSoftwareGl: true };
+      if (!gl) {
+        _cachedGlProbe = { noWebgl: true, isSoftwareGl: true };
+        return _cachedGlProbe;
+      }
       var ext = gl.getExtension('WEBGL_debug_renderer_info');
       var gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
       var lose = gl.getExtension('WEBGL_lose_context');
       if (lose) lose.loseContext();
-      return {
+      _cachedGlProbe = {
         noWebgl: false,
         isSoftwareGl: /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu),
       };
+      return _cachedGlProbe;
     } catch {
-      return { noWebgl: true, isSoftwareGl: true };
+      _cachedGlProbe = { noWebgl: true, isSoftwareGl: true };
+      return _cachedGlProbe;
     }
   }
 
@@ -214,18 +221,37 @@
     var scene = new THREE.Scene();
     scene.background = new THREE.Color('#099a3e');
 
+    var contextLost = false;
+    var lastFrameErrorAt = 0;
+    function isGlLost() {
+      if (contextLost) return true;
+      try {
+        var gl = renderer.getContext();
+        return Boolean(gl && typeof gl.isContextLost === 'function' && gl.isContextLost());
+      } catch {
+        return true;
+      }
+    }
+
     var CAMERA_FOV = 45;
-    var CAMERA_PITCH_RAD = THREE.MathUtils.degToRad(50);
+    var DEFAULT_ZOOM = 21.5;
+    var CAMERA_PITCH_DEG = 50;
+    var CAMERA_PITCH_RAD = THREE.MathUtils.degToRad(CAMERA_PITCH_DEG);
     var MIN_ZOOM = 8;
     var MAX_ZOOM = 26;
     var ZOOM_STEP = 4.5; // 4 clean discrete increments: [8, 12.5, 17, 21.5, 26]
-    var targetDistance = 21.5;
-    var currentDistance = 21.5;
+    var targetDistance = DEFAULT_ZOOM;
+    var currentDistance = DEFAULT_ZOOM;
     var camTargetX = 0;
     var camTargetZ = -0.6;
     var panOffsetX = 0;
     var panOffsetZ = 0;
     var PAN_BOUNDS = { minX: -5.5, maxX: 5.5, minZ: -4.8, maxZ: 4.8 };
+    var lastCamDist = NaN;
+    var lastCamPanX = NaN;
+    var lastCamPanZ = NaN;
+    var lastViewW = -1;
+    var lastViewH = -1;
     var camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.5, 100);
 
     var hemi = new THREE.HemisphereLight(0xf6fff5, 0x3b8c2a, 1.25);
@@ -282,6 +308,7 @@
       pad.position.set(lp[0], 0.05, lp[1]); pad.rotation.y = i * 2.1;
       pondGroup.add(pad);
     });
+    addTapHitbox(pondGroup, 'pond', 2.75, 0.35);
     scene.add(pondGroup);
 
     // Blossoms
@@ -602,6 +629,779 @@
       ripples.push({ mesh: r, life: 0.85, maxLife: 0.85 });
     }
 
+    function spawnPondRipples(x, z) {
+      var cx = typeof x === 'number' ? x : POND_CFG.x;
+      var cz = typeof z === 'number' ? z : POND_CFG.z;
+      for (var ri = 0; ri < 3; ri++) {
+        (function (delay, ox, oz) {
+          var mat = new THREE.MeshBasicMaterial({ color: ri === 0 ? 0xffffff : 0xb3e5fc, transparent: true, opacity: ri === 0 ? 0.85 : 0.65, side: THREE.DoubleSide, depthWrite: false });
+          var mesh = new THREE.Mesh(rippleGeo, mat);
+          mesh.rotation.x = -Math.PI * 0.5;
+          mesh.position.set(ox, 0.045 + delay * 0.004, oz);
+          mesh.visible = delay === 0;
+          scene.add(mesh);
+          ripples.push({ mesh: mesh, delay: delay, life: 1.05, maxLife: 1.05 });
+        })(ri * 0.18, cx + (ri - 1) * 0.12, cz + (ri % 2 === 0 ? -0.06 : 0.08));
+      }
+      if (callbacks && callbacks.onSplash) callbacks.onSplash();
+    }
+
+    function spawnRockDust() {
+      var cols = ['#d7ccc8', '#fff8e1', '#bcaaa4', '#ffe082'];
+      for (var i = 0; i < 10; i++) {
+        var col = cols[i % cols.length];
+        var mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9 });
+        var m = new THREE.Mesh(i % 2 === 0 ? particleGeo : crumbGeo, mat);
+        var ang = (i / 10) * Math.PI * 2 + Math.random() * 0.3;
+        var spd = 0.7 + Math.random() * 1.1;
+        m.position.set(ROCK_CFG.x + Math.cos(ang) * 0.65, 1.45 + Math.random() * 0.45, ROCK_CFG.z + Math.sin(ang) * 0.65);
+        scene.add(m);
+        particles.push({
+          mesh: m,
+          vx: Math.cos(ang) * spd,
+          vy: 1.1 + Math.random() * 1.4,
+          vz: Math.sin(ang) * spd,
+          life: 0.58 + Math.random() * 0.25,
+          maxLife: 0.83,
+        });
+      }
+    }
+
+    function clampToWalkable(x, z, bodyR) {
+      var r = bodyR || 0.45;
+      var cx = Math.max(WORLD_BOUNDS.minX + r, Math.min(WORLD_BOUNDS.maxX - r, x));
+      var cz = Math.max(WORLD_BOUNDS.minZ + r, Math.min(WORLD_BOUNDS.maxZ - r, z));
+      for (var pass = 0; pass < 2; pass++) {
+        for (var oi = 0; oi < OBSTACLES.length; oi++) {
+          var ob = OBSTACLES[oi];
+          var odx = cx - ob.x;
+          var odz = cz - ob.z;
+          var od = Math.hypot(odx, odz);
+          var minR = ob.r + r + 0.15;
+          if (od < minR) {
+            if (od < 0.001) { odx = 1; odz = 0; od = 1; }
+            cx = ob.x + (odx / od) * minR;
+            cz = ob.z + (odz / od) * minR;
+          }
+        }
+        // Keep dry landings out of the pond center
+        var pdx = cx - POND_CFG.x;
+        var pdz = cz - POND_CFG.z;
+        var pd = Math.hypot(pdx, pdz);
+        if (pd < POND_CFG.swimR + 0.25) {
+          if (pd < 0.001) { pdx = 1; pdz = 0; pd = 1; }
+          cx = POND_CFG.x + (pdx / pd) * (POND_CFG.swimR + 0.35);
+          cz = POND_CFG.z + (pdz / pd) * (POND_CFG.swimR + 0.35);
+        }
+        cx = Math.max(WORLD_BOUNDS.minX + r, Math.min(WORLD_BOUNDS.maxX - r, cx));
+        cz = Math.max(WORLD_BOUNDS.minZ + r, Math.min(WORLD_BOUNDS.maxZ - r, cz));
+      }
+      return { x: cx, z: cz };
+    }
+
+    function disposeObjectTree(obj) {
+      if (!obj) return;
+      if (obj.parent) obj.parent.remove(obj);
+      obj.traverse(function (node) {
+        if (!node.isMesh && !node.isLine) return;
+        if (node.geometry && typeof node.geometry.dispose === 'function') {
+          node.geometry.dispose();
+        }
+        if (node.material) {
+          var mats = Array.isArray(node.material) ? node.material : [node.material];
+          mats.forEach(function (m) {
+            if (m && typeof m.dispose === 'function') m.dispose();
+          });
+        }
+      });
+    }
+
+    // ---- Walkable Accessible Fruit Bushes (2x berries; regrow up to 2 fruits every 3-5 minutes) ----
+    var BUSH_FRUIT_SCALE = 2.0;
+    var PALM_ORANGE_SCALE = 3.0;
+    var BUSH_CONFIGS = [
+      { x: 0.9, z: 3.15, fruitId: 'berry', fruitScale: BUSH_FRUIT_SCALE },
+      { x: -0.3, z: -3.65, fruitId: 'garden_fruit', fruitScale: BUSH_FRUIT_SCALE },
+      { x: 3.15, z: -1.65, fruitId: 'berry', fruitScale: BUSH_FRUIT_SCALE },
+    ];
+    var PALM_TREE_CFG = { x: -3.25, z: -4.65, fruitId: 'orange', fruitScale: PALM_ORANGE_SCALE };
+    var BUSH_REGROW_MIN = 180;
+    var BUSH_REGROW_MAX = 300;
+    var bushes = [];
+    var droppedFruits = [];
+
+    function nextBushTimer() {
+      return BUSH_REGROW_MIN + Math.random() * (BUSH_REGROW_MAX - BUSH_REGROW_MIN);
+    }
+
+    function lookupFruitDef(fruitId) {
+      return (Catalog.FRUITS && Catalog.FRUITS[fruitId]) ||
+        (Catalog.BONUS_TREE_FRUITS && Catalog.BONUS_TREE_FRUITS[fruitId]) ||
+        { color: '#ec407a' };
+    }
+
+    function buildFruitPropMesh(fruitId, scaleMult) {
+      var fDef = lookupFruitDef(fruitId);
+      var isOrange = fruitId === 'orange';
+      var g = new THREE.Group();
+      var body = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 12, 10),
+        makeMat(fDef.color || '#ec407a', isOrange ? 0.44 : 0.38, isOrange ? 0.04 : 0.06)
+      );
+      body.castShadow = true;
+      g.add(body);
+      if (isOrange) {
+        var stem = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.018, 0.022, 0.06, 6),
+          makeMat(0x5d4037, 0.88)
+        );
+        stem.position.set(0, 0.16, 0);
+        g.add(stem);
+      }
+      var leaf = new THREE.Mesh(
+        new THREE.SphereGeometry(0.06, 6, 4),
+        makeMat(0x4caf50, 0.72)
+      );
+      leaf.scale.set(1.3, 0.45, 0.8);
+      leaf.position.set(0.055, 0.175, 0);
+      leaf.rotation.z = 0.4;
+      g.add(leaf);
+      var sc = (typeof scaleMult === 'number' && scaleMult > 0) ? scaleMult : 1.0;
+      g.scale.setScalar(sc);
+      g.userData.fruitScale = sc;
+      return g;
+    }
+
+    BUSH_CONFIGS.forEach(function (bc, bIdx) {
+      var bg = new THREE.Group();
+      bg.position.set(bc.x, 0, bc.z);
+      var leafDark = makeMat(0x2e7d32, 0.82);
+      var leafBright = makeMat(0x43a047, 0.78);
+      var base = new THREE.Mesh(new THREE.SphereGeometry(0.56, 10, 8), leafDark);
+      base.scale.set(1.18, 0.78, 1.08);
+      base.position.y = 0.36;
+      base.castShadow = true;
+      base.receiveShadow = true;
+      var puffL = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 7), leafBright);
+      puffL.position.set(-0.32, 0.5, 0.18);
+      puffL.castShadow = true;
+      var puffR = new THREE.Mesh(new THREE.SphereGeometry(0.34, 8, 7), leafBright);
+      puffR.position.set(0.32, 0.48, -0.14);
+      puffR.castShadow = true;
+      var puffTop = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 7), leafBright);
+      puffTop.position.set(0.04, 0.68, 0.05);
+      bg.add(base, puffL, puffR, puffTop);
+
+      var slotMeshes = [];
+      // Raised/outward offsets so 2x berries sit prominently on the bush canopy without clipping
+      var slotOffsets = [[-0.44, 0.72, 0.50], [0.46, 0.74, 0.44]];
+      for (var si = 0; si < 2; si++) {
+        var fm = buildFruitPropMesh(bc.fruitId, bc.fruitScale);
+        fm.position.set(slotOffsets[si][0], slotOffsets[si][1], slotOffsets[si][2]);
+        bg.add(fm);
+        slotMeshes.push(fm);
+      }
+      var bushHit = addTapHitbox(bg, 'bush', 0.96, 1.42);
+      bushHit.userData = { kind: 'bush', bushIndex: bIdx };
+      scene.add(bg);
+      var bushRec = {
+        index: bIdx,
+        kind: 'bush',
+        group: bg,
+        x: bc.x,
+        z: bc.z,
+        fruitId: bc.fruitId,
+        fruitScale: bc.fruitScale,
+        dropStartY: 0.95,
+        fruits: 1, // Start with 1 ready fruit on boot for instant delight
+        maxFruits: 2,
+        regrowTimer: nextBushTimer(),
+        slotMeshes: slotMeshes,
+        shakeTimer: 0,
+      };
+      slotMeshes[0].visible = true;
+      slotMeshes[1].visible = false;
+      bushes.push(bushRec);
+    });
+
+    // ---- Interactive Orange Palm Tree by the Schoolhouse (3x oranges; exact same mechanic as bushes!) ----
+    function buildOrangePalmTree(cfg, bushIndex) {
+      var pg = new THREE.Group();
+      pg.position.set(cfg.x, 0, cfg.z);
+
+      var barkA = makeMat(0x8b5a2b, 0.92);
+      var barkB = makeMat(0xa06b39, 0.88);
+      var rootMat = makeMat(0x6e4722, 0.95);
+      var frondDark = makeMat(0x1b8e3e, 0.82);
+      var frondMid = makeMat(0x2eb857, 0.74);
+      var stemMat = makeMat(0x4e7c24, 0.85);
+
+      // Flared sandy-brown root mound grounded cleanly at y=0
+      var rootBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.56, 0.28, 10), rootMat);
+      rootBase.position.y = 0.14;
+      rootBase.castShadow = true;
+      rootBase.receiveShadow = true;
+      pg.add(rootBase);
+
+      // Gently curving segmented palm trunk
+      var segCount = 7;
+      var crownX = 0;
+      var crownY = 0.22;
+      var crownZ = 0;
+      for (var si = 0; si < segCount; si++) {
+        var frac = si / (segCount - 1);
+        var rBot = 0.28 - frac * 0.11;
+        var rTop = 0.25 - frac * 0.10;
+        var segH = 0.44;
+        var leanX = Math.sin(frac * Math.PI * 0.55) * 0.14;
+        var leanZ = Math.sin(frac * Math.PI * 0.5) * 0.08;
+        var seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, segH, 9), si % 2 === 0 ? barkA : barkB);
+        seg.position.set(crownX, crownY + segH * 0.5, crownZ);
+        seg.rotation.z = -leanX * 0.55;
+        seg.rotation.x = leanZ * 0.55;
+        seg.castShadow = true;
+        seg.receiveShadow = true;
+        pg.add(seg);
+        crownX += leanX * 0.32;
+        crownZ += leanZ * 0.22;
+        crownY += segH * 0.86;
+      }
+
+      // Crown hub & 6 gracefully arching palm fronds
+      var crownGroup = new THREE.Group();
+      crownGroup.position.set(crownX, crownY, crownZ);
+      var hub = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 7), stemMat);
+      crownGroup.add(hub);
+
+      var frondCount = 6;
+      for (var fi = 0; fi < frondCount; fi++) {
+        var fAng = (fi / frondCount) * Math.PI * 2 + 0.28;
+        var fPivot = new THREE.Group();
+        fPivot.rotation.y = fAng;
+        // Inner arched blade
+        var b1 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.92), fi % 2 === 0 ? frondDark : frondMid);
+        b1.position.set(0, 0.18, 0.46);
+        b1.rotation.x = -0.34;
+        b1.castShadow = true;
+        // Mid drooping blade
+        var b2 = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.055, 0.98), fi % 2 === 0 ? frondMid : frondDark);
+        b2.position.set(0, 0.22, 1.24);
+        b2.rotation.x = 0.24;
+        b2.castShadow = true;
+        // Tapered drooping tip
+        var b3 = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.72, 4), frondMid);
+        b3.rotation.x = Math.PI * 0.5 + 0.58;
+        b3.scale.set(1.0, 1.0, 0.26);
+        b3.position.set(0, -0.05, 1.88);
+        fPivot.add(b1, b2, b3);
+        crownGroup.add(fPivot);
+      }
+      pg.add(crownGroup);
+
+      // 2 giant 3x Palm Oranges hanging prominently beneath the frond canopy!
+      var slotMeshes = [];
+      var orangeSlots = [
+        [-0.56, -0.44, 0.42],
+        [0.54, -0.40, 0.36],
+      ];
+      for (var oi = 0; oi < 2; oi++) {
+        var om = buildFruitPropMesh(cfg.fruitId, cfg.fruitScale);
+        om.position.set(orangeSlots[oi][0], orangeSlots[oi][1], orangeSlots[oi][2]);
+        crownGroup.add(om);
+        slotMeshes.push(om);
+      }
+
+      var palmHit = addTapHitbox(pg, 'bush', 1.15, 3.6);
+      palmHit.userData = { kind: 'bush', bushIndex: bushIndex };
+      scene.add(pg);
+      OBSTACLES.push({ name: 'palm_tree', x: cfg.x, z: cfg.z, r: 0.56 });
+
+      slotMeshes[0].visible = true;
+      slotMeshes[1].visible = true;
+      return {
+        index: bushIndex,
+        kind: 'palm_tree',
+        group: pg,
+        x: cfg.x,
+        z: cfg.z,
+        fruitId: cfg.fruitId,
+        fruitScale: cfg.fruitScale,
+        dropStartY: crownY - 0.35,
+        fruits: 2, // Start with both giant 3x oranges ready to admire & shake!
+        maxFruits: 2,
+        regrowTimer: nextBushTimer(),
+        slotMeshes: slotMeshes,
+        shakeTimer: 0,
+      };
+    }
+
+    bushes.push(buildOrangePalmTree(PALM_TREE_CFG, bushes.length));
+
+    function syncBushVisuals(b) {
+      for (var i = 0; i < b.slotMeshes.length; i++) {
+        b.slotMeshes[i].visible = i < b.fruits;
+      }
+    }
+
+    function assignDroppedFruitsToChao() {
+      for (var i = 0; i < droppedFruits.length; i++) {
+        var df = droppedFruits[i];
+        if (!df.landed || df.claimedBy || df.consumed) continue;
+        var bestActor = null;
+        var bestDist = Infinity;
+        chaoActors.forEach(function (actor, id) {
+          if (actor.state.eating || actor.state.seekFruit || actor.state.climbState) return;
+          // Prefer idle/non-eating Chao; slightly favor selected Chao
+          var d = Math.hypot(actor.group.position.x - df.tx, actor.group.position.z - df.tz);
+          if (id === selectedChaoId) d -= 1.2;
+          if (d < bestDist) {
+            bestDist = d;
+            bestActor = actor;
+          }
+        });
+        if (bestActor && bestActor.assignSeekFruit) {
+          df.claimedBy = bestActor.id || true;
+          (function (dropRef, actorRef) {
+            var chaoIdRef = null;
+            chaoActors.forEach(function (val, key) { if (val === actorRef) chaoIdRef = key; });
+            dropRef.claimedBy = chaoIdRef || 'claimed';
+            actorRef.assignSeekFruit(dropRef.tx, dropRef.tz, dropRef.fruitId, function () {
+              if (dropRef.consumed) return;
+              if (actorRef.state.eating) {
+                dropRef.claimedBy = null;
+                return;
+              }
+              dropRef.consumed = true;
+              disposeObjectTree(dropRef.mesh);
+              var crumbCol = getCrumbColor('fruit', dropRef.fruitId);
+              var started = actorRef.triggerUseItem('fruit', function () {
+                if (callbacks && callbacks.onBonusFruitEaten && chaoIdRef) {
+                  callbacks.onBonusFruitEaten(chaoIdRef, dropRef.fruitId);
+                }
+              }, function (mx, my, mz) {
+                spawnCrumbs(mx, my, mz, crumbCol);
+              }, {
+                itemId: dropRef.fruitId,
+                sourceMeta: { source: 'bush', helperId: null },
+              });
+              if (!started) {
+                dropRef.consumed = false;
+                dropRef.claimedBy = null;
+                scene.add(dropRef.mesh);
+              }
+            });
+          })(df, bestActor);
+        }
+      }
+    }
+
+    function tapBush(bushIndex) {
+      var b = bushes[bushIndex];
+      if (!b) return false;
+      b.shakeTimer = 0.38;
+      if (b.fruits <= 0) {
+        spawnBurst(b.x, 0.72, b.z, '#81c784', 4);
+        return false;
+      }
+      b.fruits -= 1;
+      syncBushVisuals(b);
+      if (b.fruits < b.maxFruits && b.regrowTimer <= 0) {
+        b.regrowTimer = nextBushTimer();
+      }
+      // Toss fruit in a gentle arc ahead of the active/closest Chao
+      var refChao = chaoActors.get(selectedChaoId) || null;
+      if (!refChao) {
+        chaoActors.forEach(function (a) { if (!refChao) refChao = a; });
+      }
+      var tx, tz;
+      if (refChao) {
+        var fwdX = Math.sin(refChao.group.rotation.y);
+        var fwdZ = Math.cos(refChao.group.rotation.y);
+        var spread = (Math.random() - 0.5) * 0.9;
+        var spot = clampToWalkable(refChao.group.position.x + fwdX * 1.15 + spread, refChao.group.position.z + fwdZ * 1.15 + spread * 0.6, 0.45);
+        tx = spot.x;
+        tz = spot.z;
+      } else {
+        var fallbackSpot = clampToWalkable(b.x + (Math.random() - 0.5) * 1.8, b.z + 1.2, 0.45);
+        tx = fallbackSpot.x;
+        tz = fallbackSpot.z;
+      }
+      var fScale = b.fruitScale || BUSH_FRUIT_SCALE;
+      var startY = b.dropStartY || 0.95;
+      var landY = 0.16 * fScale;
+      var fm = buildFruitPropMesh(b.fruitId, fScale);
+      fm.position.set(b.x, startY, b.z);
+      scene.add(fm);
+      droppedFruits.push({
+        mesh: fm,
+        fruitId: b.fruitId,
+        fruitScale: fScale,
+        sx: b.x,
+        sy: startY,
+        sz: b.z,
+        tx: tx,
+        tz: tz,
+        landY: landY,
+        elapsed: 0,
+        duration: b.kind === 'palm_tree' ? 0.82 : 0.68,
+        landed: false,
+        claimedBy: null,
+        consumed: false,
+      });
+      spawnBurst(b.x, startY, b.z, b.kind === 'palm_tree' ? '#ffb74d' : '#a5d6a7', 7);
+      if (callbacks && callbacks.onBushShake) callbacks.onBushShake(b.fruitId);
+      return true;
+    }
+
+    // ---- Floating Balloon Animals & Unique Helper Pop VFX ----
+    var BALLOON_MIN_SPAWN = (Catalog.BALLOON_CONFIG && Catalog.BALLOON_CONFIG.minSpawnSec) || 60;
+    var BALLOON_MAX_SPAWN = (Catalog.BALLOON_CONFIG && Catalog.BALLOON_CONFIG.maxSpawnSec) || 180;
+    var BALLOON_CROSS_SEC = (Catalog.BALLOON_CONFIG && Catalog.BALLOON_CONFIG.crossingSec) || 30;
+    var activeBalloon = null;
+    var droppedAnimals = [];
+    var popVfxList = [];
+    var balloonSpawnTimer = BALLOON_MIN_SPAWN + Math.random() * (BALLOON_MAX_SPAWN - BALLOON_MIN_SPAWN);
+
+    function buildCarriedAnimalMesh(animalId) {
+      if (Attachments && Attachments.buildStandaloneAnimalMesh) {
+        var m = Attachments.buildStandaloneAnimalMesh(animalId);
+        if (m) { m.scale.setScalar(0.62); return m; }
+      }
+      var aDef = (Catalog.ANIMALS && Catalog.ANIMALS[animalId]) || { color: '#7e57c2', accent: '#ffd54f' };
+      var g = new THREE.Group();
+      var body = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), makeMat(aDef.color || '#7e57c2', 0.65));
+      var head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 9, 7), makeMat(aDef.accent || '#ffd54f', 0.65));
+      head.position.set(0, 0.22, 0.08);
+      g.add(body, head);
+      return g;
+    }
+
+    function clearBalloon(disposeAnimal) {
+      if (!activeBalloon) return;
+      if (disposeAnimal) {
+        disposeObjectTree(activeBalloon.group);
+      } else {
+        if (activeBalloon.animalMesh && activeBalloon.animalMesh.parent) {
+          activeBalloon.animalMesh.parent.remove(activeBalloon.animalMesh);
+        }
+        disposeObjectTree(activeBalloon.group);
+      }
+      activeBalloon = null;
+    }
+
+    function clearPopVfx() {
+      for (var i = popVfxList.length - 1; i >= 0; i--) {
+        disposeObjectTree(popVfxList[i].mesh);
+      }
+      popVfxList = [];
+    }
+
+    function resetBalloonTimer() {
+      balloonSpawnTimer = BALLOON_MIN_SPAWN + Math.random() * (BALLOON_MAX_SPAWN - BALLOON_MIN_SPAWN);
+    }
+
+    function spawnBalloon(forcedAnimalId) {
+      if (activeBalloon) return false;
+      var animalId = forcedAnimalId || ((callbacks && callbacks.onGetBalloonAnimal) ? callbacks.onGetBalloonAnimal() : 'cheetah') || 'cheetah';
+      var bColorInfo = Catalog.getBalloonColorForAnimal
+        ? Catalog.getBalloonColorForAnimal(animalId)
+        : { hex: '#ffd54f', multicolor: false, colors: ['#ffd54f'] };
+      var balloonHex = bColorInfo.hex || bColorInfo.color || '#ffd54f';
+
+      var group = new THREE.Group();
+      var balloonBody = new THREE.Group();
+      if (bColorInfo.multicolor) {
+        var rColors = bColorInfo.colors || ['#ef5350', '#ffca28', '#66bb6a', '#42a5f5', '#ab47bc'];
+        var core = new THREE.Mesh(
+          new THREE.SphereGeometry(0.58, 16, 12),
+          makeMat(rColors[0], 0.32, 0.08, rColors[1], 0.14)
+        );
+        core.scale.set(0.95, 1.18, 0.95);
+        balloonBody.add(core);
+        for (var bi = 0; bi < 4; bi++) {
+          var band = new THREE.Mesh(
+            new THREE.TorusGeometry(0.54 - Math.abs(bi - 1.5) * 0.08, 0.085, 8, 18),
+            makeMat(rColors[(bi + 1) % rColors.length], 0.28, 0.1)
+          );
+          band.rotation.x = Math.PI * 0.5;
+          band.position.y = (bi - 1.5) * 0.24;
+          balloonBody.add(band);
+        }
+      } else {
+        var sphere = new THREE.Mesh(
+          new THREE.SphereGeometry(0.58, 16, 12),
+          makeMat(balloonHex, 0.3, 0.08, balloonHex, 0.12)
+        );
+        sphere.scale.set(0.95, 1.18, 0.95);
+        balloonBody.add(sphere);
+      }
+      var knot = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.18, 8), makeMat(balloonHex, 0.4));
+      knot.position.y = -0.68;
+      knot.rotation.x = Math.PI;
+      var shine = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+      shine.scale.set(0.7, 1.3, 0.5);
+      shine.position.set(-0.22, 0.26, 0.42);
+      balloonBody.add(knot, shine);
+      balloonBody.position.y = 0.85;
+      group.add(balloonBody);
+
+      // Visible swaying string hanging beneath balloon
+      var stringPivot = new THREE.Group();
+      stringPivot.position.y = 0.14;
+      var stringMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.022, 0.022, 1.25, 6),
+        makeMat(0xf5f5f5, 0.7)
+      );
+      stringMesh.position.y = -0.62;
+      stringPivot.add(stringMesh);
+
+      var animalMesh = buildCarriedAnimalMesh(animalId);
+      animalMesh.position.set(0, -1.25, 0);
+      stringPivot.add(animalMesh);
+      group.add(stringPivot);
+
+      var hit = addTapHitbox(group, 'balloon', 0.92, 2.35);
+      hit.position.y = 0.1;
+      hit.userData = { kind: 'balloon', animalId: animalId };
+
+      var dir = Math.random() < 0.5 ? 1 : -1;
+      var startX = dir > 0 ? -9.0 : 8.0;
+      var endX = dir > 0 ? 8.0 : -9.0;
+      var baseZ = -1.6 + Math.random() * 2.8;
+      var baseY = 3.25;
+      group.position.set(startX, baseY, baseZ);
+      scene.add(group);
+
+      activeBalloon = {
+        group: group,
+        balloonBody: balloonBody,
+        stringPivot: stringPivot,
+        animalMesh: animalMesh,
+        animalId: animalId,
+        colorHex: balloonHex,
+        multicolor: Boolean(bColorInfo.multicolor),
+        startX: startX,
+        endX: endX,
+        baseZ: baseZ,
+        baseY: baseY,
+        elapsed: 0,
+        duration: BALLOON_CROSS_SEC,
+        phase: Math.random() * Math.PI * 2,
+        claimed: false,
+      };
+      return true;
+    }
+
+    function spawnPopVfx(popAnimId, startPos, targetPos) {
+      var duration = 0.65;
+      var sx = startPos.x, sy = startPos.y + 0.9, sz = startPos.z;
+      var tx = targetPos.x, ty = targetPos.y + 0.85, tz = targetPos.z;
+
+      function addVfx(mesh, dur, updateFn) {
+        scene.add(mesh);
+        popVfxList.push({ mesh: mesh, elapsed: 0, duration: dur || duration, update: updateFn });
+      }
+
+      if (popAnimId === 'pistol_shot' || popAnimId === 'lockon_laser') {
+        var isLaser = popAnimId === 'lockon_laser';
+        var dist = Math.max(0.2, Math.hypot(tx - sx, ty - sy, tz - sz));
+        var beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(isLaser ? 0.06 : 0.045, isLaser ? 0.06 : 0.045, dist, 8),
+          new THREE.MeshBasicMaterial({ color: isLaser ? 0xff1744 : 0xffd54f, transparent: true, opacity: 0.95 })
+        );
+        var mid = new THREE.Vector3((sx + tx) * 0.5, (sy + ty) * 0.5, (sz + tz) * 0.5);
+        beam.position.copy(mid);
+        beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(tx - sx, ty - sy, tz - sz).normalize());
+        addVfx(beam, 0.35, function (v, p) {
+          v.mesh.material.opacity = 1 - p;
+          v.mesh.scale.set(1 + p * 0.5, 1, 1 + p * 0.5);
+        });
+        var flash = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshBasicMaterial({ color: isLaser ? 0xff5252 : 0xfff59d, transparent: true, opacity: 1 }));
+        flash.position.set(sx, sy, sz);
+        addVfx(flash, 0.22, function (v, p) {
+          v.mesh.scale.setScalar(1 + p * 1.4);
+          v.mesh.material.opacity = 1 - p;
+        });
+      } else if (popAnimId === 'hover_drone') {
+        var drone = new THREE.Group();
+        var body = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), makeMat(0xe53935, 0.35, 0.45));
+        var ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.05, 6, 14), makeMat(0x424242, 0.4, 0.6));
+        ring.rotation.x = Math.PI * 0.5;
+        var rotor = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.04, 0.1), makeMat(0xffca28, 0.3, 0.5));
+        rotor.position.y = 0.26;
+        drone.add(body, ring, rotor);
+        drone.position.set(sx, sy + 0.5, sz);
+        addVfx(drone, 1.15, function (v, p) {
+          var arc = Math.sin(p * Math.PI);
+          v.mesh.position.set(sx + (tx - sx) * arc, sy + 0.5 + (ty - sy - 0.5) * arc + Math.sin(p * 14) * 0.08, sz + (tz - sz) * arc);
+          rotor.rotation.y += 0.6;
+        });
+      } else if (popAnimId === 'rock_throw' || popAnimId === 'hammer_rock_baseball' || popAnimId === 'cyber_hammer_toss') {
+        var rockProj = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(popAnimId === 'cyber_hammer_toss' ? 0.24 : 0.2, 0),
+          makeMat(popAnimId === 'cyber_hammer_toss' ? 0x90a4ae : 0x8d8279, 0.85)
+        );
+        rockProj.position.set(sx, sy, sz);
+        addVfx(rockProj, 0.68, function (v, p) {
+          v.mesh.position.set(sx + (tx - sx) * p, sy + (ty - sy) * p + Math.sin(p * Math.PI) * 1.1, sz + (tz - sz) * p);
+          v.mesh.rotation.x += 0.25;
+          v.mesh.rotation.z += 0.3;
+        });
+        if (popAnimId === 'hammer_rock_baseball') {
+          var hammer = new THREE.Group();
+          var hHead = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.42, 10), makeMat(0xf06292, 0.4));
+          hHead.rotation.z = Math.PI * 0.5; hHead.position.y = 0.62;
+          var hShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.72, 8), makeMat(0xffd54f, 0.5));
+          hShaft.position.y = 0.32;
+          hammer.add(hHead, hShaft);
+          hammer.position.set(sx, sy - 0.2, sz);
+          addVfx(hammer, 0.65, function (v, p) {
+            v.mesh.rotation.z = -1.4 + p * 3.1;
+            v.mesh.rotation.y = Math.atan2(tx - sx, tz - sz);
+          });
+        }
+      } else if (popAnimId === 'water_geyser') {
+        var hgt = Math.max(2.4, ty + 0.6);
+        var geyser = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.28, 0.46, hgt, 12),
+          new THREE.MeshBasicMaterial({ color: 0x29b6f6, transparent: true, opacity: 0.78 })
+        );
+        geyser.position.set(tx, 0, tz);
+        addVfx(geyser, 0.78, function (v, p) {
+          var env = Math.sin(p * Math.PI);
+          v.mesh.scale.set(0.75 + env * 0.45, Math.max(0.08, env), 0.75 + env * 0.45);
+          v.mesh.position.y = hgt * 0.5 * Math.max(0.08, env);
+          v.mesh.material.opacity = 0.8 * env;
+        });
+      } else if (popAnimId === 'tail_propeller' || popAnimId === 'spin_ball_jump' || popAnimId === 'shell_roll_bounce' || popAnimId === 'jet_dash_arc') {
+        var auraCol = popAnimId === 'tail_propeller' ? 0xffb74d : popAnimId === 'shell_roll_bounce' ? 0x5c6bc0 : 0x42a5f5;
+        var aura = new THREE.Mesh(
+          new THREE.TorusGeometry(0.56, 0.08, 8, 18),
+          new THREE.MeshBasicMaterial({ color: auraCol, transparent: true, opacity: 0.9 })
+        );
+        aura.rotation.x = Math.PI * 0.5;
+        aura.position.set(sx, sy, sz);
+        addVfx(aura, 0.75, function (v, p) {
+          var arc = Math.sin(p * Math.PI);
+          v.mesh.position.set(sx + (tx - sx) * arc * 0.45, sy + (ty - sy) * arc * 0.78, sz + (tz - sz) * arc * 0.45);
+          v.mesh.rotation.z += 0.45;
+          v.mesh.material.opacity = 1 - p * 0.85;
+        });
+      } else if (popAnimId === 'shoulder_rocket') {
+        var rocket = new THREE.Mesh(
+          new THREE.ConeGeometry(0.14, 0.48, 8),
+          makeMat(0xd32f2f, 0.4, 0.4)
+        );
+        rocket.position.set(sx, sy + 0.3, sz);
+        addVfx(rocket, 0.62, function (v, p) {
+          v.mesh.position.set(sx + (tx - sx) * p, sy + 0.3 + (ty - sy - 0.3) * p, sz + (tz - sz) * p);
+          v.mesh.rotation.z = -0.35;
+        });
+      } else {
+        // Distinct color-matched orb/burst VFX for heart_glide_pop, chao_light_orb, psychic_burst, fishing_bobber_cast, golden_chaos_nova, jump_pop
+        var orbColors = {
+          heart_glide_pop: 0xf06292,
+          chao_light_orb: 0xffe082,
+          psychic_burst: 0x00e5ff,
+          fishing_bobber_cast: 0xef5350,
+          golden_chaos_nova: 0xffd54f,
+          jump_pop: 0xfff176,
+        };
+        var orb = new THREE.Mesh(
+          new THREE.SphereGeometry(popAnimId === 'golden_chaos_nova' ? 0.42 : 0.22, 10, 8),
+          new THREE.MeshBasicMaterial({ color: orbColors[popAnimId] || 0xfff176, transparent: true, opacity: 0.9 })
+        );
+        orb.position.set(sx, sy, sz);
+        addVfx(orb, 0.66, function (v, p) {
+          v.mesh.position.set(sx + (tx - sx) * p, sy + (ty - sy) * p + Math.sin(p * Math.PI) * 0.55, sz + (tz - sz) * p);
+          v.mesh.scale.setScalar(1 + p * (popAnimId === 'golden_chaos_nova' ? 1.8 : 0.6));
+          v.mesh.material.opacity = 1 - p * 0.8;
+        });
+      }
+    }
+
+    function dropBalloonAnimal(animalId, bx, by, bz) {
+      var land = clampToWalkable(bx, bz, 0.48);
+      var aMesh = buildCarriedAnimalMesh(animalId);
+      aMesh.position.set(bx, by, bz);
+      scene.add(aMesh);
+      droppedAnimals.push({
+        mesh: aMesh,
+        animalId: animalId,
+        x: bx,
+        y: by,
+        z: bz,
+        tx: land.x,
+        tz: land.z,
+        elapsed: 0,
+        duration: 0.72,
+        landed: false,
+        handedOff: false,
+      });
+    }
+
+    function popBalloon() {
+      if (!activeBalloon || activeBalloon.claimed) return false;
+      var bal = activeBalloon;
+      bal.claimed = true;
+      var bPos = {
+        x: bal.group.position.x,
+        y: bal.group.position.y + 0.85,
+        z: bal.group.position.z,
+      };
+      var animalId = bal.animalId;
+      var popColor = bal.colorHex;
+      var animId = (activeHelper && Catalog.getHelperPopAnim) ? Catalog.getHelperPopAnim(activeHelper.id) : 'jump_pop';
+
+      function executePopMoment() {
+        spawnBurst(bPos.x, bPos.y, bPos.z, popColor, 18);
+        if (callbacks && callbacks.onBalloonPop) callbacks.onBalloonPop(animalId, animId);
+        if (activeBalloon === bal) {
+          clearBalloon(true);
+          dropBalloonAnimal(animalId, bPos.x, Math.max(1.2, bPos.y - 1.2), bPos.z);
+          resetBalloonTimer();
+        }
+      }
+
+      if (activeHelper && activeHelper.triggerPopAnim) {
+        var hPos = { x: activeHelper.group.position.x, y: activeHelper.group.position.y, z: activeHelper.group.position.z };
+        var res = activeHelper.triggerPopAnim(animId, bPos, function () {
+          executePopMoment();
+        }, function () {
+          // Helper animation restored cleanly
+        });
+        if (!res || !res.queued) {
+          spawnPopVfx(animId, hPos, bPos);
+        } else {
+          // Mid-delivery: pop cleanly without cancelling active berry delivery or reservation
+          executePopMoment();
+        }
+      } else {
+        executePopMoment();
+      }
+      return true;
+    }
+
+    function triggerHelperWave() {
+      if (!activeHelper || !activeHelper.triggerWave) return false;
+      var style = Catalog.getHelperWaveStyle ? Catalog.getHelperWaveStyle(activeHelper.id) : 'friendly';
+      activeHelper.triggerWave(style);
+      if (style === 'friendly') {
+        spawnBurst(activeHelper.group.position.x, 1.45, activeHelper.group.position.z, '#fff176', 6);
+      }
+      if (callbacks && callbacks.onHelperWave) callbacks.onHelperWave(activeHelper.id, style);
+      return { helperId: activeHelper.id, style: style };
+    }
+
+    function tapLandmark(kind, index) {
+      if (kind === 'pond') { spawnPondRipples(POND_CFG.x, POND_CFG.z); return true; }
+      if (kind === 'rock') { spawnRockDust(); return true; }
+      if (kind === 'bush') { return tapBush(index || 0); }
+      if (kind === 'helper') { return triggerHelperWave(); }
+      if (kind === 'balloon') { return popBalloon(); }
+      return false;
+    }
+
     var GARDEN_CLASS_COLORS = {
       band: ['#ffd54f', '#ffb300'],
       archeology: ['#8d6e63', '#ffd54f'],
@@ -677,6 +1477,9 @@
       helperLoadToken += 1;
       var token = helperLoadToken;
       if (activeHelper) {
+        clearPopVfx();
+        if (activeHelper.clearPopState) activeHelper.clearPopState();
+        if (activeHelper.dispose) activeHelper.dispose();
         scene.remove(activeHelper.group);
         activeHelper = null;
       }
@@ -716,7 +1519,9 @@
       });
       chaoActors.forEach(function (actor, id) {
         if (!keep.has(id)) {
+          abortPendingDeliveryForChao(id, 'chao_removed');
           scene.remove(actor.group);
+          if (actor && actor.dispose) actor.dispose();
           chaoActors.delete(id);
         }
       });
@@ -749,12 +1554,14 @@
 
     function bonkChao(chaoId) {
       var a = chaoActors.get(chaoId); if (!a) return;
+      if (a.cancelIdleAnim) a.cancelIdleAnim();
       a.triggerBonk();
       spawnBurst(a.group.position.x, 0.95, a.group.position.z, '#e0e0e0', 10);
     }
 
     function reactChaoToTap(chaoId, completedClasses) {
       var a = chaoActors.get(chaoId); if (!a) return false;
+      if (a.cancelIdleAnim) a.cancelIdleAnim();
       if (a.triggerClassReaction && Array.isArray(completedClasses) && completedClasses.length > 0) {
         var started = a.triggerClassReaction(completedClasses);
         if (started) {
@@ -773,17 +1580,46 @@
 
     function getCrumbColor(kind, itemId) {
       if (kind !== 'fruit') return '#ffd54f';
-      var def = Catalog && Catalog.FRUITS ? Catalog.FRUITS[itemId] : null;
+      var def = lookupFruitDef(itemId);
       return (def && def.color) || '#f7c96e';
     }
 
-    function queueHelperDelivery(chaoId, kind, itemId, onComplete, sourceMeta) {
+    var pendingDeliveryAborts = new Map();
+
+    function abortPendingDeliveryForChao(chaoId, reason) {
+      if (!chaoId) return;
+      var cb = pendingDeliveryAborts.get(chaoId);
+      if (cb) {
+        pendingDeliveryAborts.delete(chaoId);
+        cb(reason || 'aborted');
+      }
+      if (activeHelper && activeHelper.cancelDeliveryForChao) {
+        activeHelper.cancelDeliveryForChao(chaoId);
+      }
+    }
+
+    function queueHelperDelivery(chaoId, kind, itemId, onComplete, sourceMeta, onAbort) {
       var crumbCol = getCrumbColor(kind, itemId);
       var onCrumb = kind === 'fruit' ? function (mx, my, mz) { spawnCrumbs(mx, my, mz, crumbCol); } : null;
+      var abortFn = typeof onAbort === 'function' ? onAbort : null;
+      var fireAbort = function (reason) {
+        if (pendingDeliveryAborts.get(chaoId) === fireAbort) {
+          pendingDeliveryAborts.delete(chaoId);
+        }
+        if (abortFn) {
+          var fn = abortFn;
+          abortFn = null;
+          fn(reason);
+        }
+      };
       var deliverOpts = {
         itemId: itemId,
         sourceMeta: sourceMeta || { source: activeHelper ? 'helper' : 'player', helperId: activeHelper ? (activeHelper.id || null) : null },
         onConsume: function (meta) {
+          if (pendingDeliveryAborts.get(chaoId) === fireAbort) {
+            pendingDeliveryAborts.delete(chaoId);
+          }
+          abortFn = null;
           if (onComplete) onComplete(meta);
         },
       };
@@ -798,16 +1634,22 @@
           if (directActor) spawnBurst(directActor.group.position.x, 1.05, directActor.group.position.z, '#ffd54f', 16);
         };
         if (directActor && directActor.triggerUseItem) {
-          directActor.triggerUseItem(kind, null, null, onCrumb, directOnCelebrate, directOpts);
-        } else if (onComplete) {
-          onComplete(directOpts.sourceMeta);
+          var startedDirect = Boolean(directActor.triggerUseItem(kind, null, null, onCrumb, directOnCelebrate, directOpts));
+          if (!startedDirect) fireAbort('direct_rejected');
+          return startedDirect;
         }
+        if (!directActor) {
+          fireAbort('target_missing');
+          return false;
+        }
+        if (onComplete) onComplete(directOpts.sourceMeta);
         return true;
       }
       if (activeHelper.isDeliveryBusy()) {
         return false;
       }
-      return activeHelper.queueDeliveryFromBin(
+      pendingDeliveryAborts.set(chaoId, fireAbort);
+      var queued = activeHelper.queueDeliveryFromBin(
         chaoId,
         kind,
         itemId,
@@ -824,20 +1666,21 @@
           var dOpts = {
             itemId: dItemId,
             sourceMeta: sourceMeta || { source: 'helper', helperId: (activeHelper && activeHelper.id) || null },
-            onConsume: function (meta) {
-              if (onComplete) onComplete(meta);
-            },
+            onConsume: deliverOpts.onConsume,
           };
           if (targetActor) {
             if (targetActor.triggerUseItem) {
-              targetActor.triggerUseItem(dKind, hx, hz, dOnCrumb, dOnCelebrate, dOpts);
-            } else if (onComplete) {
-              onComplete(dOpts.sourceMeta);
+              var accepted = Boolean(targetActor.triggerUseItem(dKind, hx, hz, dOnCrumb, dOnCelebrate, dOpts));
+              if (!accepted) {
+                fireAbort('target_rejected');
+                return;
+              }
+            } else {
+              deliverOpts.onConsume(dOpts.sourceMeta);
             }
             spawnBurst(targetActor.group.position.x, 1.05, targetActor.group.position.z, dKind === 'fruit' ? '#ff80ab' : '#ffd54f', 10);
           } else {
-            spawnBurst(tx, 1.0, tz, '#ffd54f', 10);
-            if (onComplete) onComplete(dOpts.sourceMeta);
+            fireAbort('target_missing');
           }
         },
         function (targetId, hx, hz, dKind) {
@@ -845,17 +1688,88 @@
           if (targetActor && targetActor.startHandoffFace) {
             targetActor.startHandoffFace(hx, hz, dKind);
           }
+        },
+        function (reason) {
+          fireAbort(reason || 'helper_aborted');
         }
       );
+      if (!queued) {
+        pendingDeliveryAborts.delete(chaoId);
+      }
+      return queued;
     }
 
-    function applyCamera() {
+    function getScaledPanBounds(dist) {
+      var zoomFactor = Math.max(0, Math.min(1, (MAX_ZOOM - dist) / (MAX_ZOOM - MIN_ZOOM)));
+      return {
+        minX: PAN_BOUNDS.minX * zoomFactor,
+        maxX: PAN_BOUNDS.maxX * zoomFactor,
+        minZ: PAN_BOUNDS.minZ * zoomFactor,
+        maxZ: PAN_BOUNDS.maxZ * zoomFactor,
+      };
+    }
+
+    function sanitizeCameraState() {
+      if (!Number.isFinite(currentDistance)) currentDistance = DEFAULT_ZOOM;
+      if (!Number.isFinite(targetDistance)) targetDistance = DEFAULT_ZOOM;
+      currentDistance = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, currentDistance));
+      targetDistance = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, targetDistance));
+      if (!Number.isFinite(camTargetX)) camTargetX = 0;
+      if (!Number.isFinite(camTargetZ)) camTargetZ = -0.6;
+      if (!Number.isFinite(panOffsetX)) panOffsetX = 0;
+      if (!Number.isFinite(panOffsetZ)) panOffsetZ = 0;
+      var scaled = getScaledPanBounds(currentDistance);
+      panOffsetX = Math.max(scaled.minX, Math.min(scaled.maxX, panOffsetX));
+      panOffsetZ = Math.max(scaled.minZ, Math.min(scaled.maxZ, panOffsetZ));
+      if (!Number.isFinite(CAMERA_PITCH_RAD) || CAMERA_PITCH_RAD <= 0.05 || CAMERA_PITCH_RAD >= 1.55) {
+        CAMERA_PITCH_RAD = THREE.MathUtils.degToRad(50);
+      }
+      if (!Number.isFinite(camera.near) || camera.near <= 0) camera.near = 0.5;
+      if (!Number.isFinite(camera.far) || camera.far <= camera.near) camera.far = 100;
+      if (!Number.isFinite(camera.up.x) || !Number.isFinite(camera.up.y) || !Number.isFinite(camera.up.z) || camera.up.lengthSq() < 0.001) {
+        camera.up.set(0, 1, 0);
+      }
+      scene.visible = true;
+    }
+
+    function applyCamera(force) {
+      sanitizeCameraState();
+      var vw = canvasMount.clientWidth || window.innerWidth || 0;
+      var vh = canvasMount.clientHeight || window.innerHeight || 0;
+      if (
+        !force &&
+        Math.abs(currentDistance - lastCamDist) < 1e-5 &&
+        Math.abs(panOffsetX - lastCamPanX) < 1e-5 &&
+        Math.abs(panOffsetZ - lastCamPanZ) < 1e-5 &&
+        vw === lastViewW &&
+        vh === lastViewH
+      ) {
+        return;
+      }
       var tx = camTargetX + panOffsetX;
       var tz = camTargetZ + panOffsetZ;
-      camera.position.x = tx;
-      camera.position.y = currentDistance * Math.sin(CAMERA_PITCH_RAD);
-      camera.position.z = tz + currentDistance * Math.cos(CAMERA_PITCH_RAD);
+      var cy = currentDistance * Math.sin(CAMERA_PITCH_RAD);
+      var cz = tz + currentDistance * Math.cos(CAMERA_PITCH_RAD);
+      if (!Number.isFinite(tx) || !Number.isFinite(tz) || !Number.isFinite(cy) || !Number.isFinite(cz)) {
+        currentDistance = DEFAULT_ZOOM;
+        targetDistance = DEFAULT_ZOOM;
+        panOffsetX = 0;
+        panOffsetZ = 0;
+        tx = camTargetX;
+        tz = camTargetZ;
+        cy = currentDistance * Math.sin(CAMERA_PITCH_RAD);
+        cz = tz + currentDistance * Math.cos(CAMERA_PITCH_RAD);
+      }
+      camera.position.set(tx, cy, cz);
+      if (Math.hypot(camera.position.x - tx, camera.position.y, camera.position.z - tz) < 0.01) {
+        camera.position.set(tx, 16, tz + 14);
+      }
       camera.lookAt(tx, 0, tz);
+      lastCamDist = currentDistance;
+      lastCamPanX = panOffsetX;
+      lastCamPanZ = panOffsetZ;
+      lastViewW = vw;
+      lastViewH = vh;
     }
 
     function getZoomState() {
@@ -887,17 +1801,53 @@
     }
 
     function resize() {
-      var w = Math.max(1, canvasMount.clientWidth || window.innerWidth);
-      var h = Math.max(1, canvasMount.clientHeight || window.innerHeight);
-      renderer.setSize(w, h, false);
+      var w = canvasMount.clientWidth || window.innerWidth || 0;
+      var h = canvasMount.clientHeight || window.innerHeight || 0;
+      if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return;
+      if (!isGlLost()) {
+        renderer.setSize(w, h, false);
+      }
       camera.aspect = w / h;
       camera.fov = CAMERA_FOV;
       camTargetX = w >= 720 ? (w < 960 ? 2.15 : 1.75) : 0;
       camTargetZ = w >= 720 ? -0.6 : -0.5;
       camera.updateProjectionMatrix();
-      applyCamera();
+      applyCamera(true);
       notifyZoomChange();
     }
+
+    function ensureHealthy() {
+      scene.visible = true;
+      sanitizeCameraState();
+      resize();
+      applyCamera(true);
+      checkHeartbeat();
+    }
+
+    function onGardenContextLost(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      contextLost = true;
+    }
+
+    function onGardenContextRestored() {
+      contextLost = false;
+      try {
+        scene.traverse(function (obj) {
+          if (obj && obj.material) {
+            var mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach(function (m) {
+              if (!m) return;
+              if (m.map) m.map.needsUpdate = true;
+              m.needsUpdate = true;
+            });
+          }
+        });
+      } catch {}
+      ensureHealthy();
+    }
+
+    renderer.domElement.addEventListener('webglcontextlost', onGardenContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onGardenContextRestored, false);
 
     var raycaster = new THREE.Raycaster();
     var pointerNdc = new THREE.Vector2();
@@ -928,7 +1878,16 @@
     var isPanning = false;
     var lastPanX = 0;
     var lastPanY = 0;
+    var TAP_SLOP_PX = 22;
     renderer.domElement.style.touchAction = 'none';
+
+    function safeReleaseCapture(el, pointerId) {
+      try {
+        if (el && typeof el.releasePointerCapture === 'function') {
+          el.releasePointerCapture(pointerId);
+        }
+      } catch {}
+    }
 
     function onPointerDown(e) {
       if (activePointerId !== null) return; // Ignore extra fingers / palm rests
@@ -938,12 +1897,17 @@
       lastPanX = e.clientX;
       lastPanY = e.clientY;
       isPanning = false;
+      try {
+        if (renderer.domElement.setPointerCapture) {
+          renderer.domElement.setPointerCapture(e.pointerId);
+        }
+      } catch {}
     }
 
     function onPointerMove(e) {
       if (activePointerId === null || e.pointerId !== activePointerId) return;
       var moved = Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY);
-      if (!isPanning && moved > 12) {
+      if (!isPanning && moved > TAP_SLOP_PX) {
         isPanning = true;
       }
       if (!isPanning) return;
@@ -954,17 +1918,19 @@
       var rect = renderer.domElement.getBoundingClientRect();
       var viewH = Math.max(1, rect.height || window.innerHeight);
       var worldPerPx = (2 * currentDistance * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV * 0.5))) / viewH;
-      panOffsetX = Math.max(PAN_BOUNDS.minX, Math.min(PAN_BOUNDS.maxX, panOffsetX - dx * worldPerPx));
-      panOffsetZ = Math.max(PAN_BOUNDS.minZ, Math.min(PAN_BOUNDS.maxZ, panOffsetZ - (dy * worldPerPx) / Math.sin(CAMERA_PITCH_RAD)));
+      var scaled = getScaledPanBounds(currentDistance);
+      panOffsetX = Math.max(scaled.minX, Math.min(scaled.maxX, panOffsetX - dx * worldPerPx));
+      panOffsetZ = Math.max(scaled.minZ, Math.min(scaled.maxZ, panOffsetZ - (dy * worldPerPx) / Math.sin(CAMERA_PITCH_RAD)));
       applyCamera();
     }
 
     function onPointerUp(e) {
       if (activePointerId === null || e.pointerId !== activePointerId) return;
+      safeReleaseCapture(renderer.domElement, e.pointerId);
       var wasPanning = isPanning;
       activePointerId = null;
       isPanning = false;
-      if (wasPanning || Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > 12) return;
+      if (wasPanning || Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > TAP_SLOP_PX) return;
       var hit = getHit(e.clientX, e.clientY);
       if (hit && callbacks && callbacks.onWorldTap) {
         callbacks.onWorldTap(hit, e.clientX, e.clientY);
@@ -973,6 +1939,7 @@
 
     function onPointerCancel(e) {
       if (e.pointerId === activePointerId) {
+        safeReleaseCapture(renderer.domElement, e.pointerId);
         activePointerId = null;
         isPanning = false;
       }
@@ -994,22 +1961,92 @@
 
     var running = true;
     var rafId = 0;
+    var activeSync = null;
+    var activeSyncGl = null;
+    var tickScheduled = false;
     var elapsed = 0;
     var lastMs = performance.now();
+    var lastTickMs = performance.now();
     var boardBeaconReady = false;
 
-    function afterDraw(cb) {
-      var gl = renderer.getContext();
-      if (!gl || !gl.fenceSync) { rafId = window.setTimeout(cb, 80); return; }
-      var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      function poll() {
-        if (!running) { gl.deleteSync(sync); return; }
-        var st = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (st === gl.UNSIGNALED) rafId = window.setTimeout(poll, 5);
-        else { gl.deleteSync(sync); rafId = window.setTimeout(cb, 80); }
+    function deleteActiveSync() {
+      if (activeSync && activeSyncGl) {
+        try { activeSyncGl.deleteSync(activeSync); } catch {}
       }
-      rafId = window.setTimeout(poll, 5);
+      activeSync = null;
+      activeSyncGl = null;
+    }
+
+    function afterDraw(cb) {
+      try {
+        var gl = renderer.getContext();
+        if (!gl || !gl.fenceSync || isGlLost()) {
+          rafId = window.setTimeout(cb, 80);
+          return;
+        }
+        var sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!sync) {
+          rafId = window.setTimeout(cb, 80);
+          return;
+        }
+        activeSync = sync;
+        activeSyncGl = gl;
+        gl.flush();
+        var polls = 0;
+        function poll() {
+          if (!running) { deleteActiveSync(); return; }
+          polls += 1;
+          try {
+            if (isGlLost()) {
+              deleteActiveSync();
+              rafId = window.setTimeout(cb, 80);
+              return;
+            }
+            var st = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+            if (st === gl.UNSIGNALED && polls < 20) {
+              rafId = window.setTimeout(poll, 5);
+              return;
+            }
+          } catch {}
+          deleteActiveSync();
+          rafId = window.setTimeout(cb, 80);
+        }
+        rafId = window.setTimeout(poll, 5);
+      } catch {
+        deleteActiveSync();
+        rafId = window.setTimeout(cb, 80);
+      }
+    }
+
+    function scheduleNextTick() {
+      if (!running || tickScheduled) return;
+      tickScheduled = true;
+      if (isSoftwareGl) {
+        afterDraw(function () {
+          tickScheduled = false;
+          tick();
+        });
+      } else {
+        rafId = window.requestAnimationFrame(function () {
+          tickScheduled = false;
+          tick();
+        });
+      }
+    }
+
+    function checkHeartbeat() {
+      if (!running) return false;
+      var gap = performance.now() - lastTickMs;
+      if (!Number.isFinite(gap) || gap > 1200) {
+        window.cancelAnimationFrame(rafId);
+        window.clearTimeout(rafId);
+        deleteActiveSync();
+        tickScheduled = false;
+        lastMs = performance.now();
+        scheduleNextTick();
+        return true;
+      }
+      return false;
     }
 
     function separateActors(actorList) {
@@ -1075,114 +2112,299 @@
       if (activeHelper) clampOutside(activeHelper.group.position, 0.48);
     }
 
+    function reportFrameError(label, err, nowMs) {
+      if (nowMs - lastFrameErrorAt > 2000) {
+        lastFrameErrorAt = nowMs;
+        console.warn('Garden frame recovered from transient error (' + label + '):', err);
+      }
+    }
+
     function tick() {
       if (!running) return;
       var nowMs = performance.now();
-      var dt = Math.min(0.05, Math.max(0.001, (nowMs - lastMs) / 1000));
+      lastTickMs = nowMs;
+      var rawDt = (nowMs - lastMs) / 1000;
+      if (!Number.isFinite(rawDt)) rawDt = 0.016;
+      var dt = Math.min(0.05, Math.max(0.001, rawDt));
       lastMs = nowMs;
-      elapsed += dt;
+      if (!isGlLost()) {
+        elapsed = Number.isFinite(elapsed + dt) ? (elapsed + dt) : 0;
 
-      var env = {
-        obstacles: OBSTACLES,
-        rock: ROCK_CFG,
-        storagePos: STORAGE_POS,
-        bounds: WORLD_BOUNDS,
-        pond: POND_CFG,
-        onClassFx: spawnClassFx,
-      };
-      var chaoPositions = [];
-      var actorList = [];
+        var isGardenVisible = typeof document === 'undefined' || !document.hidden;
+        var env = {
+          obstacles: OBSTACLES,
+          rock: ROCK_CFG,
+          storagePos: STORAGE_POS,
+          bounds: WORLD_BOUNDS,
+          pond: POND_CFG,
+          paused: !isGardenVisible,
+          onClassFx: spawnClassFx,
+        };
+        var chaoPositions = [];
+        var actorList = [];
 
-      chaoActors.forEach(function (actor, id) {
-        actorList.push(actor);
-        if (cocoonAnim && cocoonAnim.chaoId === id) {
-          cocoonAnim.elapsed += dt;
-          var p = Math.min(1, cocoonAnim.elapsed / cocoonAnim.duration);
-          actor.setCocoon(true, cocoonAnim.alignment, elapsed, p);
-          if (p >= 1) {
-            var done = cocoonAnim;
-            cocoonAnim = null;
-            actor.setCocoon(false);
-            spawnBurst(actor.group.position.x, 1.1, actor.group.position.z, Catalog.ALIGNMENTS[done.alignment].aura, 20);
-            if (done.onComplete) done.onComplete();
+        chaoActors.forEach(function (actor, id) {
+          actorList.push(actor);
+          try {
+            if (cocoonAnim && cocoonAnim.chaoId === id) {
+              cocoonAnim.elapsed += dt;
+              var p = Math.min(1, cocoonAnim.elapsed / Math.max(0.01, cocoonAnim.duration));
+              actor.setCocoon(true, cocoonAnim.alignment, elapsed, p);
+              if (p >= 1) {
+                var done = cocoonAnim;
+                cocoonAnim = null;
+                actor.setCocoon(false);
+                spawnBurst(actor.group.position.x, 1.1, actor.group.position.z, Catalog.ALIGNMENTS[done.alignment].aura, 20);
+                if (done.onComplete) done.onComplete();
+              }
+            } else {
+              actor.update(dt, elapsed, id === selectedChaoId, function (sx, sz) {
+                spawnRipple(sx, sz);
+                if (callbacks && callbacks.onSplash) callbacks.onSplash();
+              }, env);
+            }
+          } catch (actorErr) {
+            reportFrameError('chao', actorErr, nowMs);
           }
-        } else {
-          actor.update(dt, elapsed, id === selectedChaoId, function (sx, sz) {
-            spawnRipple(sx, sz);
-            if (callbacks && callbacks.onSplash) callbacks.onSplash();
-          }, env);
+          chaoPositions.push({ id: id, x: actor.group.position.x, z: actor.group.position.z });
+        });
+
+        try {
+          if (activeHelper && !cocoonAnim) {
+            activeHelper.update(dt, elapsed, chaoPositions, function (chaoId, helperDef, hx, hz) {
+              spawnBurst(hx, 1.0, hz, helperDef.color || '#ffd54f', 10);
+              var targetActor = chaoActors.get(chaoId);
+              if (targetActor) targetActor.triggerHop(2.5);
+              if (callbacks && callbacks.onHelperPet) callbacks.onHelperPet(chaoId, helperDef);
+            }, env);
+          }
+        } catch (helperErr) {
+          reportFrameError('helper', helperErr, nowMs);
         }
-        chaoPositions.push({ id: id, x: actor.group.position.x, z: actor.group.position.z });
-      });
 
-      if (activeHelper && !cocoonAnim) {
-        activeHelper.update(dt, elapsed, chaoPositions, function (chaoId, helperDef, hx, hz) {
-          spawnBurst(hx, 1.0, hz, helperDef.color || '#ffd54f', 10);
-          var targetActor = chaoActors.get(chaoId);
-          if (targetActor) targetActor.triggerHop(2.5);
-          if (callbacks && callbacks.onHelperPet) callbacks.onHelperPet(chaoId, helperDef);
-        }, env);
-      }
-
-      separateActors(actorList);
-
-      var realNow = Date.now();
-      eggMeshes.forEach(function (m, i) {
-        var ready = Economy && Economy.isEggReadyToHatch ? Economy.isEggReadyToHatch(m.userData.eggData, realNow) : true;
-        m.rotation.z = Math.sin(elapsed * (ready ? 4.2 : 2.2) + i) * (ready ? 0.12 : 0.05);
-        if (m.userData.readyRing) {
-          m.userData.readyRing.material.opacity = ready ? (0.48 + Math.sin(elapsed * 4.5 + i) * 0.3) : 0;
+        try {
+          separateActors(actorList);
+        } catch (sepErr) {
+          reportFrameError('separate', sepErr, nowMs);
         }
-      });
 
-      trophyStar.rotation.y += dt * 1.4;
-      trophyStar.position.y = 3.28 + Math.sin(elapsed * 2.4) * 0.12;
-      binStar.visible = hasBinItems;
-      if (hasBinItems) {
-        binStar.rotation.y += dt * 2.2;
-        binStar.position.y = 1.25 + Math.sin(elapsed * 3.8) * 0.1;
-      }
-      boardBeacon.visible = boardBeaconReady;
-      if (boardBeaconReady) {
-        boardBeacon.rotation.z += dt * 3.2;
-        boardBeacon.position.y = 2.55 + Math.sin(elapsed * 4.5) * 0.15;
-      }
+        try {
+          var realNow = Date.now();
+          eggMeshes.forEach(function (m, i) {
+            var ready = Economy && Economy.isEggReadyToHatch ? Economy.isEggReadyToHatch(m.userData.eggData, realNow) : true;
+            m.rotation.z = Math.sin(elapsed * (ready ? 4.2 : 2.2) + i) * (ready ? 0.12 : 0.05);
+            if (m.userData.readyRing) {
+              m.userData.readyRing.material.opacity = ready ? (0.48 + Math.sin(elapsed * 4.5 + i) * 0.3) : 0;
+            }
+          });
 
-      for (var i = particles.length - 1; i >= 0; i--) {
-        var p = particles[i];
-        p.life -= dt;
-        if (p.life <= 0) {
-          scene.remove(p.mesh); p.mesh.material.dispose(); particles.splice(i, 1);
-        } else {
-          p.vy -= 5.8 * dt;
-          p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
-          p.mesh.material.opacity = p.life / p.maxLife;
+          trophyStar.rotation.y += dt * 1.4;
+          trophyStar.position.y = 3.28 + Math.sin(elapsed * 2.4) * 0.12;
+          binStar.visible = hasBinItems;
+          if (hasBinItems) {
+            binStar.rotation.y += dt * 2.2;
+            binStar.position.y = 1.25 + Math.sin(elapsed * 3.8) * 0.1;
+          }
+          boardBeacon.visible = boardBeaconReady;
+          if (boardBeaconReady) {
+            boardBeacon.rotation.z += dt * 3.2;
+            boardBeacon.position.y = 2.55 + Math.sin(elapsed * 4.5) * 0.15;
+          }
+        } catch (propErr) {
+          reportFrameError('props', propErr, nowMs);
+        }
+
+        try {
+          // Interactive fruit bushes & palm tree: regrow up to 2 fruits every 3-5 minutes of active play time
+          var isVisible = typeof document === 'undefined' || !document.hidden;
+          for (var bi = 0; bi < bushes.length; bi++) {
+            var b = bushes[bi];
+            if (isVisible && b.fruits < b.maxFruits) {
+              b.regrowTimer -= dt;
+              if (b.regrowTimer <= 0) {
+                b.fruits = Math.min(b.maxFruits, b.fruits + 1);
+                b.regrowTimer = nextBushTimer();
+                syncBushVisuals(b);
+              }
+            }
+            if (b.shakeTimer > 0) {
+              b.shakeTimer = Math.max(0, b.shakeTimer - dt);
+              var shakeAmp = b.kind === 'palm_tree' ? 0.08 : 0.14;
+              b.group.rotation.z = Math.sin(elapsed * 42) * shakeAmp * (b.shakeTimer / 0.38);
+            } else {
+              b.group.rotation.z = 0;
+            }
+          }
+
+          // Animate tossed bush/palm fruits in parabolic arc & assign to idle/non-eating Chao
+          for (var dfi = droppedFruits.length - 1; dfi >= 0; dfi--) {
+            var df = droppedFruits[dfi];
+            if (df.consumed) {
+              droppedFruits.splice(dfi, 1);
+              continue;
+            }
+            var targetLandY = typeof df.landY === 'number' ? df.landY : 0.16;
+            if (!df.landed) {
+              df.elapsed += dt;
+              var fp = Math.min(1, df.elapsed / Math.max(0.01, df.duration));
+              df.mesh.position.set(
+                df.sx + (df.tx - df.sx) * fp,
+                df.sy * (1 - fp) + targetLandY * fp + Math.sin(fp * Math.PI) * 1.15,
+                df.sz + (df.tz - df.sz) * fp
+              );
+              df.mesh.rotation.y += dt * 4.5;
+              if (fp >= 1) {
+                df.landed = true;
+                df.mesh.position.set(df.tx, targetLandY, df.tz);
+              }
+            } else {
+              df.mesh.position.y = targetLandY + Math.sin(elapsed * 4 + dfi) * 0.03;
+            }
+          }
+          assignDroppedFruitsToChao();
+        } catch (fruitErr) {
+          reportFrameError('fruits', fruitErr, nowMs);
+        }
+
+        try {
+          var isVisBalloon = typeof document === 'undefined' || !document.hidden;
+          // Random floating balloon animal spawner (60-180s active garden play time)
+          if (isVisBalloon && !activeBalloon) {
+            balloonSpawnTimer -= dt;
+            if (balloonSpawnTimer <= 0) {
+              spawnBalloon();
+            }
+          }
+          if (activeBalloon && !activeBalloon.claimed) {
+            activeBalloon.elapsed += dt;
+            var bp = activeBalloon.elapsed / Math.max(1, activeBalloon.duration);
+            if (bp >= 1) {
+              clearBalloon(true);
+              resetBalloonTimer();
+            } else {
+              activeBalloon.group.position.x = activeBalloon.startX + (activeBalloon.endX - activeBalloon.startX) * bp;
+              activeBalloon.group.position.y = activeBalloon.baseY + Math.sin(elapsed * 1.4 + activeBalloon.phase) * 0.32;
+              activeBalloon.group.position.z = activeBalloon.baseZ + Math.sin(bp * Math.PI * 2 + activeBalloon.phase) * 0.9;
+              activeBalloon.stringPivot.rotation.z = Math.sin(elapsed * 2.2 + activeBalloon.phase) * 0.18;
+              activeBalloon.balloonBody.rotation.z = Math.sin(elapsed * 1.5 + activeBalloon.phase) * 0.07;
+            }
+          }
+
+          // Dropped balloon animals: float gently to ground, then helper delivers (or direct fallback)
+          for (var dai = droppedAnimals.length - 1; dai >= 0; dai--) {
+            var da = droppedAnimals[dai];
+            if (!da.landed) {
+              da.elapsed += dt;
+              var ap = Math.min(1, da.elapsed / Math.max(0.01, da.duration));
+              da.mesh.position.set(
+                da.x + (da.tx - da.x) * ap,
+                da.y * (1 - ap) + 0.18 * ap + Math.sin(ap * Math.PI) * 0.45,
+                da.z + (da.tz - da.z) * ap
+              );
+              da.mesh.rotation.y += dt * 3.0;
+              if (ap >= 1) {
+                da.landed = true;
+                da.mesh.position.set(da.tx, 0.18, da.tz);
+              }
+            } else if (!da.handedOff) {
+              da.handedOff = true;
+              (function (dropAn) {
+                var targetId = selectedChaoId;
+                if (!chaoActors.has(targetId)) {
+                  chaoActors.forEach(function (_, k) { if (!targetId) targetId = k; });
+                }
+                if (activeHelper && activeHelper.queueAnimalPickup && targetId) {
+                  var started = activeHelper.queueAnimalPickup(dropAn.animalId, dropAn.tx, dropAn.tz, targetId, function (deliveredChaoId, anId) {
+                    disposeObjectTree(dropAn.mesh);
+                    var idx = droppedAnimals.indexOf(dropAn);
+                    if (idx >= 0) droppedAnimals.splice(idx, 1);
+                    if (callbacks && callbacks.onBalloonAnimalDelivered) {
+                      callbacks.onBalloonAnimalDelivered(deliveredChaoId, anId);
+                    }
+                  }, function () {
+                    disposeObjectTree(dropAn.mesh);
+                    var idx = droppedAnimals.indexOf(dropAn);
+                    if (idx >= 0) droppedAnimals.splice(idx, 1);
+                  });
+                  if (started) {
+                    disposeObjectTree(dropAn.mesh);
+                    var rmIdx = droppedAnimals.indexOf(dropAn);
+                    if (rmIdx >= 0) droppedAnimals.splice(rmIdx, 1);
+                  }
+                } else {
+                  disposeObjectTree(dropAn.mesh);
+                  var dIdx = droppedAnimals.indexOf(dropAn);
+                  if (dIdx >= 0) droppedAnimals.splice(dIdx, 1);
+                  if (targetId && callbacks && callbacks.onBalloonAnimalDelivered) {
+                    callbacks.onBalloonAnimalDelivered(targetId, dropAn.animalId);
+                  }
+                }
+              })(da);
+            }
+          }
+
+          // Animate temporary helper pop VFX & dispose cleanly on finish
+          for (var vi = popVfxList.length - 1; vi >= 0; vi--) {
+            var vfx = popVfxList[vi];
+            vfx.elapsed += dt;
+            var vp = Math.min(1, vfx.elapsed / Math.max(0.01, vfx.duration));
+            if (vfx.update) vfx.update(vfx, vp);
+            if (vp >= 1) {
+              disposeObjectTree(vfx.mesh);
+              popVfxList.splice(vi, 1);
+            }
+          }
+        } catch (balloonErr) {
+          reportFrameError('balloon', balloonErr, nowMs);
+        }
+
+        try {
+          for (var i = particles.length - 1; i >= 0; i--) {
+            var p = particles[i];
+            p.life -= dt;
+            if (p.life <= 0) {
+              scene.remove(p.mesh); p.mesh.material.dispose(); particles.splice(i, 1);
+            } else {
+              p.vy -= 5.8 * dt;
+              p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
+              p.mesh.material.opacity = p.life / p.maxLife;
+            }
+          }
+          for (var r = ripples.length - 1; r >= 0; r--) {
+            var rp = ripples[r];
+            if (rp.delay && rp.delay > 0) {
+              rp.delay -= dt;
+              if (rp.delay <= 0) rp.mesh.visible = true;
+              continue;
+            }
+            rp.life -= dt;
+            if (rp.life <= 0) {
+              scene.remove(rp.mesh); rp.mesh.material.dispose(); ripples.splice(r, 1);
+            } else {
+              var prog = 1 - rp.life / rp.maxLife;
+              rp.mesh.scale.setScalar(1 + prog * 2.8);
+              rp.mesh.material.opacity = (1 - prog) * 0.65;
+            }
+          }
+        } catch (fxErr) {
+          reportFrameError('particles', fxErr, nowMs);
+        }
+
+        try {
+          // Smoothly lerp camera zoom distance along the locked 50-degree pitch vector
+          if (Math.abs(targetDistance - currentDistance) > 0.001) {
+            currentDistance += (targetDistance - currentDistance) * Math.min(1, dt * 8.5);
+            if (Math.abs(targetDistance - currentDistance) < 0.001) currentDistance = targetDistance;
+          } else {
+            currentDistance = targetDistance;
+          }
+          applyCamera();
+          renderer.render(scene, camera);
+        } catch (renderErr) {
+          reportFrameError('render', renderErr, nowMs);
         }
       }
-      for (var r = ripples.length - 1; r >= 0; r--) {
-        var rp = ripples[r];
-        rp.life -= dt;
-        if (rp.life <= 0) {
-          scene.remove(rp.mesh); rp.mesh.material.dispose(); ripples.splice(r, 1);
-        } else {
-          var prog = 1 - rp.life / rp.maxLife;
-          rp.mesh.scale.setScalar(1 + prog * 2.8);
-          rp.mesh.material.opacity = (1 - prog) * 0.65;
-        }
-      }
-
-      // Smoothly lerp camera zoom distance along the locked 50-degree pitch vector
-      if (Math.abs(targetDistance - currentDistance) > 0.005) {
-        currentDistance += (targetDistance - currentDistance) * Math.min(1, dt * 8.5);
-        if (Math.abs(targetDistance - currentDistance) <= 0.005) currentDistance = targetDistance;
-        applyCamera();
-      } else {
-        applyCamera();
-      }
-
-      renderer.render(scene, camera);
-      if (isSoftwareGl) afterDraw(tick);
-      else rafId = window.requestAnimationFrame(tick);
+      scheduleNextTick();
     }
 
     resize();
@@ -1192,6 +2414,9 @@
     return {
       isSoftwareGl: isSoftwareGl,
       resize: resize,
+      ensureHealthy: ensureHealthy,
+      checkHeartbeat: checkHeartbeat,
+      isContextLost: isGlLost,
       syncChao: syncChao,
       celebrateChao: celebrateChao,
       hopChao: hopChao,
@@ -1199,6 +2424,7 @@
       reactChaoToTap: reactChaoToTap,
       isDeliveryBusy: isDeliveryBusy,
       queueHelperDelivery: queueHelperDelivery,
+      abortPendingDeliveryForChao: abortPendingDeliveryForChao,
       triggerEvolutionCocoon: triggerEvolutionCocoon,
       zoomIn: zoomIn,
       zoomOut: zoomOut,
@@ -1251,17 +2477,63 @@
             } : null,
             eatTimer: a.state.eatTimer,
             currentMode: a.state.currentMode,
+            idleAnim: a.state.idleAnim ? {
+              id: a.state.idleAnim.id,
+              elapsed: a.state.idleAnim.elapsed,
+              duration: a.state.idleAnim.duration,
+            } : null,
           });
         });
         return out;
       },
       setBoardBeaconReady: function (ready) { boardBeaconReady = Boolean(ready); },
+      spawnBalloon: spawnBalloon,
+      popBalloon: popBalloon,
+      triggerHelperWave: triggerHelperWave,
+      tapLandmark: tapLandmark,
+      getBalloonState: function () {
+        if (!activeBalloon) return { active: false, spawnTimer: balloonSpawnTimer };
+        return {
+          active: true,
+          claimed: activeBalloon.claimed,
+          animalId: activeBalloon.animalId,
+          colorHex: activeBalloon.colorHex,
+          multicolor: activeBalloon.multicolor,
+          x: activeBalloon.group.position.x,
+          y: activeBalloon.group.position.y,
+          z: activeBalloon.group.position.z,
+          elapsed: activeBalloon.elapsed,
+          duration: activeBalloon.duration,
+        };
+      },
+      getBushStates: function () {
+        return bushes.map(function (b) {
+          return {
+            index: b.index,
+            kind: b.kind || 'bush',
+            x: b.x,
+            z: b.z,
+            fruitId: b.fruitId,
+            fruitScale: b.fruitScale || 1.0,
+            fruits: b.fruits,
+            maxFruits: b.maxFruits,
+            regrowTimer: b.regrowTimer,
+          };
+        });
+      },
+      getDroppedFruitCount: function () { return droppedFruits.length; },
       hitTest: getHit,
       dispose: function () {
         running = false;
+        tickScheduled = false;
         window.cancelAnimationFrame(rafId);
         window.clearTimeout(rafId);
+        deleteActiveSync();
         window.removeEventListener('resize', resize);
+        try {
+          renderer.domElement.removeEventListener('webglcontextlost', onGardenContextLost, false);
+          renderer.domElement.removeEventListener('webglcontextrestored', onGardenContextRestored, false);
+        } catch {}
         renderer.domElement.removeEventListener('pointerdown', onPointerDown);
         renderer.domElement.removeEventListener('pointermove', onPointerMove);
         renderer.domElement.removeEventListener('pointerup', onPointerUp);
@@ -1272,6 +2544,14 @@
         renderer.domElement.removeEventListener('gesturestart', blockZoomEvent);
         renderer.domElement.removeEventListener('gesturechange', blockZoomEvent);
         renderer.domElement.removeEventListener('gestureend', blockZoomEvent);
+        clearBalloon(true);
+        clearPopVfx();
+        droppedFruits.forEach(function (df) { disposeObjectTree(df.mesh); });
+        droppedFruits = [];
+        droppedAnimals.forEach(function (da) { disposeObjectTree(da.mesh); });
+        droppedAnimals = [];
+        if (activeHelper && activeHelper.dispose) activeHelper.dispose();
+        chaoActors.forEach(function (a) { if (a && a.dispose) a.dispose(); });
         renderer.dispose();
       },
     };

@@ -84,7 +84,10 @@
     return pick.id;
   }
 
-  function getExpressionLabel(exprId) {
+  function getExpressionLabel(exprId, eyeId, mouthId) {
+    if (Catalog.getFaceLabel) {
+      return Catalog.getFaceLabel(exprId, eyeId, mouthId);
+    }
     var list = Catalog.EXPRESSIONS || [];
     for (var i = 0; i < list.length; i++) {
       if (list[i].id === exprId) return list[i].label;
@@ -187,14 +190,24 @@
       inherited[k] = inheritGrade(a.grades && a.grades[k], b.grades && b.grades[k], rng);
     });
     var inheritedColor = inheritColor(a, b, rng);
+    var tieDyePattern = (inheritedColor.isRainbow && Catalog.generateTieDyePattern)
+      ? Catalog.generateTieDyePattern(rng)
+      : null;
+    var faceCombo = (Catalog.rollFaceCombo)
+      ? Catalog.rollFaceCombo(rng)
+      : { expression: rollExpression(rng), eyeId: null, mouthId: null };
     var egg = {
       id: 'egg-' + (save.nextId++),
       colorId: inheritedColor.colorId,
       baseRgb: inheritedColor.baseRgb,
       isRainbow: inheritedColor.isRainbow,
+      tieDyePattern: tieDyePattern,
       slotIndex: save.eggs.length,
       laidAtMs: Number.isFinite(nowMs) ? nowMs : Date.now(),
       inheritedGrades: inherited,
+      eyeId: faceCombo.eyeId || null,
+      mouthId: faceCombo.mouthId || null,
+      expression: faceCombo.expression || null,
     };
     save.eggs.push(egg);
     return { ok: true, egg: egg, inheritedGrades: inherited, inheritedColor: inheritedColor };
@@ -417,7 +430,7 @@
     return STATS[Math.floor(rng() * STATS.length) % STATS.length];
   }
 
-  function getJobRewardPool(jobId, goldEarned) {
+  function getJobRewardPool(jobId, goldEarned, statLevelOrChao) {
     var genericFruits = Object.keys(Catalog.FRUITS);
     var genericDrives = STATS.slice();
     var jp = (jobId && Catalog.JOB_REWARD_POOLS) ? Catalog.JOB_REWARD_POOLS[jobId] : null;
@@ -430,7 +443,16 @@
         rareUnlocked: false,
       };
     }
-    var rareUnlocked = Number(goldEarned) >= 30 && Boolean(jp.rareAnimal);
+    var statLevel = null;
+    if (typeof statLevelOrChao === 'number' && Number.isFinite(statLevelOrChao)) {
+      statLevel = statLevelOrChao;
+    } else if (statLevelOrChao && statLevelOrChao.stats && jp.stat && statLevelOrChao.stats[jp.stat]) {
+      statLevel = Number(statLevelOrChao.stats[jp.stat].level) || 1;
+    }
+    // Unlock rare animals at relevant stat level >= 15 regardless of letter grade (preserving legacy >= 30g check if no stat passed)
+    var rareUnlocked = Boolean(jp.rareAnimal) && (
+      (statLevel !== null && statLevel >= 15) || Number(goldEarned) >= 30
+    );
     return {
       fruits: genericFruits,
       drives: genericDrives,
@@ -440,11 +462,11 @@
     };
   }
 
-  // Job prize capsule awards EXACTLY 1 item from generic pool (fruits/drives) + activity-exclusive animals (rare at 30+ gold!)
+  // Job prize capsule awards EXACTLY 1 item from generic pool (fruits/drives) + activity-exclusive animals (rare at stat Lv 15+ or 30+ gold!)
   function rollPrizeCapsule(chao, rngFn, jobId, goldEarned) {
     var rng = rngFn || Math.random;
     var r = rng();
-    var poolInfo = getJobRewardPool(jobId, goldEarned);
+    var poolInfo = getJobRewardPool(jobId, goldEarned, chao);
     var fruitCutoff = jobId ? 0.30 : 0.34;
     var animalCutoff = jobId ? 0.72 : 0.67;
 
@@ -507,7 +529,9 @@
     chao.mood = Math.min(100, (chao.mood || 80) + (fruit.moodBoost || 10));
     chao.belly = Math.min(100, (chao.belly || 80) + (fruit.bellyBoost || 18));
     chao.stamina = Math.min(100, (chao.stamina || 100) + (fruit.staminaBoost || 10));
-    var xpRes = addStatXp(chao, 'stamina', 6);
+    var xpGain = Number.isFinite(fruit.staminaXp) ? fruit.staminaXp : 6;
+    var bondGain = Number.isFinite(fruit.helperBondGain) ? fruit.helperBondGain : 1;
+    var xpRes = addStatXp(chao, 'stamina', xpGain);
     var src = (sourceMeta && sourceMeta.source === 'helper') ? 'helper' : 'player';
     var hId = (sourceMeta && sourceMeta.helperId) ? String(sourceMeta.helperId) : null;
     var helperFeedCount = 0;
@@ -516,7 +540,7 @@
       if (!chao.helperFeedCounts || typeof chao.helperFeedCounts !== 'object') chao.helperFeedCounts = {};
       if (!Array.isArray(chao.helperReached100Order)) chao.helperReached100Order = [];
       var prevInfluence = chao.helperInfluenceId || null;
-      helperFeedCount = (chao.helperFeedCounts[hId] || 0) + 1;
+      helperFeedCount = (chao.helperFeedCounts[hId] || 0) + bondGain;
       chao.helperFeedCounts[hId] = helperFeedCount;
       if (helperFeedCount >= HELPER_MORPH_THRESHOLD && chao.helperReached100Order.indexOf(hId) < 0) {
         chao.helperReached100Order.push(hId);
@@ -555,26 +579,37 @@
     return { ok: true, statId: statId, xp: 10, levelUp: res.levelsGained > 0, newLevel: res.newLevel, newlyUnlockedClasses: res.newlyUnlockedClasses || [], readyToEvolve: isReadyToEvolve(chao) };
   }
 
-  function applyAnimalToChao(save, chaoId, animalId, rngFn) {
+  function applyAnimalToChao(save, chaoId, animalId, rngFn, options) {
+    var opts = options || {};
     var rng = rngFn || Math.random;
     var animal = Catalog.ANIMALS[animalId];
     var chao = save.chao.find(function (c) { return c.id === chaoId; });
-    if (!animal || !chao || (save.inventory.animals[animalId] || 0) <= 0) {
+    if (!animal || !chao) {
       return { ok: false };
     }
-    save.inventory.animals[animalId] -= 1;
+    if (!opts.skipInventory) {
+      if ((save.inventory.animals[animalId] || 0) <= 0) {
+        return { ok: false };
+      }
+      save.inventory.animals[animalId] -= 1;
+    }
     var r1 = addStatXp(chao, animal.primaryStat, animal.primaryXp);
     var r2 = addStatXp(chao, animal.secondaryStat, animal.secondaryXp);
     var newlyClasses = (r1.newlyUnlockedClasses || []).concat(r2.newlyUnlockedClasses || []);
     if (!chao.attachments || typeof chao.attachments !== 'object') {
       chao.attachments = { head: null, body: null, hands: null, feet: null, tail: null };
     }
-    // 1/5 (20%) chance per animal to change 1 aspect slot (overwriting existing part in that slot!)
+    // Common animals: 30% modifier chance; Rare animals: 100% guaranteed (preferring unfilled slots first!)
     var changedSlot = null;
     var modSlots = Array.isArray(animal.modifiers) && animal.modifiers.length > 0
       ? animal.modifiers
       : ['head', 'body', 'tail'];
-    if (rng() < 0.2) {
+    if (animal.rare) {
+      var unfilled = modSlots.filter(function (slot) { return !chao.attachments[slot]; });
+      var rarePool = unfilled.length > 0 ? unfilled : modSlots;
+      changedSlot = rarePool[Math.floor(rng() * rarePool.length) % rarePool.length];
+      chao.attachments[changedSlot] = animal.id;
+    } else if (rng() < 0.30) {
       changedSlot = modSlots[Math.floor(rng() * modSlots.length) % modSlots.length];
       chao.attachments[changedSlot] = animal.id;
     }
@@ -591,6 +626,48 @@
       newlyUnlockedClasses: Array.from(new Set(newlyClasses)),
       readyToEvolve: isReadyToEvolve(chao),
     };
+  }
+
+  function applyBonusAnimalToChao(save, chaoId, animalId, rngFn) {
+    return applyAnimalToChao(save, chaoId, animalId, rngFn, { skipInventory: true });
+  }
+
+  function applyBonusFruitToChao(save, chaoId, fruitId) {
+    var fruit = Catalog.FRUITS[fruitId || 'berry'] || Catalog.FRUITS.berry;
+    var chao = save && save.chao ? save.chao.find(function (c) { return c.id === chaoId; }) : null;
+    if (!fruit || !chao) return { ok: false };
+    chao.mood = Math.min(100, (chao.mood || 80) + (fruit.moodBoost || 10));
+    chao.belly = Math.min(100, (chao.belly || 80) + (fruit.bellyBoost || 18));
+    chao.stamina = Math.min(100, (chao.stamina || 100) + (fruit.staminaBoost || 10));
+    var xpRes = addStatXp(chao, 'stamina', Number.isFinite(fruit.staminaXp) ? fruit.staminaXp : 6);
+    return {
+      ok: true,
+      chao: chao,
+      fruit: fruit,
+      levelUp: xpRes.levelsGained > 0,
+      newlyUnlockedClasses: xpRes.newlyUnlockedClasses || [],
+      readyToEvolve: isReadyToEvolve(chao),
+    };
+  }
+
+  function pickBalloonAnimal(save, rngFn) {
+    var rng = rngFn || Math.random;
+    var allIds = Object.keys(Catalog.ANIMALS);
+    var commonIds = allIds.filter(function (id) { return !Catalog.ANIMALS[id].rare; });
+    var unlockedRareIds = allIds.filter(function (id) {
+      var a = Catalog.ANIMALS[id];
+      if (!a || !a.rare) return false;
+      var stat = a.primaryStat;
+      var chaoList = (save && Array.isArray(save.chao)) ? save.chao : [];
+      return chaoList.some(function (c) {
+        return c && c.stats && c.stats[stat] && Number(c.stats[stat].level) >= 15;
+      });
+    });
+    if (unlockedRareIds.length > 0 && rng() < 0.22) {
+      return unlockedRareIds[Math.floor(rng() * unlockedRareIds.length) % unlockedRareIds.length];
+    }
+    if (commonIds.length === 0) return allIds[0];
+    return commonIds[Math.floor(rng() * commonIds.length) % commonIds.length];
   }
 
   function addCapsuleToInventory(save, capsule) {
@@ -700,9 +777,22 @@
       stamina: rollGrade(rng),
     };
     var eggColor = resolveParentColor(egg);
-    var tieDyePattern = (eggColor.isRainbow && Catalog.generateTieDyePattern)
-      ? Catalog.generateTieDyePattern(rng)
-      : null;
+    var tieDyePattern = null;
+    if (eggColor.isRainbow) {
+      if (egg && egg.tieDyePattern && Catalog.sanitizeTieDyePattern) {
+        tieDyePattern = Catalog.sanitizeTieDyePattern(egg.tieDyePattern);
+      }
+      if (!tieDyePattern && Catalog.generateTieDyePattern) {
+        tieDyePattern = Catalog.generateTieDyePattern(rng);
+      }
+    }
+    var eggEyeId = (Catalog.sanitizeEyeId && egg) ? Catalog.sanitizeEyeId(egg.eyeId) : null;
+    var eggMouthId = (Catalog.sanitizeMouthId && egg) ? Catalog.sanitizeMouthId(egg.mouthId) : null;
+    var rolledFace = (eggEyeId && eggMouthId)
+      ? { expression: (egg.expression || 'medium_smile'), eyeId: eggEyeId, mouthId: eggMouthId }
+      : ((egg && typeof egg.expression === 'string' && (Catalog.EXPRESSIONS || []).some(function (e) { return e.id === egg.expression; }))
+          ? { expression: egg.expression, eyeId: null, mouthId: null }
+          : (Catalog.rollFaceCombo ? Catalog.rollFaceCombo(rng) : { expression: rollExpression(rng), eyeId: null, mouthId: null }));
     return {
       id: newId,
       name: name,
@@ -713,7 +803,9 @@
       helperFeedCounts: {},
       helperReached100Order: [],
       helperInfluenceId: null,
-      expression: rollExpression(rng),
+      expression: rolledFace.expression,
+      eyeId: rolledFace.eyeId || null,
+      mouthId: rolledFace.mouthId || null,
       alignment: 'neutral',
       alignmentScore: 0,
       evolved: false,
@@ -883,8 +975,11 @@
     rollPrizeCapsule: rollPrizeCapsule,
     addCapsuleToInventory: addCapsuleToInventory,
     applyFruitToChao: applyFruitToChao,
+    applyBonusFruitToChao: applyBonusFruitToChao,
     applyDriveToChao: applyDriveToChao,
     applyAnimalToChao: applyAnimalToChao,
+    applyBonusAnimalToChao: applyBonusAnimalToChao,
+    pickBalloonAnimal: pickBalloonAnimal,
     getUnlockState: getUnlockState,
     adjustAlignment: adjustAlignment,
     evolveChao: evolveChao,

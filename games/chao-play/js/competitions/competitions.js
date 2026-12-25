@@ -101,10 +101,11 @@
   }
 
   var QUAD_LEGS = [
-    { id: 'run', stat: 'run', start: 0, end: 25 },
-    { id: 'climb', stat: 'power', start: 25, end: 50 },
-    { id: 'fly', stat: 'fly', start: 50, end: 75 },
-    { id: 'swim', stat: 'swim', start: 75, end: 100 },
+    { id: 'run', leg: 'run', stat: 'run', start: 0, end: 25 },
+    { id: 'climb', leg: 'climb', stat: 'power', start: 25, end: 50 },
+    { id: 'run', leg: 'run', subId: 'cliff_run', stat: 'run', start: 50, end: 58 },
+    { id: 'fly', leg: 'fly', stat: 'fly', start: 58, end: 77 },
+    { id: 'swim', leg: 'swim', stat: 'swim', start: 77, end: 100 },
   ];
 
   function quadLegSpeed(statLevel) {
@@ -114,10 +115,11 @@
 
   function getQuadLegAtProg(prog) {
     var p = Math.max(0, Math.min(100, Number(prog) || 0));
-    if (p < 25) return QUAD_LEGS[0];
-    if (p < 50) return QUAD_LEGS[1];
-    if (p < 75) return QUAD_LEGS[2];
-    return QUAD_LEGS[3];
+    for (var i = 0; i < QUAD_LEGS.length; i++) {
+      var lg = QUAD_LEGS[i];
+      if (p < lg.end || i === QUAD_LEGS.length - 1) return lg;
+    }
+    return QUAD_LEGS[QUAD_LEGS.length - 1];
   }
 
   function estimateQuadRaceTimes(statLevels) {
@@ -125,8 +127,9 @@
     var legs = QUAD_LEGS.map(function (lg) {
       var lv = Math.max(1, Number(s[lg.stat]) || 1);
       var spd = quadLegSpeed(lv);
-      var sec = 25 / spd;
-      return { id: lg.id, stat: lg.stat, level: lv, speed: spd, seconds: sec };
+      var span = lg.end - lg.start;
+      var sec = span / spd;
+      return { id: lg.id, leg: lg.leg, subId: lg.subId || lg.id, stat: lg.stat, level: lv, speed: spd, seconds: sec };
     });
     var total = legs.reduce(function (acc, item) { return acc + item.seconds; }, 0);
     legs.forEach(function (item) { item.sharePct = (item.seconds / total) * 100; });
@@ -214,7 +217,7 @@
         cheerTimer: 0,
         cheerScurryDist: 0,
         cheerScurryAlt: 0,
-        boostCd: isQuad ? 999 : (1.6 + i * 0.85),
+        boostCd: isQuad ? (3.2 + i * 1.45) : (1.6 + i * 0.85),
         // Fly cliff flight distance (meters)
         distance: 0,
         targetDistance: targetDist,
@@ -254,6 +257,8 @@
       chaoAlignment: chao.alignment || 'neutral',
       chaoEvolved: Boolean(chao.evolved),
       chaoExpression: chao.expression || 'big_smile',
+      chaoEyeId: chao.eyeId || null,
+      chaoMouthId: chao.mouthId || null,
       chaoAttachments: chao.attachments || {},
       chaoTrophies: chao.trophies ? { medal: Boolean(chao.trophies.medal), belt: Boolean(chao.trophies.belt) } : { medal: false, belt: false },
       chaoTrophyToggles: chao.trophyToggles ? { medal: Boolean(chao.trophyToggles.medal), belt: Boolean(chao.trophyToggles.belt) } : { medal: false, belt: false },
@@ -345,7 +350,7 @@
     }
 
     if (match.cup.eventType === 'quad_race') {
-      match.cheerScurryDist = Math.min(2.2, (match.cheerScurryDist || 0) + 0.42);
+      match.cheerScurryDist = Math.min(2.5, (match.cheerScurryDist || 0) + 0.50);
       return true;
     }
 
@@ -383,6 +388,10 @@
           if (match.arenaHits && match.arenaHits.length < 10) {
             match.arenaHits.push({ type: 'cheer', x: rv.x, z: rv.z });
           }
+        } else if (match.cup.eventType === 'quad_race') {
+          rv.cheerScurryDist = Math.min(1.2, (rv.cheerScurryDist || 0) + 0.24);
+          rv.boostCd = 4.6 + Math.random() * 2.4;
+          return;
         } else {
           rv.cheerScurryDist = Math.min(7.5, (rv.cheerScurryDist || 0) + 1.65);
         }
@@ -631,10 +640,13 @@
     for (var i = 0; i < match.rivals.length; i++) {
       var rv = match.rivals[i];
       if (!rv.finished) {
+        stepRivalStamina(match, rv, step);
         var rLeg = getQuadLegAtProg(rv.prog);
         var rStatLv = (rv.quadStats && rv.quadStats[rLeg.stat]) || 1;
         var rSpd = quadLegSpeed(rStatLv);
-        rv.prog = Math.min(100, rv.prog + rSpd * step);
+        var rStamMult = rv.exhausted ? 0.88 : 1.0;
+        var rScurry = rv.exhausted ? 0 : drainScurry(rv, 'cheerScurryDist', step);
+        rv.prog = Math.min(100, rv.prog + rSpd * rStamMult * step + rScurry);
         rv.quadLeg = getQuadLegAtProg(rv.prog).id;
         if (rv.prog >= 100) {
           rv.finished = true;
@@ -923,6 +935,7 @@
     isCupLevelUnlocked: isCupLevelUnlocked,
     isFirstClearEligible: isFirstClearEligible,
     getFirstClearRewardInfo: getFirstClearRewardInfo,
+    QUAD_LEGS: QUAD_LEGS,
     quadLegSpeed: quadLegSpeed,
     getQuadLegAtProg: getQuadLegAtProg,
     estimateQuadRaceTimes: estimateQuadRaceTimes,

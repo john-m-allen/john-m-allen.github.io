@@ -39,6 +39,7 @@
     statSidebar: document.getElementById('cp-stat-sidebar'),
     shopPanel: document.getElementById('cp-shop-panel'),
     toast: document.getElementById('cp-toast'),
+    quickFeedChip: document.getElementById('cp-quick-feed-chip'),
     hudJobPill: document.getElementById('cp-hud-job-pill'),
     hudHelperPill: document.getElementById('cp-hud-helper-pill'),
     btnSound: document.getElementById('cp-btn-sound'),
@@ -121,6 +122,65 @@
     return html + '</div>';
   }
 
+  var quickFeedTimer = 0;
+
+  function getAvailableFruitCount(itemId) {
+    if (!itemId) return 0;
+    var owned = (save.inventory && save.inventory.fruits && save.inventory.fruits[itemId]) || 0;
+    var inFlight = inFlightFruitCounts[itemId] || 0;
+    return Math.max(0, owned - inFlight);
+  }
+
+  function pickQuickFeedFruitId() {
+    var order = ['berry', 'garden_fruit', 'star_fruit', 'heart_fruit'];
+    for (var i = 0; i < order.length; i++) {
+      if (getAvailableFruitCount(order[i]) > 0) return order[i];
+    }
+    var fruits = (save.inventory && save.inventory.fruits) || {};
+    var keys = Object.keys(fruits);
+    for (var j = 0; j < keys.length; j++) {
+      if (getAvailableFruitCount(keys[j]) > 0) return keys[j];
+    }
+    return null;
+  }
+
+  function hideQuickFeedChip() {
+    if (quickFeedTimer) {
+      window.clearTimeout(quickFeedTimer);
+      quickFeedTimer = 0;
+    }
+    if (el.quickFeedChip) el.quickFeedChip.classList.add('hidden');
+  }
+
+  function showQuickFeedChip(chaoId, itemId) {
+    if (!el.quickFeedChip) return;
+    var remaining = getAvailableFruitCount(itemId);
+    if (remaining <= 0) {
+      hideQuickFeedChip();
+      return;
+    }
+    var fDef = (Catalog.FRUITS && Catalog.FRUITS[itemId]) || { name: 'Fruit' };
+    var iconHtml = (Icons && Icons.fruit) ? Icons.fruit(itemId, 28) : '';
+    el.quickFeedChip.innerHTML =
+      '<button type="button" class="cp-quick-feed-btn" data-testid="quick-feed-chip-btn">' +
+      iconHtml +
+      '<span class="cp-quick-feed-label">Feed 1 More</span>' +
+      '<strong class="cp-quick-feed-count tabular-nums">x' + remaining + '</strong>' +
+      '</button>';
+    el.quickFeedChip.classList.remove('hidden');
+    var btn = el.quickFeedChip.querySelector('button');
+    if (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        Audio.unlock();
+        hideQuickFeedChip();
+        deliverItemLive(chaoId, 'fruit', itemId);
+      });
+    }
+    if (quickFeedTimer) window.clearTimeout(quickFeedTimer);
+    quickFeedTimer = window.setTimeout(hideQuickFeedChip, 7000);
+  }
+
   function renderStatSidebar() {
     if (!el.statSidebar) return;
     var active = save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
@@ -147,6 +207,15 @@
       ? '<img class="cp-sb-photo" src="' + chaoPhotoUrl + '" alt="' + active.name + '" draggable="false" />'
       : Icons.egg(cd.isRainbow ? 'rainbow' : cd.primary, cd.eggSpot, 48, cd.tieDyePattern);
 
+    var qfFruitId = pickQuickFeedFruitId();
+    var qfCount = qfFruitId ? getAvailableFruitCount(qfFruitId) : 0;
+    var qfBtnHtml = qfFruitId
+      ? '<button type="button" class="cp-quick-feed-sidebar-btn" id="cp-quick-feed-sidebar-btn" data-testid="quick-feed-sidebar-btn" aria-label="Quick Feed">' +
+        ((Icons && Icons.fruit) ? Icons.fruit(qfFruitId, 22) : '') +
+        '<span>Feed</span><strong class="tabular-nums">x' + qfCount + '</strong>' +
+        '</button>'
+      : '';
+
     el.statSidebar.innerHTML =
       '<div class="cp-sb-left">' +
       '<div class="cp-sb-name-wrap">' +
@@ -154,10 +223,20 @@
       '</div>' +
       '<div class="cp-sb-photo-wrap" data-testid="hud-chao-photo">' + photoHtml + '</div>' +
       '<div class="cp-sb-gold" data-testid="hud-gold">' + Icons.coin(22) + '<strong class="tabular-nums">x ' + Math.round(save.gold || 0) + '</strong></div>' +
+      qfBtnHtml +
       '</div>' +
       '<div class="cp-sb-row cp-sb-vital"><div class="cp-sb-label"><span>Mood</span></div>' + renderBeads(moodBeads, '#f06292') + '</div>' +
       '<div class="cp-sb-row cp-sb-vital"><div class="cp-sb-label"><span>Belly</span></div>' + renderBeads(bellyBeads, '#ffa726') + '</div>' +
       '<div class="cp-sb-stats">' + statRows + '</div>';
+
+    var qfBtn = el.statSidebar.querySelector('#cp-quick-feed-sidebar-btn');
+    if (qfBtn && qfFruitId) {
+      qfBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        Audio.unlock();
+        deliverItemLive(active.id, 'fruit', qfFruitId);
+      });
+    }
 
     var swBtn = el.statSidebar.querySelector('#cp-sb-switch');
     if (swBtn) {
@@ -177,12 +256,63 @@
     }
   }
 
-  function persist() {
-    Storage.persistSave(save);
-    updateHud();
+  var lastHudSig = '';
+
+  function computeHudSignature() {
+    var active = save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
+    var muted = Boolean(save.settings && save.settings.soundMuted) ? '1' : '0';
+    var unseen = Economy.getTotalUnseenClasses ? Economy.getTotalUnseenClasses(save) : 0;
+    var helperId = save.activeHelperId || '';
+    var fruits = (save.inventory && save.inventory.fruits) ? save.inventory.fruits : {};
+    var fruitKeys = Object.keys(fruits).sort();
+    var fruitPart = fruitKeys.map(function (k) { return k + ':' + fruits[k]; }).join(',');
+    if (!active) {
+      return 'none|' + Math.round(save.gold || 0) + '|' + muted + '|' + unseen + '|' + helperId + '|' + fruitPart;
+    }
+    var statPart = Catalog.STATS.map(function (k) {
+      var st = (active.stats && active.stats[k]) || { level: 1, xp: 0 };
+      return k + ':' + st.level + '.' + Math.round(st.xp || 0);
+    }).join(',');
+    var portraitKey = (ModelLoader && ModelLoader.getSnapshotKey)
+      ? ModelLoader.getSnapshotKey(active)
+      : [
+          active.colorId || '',
+          active.stage || '',
+          active.alignment || 0,
+          active.expression || '',
+          active.eyeId || '',
+          active.mouthId || '',
+          active.hatId || '',
+          active.helperInfluenceId || '',
+          active.wornTrophyIds ? active.wornTrophyIds.join('.') : '',
+          active.animalParts ? JSON.stringify(active.animalParts) : '',
+          active.tieDyePattern ? JSON.stringify(active.tieDyePattern) : '',
+        ].join('~');
+    return [
+      active.id,
+      active.name,
+      Math.round(save.gold || 0),
+      Math.round(active.mood || 85),
+      Math.round(active.belly || 85),
+      statPart,
+      unseen,
+      helperId,
+      portraitKey,
+      fruitPart,
+      muted,
+      save.chao.length,
+    ].join('|');
   }
 
-  function updateHud() {
+  function persist() {
+    Storage.persistSave(save);
+    updateHud(true);
+  }
+
+  function updateHud(force) {
+    var sig = computeHudSignature();
+    if (!force && sig === lastHudSig) return;
+    lastHudSig = sig;
     renderStatSidebar();
     renderSoundButton();
     renderClassroomButton();
@@ -203,8 +333,17 @@
     }
   }
 
+  function ensureGardenHealthy() {
+    if (gardenScene && gardenScene.ensureHealthy) {
+      gardenScene.ensureHealthy();
+    } else if (gardenScene && gardenScene.resize) {
+      gardenScene.resize();
+    }
+  }
+
   function closeShopPanel() {
     if (el.shopPanel) el.shopPanel.classList.add('hidden');
+    ensureGardenHealthy();
   }
 
   function openShopPanel(tab) {
@@ -223,6 +362,7 @@
     el.modalCard.classList.remove('is-wide');
     el.modalBody.classList.remove('is-storage-bin');
     el.modalBody.innerHTML = '';
+    ensureGardenHealthy();
   }
 
   function openModal(title, renderFn, wide) {
@@ -273,6 +413,8 @@
 
   // Live animated helper delivery FROM Storage Bin TO Chao (single-delivery lock!)
   var inFlightFruitCounts = Object.create(null);
+  var activeFruitReservations = [];
+  var RESERVATION_TTL_MS = 12000;
 
   function releaseFruitReservation(itemId) {
     if (!itemId) return;
@@ -280,6 +422,31 @@
       inFlightFruitCounts[itemId] -= 1;
     } else {
       delete inFlightFruitCounts[itemId];
+    }
+  }
+
+  function abortReservationsForChao(chaoId) {
+    if (!chaoId) return;
+    if (gardenScene && gardenScene.abortPendingDeliveryForChao) {
+      gardenScene.abortPendingDeliveryForChao(chaoId);
+    }
+    var copy = activeFruitReservations.slice();
+    for (var i = 0; i < copy.length; i++) {
+      if (copy[i].chaoId === chaoId) {
+        copy[i].release();
+      }
+    }
+  }
+
+  function sweepMissingChaoReservations() {
+    if (!activeFruitReservations.length) return;
+    var present = Object.create(null);
+    for (var i = 0; i < save.chao.length; i++) present[save.chao[i].id] = true;
+    var copy = activeFruitReservations.slice();
+    for (var j = 0; j < copy.length; j++) {
+      if (!present[copy[j].chaoId]) {
+        abortReservationsForChao(copy[j].chaoId);
+      }
     }
   }
 
@@ -293,6 +460,9 @@
     if (!chao) return;
 
     var reservedFruit = false;
+    var reservationReleased = false;
+    var reservationTimer = 0;
+    var reservationEntry = null;
     if (kind === 'fruit') {
       var owned = (save.inventory && save.inventory.fruits && save.inventory.fruits[itemId]) || 0;
       var inFlight = inFlightFruitCounts[itemId] || 0;
@@ -303,6 +473,28 @@
       }
       inFlightFruitCounts[itemId] = inFlight + 1;
       reservedFruit = true;
+    }
+
+    var releaseReservationOnce = function () {
+      if (reservationTimer) {
+        window.clearTimeout(reservationTimer);
+        reservationTimer = 0;
+      }
+      if (reservationEntry) {
+        var rIdx = activeFruitReservations.indexOf(reservationEntry);
+        if (rIdx >= 0) activeFruitReservations.splice(rIdx, 1);
+        reservationEntry = null;
+      }
+      if (!reservedFruit || reservationReleased) return;
+      reservationReleased = true;
+      reservedFruit = false;
+      releaseFruitReservation(itemId);
+    };
+
+    if (reservedFruit) {
+      reservationEntry = { chaoId: chao.id, itemId: itemId, release: releaseReservationOnce };
+      activeFruitReservations.push(reservationEntry);
+      reservationTimer = window.setTimeout(releaseReservationOnce, RESERVATION_TTL_MS);
     }
 
     var helperDef = (Catalog.HELPERS || []).find(function (h) { return h.id === save.activeHelperId; }) || { name: 'Helper', color: '#ffd54f' };
@@ -320,17 +512,14 @@
 
     var consumedOnce = false;
     var applyDeliveredItem = function (finalSourceMeta) {
-      if (consumedOnce) return;
+      if (consumedOnce || reservationReleased) return;
       consumedOnce = true;
-      if (reservedFruit) {
-        releaseFruitReservation(itemId);
-        reservedFruit = false;
-      }
-      var target = save.chao.find(function (c) { return c.id === chaoId; });
+      releaseReservationOnce();
+      var target = save.chao.find(function (c) { return c.id === chao.id; });
       if (!target) return;
       var unlockedClassMsg = false;
       if (kind === 'fruit') {
-        var fr = Economy.applyFruitToChao(save, chaoId, itemId, finalSourceMeta || sourceMeta);
+        var fr = Economy.applyFruitToChao(save, chao.id, itemId, finalSourceMeta || sourceMeta);
         if (fr && fr.ok) {
           if (fr.levelUp) Audio.playLevelUp();
           else Audio.playChime();
@@ -341,9 +530,14 @@
           } else {
             showToast(unlockedClassMsg ? 'New Class!' : (target.name + ' ate ' + itemLabel + '!'), unlockedClassMsg ? '#5c6bc0' : '#66bb6a');
           }
+          if (getAvailableFruitCount(itemId) > 0) {
+            showQuickFeedChip(target.id, itemId);
+          } else {
+            hideQuickFeedChip();
+          }
         }
       } else if (kind === 'animal') {
-        var ar = Economy.applyAnimalToChao(save, chaoId, itemId);
+        var ar = Economy.applyAnimalToChao(save, chao.id, itemId);
         if (ar && ar.ok) {
           if (ar.levelUps > 0) Audio.playLevelUp();
           else Audio.playChime();
@@ -352,7 +546,7 @@
           showToast(unlockedClassMsg ? 'New Class!' : (target.name + ' met ' + itemLabel + '!' + slotMsg), unlockedClassMsg ? '#5c6bc0' : '#66bb6a');
         }
       } else if (kind === 'drive') {
-        var dr = Economy.applyDriveToChao(save, chaoId, itemId);
+        var dr = Economy.applyDriveToChao(save, chao.id, itemId);
         if (dr && dr.ok) {
           if (dr.levelUp) Audio.playLevelUp();
           else Audio.playChime();
@@ -361,7 +555,7 @@
         }
       } else if (kind === 'hat') {
         if (target.hatId !== itemId) {
-          Shop.toggleEquipHat(save, chaoId, itemId);
+          Shop.toggleEquipHat(save, chao.id, itemId);
         }
         Audio.playChime();
         showToast(target.name + ' wore ' + itemLabel + '!', '#ffd54f');
@@ -371,19 +565,20 @@
       if (gardenScene) {
         gardenScene.syncChao(save);
         if (!usingHandoff) {
-          gardenScene.celebrateChao(chaoId, '#ffd54f');
+          gardenScene.celebrateChao(chao.id, '#ffd54f');
         }
       }
       checkAutoEvolution();
     };
 
+    var handleAbort = function () {
+      releaseReservationOnce();
+    };
+
     if (gardenScene && gardenScene.queueHelperDelivery) {
-      var accepted = gardenScene.queueHelperDelivery(chaoId, kind, itemId, applyDeliveredItem, sourceMeta);
+      var accepted = gardenScene.queueHelperDelivery(chao.id, kind, itemId, applyDeliveredItem, sourceMeta, handleAbort);
       if (!accepted) {
-        if (reservedFruit) {
-          releaseFruitReservation(itemId);
-          reservedFruit = false;
-        }
+        releaseReservationOnce();
         showToast('Helper is busy right now!', '#ffb74d');
       }
     } else {
@@ -397,7 +592,11 @@
       onPersist: persist,
       onToast: showToast,
       isDeliveryBusy: isDeliveryBusy,
-      onSyncGarden: function () { if (gardenScene) gardenScene.syncChao(save); },
+      onAbortChaoDelivery: abortReservationsForChao,
+      onSyncGarden: function () {
+        sweepMissingChaoReservations();
+        if (gardenScene) gardenScene.syncChao(save);
+      },
       onCelebrate: function (id, col) { if (gardenScene) gardenScene.celebrateChao(id, col); },
       onHop: function (id, col) { if (gardenScene) gardenScene.hopChao(id, col); },
       onBonk: function (id) { if (gardenScene) gardenScene.bonkChao(id); },
@@ -557,11 +756,28 @@
     }).catch(function () {});
   }
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') requestWakeLock();
+    if (Audio && Audio.handleVisibilityChange) {
+      Audio.handleVisibilityChange(document.hidden);
+    }
+    if (document.visibilityState === 'visible') {
+      requestWakeLock();
+      ensureGardenHealthy();
+    }
   });
+  window.addEventListener('pageshow', function () {
+    ensureGardenHealthy();
+  });
+  if (window.visualViewport && window.visualViewport.addEventListener) {
+    window.visualViewport.addEventListener('resize', function () {
+      ensureGardenHealthy();
+    });
+  }
 
   document.addEventListener('pointerdown', function () {
     Audio.unlock();
+    if (Audio && Audio.playOverworldMusic && Audio.getBgmMode && Audio.getBgmMode() === 'overworld') {
+      Audio.playOverworldMusic();
+    }
     if (!wakeLockSentinel) requestWakeLock();
   }, { once: true });
 
@@ -635,6 +851,51 @@
       gardenScene = Garden.createGardenScene(el.canvasMount, {
         onSplash: function () { Audio.playSplash(); },
         onZoomChange: syncZoomButtons,
+        onGetBalloonAnimal: function () {
+          return (Economy && Economy.pickBalloonAnimal) ? Economy.pickBalloonAnimal(save) : 'cheetah';
+        },
+        onBushShake: function () {
+          Audio.playTap();
+        },
+        onBonusFruitEaten: function (chaoId, fruitId) {
+          var target = save.chao.find(function (c) { return c.id === chaoId; });
+          if (!target) return;
+          var br = (Economy && Economy.applyBonusFruitToChao)
+            ? Economy.applyBonusFruitToChao(save, chaoId, fruitId)
+            : null;
+          if (br && br.ok) {
+            if (br.levelUp) Audio.playLevelUp();
+            else Audio.playChime();
+            var fName = (Catalog.FRUITS && Catalog.FRUITS[fruitId] && Catalog.FRUITS[fruitId].name) || 'snack';
+            showToast(target.name + ' found a ' + fName + '!', '#66bb6a');
+            persist();
+            if (gardenScene) gardenScene.syncChao(save);
+            checkAutoEvolution();
+          }
+        },
+        onBalloonPop: function () {
+          Audio.playTap();
+        },
+        onBalloonAnimalDelivered: function (chaoId, animalId) {
+          var target = save.chao.find(function (c) { return c.id === chaoId; }) || save.chao[0];
+          if (!target) return;
+          var bar = (Economy && Economy.applyBonusAnimalToChao)
+            ? Economy.applyBonusAnimalToChao(save, target.id, animalId)
+            : null;
+          if (bar && bar.ok) {
+            if (bar.levelUps > 0) Audio.playLevelUp();
+            else Audio.playChime();
+            var aName = (Catalog.ANIMALS && Catalog.ANIMALS[animalId] && Catalog.ANIMALS[animalId].name) || 'friend';
+            var slotMsg = bar.changedSlot ? (' (' + bar.changedSlot + '!)') : '';
+            showToast(target.name + ' met ' + aName + '!' + slotMsg, '#4fc3f7');
+            persist();
+            if (gardenScene) {
+              gardenScene.syncChao(save);
+              gardenScene.celebrateChao(target.id, '#ffd54f');
+            }
+            checkAutoEvolution();
+          }
+        },
         onHelperPet: function (chaoId, helperDef) {
           var ch = save.chao.find(function (c) { return c.id === chaoId; });
           if (!ch) return;
@@ -648,6 +909,18 @@
           Audio.unlock();
           if (hit.kind === 'egg' || hit.kind === 'nest') {
             handleDirectEggTap(hit.eggId || null);
+          } else if (hit.kind === 'balloon') {
+            if (gardenScene && gardenScene.popBalloon) gardenScene.popBalloon();
+          } else if (hit.kind === 'helper') {
+            Audio.playTap();
+            if (gardenScene && gardenScene.triggerHelperWave) gardenScene.triggerHelperWave();
+          } else if (hit.kind === 'bush') {
+            if (gardenScene && gardenScene.tapLandmark) gardenScene.tapLandmark('bush', hit.bushIndex || 0);
+          } else if (hit.kind === 'pond') {
+            if (gardenScene && gardenScene.tapLandmark) gardenScene.tapLandmark('pond');
+          } else if (hit.kind === 'rock') {
+            Audio.playTap();
+            if (gardenScene && gardenScene.tapLandmark) gardenScene.tapLandmark('rock');
           } else if (hit.kind === 'board') {
             Audio.playTap();
             openJobsModal();
@@ -688,19 +961,20 @@
           }
         },
       });
+      if (Audio && Audio.playOverworldMusic) Audio.playOverworldMusic();
       ModelLoader.loadChaoTemplate()
         .then(function () {
           gardenScene.syncChao(save);
-          updateHud();
+          updateHud(true);
           if (el.loadingOverlay) el.loadingOverlay.classList.add('hidden');
         })
         .catch(function (err) {
           console.warn('Chao GLB load warning:', err);
           gardenScene.syncChao(save);
-          updateHud();
+          updateHud(true);
           if (el.loadingOverlay) el.loadingOverlay.classList.add('hidden');
         });
-      updateHud();
+      updateHud(true);
     } catch (err) {
       if (el.loadingOverlay) el.loadingOverlay.classList.add('hidden');
       showStartupError(err);

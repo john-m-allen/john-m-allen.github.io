@@ -1971,9 +1971,10 @@
       var ctr = new THREE.Mesh(new THREE.SphereGeometry(0.06, 7, 6), centerM);
       ctr.position.y = 0.93;
       [-0.125, 0.125].forEach(function (ex) {
+        var ez = 0.408;
         var eyeCut = new THREE.Mesh(new THREE.CircleGeometry(0.068, 18), potCutMat);
-        eyeCut.position.set(ex, 0.27, 0.408);
-        eyeCut.rotation.y = ex * 0.9;
+        eyeCut.position.set(ex, 0.27, ez);
+        eyeCut.rotation.y = Math.atan2(ex, ez);
         eyeCut.rotation.x = -0.14;
         var eRim = new THREE.Mesh(new THREE.TorusGeometry(0.071, 0.01, 6, 18), clayDark);
         eRim.position.copy(eyeCut.position);
