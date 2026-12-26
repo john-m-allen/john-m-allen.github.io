@@ -74,10 +74,23 @@
         size
       );
     }
+    if (fruitId === 'peach') {
+      return wrap(
+        '<path d="M16 9C16 6.2 18.6 4.8 20.8 5.6" fill="none" stroke="#6d4c41" stroke-width="2.2" stroke-linecap="round"/>' +
+        '<ellipse cx="20.2" cy="7.8" rx="4" ry="2.1" transform="rotate(-24 20.2 7.8)" fill="#66bb6a" stroke="#2e7d32" stroke-width="1.2"/>' +
+        '<path d="M16 9.5C13.6 7.8 8.2 9.4 7.4 15.2C6.8 20.8 11.4 26.2 16 27C20.6 26.2 25.2 20.8 24.6 15.2C23.8 9.4 18.4 7.8 16 9.5Z" fill="#ff8a65" stroke="#bf360c" stroke-width="2" stroke-linejoin="round"/>' +
+        '<path d="M16 9.8C15.1 12.2 15.2 14.8 16 17" fill="none" stroke="#d84315" stroke-width="1.4" stroke-linecap="round" opacity="0.65"/>' +
+        '<ellipse cx="11.6" cy="15.8" rx="3" ry="4.4" transform="rotate(-14 11.6 15.8)" fill="#ffccbc" opacity="0.72"/>' +
+        '<circle cx="20.2" cy="18.2" r="3.4" fill="#f48fb1" opacity="0.48"/>',
+        size
+      );
+    }
     if (fruitId === 'heart_fruit') {
       return wrap(
-        '<path d="M16 26.5C16 26.5 5 19.4 5 12.2A5.8 5.8 0 0116 9.6A5.8 5.8 0 0127 12.2C27 19.4 16 26.5 16 26.5Z" fill="#ff7043" stroke="#bf360c" stroke-width="2" stroke-linejoin="round"/>' +
-        '<circle cx="11.5" cy="12" r="2" fill="#ffccbc"/>',
+        '<path d="M16 9.2C16 6.2 18.2 4.4 20.4 5" fill="none" stroke="#5d4037" stroke-width="2.2" stroke-linecap="round"/>' +
+        '<ellipse cx="19.6" cy="6.8" rx="3.8" ry="1.9" transform="rotate(-28 19.6 6.8)" fill="#66bb6a" stroke="#2e7d32" stroke-width="1.2"/>' +
+        '<path d="M16 26.8C16 26.8 5.2 19.8 5.2 12.6A5.6 5.6 0 0116 9.8A5.6 5.6 0 0126.8 12.6C26.8 19.8 16 26.8 16 26.8Z" fill="#ec407a" stroke="#880e4f" stroke-width="2" stroke-linejoin="round"/>' +
+        '<ellipse cx="11.2" cy="12.6" rx="2.1" ry="2.8" transform="rotate(-24 11.2 12.6)" fill="#fce4ec" opacity="0.82"/>',
         size
       );
     }
@@ -147,6 +160,12 @@
       duck: { bg: '#ffee58', ac: '#ff8f00', extra: '<rect x="12" y="19" width="8" height="3.8" rx="1.8" fill="#ff8f00"/>' },
       cardinal: { bg: '#e53935', ac: '#212121', extra: '<polygon points="12,11 16,3 20,11" fill="#e53935"/><polygon points="13,18 19,18 16,22" fill="#ff7043"/>' },
       phoenix: { bg: '#ff6d00', ac: '#ffea00', extra: '<polygon points="10,12 16,3 22,12" fill="#ffea00"/><polygon points="13,18 19,18 16,22" fill="#ffea00"/>' },
+      penguin: { bg: '#263238', ac: '#fff8e1', extra: '<path d="M6.5 16.5 L11.5 12 L10.5 22 Z" fill="#263238"/><path d="M25.5 16.5 L20.5 12 L21.5 22 Z" fill="#263238"/><polygon points="13,19.5 19,19.5 16,23.5" fill="#ffb300"/>' },
+      seal: { bg: '#90a4ae', ac: '#eceff1', extra: '<circle cx="10.5" cy="12.5" r="2.2" fill="#78909c"/><circle cx="21.5" cy="12.5" r="2.2" fill="#78909c"/><line x1="7" y1="20" x2="12" y2="20.5" stroke="#eceff1" stroke-width="1.3"/><line x1="25" y1="20" x2="20" y2="20.5" stroke="#eceff1" stroke-width="1.3"/>' },
+      bear: { bg: '#6d4c41', ac: '#d7ccc8', extra: '<circle cx="9" cy="11" r="3.8" fill="#5d4037" stroke="#3e2723" stroke-width="1.3"/><circle cx="23" cy="11" r="3.8" fill="#5d4037" stroke="#3e2723" stroke-width="1.3"/><circle cx="9" cy="11" r="1.8" fill="#d7ccc8"/><circle cx="23" cy="11" r="1.8" fill="#d7ccc8"/>' },
+      bunny: { bg: '#f8bbd0', ac: '#ffffff', extra: '<ellipse cx="11.5" cy="7.5" rx="2.8" ry="6.2" transform="rotate(-10 11.5 7.5)" fill="#f8bbd0" stroke="#ad1457" stroke-width="1.4"/><ellipse cx="20.5" cy="7.5" rx="2.8" ry="6.2" transform="rotate(10 20.5 7.5)" fill="#f8bbd0" stroke="#ad1457" stroke-width="1.4"/><ellipse cx="11.5" cy="7.8" rx="1.3" ry="3.8" transform="rotate(-10 11.5 7.8)" fill="#ffffff"/><ellipse cx="20.5" cy="7.8" rx="1.3" ry="3.8" transform="rotate(10 20.5 7.8)" fill="#ffffff"/>' },
+      peacock: { bg: '#00897b', ac: '#ffd54f', extra: '<line x1="16" y1="10" x2="12" y2="4.5" stroke="#00695c" stroke-width="1.5"/><line x1="16" y1="10" x2="16" y2="3.5" stroke="#00695c" stroke-width="1.5"/><line x1="16" y1="10" x2="20" y2="4.5" stroke="#00695c" stroke-width="1.5"/><circle cx="12" cy="4.2" r="1.9" fill="#ffd54f"/><circle cx="16" cy="3.2" r="1.9" fill="#4dd0e1"/><circle cx="20" cy="4.2" r="1.9" fill="#ffd54f"/>' },
+      boar: { bg: '#5d4037', ac: '#ffe0b2', extra: '<polygon points="8,12 10.5,6.5 14,11.5" fill="#4e342e"/><polygon points="24,12 21.5,6.5 18,11.5" fill="#4e342e"/><path d="M10.5 22.5 L8.5 18.5 L12.5 20.5 Z" fill="#ffe0b2"/><path d="M21.5 22.5 L23.5 18.5 L19.5 20.5 Z" fill="#ffe0b2"/>' },
     };
     var catAnimal = root.ChaoPlayCatalog && root.ChaoPlayCatalog.ANIMALS && root.ChaoPlayCatalog.ANIMALS[animalId];
     var d = map[animalId] || {};
@@ -627,7 +646,7 @@
     if (shapeId.indexOf('hat_') === 0) return hat(shapeId.slice(4), size);
     if (shapeId === 'egg_blue') return egg('#42a5f5', '#1565c0', size);
     if (shapeId === 'egg_pink') return egg('#f06292', '#ad1457', size);
-    if (['berry', 'garden_fruit', 'star_fruit', 'heart_fruit'].indexOf(shapeId) >= 0) return fruit(shapeId, size);
+    if (['berry', 'garden_fruit', 'star_fruit', 'peach', 'heart_fruit'].indexOf(shapeId) >= 0) return fruit(shapeId, size);
     return ui(shapeId, size);
   }
 

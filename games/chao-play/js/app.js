@@ -132,14 +132,17 @@
   }
 
   function pickQuickFeedFruitId() {
-    var order = ['berry', 'garden_fruit', 'star_fruit', 'heart_fruit'];
+    var order = ['berry', 'garden_fruit', 'star_fruit', 'peach'];
     for (var i = 0; i < order.length; i++) {
       if (getAvailableFruitCount(order[i]) > 0) return order[i];
     }
     var fruits = (save.inventory && save.inventory.fruits) || {};
     var keys = Object.keys(fruits);
     for (var j = 0; j < keys.length; j++) {
-      if (getAvailableFruitCount(keys[j]) > 0) return keys[j];
+      var k = keys[j];
+      if (k === 'heart_fruit') continue;
+      if (Catalog.FRUITS && Catalog.FRUITS[k] && Catalog.FRUITS[k].isSpecial) continue;
+      if (getAvailableFruitCount(k) > 0) return k;
     }
     return null;
   }
@@ -192,7 +195,8 @@
     var statRows = Catalog.STATS.map(function (k) {
       var st = active.stats[k] || { level: 1, xp: 0 };
       var meta = Catalog.STAT_META[k];
-      var beads = st.level >= Catalog.MAX_LEVEL ? 10 : Math.round((st.xp / Catalog.XP_PER_LEVEL) * 10);
+      var xpNeed = (Economy.getXpForLevel && Economy.getXpForLevel(st.level)) || Catalog.XP_PER_LEVEL || 40;
+      var beads = st.level >= Catalog.MAX_LEVEL ? 10 : Math.round((st.xp / Math.max(1, xpNeed)) * 10);
       return '<div class="cp-sb-row">' +
         '<div class="cp-sb-label"><span>' + meta.label + '</span><strong class="cp-sb-lv tabular-nums">LV ' + st.level + '</strong></div>' +
         renderBeads(beads, meta.color) +
@@ -333,11 +337,109 @@
     }
   }
 
+  function flushGardenAnimalDeposits() {
+    if (gardenScene && gardenScene.flushPendingAnimalDeposits) {
+      gardenScene.flushPendingAnimalDeposits();
+    }
+  }
+
+  function isActiveGardenPlay() {
+    if (document.hidden || document.visibilityState !== 'visible') return false;
+    if (el.modal && !el.modal.classList.contains('hidden')) return false;
+    if (el.shopPanel && !el.shopPanel.classList.contains('hidden')) return false;
+    return true;
+  }
+
+  var DRIFT_BELLY_SEC = 45;
+  var DRIFT_MOOD_SEC = 90;
+  var DRIFT_FLOOR = 20;
+  var driftBellyAccum = 0;
+  var driftMoodAccum = 0;
+  var lastDriftTickMs = Date.now();
+
+  function applyPassiveDriftTick(nowMs) {
+    var now = typeof nowMs === 'number' ? nowMs : Date.now();
+    var dtSec = Math.max(0, Math.min(5, (now - lastDriftTickMs) / 1000));
+    lastDriftTickMs = now;
+    if (!isActiveGardenPlay()) return false;
+    if (!save.chao || !save.chao.length) return false;
+    driftBellyAccum += dtSec;
+    driftMoodAccum += dtSec;
+    var bellyDrop = 0;
+    var moodDrop = 0;
+    if (driftBellyAccum >= DRIFT_BELLY_SEC) {
+      bellyDrop = Math.floor(driftBellyAccum / DRIFT_BELLY_SEC);
+      driftBellyAccum -= bellyDrop * DRIFT_BELLY_SEC;
+    }
+    if (driftMoodAccum >= DRIFT_MOOD_SEC) {
+      moodDrop = Math.floor(driftMoodAccum / DRIFT_MOOD_SEC);
+      driftMoodAccum -= moodDrop * DRIFT_MOOD_SEC;
+    }
+    if (!bellyDrop && !moodDrop) return false;
+    var changed = false;
+    for (var i = 0; i < save.chao.length; i++) {
+      var c = save.chao[i];
+      if (!c) continue;
+      if (bellyDrop > 0) {
+        var curB = typeof c.belly === 'number' ? c.belly : 85;
+        var nextB = Math.max(DRIFT_FLOOR, curB - bellyDrop);
+        if (nextB !== curB) { c.belly = nextB; changed = true; }
+      }
+      if (moodDrop > 0) {
+        var curM = typeof c.mood === 'number' ? c.mood : 85;
+        var nextM = Math.max(DRIFT_FLOOR, curM - moodDrop);
+        if (nextM !== curM) { c.mood = nextM; changed = true; }
+      }
+    }
+    if (changed) {
+      persist();
+      if (gardenScene) gardenScene.syncChao(save);
+    }
+    return changed;
+  }
+
+  function getZoomiesXpMultiplier(chao) {
+    return (chao && (typeof chao.belly === 'number' ? chao.belly : 85) >= 80) ? 1.25 : 1.0;
+  }
+
+  function checkAndTriggerTummyFull(chao, prevBelly) {
+    if (!chao) return false;
+    if ((chao.belly || 0) >= 100) {
+      chao.raceStaminaShield = true;
+      if (prevBelly < 100 && gardenScene && gardenScene.triggerTummyFullVfx) {
+        gardenScene.triggerTummyFullVfx(chao.id);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function grantSuperstarBonus(chao) {
+    if (!chao) return null;
+    var m = typeof chao.mood === 'number' ? chao.mood : 85;
+    var b = typeof chao.belly === 'number' ? chao.belly : 85;
+    if (m < 85 || b < 85) return null;
+    if (Math.random() < 0.5) {
+      save.gold = (save.gold || 0) + 10;
+      return { kind: 'gold', amount: 10, label: 'Superstar Bonus! +10 Gold' };
+    }
+    var pool = ['berry', 'garden_fruit', 'star_fruit'];
+    var fId = pool[Math.floor(Math.random() * pool.length) % pool.length];
+    save.inventory = save.inventory || { fruits: {}, animals: {}, drives: {} };
+    save.inventory.fruits = save.inventory.fruits || {};
+    save.inventory.fruits[fId] = (save.inventory.fruits[fId] || 0) + 1;
+    var fName = (Catalog.FRUITS && Catalog.FRUITS[fId] && Catalog.FRUITS[fId].name) || 'Fruit';
+    return { kind: 'fruit', fruitId: fId, label: 'Superstar Bonus! +1 ' + fName };
+  }
+
   function ensureGardenHealthy() {
     if (gardenScene && gardenScene.ensureHealthy) {
       gardenScene.ensureHealthy();
     } else if (gardenScene && gardenScene.resize) {
       gardenScene.resize();
+    }
+    if (gardenScene && gardenScene.checkHeartbeat) {
+      gardenScene.checkHeartbeat();
     }
   }
 
@@ -347,6 +449,7 @@
   }
 
   function openShopPanel(tab) {
+    flushGardenAnimalDeposits();
     closeModal();
     if (!el.shopPanel) return;
     el.shopPanel.classList.remove('hidden');
@@ -366,6 +469,7 @@
   }
 
   function openModal(title, renderFn, wide) {
+    flushGardenAnimalDeposits();
     closeShopPanel();
     closeModal();
     el.modalTitle.textContent = title;
@@ -459,6 +563,29 @@
     var chao = save.chao.find(function (c) { return c.id === chaoId; }) || save.chao[0];
     if (!chao) return;
 
+    // Route Heart Fruit strictly through Economy.applyHeartFruit -> heart-flower ring + partner picker!
+    if (kind === 'fruit' && itemId === 'heart_fruit') {
+      var hr = Economy.applyHeartFruit ? Economy.applyHeartFruit(save, chao.id) : { ok: false };
+      if (hr && hr.ok) {
+        Audio.playLevelUp();
+        persist();
+        if (gardenScene) gardenScene.syncChao(save);
+        showToast('Heart ready! Choose a partner.', '#ec407a');
+        openDoctorModal();
+      } else {
+        Audio.playGentleTry();
+        var msg = hr && hr.reason === 'not_evolved'
+          ? (chao.name + ' is not grown up yet!')
+          : hr && hr.reason === 'nest_full'
+            ? 'Egg nest is full (6/6).'
+            : hr && hr.reason === 'no_partner'
+              ? 'Need another grown-up Chao!'
+              : 'Need a Heart Fruit first!';
+        showToast(msg, '#ffb74d');
+      }
+      return;
+    }
+
     var reservedFruit = false;
     var reservationReleased = false;
     var reservationTimer = 0;
@@ -519,8 +646,19 @@
       if (!target) return;
       var unlockedClassMsg = false;
       if (kind === 'fruit') {
+        var preBelly = typeof target.belly === 'number' ? target.belly : 85;
         var fr = Economy.applyFruitToChao(save, chao.id, itemId, finalSourceMeta || sourceMeta);
         if (fr && fr.ok) {
+          // Zoomies (belly >= 80): 1.25x XP multiplier on helper-delivered fruits
+          if ((finalSourceMeta || sourceMeta).source === 'helper' && preBelly >= 80 && fr.fruit && fr.fruit.staminaXp > 0) {
+            var zBonus = Math.max(1, Math.round(fr.fruit.staminaXp * 0.25));
+            var zRes = Economy.addStatXp(target, 'stamina', zBonus);
+            if (zRes.levelsGained > 0) fr.levelUp = true;
+            if (zRes.newlyUnlockedClasses && zRes.newlyUnlockedClasses.length) {
+              fr.newlyUnlockedClasses = (fr.newlyUnlockedClasses || []).concat(zRes.newlyUnlockedClasses);
+            }
+          }
+          checkAndTriggerTummyFull(target, preBelly);
           if (fr.levelUp) Audio.playLevelUp();
           else Audio.playChime();
           unlockedClassMsg = Boolean(fr.newlyUnlockedClasses && fr.newlyUnlockedClasses.length);
@@ -613,6 +751,30 @@
       onOpenCups: function () { openCupsModal(); },
       onOpenClassroom: function () { openClassroomModal(); },
       onOpenDoctor: function () { openDoctorModal(); },
+      onFlushPendingAnimals: flushGardenAnimalDeposits,
+      onEggLaid: function (x, z) {
+        if (gardenScene && gardenScene.triggerEggLaidVfx) {
+          gardenScene.triggerEggLaidVfx(x, z);
+        }
+      },
+      onClassComplete: function (chaoId) {
+        var ch = save.chao.find(function (c) { return c.id === chaoId; });
+        if (!ch) return null;
+        var mult = getZoomiesXpMultiplier(ch);
+        var baseXp = 8;
+        var statId = Economy.getLowestStat ? Economy.getLowestStat(ch) : 'stamina';
+        Economy.addStatXp(ch, statId, Math.round(baseXp * mult));
+        var bonus = grantSuperstarBonus(ch);
+        if (bonus) showToast(bonus.label, '#ffd54f');
+        return bonus;
+      },
+      onRaceComplete: function (chaoId) {
+        var ch = save.chao.find(function (c) { return c.id === chaoId; });
+        if (!ch) return null;
+        var bonus = grantSuperstarBonus(ch);
+        if (bonus) showToast(bonus.label, '#ffd54f');
+        return bonus;
+      },
       onExerciseComplete: function (_mode, jobId) {
         var active = save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
         var beforeClasses = (active && Array.isArray(active.unlockedClasses)) ? active.unlockedClasses.length : 0;
@@ -625,6 +787,7 @@
         } else if (save.activeJob) {
           jobReward = HelpWanted.completeJobWithExercise(save);
         }
+        var superstarBonus = active ? grantSuperstarBonus(active) : null;
         var afterClasses = (active && Array.isArray(active.unlockedClasses)) ? active.unlockedClasses.length : 0;
         save.learning.exercisesCompleted = (save.learning.exercisesCompleted || 0) + 1;
         var earnedJobId = jobId || (jobReward && jobReward.job && jobReward.job.id) || null;
@@ -635,12 +798,15 @@
           gardenScene.syncChao(save);
           if (active && jobReward && jobReward.ok) gardenScene.celebrateChao(active.id, '#ffd54f');
         }
-        if (afterClasses > beforeClasses) {
+        if (superstarBonus) {
+          showToast(superstarBonus.label, '#ffd54f');
+        } else if (afterClasses > beforeClasses) {
           showToast('New Class!', '#5c6bc0');
         }
         openModal('Treasure Chest!', function (body) {
           var capCtx = makeCtx();
           capCtx.jobReward = jobReward;
+          capCtx.superstarBonus = superstarBonus;
           Overlays.renderCapsuleModal(body, capsule, capCtx);
         });
       },
@@ -817,7 +983,15 @@
   window.addEventListener('offline', syncOnline);
   syncOnline();
 
+  window.addEventListener('pagehide', function () {
+    flushGardenAnimalDeposits();
+  });
+  window.addEventListener('beforeunload', function () {
+    flushGardenAnimalDeposits();
+  });
+
   window.setInterval(function () {
+    applyPassiveDriftTick();
     updateHud();
     checkAutoEvolution();
   }, 1500);
@@ -860,14 +1034,21 @@
         onBonusFruitEaten: function (chaoId, fruitId) {
           var target = save.chao.find(function (c) { return c.id === chaoId; });
           if (!target) return;
+          var preBelly = typeof target.belly === 'number' ? target.belly : 85;
+          var srcMeta = { source: fruitId === 'orange' ? 'palm_tree' : 'bush', helperId: null };
           var br = (Economy && Economy.applyBonusFruitToChao)
-            ? Economy.applyBonusFruitToChao(save, chaoId, fruitId)
+            ? Economy.applyBonusFruitToChao(save, chaoId, fruitId, srcMeta)
             : null;
           if (br && br.ok) {
+            checkAndTriggerTummyFull(target, preBelly);
             if (br.levelUp) Audio.playLevelUp();
             else Audio.playChime();
-            var fName = (Catalog.FRUITS && Catalog.FRUITS[fruitId] && Catalog.FRUITS[fruitId].name) || 'snack';
-            showToast(target.name + ' found a ' + fName + '!', '#66bb6a');
+            var fDef = (Catalog.FRUITS && Catalog.FRUITS[fruitId]) ||
+              (Catalog.BONUS_TREE_FRUITS && Catalog.BONUS_TREE_FRUITS[fruitId]) ||
+              null;
+            var fName = (fDef && fDef.name) || 'snack';
+            var xpGain = Number.isFinite(br.staminaXp) ? br.staminaXp : (fruitId === 'orange' ? 3 : 2);
+            showToast(target.name + ' found a ' + fName + '! (+' + xpGain + ' Stamina XP)', '#66bb6a');
             persist();
             if (gardenScene) gardenScene.syncChao(save);
             checkAutoEvolution();
@@ -875,6 +1056,26 @@
         },
         onBalloonPop: function () {
           Audio.playTap();
+        },
+        onAnimalDeposited: function (animalId, source) {
+          var target = save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
+          if (!target) return;
+          var bar = (Economy && Economy.applyBonusAnimalToChao)
+            ? Economy.applyBonusAnimalToChao(save, target.id, animalId)
+            : null;
+          if (bar && bar.ok) {
+            if (bar.levelUps > 0) Audio.playLevelUp();
+            else Audio.playChime();
+            var aName = (Catalog.ANIMALS && Catalog.ANIMALS[animalId] && Catalog.ANIMALS[animalId].name) || 'friend';
+            var slotMsg = bar.changedSlot ? (' (' + bar.changedSlot + '!)') : '';
+            showToast(target.name + ' met ' + aName + '!' + slotMsg, '#4fc3f7');
+            persist();
+            if (gardenScene) {
+              gardenScene.syncChao(save);
+              gardenScene.celebrateChao(target.id, '#ffd54f');
+            }
+            checkAutoEvolution();
+          }
         },
         onBalloonAnimalDelivered: function (chaoId, animalId) {
           var target = save.chao.find(function (c) { return c.id === chaoId; }) || save.chao[0];
@@ -901,6 +1102,8 @@
           if (!ch) return;
           if (helperDef.shiftDelta) Economy.adjustAlignment(ch, helperDef.shiftDelta);
           ch.mood = Math.min(100, (ch.mood || 85) + 3);
+          var petXp = Math.round(2 * getZoomiesXpMultiplier(ch));
+          if (Economy.addStatXp) Economy.addStatXp(ch, 'stamina', petXp);
           persist();
           if (gardenScene) gardenScene.syncChao(save);
           showToast(helperDef.name + ' petted ' + ch.name + '!', helperDef.color);
@@ -916,6 +1119,10 @@
             if (gardenScene && gardenScene.triggerHelperWave) gardenScene.triggerHelperWave();
           } else if (hit.kind === 'bush') {
             if (gardenScene && gardenScene.tapLandmark) gardenScene.tapLandmark('bush', hit.bushIndex || 0);
+          } else if (hit.kind === 'dirt_mound') {
+            if (gardenScene && gardenScene.tapLandmark) gardenScene.tapLandmark('dirt_mound', hit.moundIndex || 0);
+          } else if (hit.kind === 'pond_bubble') {
+            if (gardenScene && gardenScene.tapLandmark) gardenScene.tapLandmark('pond_bubble', hit.bubbleIndex || 0);
           } else if (hit.kind === 'pond') {
             if (gardenScene && gardenScene.tapLandmark) gardenScene.tapLandmark('pond');
           } else if (hit.kind === 'rock') {

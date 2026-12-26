@@ -2516,7 +2516,7 @@
       var bestAlong = segLen;
       for (var i = 0; i < obstacles.length; i++) {
         var ob = obstacles[i];
-        var clearR = ob.r + r + 0.12;
+        var clearR = ob.soft ? (ob.r + r * 0.85) : (ob.r + r + 0.12);
         var ox = ob.x - curX;
         var oz = ob.z - curZ;
         var proj = ox * dirX + oz * dirZ;
@@ -2532,7 +2532,7 @@
       }
       if (!bestHit) return { x: tgtX, z: tgtZ, detoured: false };
       var hitOb = bestHit.ob;
-      var cR = bestHit.clearR + 0.18;
+      var cR = bestHit.clearR + (hitOb.soft ? 0.06 : 0.18);
       var relX = curX - hitOb.x;
       var relZ = curZ - hitOb.z;
       var relD = Math.hypot(relX, relZ);
@@ -3094,7 +3094,7 @@
           actor.rotation.y += diff * Math.min(1, dt * 6);
         }
 
-        // Push outside solid building/rock obstacles
+        // Push outside solid building/rock obstacles (gentle push-out only for soft obstacles)
         for (var oi = 0; oi < obstacles.length; oi++) {
           var ob = obstacles[oi];
           var odx = actor.position.x - ob.x;
@@ -3103,13 +3103,19 @@
           var minR = ob.r + CHAO_RADIUS;
           if (od < minR) {
             if (od < 0.001) { odx = 1; odz = 0; od = 1; }
-            actor.position.x = ob.x + (odx / od) * minR;
-            actor.position.z = ob.z + (odz / od) * minR;
-            // Steer target along tangent away from rock/building so Chao smoothly rounds it
-            var tgtToOb = Math.hypot(state.targetX - ob.x, state.targetZ - ob.z);
-            if (tgtToOb < minR + 0.1) {
-              state.targetX = ob.x + (odx / od) * (minR + 1.1);
-              state.targetZ = ob.z + (odz / od) * (minR + 1.1);
+            if (ob.soft) {
+              var softPush = Math.min(minR - od, Math.max(0.025, dt * 1.6)) * 0.55;
+              actor.position.x += (odx / od) * softPush;
+              actor.position.z += (odz / od) * softPush;
+            } else {
+              actor.position.x = ob.x + (odx / od) * minR;
+              actor.position.z = ob.z + (odz / od) * minR;
+              // Steer target along tangent away from rock/building so Chao smoothly rounds it
+              var tgtToOb = Math.hypot(state.targetX - ob.x, state.targetZ - ob.z);
+              if (tgtToOb < minR + 0.1) {
+                state.targetX = ob.x + (odx / od) * (minR + 1.1);
+                state.targetZ = ob.z + (odz / od) * (minR + 1.1);
+              }
             }
           }
         }
@@ -3720,21 +3726,74 @@
       g.add(orb);
       return g;
     }
-    var fDef = (Catalog.FRUITS && Catalog.FRUITS[itemId]) || { color: '#ec407a' };
+    var fDef = (Catalog.FRUITS && Catalog.FRUITS[itemId])
+      || (Catalog.BONUS_TREE_FRUITS && Catalog.BONUS_TREE_FRUITS[itemId])
+      || { color: '#ec407a' };
+    var leafMat = new THREE.MeshStandardMaterial({ color: 0x4caf50, roughness: 0.68 });
+    var stemMat = new THREE.MeshStandardMaterial({ color: 0x6d4c41, roughness: 0.85 });
+    if (itemId === 'orange') {
+      var orangeMat = new THREE.MeshStandardMaterial({ color: '#ff8f00', roughness: 0.42, metalness: 0.04 });
+      var citrus = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), orangeMat);
+      citrus.scale.set(1.04, 0.96, 1.04);
+      g.add(citrus);
+      var oStem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.08, 6), stemMat);
+      oStem.position.set(0, 0.22, 0);
+      var oLeaf = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 5), leafMat);
+      oLeaf.scale.set(1.45, 0.4, 0.8); oLeaf.position.set(0.08, 0.23, 0); oLeaf.rotation.z = 0.42;
+      g.add(oStem, oLeaf);
+      return g;
+    }
+    if (itemId === 'peach') {
+      var peachMat = new THREE.MeshStandardMaterial({ color: '#ff8a65', roughness: 0.48, metalness: 0.03 });
+      var lobeL = new THREE.Mesh(new THREE.SphereGeometry(0.165, 12, 10), peachMat);
+      lobeL.scale.set(0.95, 1.08, 1.0); lobeL.position.set(-0.06, -0.01, 0);
+      var lobeR = new THREE.Mesh(new THREE.SphereGeometry(0.165, 12, 10), peachMat);
+      lobeR.scale.set(0.95, 1.08, 1.0); lobeR.position.set(0.06, -0.01, 0);
+      var blush = new THREE.Mesh(
+        new THREE.SphereGeometry(0.09, 8, 7),
+        new THREE.MeshStandardMaterial({ color: '#f48fb1', roughness: 0.55, transparent: true, opacity: 0.65 })
+      );
+      blush.scale.set(0.9, 1.0, 0.55); blush.position.set(0.09, 0.01, 0.13);
+      var pStem = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.085, 6), stemMat);
+      pStem.position.set(0, 0.185, 0); pStem.rotation.z = -0.15;
+      var pLeaf = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 5), leafMat);
+      pLeaf.scale.set(1.5, 0.42, 0.8); pLeaf.position.set(0.085, 0.20, 0); pLeaf.rotation.z = 0.4;
+      g.add(lobeL, lobeR, blush, pStem, pLeaf);
+      return g;
+    }
+    if (itemId === 'heart_fruit') {
+      var hShape = new THREE.Shape();
+      hShape.moveTo(0, -0.19);
+      hShape.bezierCurveTo(-0.05, -0.14, -0.22, -0.02, -0.22, 0.10);
+      hShape.bezierCurveTo(-0.22, 0.21, -0.09, 0.24, 0, 0.14);
+      hShape.bezierCurveTo(0.09, 0.24, 0.22, 0.21, 0.22, 0.10);
+      hShape.bezierCurveTo(0.22, -0.02, 0.05, -0.14, 0, -0.19);
+      var hGeo = new THREE.ExtrudeGeometry(hShape, {
+        depth: 0.11,
+        bevelEnabled: true,
+        bevelSegments: 4,
+        steps: 1,
+        bevelSize: 0.038,
+        bevelThickness: 0.042,
+      });
+      hGeo.center();
+      var heartMat = new THREE.MeshStandardMaterial({ color: '#ec407a', roughness: 0.20, metalness: 0.08 });
+      var heartMesh = new THREE.Mesh(hGeo, heartMat);
+      var hStem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.019, 0.09, 6), stemMat);
+      hStem.position.set(0, 0.19, 0); hStem.rotation.z = -0.12;
+      var hLeaf = new THREE.Mesh(new THREE.SphereGeometry(0.068, 6, 5), leafMat);
+      hLeaf.scale.set(1.45, 0.38, 0.78); hLeaf.position.set(0.075, 0.21, 0); hLeaf.rotation.z = 0.42;
+      g.add(heartMesh, hStem, hLeaf);
+      return g;
+    }
     var fruitMat = new THREE.MeshStandardMaterial({ color: fDef.color, roughness: 0.35, metalness: 0.05 });
     if (itemId === 'star_fruit') {
       var star = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), fruitMat);
       star.scale.set(1.1, 0.85, 1.1); g.add(star);
-    } else if (itemId === 'heart_fruit') {
-      var pear = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), fruitMat);
-      pear.scale.set(0.95, 1.25, 0.95); g.add(pear);
     } else {
       g.add(new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), fruitMat));
     }
-    var leaf = new THREE.Mesh(
-      new THREE.SphereGeometry(0.08, 6, 5),
-      new THREE.MeshStandardMaterial({ color: 0x4caf50, roughness: 0.7 })
-    );
+    var leaf = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), leafMat);
     leaf.scale.set(1.4, 0.45, 0.8); leaf.position.set(0.08, 0.22, 0); leaf.rotation.z = 0.45;
     g.add(leaf);
     return g;
@@ -3778,6 +3837,43 @@
     deliveryMount.name = 'helper_delivery_mount';
     deliveryMount.position.set(0, 0.88, 0.55);
     pivot.add(deliveryMount);
+
+    var carryMount = new THREE.Group();
+    carryMount.name = 'helper_carry_mount';
+    carryMount.position.set(0, 1.56, 0.22);
+    pivot.add(carryMount);
+
+    var exclSprite = null;
+    var exclTex = null;
+    if (typeof document !== 'undefined' && THREE.CanvasTexture && THREE.Sprite && THREE.SpriteMaterial) {
+      var ec = document.createElement('canvas');
+      ec.width = 128; ec.height = 128;
+      var ex = ec.getContext('2d');
+      if (ex) {
+        ex.clearRect(0, 0, 128, 128);
+        ex.fillStyle = '#fff8e1';
+        ex.strokeStyle = '#d32f2f';
+        ex.lineWidth = 10;
+        ex.beginPath();
+        ex.arc(64, 64, 48, 0, Math.PI * 2);
+        ex.fill();
+        ex.stroke();
+        ex.fillStyle = '#d32f2f';
+        ex.font = '900 78px sans-serif';
+        ex.textAlign = 'center';
+        ex.textBaseline = 'middle';
+        ex.fillText('!', 64, 68);
+        exclTex = new THREE.CanvasTexture(ec);
+        var exclMat = new THREE.SpriteMaterial({ map: exclTex, transparent: true, depthTest: false, depthWrite: false });
+        exclSprite = new THREE.Sprite(exclMat);
+        exclSprite.name = 'helper_alert_sprite';
+        exclSprite.position.set(0, 2.15, 0);
+        exclSprite.scale.set(0.68, 0.68, 1);
+        exclSprite.renderOrder = 20;
+        exclSprite.visible = false;
+        actor.add(exclSprite);
+      }
+    }
 
     var tapHitbox = new THREE.Mesh(
       new THREE.CylinderGeometry(0.68, 0.72, 2.05, 10),
@@ -3986,6 +4082,8 @@
       wave: null, // { style: 'friendly'|'dismissive', elapsed, duration }
       popAnim: null, // { id, targetPos, elapsed, duration, popAt, popFired, onPopMoment, onDone, origX, origZ, origYaw }
       pendingPop: null,
+      surprised: null, // { elapsed, duration }
+      carriedAnimalId: null,
       stuckTimer: 0,
       stuckX: 2.8,
       stuckZ: -1.6,
@@ -4041,6 +4139,36 @@
 
     function clearDeliveryMount() {
       while (deliveryMount.children.length > 0) deliveryMount.remove(deliveryMount.children[0]);
+    }
+
+    function clearCarriedAnimal() {
+      while (carryMount.children.length > 0) carryMount.remove(carryMount.children[0]);
+      state.carriedAnimalId = null;
+    }
+
+    function setCarriedAnimal(animalId) {
+      clearCarriedAnimal();
+      if (!animalId) return null;
+      var mesh = buildDeliveryItemMesh('animal', animalId);
+      mesh.scale.setScalar(1.05);
+      carryMount.add(mesh);
+      state.carriedAnimalId = animalId;
+      return mesh;
+    }
+
+    function triggerSurprised(duration) {
+      var dur = Math.max(0.35, Number(duration) || 1.05);
+      state.surprised = { elapsed: 0, duration: dur };
+      state.idleMode = null;
+      state.idleTimer = 0;
+      if (exclSprite) exclSprite.visible = true;
+      return state.surprised;
+    }
+
+    function getSurprisedState() {
+      return state.surprised
+        ? { active: true, elapsed: state.surprised.elapsed, duration: state.surprised.duration }
+        : { active: false, elapsed: 0, duration: 0 };
     }
 
     function isDeliveryBusy() {
@@ -4200,9 +4328,20 @@
     function dispose() {
       clearPopState();
       clearDeliveryMount();
+      clearCarriedAnimal();
       state.wave = null;
+      state.surprised = null;
       state.delivery = null;
       state.animalPickup = null;
+      if (exclSprite) {
+        exclSprite.visible = false;
+        if (exclSprite.material && typeof exclSprite.material.dispose === 'function') exclSprite.material.dispose();
+        exclSprite = null;
+      }
+      if (exclTex && typeof exclTex.dispose === 'function') {
+        exclTex.dispose();
+        exclTex = null;
+      }
       if (mixer) {
         try { mixer.stopAllAction(); } catch {}
         mixer = null;
@@ -4256,16 +4395,22 @@
           if (px < b.minX + 0.32 || px > b.maxX - 0.32 || pz < b.minZ + 0.32 || pz > b.maxZ - 0.32) {
             score -= 10.0 * w;
           }
-          // Steer cleanly around ALL buildings & props (allow close approach to the goal building itself!)
+          // Steer cleanly around ALL buildings & props (allow close approach to goal & gentler steer for soft obstacles!)
           for (var oi = 0; oi < obstacles.length; oi++) {
             var ob = obstacles[oi];
             var isGoalOb = Boolean(goalObName && ob.name === goalObName);
-            var clearR = ob.r + (isGoalOb ? 0.32 : 0.56);
+            var clearR = ob.soft
+              ? (ob.r + (isGoalOb ? 0.25 : 0.38))
+              : (ob.r + (isGoalOb ? 0.32 : 0.56));
             var od = Math.hypot(px - ob.x, pz - ob.z);
             if (od < clearR) {
-              score -= (isGoalOb ? 6.0 : 18.0 + (clearR - od) * 14.0) * w;
-            } else if (!isGoalOb && od < clearR + 0.38) {
-              score -= (clearR + 0.38 - od) * 3.8 * w;
+              if (ob.soft) {
+                score -= (isGoalOb ? 2.5 : 4.5 + (clearR - od) * 3.5) * w;
+              } else {
+                score -= (isGoalOb ? 6.0 : 18.0 + (clearR - od) * 14.0) * w;
+              }
+            } else if (!isGoalOb && od < clearR + (ob.soft ? 0.22 : 0.38)) {
+              score -= (clearR + (ob.soft ? 0.22 : 0.38) - od) * (ob.soft ? 1.4 : 3.8) * w;
             }
           }
           // Continuously steer around other Chao bystanders!
@@ -4311,6 +4456,14 @@
         state.wave.elapsed += dt;
         if (state.wave.elapsed >= state.wave.duration) {
           state.wave = null;
+        }
+      }
+
+      if (state.surprised) {
+        state.surprised.elapsed += dt;
+        if (state.surprised.elapsed >= state.surprised.duration) {
+          state.surprised = null;
+          if (exclSprite) exclSprite.visible = false;
         }
       }
 
@@ -4616,7 +4769,7 @@
         }
       }
 
-      // Push helper outside all buildings/obstacles
+      // Push helper outside all buildings/obstacles (gentle push-out only for soft obstacles)
       for (var oi = 0; oi < obstacles.length; oi++) {
         var ob = obstacles[oi];
         var odx = actor.position.x - ob.x;
@@ -4625,11 +4778,17 @@
         var minR = ob.r + 0.52;
         if (od < minR) {
           if (od < 0.001) { odx = 1; odz = 0; od = 1; }
-          actor.position.x = ob.x + (odx / od) * minR;
-          actor.position.z = ob.z + (odz / od) * minR;
-          if (!state.delivery) {
-            state.wanderX = Math.max(bounds.minX + 0.5, Math.min(bounds.maxX - 0.5, ob.x + (odx / od) * (minR + 1.8)));
-            state.wanderZ = Math.max(bounds.minZ + 0.5, Math.min(bounds.maxZ - 0.5, ob.z + (odz / od) * (minR + 1.8)));
+          if (ob.soft) {
+            var hSoftPush = Math.min(minR - od, Math.max(0.025, dt * 2.0)) * 0.55;
+            actor.position.x += (odx / od) * hSoftPush;
+            actor.position.z += (odz / od) * hSoftPush;
+          } else {
+            actor.position.x = ob.x + (odx / od) * minR;
+            actor.position.z = ob.z + (odz / od) * minR;
+            if (!state.delivery) {
+              state.wanderX = Math.max(bounds.minX + 0.5, Math.min(bounds.maxX - 0.5, ob.x + (odx / od) * (minR + 1.8)));
+              state.wanderZ = Math.max(bounds.minZ + 0.5, Math.min(bounds.maxZ - 0.5, ob.z + (odz / od) * (minR + 1.8)));
+            }
           }
         }
       }
@@ -4694,6 +4853,7 @@
 
       resetRig();
       var carrying = Boolean(
+        state.carriedAnimalId ||
         (state.delivery && (state.delivery.phase === 'to_chao' || state.delivery.phase === 'handoff')) ||
         (state.animalPickup && (state.animalPickup.phase === 'to_chao' || state.animalPickup.phase === 'handoff'))
       );
@@ -4722,13 +4882,44 @@
       roll = swing * 0.055 * w;
       pitch = (state.delivery ? 0.12 : 0.08) * w;
 
-      if (carrying) {
+      if (state.carriedAnimalId) {
+        carryMount.position.y = 1.56 + Math.abs(Math.sin(elapsed * 9)) * 0.06;
+        carryMount.rotation.y += dt * 1.4;
+        armLrx = -2.45;
+        armRrx = -2.45;
+        armLrz = 0.16;
+        armRrz = -0.16;
+        fArmLrx = -0.35;
+        fArmRrx = -0.35;
+      } else if (carrying) {
         armLrx = -1.05 + Math.sin(elapsed * 8) * 0.05;
         armRrx = -1.05 + Math.sin(elapsed * 8) * 0.05;
         armLrz = -0.10;
         armRrz = 0.10;
         fArmLrx = -0.45;
         fArmRrx = -0.45;
+      }
+
+      if (state.surprised) {
+        var spP = Math.min(1, state.surprised.elapsed / Math.max(0.01, state.surprised.duration));
+        var spEnv = Math.sin(spP * Math.PI);
+        var spHop = Math.max(0, Math.sin(Math.min(1, spP * 1.8) * Math.PI));
+        bob += spHop * 0.36;
+        pitch = -0.22 * spEnv;
+        armLrx = -2.55 * spEnv;
+        armRrx = -2.55 * spEnv;
+        armLrz = 0.42 * spEnv;
+        armRrz = -0.42 * spEnv;
+        fArmLrx = -0.28 * spEnv;
+        fArmRrx = -0.28 * spEnv;
+        if (exclSprite) {
+          exclSprite.visible = true;
+          var popSc = 0.62 + 0.28 * Math.sin(Math.min(1, spP * 3.5) * Math.PI);
+          exclSprite.scale.set(popSc, popSc, 1);
+          exclSprite.position.y = 2.08 + bob * 0.75 + Math.sin(elapsed * 18) * 0.04;
+        }
+      } else if (exclSprite && exclSprite.visible) {
+        exclSprite.visible = false;
       }
 
       if (w < 0.25 && !carrying) {
@@ -4837,6 +5028,11 @@
       queueDeliveryFromBin: queueDeliveryFromBin,
       cancelDeliveryForChao: cancelDeliveryForChao,
       triggerWave: triggerWave,
+      triggerSurprised: triggerSurprised,
+      getSurprisedState: getSurprisedState,
+      setCarriedAnimal: setCarriedAnimal,
+      clearCarriedAnimal: clearCarriedAnimal,
+      getCarryMount: function () { return carryMount; },
       triggerPopAnim: triggerPopAnim,
       queueAnimalPickup: queueAnimalPickup,
       clearPopState: clearPopState,

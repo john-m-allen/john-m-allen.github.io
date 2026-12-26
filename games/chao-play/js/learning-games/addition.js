@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
 
-  var FRUIT_HINTS = ['berry', 'garden_fruit', 'star_fruit', 'heart_fruit'];
+  var FRUIT_HINTS = ['berry', 'garden_fruit', 'star_fruit', 'peach'];
 
   function generateAdditionProblem(rngFn) {
     var rng = rngFn || Math.random;

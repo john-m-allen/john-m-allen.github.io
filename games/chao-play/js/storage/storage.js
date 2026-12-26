@@ -8,6 +8,15 @@
     ? require('../data/catalog.js')
     : root.ChaoPlayCatalog;
 
+  function getMaxXpForLevel(level) {
+    var econ = root.ChaoPlayEconomy;
+    if (econ && typeof econ.getXpForLevel === 'function') {
+      return econ.getXpForLevel(level);
+    }
+    var lv = Math.max(1, Math.floor(Number(level) || 1));
+    return Math.round(40 * Math.pow(1.07, lv - 1));
+  }
+
   var HELPER_MORPH_THRESHOLD = 100;
 
   var VALID_GRADES = ['E', 'D', 'C', 'B', 'A', 'S'];
@@ -90,6 +99,7 @@
       alignment: 'neutral',
       alignmentScore: 0,
       evolved: false,
+      heartReady: false,
       statLean: null,
       mood: 85,
       belly: 85,
@@ -169,12 +179,13 @@
         { id: 'egg-1', colorId: 'pink', baseRgb: [240, 98, 146], isRainbow: false, slotIndex: 0, laidAtMs: 0, inheritedGrades: null },
       ],
       inventory: {
-        fruits: { berry: 2, garden_fruit: 0, star_fruit: 0, heart_fruit: 0 },
+        fruits: { berry: 2, garden_fruit: 0, star_fruit: 0, peach: 0, heart_fruit: 0 },
         animals: {
           dolphin: 0, otter: 0, frog: 0, mermaid: 0,
           mole: 0, beetle: 0, gopher: 0, dragon: 0,
           cheetah: 0, pony: 0, husky: 0, rainbow_unicorn: 0,
           eagle: 0, duck: 0, cardinal: 0, phoenix: 0,
+          penguin: 0, seal: 0, bear: 0, bunny: 0, peacock: 0, boar: 0,
         },
         drives: { swim: 0, fly: 0, run: 0, power: 0, stamina: 0 },
       },
@@ -207,9 +218,11 @@
 
   function sanitizeStat(raw) {
     var src = raw && typeof raw === 'object' ? raw : {};
+    var level = Math.floor(clampNum(src.level, 1, 20, 1));
+    var maxXp = level >= 20 ? 0 : Math.max(0, getMaxXpForLevel(level) - 1);
     return {
-      level: Math.floor(clampNum(src.level, 1, 20, 1)),
-      xp: Math.floor(clampNum(src.xp, 0, 39, 0)),
+      level: level,
+      xp: Math.floor(clampNum(src.xp, 0, maxXp, 0)),
     };
   }
 
@@ -285,6 +298,7 @@
     base.alignment = align;
     base.alignmentScore = clampNum(raw.alignmentScore, -100, 100, 0);
     base.evolved = Boolean(raw.evolved);
+    base.heartReady = Boolean(raw.heartReady);
     base.statLean = ['swim', 'fly', 'run', 'power', 'stamina'].indexOf(raw.statLean) >= 0 ? raw.statLean : null;
     base.mood = clampNum(raw.mood, 20, 100, 85);
     base.belly = clampNum(raw.belly, 20, 100, 85);
@@ -373,11 +387,16 @@
         var eEye = (Catalog && Catalog.sanitizeEyeId) ? Catalog.sanitizeEyeId(e.eyeId) : null;
         var eMouth = (Catalog && Catalog.sanitizeMouthId) ? Catalog.sanitizeMouthId(e.mouthId) : null;
         var eExpr = (typeof e.expression === 'string' && VALID_EXPRESSIONS.indexOf(e.expression) >= 0) ? e.expression : null;
+        var eIsRainbow = typeof e.isRainbow === 'boolean' ? e.isRainbow : (eColorId === 'rainbow');
+        var eTieDye = (eIsRainbow && Catalog && Catalog.sanitizeTieDyePattern)
+          ? Catalog.sanitizeTieDyePattern(e.tieDyePattern, e.id || ('egg-' + (i + 1)))
+          : null;
         return {
           id: typeof e.id === 'string' && e.id ? e.id : 'egg-' + (i + 1),
           colorId: eColorId,
           baseRgb: sanitizeRgb(e.baseRgb, eColorId),
-          isRainbow: typeof e.isRainbow === 'boolean' ? e.isRainbow : (eColorId === 'rainbow'),
+          isRainbow: eIsRainbow,
+          tieDyePattern: eTieDye,
           slotIndex: Math.floor(clampNum(e.slotIndex, 0, 5, i)),
           laidAtMs: Number.isFinite(laid) && laid >= 0 ? laid : 0,
           inheritedGrades: e.inheritedGrades ? sanitizeGrades(e.inheritedGrades) : null,

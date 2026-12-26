@@ -20,7 +20,7 @@
         { id: 'berry', label: 'Berry', shape: 'berry', color: '#ec407a' },
         { id: 'apple', label: 'Apple', shape: 'garden_fruit', color: '#66bb6a' },
         { id: 'star_f', label: 'Star', shape: 'star_fruit', color: '#ffca28' },
-        { id: 'pear', label: 'Pear', shape: 'heart_fruit', color: '#ff7043' },
+        { id: 'peach', label: 'Peach', shape: 'peach', color: '#ff8a65' },
         { id: 'ring', label: 'Ring', shape: 'ring', color: '#ffd54f' },
       ],
     },

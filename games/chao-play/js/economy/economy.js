@@ -7,12 +7,28 @@
     : root.ChaoPlayCatalog;
 
   var STATS = Catalog.STATS;
-  var XP_PER_LEVEL = Catalog.XP_PER_LEVEL || 40;
+  var BASE_XP_PER_LEVEL = 40;
+  var XP_GROWTH_RATE = 1.07;
+  var XP_PER_LEVEL = Catalog.XP_PER_LEVEL || BASE_XP_PER_LEVEL;
   var MAX_LEVEL = Catalog.MAX_LEVEL || 20;
   var HERO_THRESHOLD = Catalog.HERO_THRESHOLD || 80;
   var DARK_THRESHOLD = Catalog.DARK_THRESHOLD || -80;
   var EGG_HATCH_MS = Catalog.EGG_HATCH_MS || 60000;
   var HELPER_MORPH_THRESHOLD = 100;
+
+  function getXpForLevel(level) {
+    var lv = Math.max(1, Math.floor(Number(level) || 1));
+    return Math.round(BASE_XP_PER_LEVEL * Math.pow(XP_GROWTH_RATE, lv - 1));
+  }
+
+  function getCumulativeXp(level, xp) {
+    var lv = Math.max(1, Math.floor(Number(level) || 1));
+    var sum = 0;
+    for (var i = 1; i < lv; i++) {
+      sum += getXpForLevel(i);
+    }
+    return sum + Math.max(0, Number(xp) || 0);
+  }
 
   function resolveHelperInfluence(chao) {
     if (!chao) return null;
@@ -41,7 +57,9 @@
   function getEffectiveStatLevel(chao, statId) {
     if (!chao || !chao.stats || !chao.stats[statId]) return 1;
     var st = chao.stats[statId];
-    var rawLv = (st.level || 1) + (st.xp || 0) / XP_PER_LEVEL;
+    var lv = st.level || 1;
+    var need = getXpForLevel(lv);
+    var rawLv = lv + (lv >= MAX_LEVEL ? 0 : (st.xp || 0) / Math.max(1, need));
     var gradeId = (chao.grades && chao.grades[statId]) || 'C';
     var gradeMeta = (Catalog.GRADE_META && Catalog.GRADE_META[gradeId]) || { mult: 1.0 };
     var evoBuff = chao.evolved ? (Catalog.EVO_HIDDEN_BUFF || 1.20) : 1.0;
@@ -161,16 +179,55 @@
     };
   }
 
-  function canChaoBreed(chao) {
-    return Boolean(chao && chao.evolved === true);
+  function hasHeartFruit(save) {
+    return Boolean(save && save.inventory && save.inventory.fruits && (save.inventory.fruits.heart_fruit || 0) >= 1);
+  }
+
+  function applyHeartFruit(save, chaoId, nowMs) {
+    if (!hasHeartFruit(save)) {
+      return { ok: false, reason: 'no_heart_fruit' };
+    }
+    var chao = (save && Array.isArray(save.chao)) ? save.chao.find(function (c) { return c.id === chaoId; }) : null;
+    if (!chao) {
+      return { ok: false, reason: 'invalid' };
+    }
+    if (chao.evolved !== true) {
+      return { ok: false, reason: 'not_evolved' };
+    }
+    if (!Array.isArray(save.eggs) || save.eggs.length >= 6) {
+      return { ok: false, reason: 'nest_full' };
+    }
+    var hasPartner = save.chao.some(function (c) {
+      return c && c.id !== chaoId && c.evolved === true;
+    });
+    if (!hasPartner) {
+      return { ok: false, reason: 'no_partner' };
+    }
+    chao.heartReady = true;
+    return {
+      ok: true,
+      chao: chao,
+      heartReady: true,
+      routedHeartFruit: true,
+      at: Number.isFinite(nowMs) ? nowMs : Date.now(),
+    };
+  }
+
+  function canChaoBreed(chao, save) {
+    if (!chao || chao.evolved !== true || chao.heartReady !== true) return false;
+    if (save && !hasHeartFruit(save)) return false;
+    if (save && (!Array.isArray(save.eggs) || save.eggs.length >= 6)) return false;
+    return true;
   }
 
   function getEligibleBreedPartners(save, chaoId) {
     if (!save || !Array.isArray(save.chao)) return [];
+    if (!hasHeartFruit(save)) return [];
+    if (!Array.isArray(save.eggs) || save.eggs.length >= 6) return [];
     var me = save.chao.find(function (c) { return c.id === chaoId; });
-    if (!canChaoBreed(me)) return [];
+    if (!me || me.evolved !== true) return [];
     return save.chao.filter(function (c) {
-      return c.id !== chaoId && canChaoBreed(c);
+      return c && c.id !== chaoId && c.evolved === true && (me.heartReady === true || c.heartReady === true);
     });
   }
 
@@ -182,8 +239,14 @@
     var a = save.chao.find(function (c) { return c.id === parentAId; });
     var b = save.chao.find(function (c) { return c.id === parentBId; });
     if (!a || !b || a.id === b.id) return { ok: false, reason: 'invalid' };
-    if (!canChaoBreed(a) || !canChaoBreed(b)) {
+    if (a.evolved !== true || b.evolved !== true) {
       return { ok: false, reason: 'not_ready' };
+    }
+    if (!hasHeartFruit(save)) {
+      return { ok: false, reason: 'no_heart_fruit' };
+    }
+    if (a.heartReady !== true && b.heartReady !== true) {
+      return { ok: false, reason: 'not_heart_ready' };
     }
     var inherited = {};
     STATS.forEach(function (k) {
@@ -210,6 +273,9 @@
       expression: faceCombo.expression || null,
     };
     save.eggs.push(egg);
+    a.heartReady = false;
+    b.heartReady = false;
+    save.inventory.fruits.heart_fruit -= 1;
     return { ok: true, egg: egg, inheritedGrades: inherited, inheritedColor: inheritedColor };
   }
 
@@ -344,10 +410,10 @@
       s.xp = 0;
       return { levelsGained: 0, newLevel: s.level, newXp: 0, newlyUnlockedClasses: [] };
     }
-    var totalXp = s.xp + add;
+    var totalXp = Math.max(0, Math.floor(Number(s.xp) || 0)) + add;
     var gained = 0;
-    while (totalXp >= XP_PER_LEVEL && s.level < MAX_LEVEL) {
-      totalXp -= XP_PER_LEVEL;
+    while (s.level < MAX_LEVEL && totalXp >= getXpForLevel(s.level)) {
+      totalXp -= getXpForLevel(s.level);
       s.level += 1;
       gained += 1;
     }
@@ -393,7 +459,7 @@
     var bestScore = Infinity;
     STATS.forEach(function (k) {
       var st = chao.stats[k] || { level: 1, xp: 0 };
-      var score = st.level * XP_PER_LEVEL + st.xp;
+      var score = getCumulativeXp(st.level, st.xp);
       if (score < bestScore) {
         bestScore = score;
         best = k;
@@ -408,7 +474,7 @@
     var bestScore = -1;
     STATS.forEach(function (k) {
       var st = chao.stats[k] || { level: 1, xp: 0 };
-      var score = st.level * XP_PER_LEVEL + st.xp;
+      var score = getCumulativeXp(st.level, st.xp);
       if (score > bestScore) {
         bestScore = score;
         best = k;
@@ -431,7 +497,9 @@
   }
 
   function getJobRewardPool(jobId, goldEarned, statLevelOrChao) {
-    var genericFruits = Object.keys(Catalog.FRUITS);
+    var genericFruits = Object.keys(Catalog.FRUITS).filter(function (fid) {
+      return fid !== 'heart_fruit' && !(Catalog.FRUITS[fid] && Catalog.FRUITS[fid].isSpecial);
+    });
     var genericDrives = STATS.slice();
     var jp = (jobId && Catalog.JOB_REWARD_POOLS) ? Catalog.JOB_REWARD_POOLS[jobId] : null;
     if (!jp) {
@@ -520,17 +588,24 @@
   }
 
   function applyFruitToChao(save, chaoId, fruitId, sourceMeta) {
+    // Route heart_fruit strictly through applyHeartFruit (no XP, mood, belly, stamina, bond, or morphs)
+    if (fruitId === 'heart_fruit') {
+      return applyHeartFruit(save, chaoId);
+    }
     var fruit = Catalog.FRUITS[fruitId];
     var chao = save.chao.find(function (c) { return c.id === chaoId; });
     if (!fruit || !chao || (save.inventory.fruits[fruitId] || 0) <= 0) {
       return { ok: false };
     }
     save.inventory.fruits[fruitId] -= 1;
-    chao.mood = Math.min(100, (chao.mood || 80) + (fruit.moodBoost || 10));
+    var preMood = typeof chao.mood === 'number' ? chao.mood : 80;
+    chao.mood = Math.min(100, preMood + (fruit.moodBoost || 10));
     chao.belly = Math.min(100, (chao.belly || 80) + (fruit.bellyBoost || 18));
     chao.stamina = Math.min(100, (chao.stamina || 100) + (fruit.staminaBoost || 10));
     var xpGain = Number.isFinite(fruit.staminaXp) ? fruit.staminaXp : 6;
-    var bondGain = Number.isFinite(fruit.helperBondGain) ? fruit.helperBondGain : 1;
+    var rawBond = Number.isFinite(fruit.helperBondGain) ? fruit.helperBondGain : 1;
+    // Happy Chao (mood >= 75) gain 1.5x helper bond (rounded)
+    var bondGain = preMood >= 75 ? Math.round(rawBond * 1.5) : rawBond;
     var xpRes = addStatXp(chao, 'stamina', xpGain);
     var src = (sourceMeta && sourceMeta.source === 'helper') ? 'helper' : 'player';
     var hId = (sourceMeta && sourceMeta.helperId) ? String(sourceMeta.helperId) : null;
@@ -559,6 +634,7 @@
       chao: chao,
       fruit: fruit,
       source: chao.lastFedBy,
+      bondGain: bondGain,
       helperFeedCount: helperFeedCount,
       helperInfluenceId: chao.helperInfluenceId || null,
       helperInfluenceChanged: helperInfluenceChanged,
@@ -632,22 +708,41 @@
     return applyAnimalToChao(save, chaoId, animalId, rngFn, { skipInventory: true });
   }
 
-  function applyBonusFruitToChao(save, chaoId, fruitId) {
-    var fruit = Catalog.FRUITS[fruitId || 'berry'] || Catalog.FRUITS.berry;
+  function applyBonusFruitToChao(save, chaoId, fruitId, sourceMeta) {
+    var fKey = fruitId || 'berry';
+    var fruit = (Catalog.FRUITS && Catalog.FRUITS[fKey]) ||
+      (Catalog.BONUS_TREE_FRUITS && Catalog.BONUS_TREE_FRUITS[fKey]) ||
+      Catalog.FRUITS.berry;
     var chao = save && save.chao ? save.chao.find(function (c) { return c.id === chaoId; }) : null;
     if (!fruit || !chao) return { ok: false };
     chao.mood = Math.min(100, (chao.mood || 80) + (fruit.moodBoost || 10));
     chao.belly = Math.min(100, (chao.belly || 80) + (fruit.bellyBoost || 18));
     chao.stamina = Math.min(100, (chao.stamina || 100) + (fruit.staminaBoost || 10));
-    var xpRes = addStatXp(chao, 'stamina', Number.isFinite(fruit.staminaXp) ? fruit.staminaXp : 6);
+    var xpGain = Number.isFinite(fruit.staminaXp) ? fruit.staminaXp : 6;
+    if (fKey === 'orange') {
+      xpGain = 3;
+    } else if (fKey === 'berry' && sourceMeta && sourceMeta.source === 'bush') {
+      xpGain = 2;
+    }
+    var xpRes = addStatXp(chao, 'stamina', xpGain);
     return {
       ok: true,
       chao: chao,
       fruit: fruit,
+      staminaXp: xpGain,
       levelUp: xpRes.levelsGained > 0,
       newlyUnlockedClasses: xpRes.newlyUnlockedClasses || [],
       readyToEvolve: isReadyToEvolve(chao),
     };
+  }
+
+  function isRareAnimalUnlocked(save, animal) {
+    if (!animal || !animal.rare) return false;
+    var stat = animal.primaryStat;
+    var chaoList = (save && Array.isArray(save.chao)) ? save.chao : [];
+    return chaoList.some(function (c) {
+      return c && c.stats && c.stats[stat] && Number(c.stats[stat].level) >= 15;
+    });
   }
 
   function pickBalloonAnimal(save, rngFn) {
@@ -655,18 +750,31 @@
     var allIds = Object.keys(Catalog.ANIMALS);
     var commonIds = allIds.filter(function (id) { return !Catalog.ANIMALS[id].rare; });
     var unlockedRareIds = allIds.filter(function (id) {
-      var a = Catalog.ANIMALS[id];
-      if (!a || !a.rare) return false;
-      var stat = a.primaryStat;
-      var chaoList = (save && Array.isArray(save.chao)) ? save.chao : [];
-      return chaoList.some(function (c) {
-        return c && c.stats && c.stats[stat] && Number(c.stats[stat].level) >= 15;
-      });
+      return isRareAnimalUnlocked(save, Catalog.ANIMALS[id]);
     });
     if (unlockedRareIds.length > 0 && rng() < 0.22) {
       return unlockedRareIds[Math.floor(rng() * unlockedRareIds.length) % unlockedRareIds.length];
     }
     if (commonIds.length === 0) return allIds[0];
+    return commonIds[Math.floor(rng() * commonIds.length) % commonIds.length];
+  }
+
+  function pickAnimalByStat(save, stat, rngFn) {
+    var rng = rngFn || Math.random;
+    var targetStat = (stat === 'run' || stat === 'fly' || stat === 'power' || stat === 'swim') ? stat : null;
+    if (!targetStat) return pickBalloonAnimal(save, rng);
+    var matchingIds = Object.keys(Catalog.ANIMALS).filter(function (id) {
+      return Catalog.ANIMALS[id] && Catalog.ANIMALS[id].primaryStat === targetStat;
+    });
+    if (matchingIds.length === 0) return pickBalloonAnimal(save, rng);
+    var commonIds = matchingIds.filter(function (id) { return !Catalog.ANIMALS[id].rare; });
+    var unlockedRareIds = matchingIds.filter(function (id) {
+      return isRareAnimalUnlocked(save, Catalog.ANIMALS[id]);
+    });
+    if (unlockedRareIds.length > 0 && rng() < 0.22) {
+      return unlockedRareIds[Math.floor(rng() * unlockedRareIds.length) % unlockedRareIds.length];
+    }
+    if (commonIds.length === 0) return matchingIds[0];
     return commonIds[Math.floor(rng() * commonIds.length) % commonIds.length];
   }
 
@@ -809,6 +917,7 @@
       alignment: 'neutral',
       alignmentScore: 0,
       evolved: false,
+      heartReady: false,
       statLean: null,
       mood: 95,
       belly: 90,
@@ -941,6 +1050,9 @@
   }
 
   var api = {
+    BASE_XP_PER_LEVEL: BASE_XP_PER_LEVEL,
+    XP_GROWTH_RATE: XP_GROWTH_RATE,
+    getXpForLevel: getXpForLevel,
     addStatXp: addStatXp,
     getEffectiveStatLevel: getEffectiveStatLevel,
     rollGrade: rollGrade,
@@ -952,6 +1064,7 @@
     isEggReadyToHatch: isEggReadyToHatch,
     getEggRemainingSec: getEggRemainingSec,
     inheritGrade: inheritGrade,
+    applyHeartFruit: applyHeartFruit,
     canChaoBreed: canChaoBreed,
     getEligibleBreedPartners: getEligibleBreedPartners,
     breedChao: breedChao,
@@ -980,6 +1093,7 @@
     applyAnimalToChao: applyAnimalToChao,
     applyBonusAnimalToChao: applyBonusAnimalToChao,
     pickBalloonAnimal: pickBalloonAnimal,
+    pickAnimalByStat: pickAnimalByStat,
     getUnlockState: getUnlockState,
     adjustAlignment: adjustAlignment,
     evolveChao: evolveChao,

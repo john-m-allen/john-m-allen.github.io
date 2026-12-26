@@ -178,8 +178,12 @@
     var isArena = cup.eventType === 'arena';
     var isQuad = cup.eventType === 'quad_race';
 
+    var chaoMood = typeof chao.mood === 'number' ? chao.mood : 80;
+    var happyMoodBoost = chaoMood >= 80 ? Math.min(0.10, ((chaoMood - 80) / 20) * 0.10) : 0;
+    var happySpeedMult = 1 + happyMoodBoost;
+    var hasStaminaShield = Boolean(chao.raceStaminaShield);
     var maxStamina = 100 + Math.min(100, (stamScore - 1) * 6);
-    var playerSpeed = (5.6 + Math.min(16, score * 0.85)) * 0.5;
+    var playerSpeed = (5.6 + Math.min(16, score * 0.85)) * 0.5 * happySpeedMult;
     var presetRivals = Array.isArray(cup.rivals) && cup.rivals.length >= 1 ? cup.rivals : [
       { name: 'Pebble', colorId: 'red', hatId: null, alignment: 'neutral', evolved: false, expression: 'medium_smile', attachments: {} },
       { name: 'Bubbles', colorId: 'blue', hatId: 'bucket', alignment: 'hero', evolved: false, expression: 'wink', attachments: {} },
@@ -282,6 +286,14 @@
       maxStamina: maxStamina,
       stamina: maxStamina,
       exhausted: false,
+      staminaShield: hasStaminaShield,
+      staminaShieldCharges: hasStaminaShield ? 3 : 0,
+      chaoMood: chaoMood,
+      happyMoodBoost: happyMoodBoost,
+      happySpeedMult: happySpeedMult,
+      readyCheerActive: chaoMood >= 80,
+      readyCheerTimer: chaoMood >= 80 ? 1.15 : 0,
+      readyCheerFired: false,
       cheerBoost: 0,
       cheerTimer: 0,
       cheerScurryDist: 0,
@@ -321,13 +333,17 @@
   function triggerCheerBoost(match) {
     if (!match || match.finished || match.playerFinished || match.phase === 'intro') return false;
     var cost = Math.max(10, 18 - Math.min(6, (match.stamScore - 1) * 0.35));
-    if (match.stamina <= 0 || match.exhausted) {
+    if (match.staminaShield && match.staminaShieldCharges > 0) {
+      cost = 0;
+      match.staminaShieldCharges -= 1;
+      if (match.staminaShieldCharges <= 0) match.staminaShield = false;
+    } else if (match.stamina <= 0 || match.exhausted) {
       match.exhausted = true;
       match.stamina = Math.max(0, match.stamina);
       return false;
     }
     match.stamina = Math.max(0, match.stamina - cost);
-    if (match.stamina <= 0.1) match.exhausted = true;
+    if (cost > 0 && match.stamina <= 0.1) match.exhausted = true;
     match.cheerBoost = Math.min(9, match.cheerBoost + 3.75);
     match.cheerTimer = 0.85;
     match.cheerCount += 1;
@@ -424,7 +440,8 @@
     if (!match.playerLanded) {
       var stamMult = match.exhausted ? 0.55 : 1.0;
       var flyFactor = 1.0 + match.flyScore * 0.14;
-      var horizSpeed = (11.5 * flyFactor * stamMult * 0.5) + (match.exhausted ? 0 : match.cheerBoost * 0.325);
+      var happyMult = match.happySpeedMult || 1.0;
+      var horizSpeed = (11.5 * flyFactor * stamMult * happyMult * 0.5) + (match.exhausted ? 0 : match.cheerBoost * 0.325);
       var sinkRate = Math.max(8.5, 22 - Math.min(13, match.flyScore * 0.82)) * 0.5;
       if (match.exhausted) sinkRate *= 1.45;
       else if (match.cheerBoost > 1) sinkRate *= 0.72;
@@ -510,8 +527,9 @@
 
       var boostActive = isPlayer ? match.cheerBoost > 0.5 : (fighter.cheerBoost || 0) > 0.5;
       var tired = isPlayer ? match.exhausted : Boolean(fighter.exhausted);
+      var pHappy = isPlayer ? (match.happySpeedMult || 1.0) : 1.0;
       var speedBase = isPlayer
-        ? (tired ? 1.1 : 2.1 + (boostActive ? 0.58 : 0))
+        ? (tired ? 1.1 : (2.1 + (boostActive ? 0.58 : 0)) * pHappy)
         : (tired ? 1.05 : 1.95 + (boostActive ? 0.55 : 0));
       if (dist > 1.05) {
         fighter.x += (tdx / dist) * speedBase * step;
@@ -619,7 +637,7 @@
     if (!match.playerFinished) {
       var pLeg = getQuadLegAtProg(match.playerProg);
       var pStatLv = (match.quadStats && match.quadStats[pLeg.stat]) || 1;
-      var pBaseSpd = quadLegSpeed(pStatLv);
+      var pBaseSpd = quadLegSpeed(pStatLv) * (match.happySpeedMult || 1.0);
       var pStamMult = match.exhausted ? 0.68 : 1.0;
       var pCheerAdd = match.exhausted ? 0 : Math.min(0.95, match.cheerBoost * 0.14);
       var pScurry = match.exhausted ? 0 : drainScurry(match, 'cheerScurryDist', step);
@@ -684,6 +702,16 @@
     }
 
     match.elapsed += step;
+    if (match.readyCheerActive && !match.readyCheerFired) {
+      match.readyCheerFired = true;
+      match.cheerTimer = Math.max(match.cheerTimer || 0, 0.65);
+      if (match.cup.eventType !== 'arena' && match.cup.eventType !== 'quad_race') {
+        match.cheerScurryDist = Math.max(match.cheerScurryDist || 0, 0.35);
+      }
+    }
+    if (match.readyCheerTimer > 0) {
+      match.readyCheerTimer = Math.max(0, match.readyCheerTimer - step);
+    }
     match.cheerBoost = Math.max(0, match.cheerBoost - step * 11.5);
     match.cheerTimer = Math.max(0, match.cheerTimer - step);
     match.bopFlash = Math.max(0, match.bopFlash - step);
@@ -816,6 +844,9 @@
     var winner = Array.isArray(save.chao)
       ? save.chao.find(function (c) { return c.id === match.chaoId; })
       : null;
+    if (winner && winner.raceStaminaShield) {
+      winner.raceStaminaShield = false;
+    }
 
     var baseGold = match.cup.goldReward || 30;
     var goldEarned = match.cup.consolationGold || 8;

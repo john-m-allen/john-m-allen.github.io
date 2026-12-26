@@ -237,19 +237,30 @@
     return { weights: weights, eyeGroup: eyeGroup || legacyGroup || null, mouthGroup: mouthGroup || legacyGroup || null };
   }
 
-  function pickWeightedAnim(candidates, weights, rng) {
+  function pickWeightedAnim(candidates, weights, rng, animBonus) {
+    var bonus = animBonus || null;
     var total = 0;
     for (var i = 0; i < candidates.length; i++) {
-      total += Math.max(0.05, weights[candidates[i].tendencyGroup] || 0.25);
+      var cand = candidates[i];
+      var baseW = Math.max(0.05, weights[cand.tendencyGroup] || 0.25);
+      var extra = bonus && bonus[cand.id] ? bonus[cand.id] : 0;
+      total += baseW + extra;
     }
     var roll = rng() * total;
     var acc = 0;
     for (var j = 0; j < candidates.length; j++) {
-      acc += Math.max(0.05, weights[candidates[j].tendencyGroup] || 0.25);
-      if (roll < acc) return candidates[j];
+      var cand2 = candidates[j];
+      var baseW2 = Math.max(0.05, weights[cand2.tendencyGroup] || 0.25);
+      var extra2 = bonus && bonus[cand2.id] ? bonus[cand2.id] : 0;
+      acc += baseW2 + extra2;
+      if (roll < acc) return cand2;
     }
     return candidates[candidates.length - 1];
   }
+
+  var HIGH_MOOD_IDLES = ['happy', 'excited', 'laughing', 'silly', 'flirty', 'triumph', 'confident', 'pleased'];
+  var MID_MOOD_IDLES = ['curious', 'baffled', 'pleased', 'calm'];
+  var LOW_MOOD_IDLES = ['calm', 'tired', 'pensive', 'pleased', 'serious'];
 
   function selectIdleAction(chao, opts) {
     var options = opts || {};
@@ -303,15 +314,20 @@
 
     var tend = getChaoFaceTendency(c.eyeId || null, c.mouthId || null, c.expression || null);
     var w = tend.weights;
-    // Mild secondary mood/belly nudges so face personality stays dominant
+    // 3 gentle positive-only mood tiers while keeping face personality dominant (never boost sad/distressed idles)
     var mood = typeof c.mood === 'number' ? c.mood : 85;
-    var belly = typeof c.belly === 'number' ? c.belly : 85;
-    if (mood < 45 || belly < 40) {
-      w.sad_low += 0.9;
-    } else if (mood >= 85 && belly >= 80) {
-      w.happy_kind += 0.6;
+    var animBonus = {};
+    if (mood >= 80) {
+      // High (80-100): boost playful/social/dance/wave idles
+      HIGH_MOOD_IDLES.forEach(function (id) { animBonus[id] = 0.75; });
+    } else if (mood >= 45) {
+      // Mid (45-79): standard curious idle pool
+      MID_MOOD_IDLES.forEach(function (id) { animBonus[id] = 0.35; });
+    } else {
+      // Low (20-44): boost calm/sleepy/cuddly idles (sitting, yawning, resting — never sad/distressed)
+      LOW_MOOD_IDLES.forEach(function (id) { animBonus[id] = 0.75; });
     }
-    var picked = pickWeightedAnim(exprPool, w, rng);
+    var picked = pickWeightedAnim(exprPool, w, rng, animBonus);
     return { type: 'expression', id: picked.id, anim: picked };
   }
 
@@ -715,45 +731,60 @@
 
   var ANIMAL_SLOTS = ['head', 'body', 'hands', 'feet', 'tail'];
 
-  // 16 Exclusive Activity Animals (3 common + 1 rare per activity; each has 3-5 aesthetic modifiers across head/body/hands/feet/tail)
+  // 22 Activity Animals (16 base: 3 common + 1 rare per activity; plus 6 common dual-activity hybrids)
   var ANIMALS = {
-    // Treasure Swim (Swim) — Common: Dolphin, Otter, Frog | Rare (30+ Gold): Mermaid
+    // Treasure Swim (Swim) — Common: Dolphin, Otter, Frog | Rare (Lv 15+ / 30+ Gold): Mermaid
     dolphin: { id: 'dolphin', name: 'Dolphin', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'fly', secondaryXp: 6, jobId: 'underwater_treasure', rare: false, modifiers: ['head', 'body', 'feet', 'tail'], color: '#4fc3f7', accent: '#e1f5fe' },
     otter: { id: 'otter', name: 'Otter', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, jobId: 'underwater_treasure', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#8d6e63', accent: '#efebe9' },
     frog: { id: 'frog', name: 'Frog', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, jobId: 'underwater_treasure', rare: false, modifiers: ['head', 'body', 'hands', 'feet'], color: '#66bb6a', accent: '#c8e6c9' },
     mermaid: { id: 'mermaid', name: 'Mermaid', primaryStat: 'swim', primaryXp: 18, secondaryStat: 'fly', secondaryXp: 8, jobId: 'underwater_treasure', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#26c6da', accent: '#f48fb1' },
 
-    // Crystal Mine (Power) — Common: Mole, Beetle, Gopher | Rare (30+ Gold): Dragon
+    // Crystal Mine (Power) — Common: Mole, Beetle, Gopher | Rare (Lv 15+ / 30+ Gold): Dragon
     mole: { id: 'mole', name: 'Mole', primaryStat: 'power', primaryXp: 12, secondaryStat: 'stamina', secondaryXp: 6, jobId: 'crystal_mining', rare: false, modifiers: ['head', 'hands', 'feet', 'tail'], color: '#6d4c41', accent: '#f8bbd0' },
     beetle: { id: 'beetle', name: 'Beetle', primaryStat: 'power', primaryXp: 12, secondaryStat: 'fly', secondaryXp: 6, jobId: 'crystal_mining', rare: false, modifiers: ['head', 'body', 'hands', 'feet'], color: '#3949ab', accent: '#ffca28' },
     gopher: { id: 'gopher', name: 'Gopher', primaryStat: 'power', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, jobId: 'crystal_mining', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#a1887f', accent: '#fff8e1' },
     dragon: { id: 'dragon', name: 'Dragon', primaryStat: 'power', primaryXp: 18, secondaryStat: 'fly', secondaryXp: 8, jobId: 'crystal_mining', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#7e57c2', accent: '#ffd54f' },
 
-    // Berry Dash (Run) — Common: Cheetah, Pony, Husky | Rare (30+ Gold): Rainbow Unicorn
+    // Berry Dash (Run) — Common: Cheetah, Pony, Husky | Rare (Lv 15+ / 30+ Gold): Rainbow Unicorn
     cheetah: { id: 'cheetah', name: 'Cheetah', primaryStat: 'run', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, jobId: 'berry_harvest', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ffb74d', accent: '#4e342e' },
     pony: { id: 'pony', name: 'Pony', primaryStat: 'run', primaryXp: 12, secondaryStat: 'stamina', secondaryXp: 6, jobId: 'berry_harvest', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#f48fb1', accent: '#ffd54f' },
     husky: { id: 'husky', name: 'Husky', primaryStat: 'run', primaryXp: 12, secondaryStat: 'swim', secondaryXp: 6, jobId: 'berry_harvest', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#78909c', accent: '#eceff1' },
     rainbow_unicorn: { id: 'rainbow_unicorn', name: 'Rainbow Unicorn', primaryStat: 'run', primaryXp: 18, secondaryStat: 'fly', secondaryXp: 8, jobId: 'berry_harvest', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ff80ab', accent: '#64ffda' },
 
-    // Cloud Mail (Fly) — Common: Eagle, Duck, Cardinal | Rare (30+ Gold): Phoenix
+    // Cloud Mail (Fly) — Common: Eagle, Duck, Cardinal | Rare (Lv 15+ / 30+ Gold): Phoenix
     eagle: { id: 'eagle', name: 'Eagle', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, jobId: 'cloud_delivery', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#795548', accent: '#ffd54f' },
     duck: { id: 'duck', name: 'Duck', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'swim', secondaryXp: 6, jobId: 'cloud_delivery', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ffee58', accent: '#ff8f00' },
     cardinal: { id: 'cardinal', name: 'Cardinal', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, jobId: 'cloud_delivery', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#e53935', accent: '#212121' },
     phoenix: { id: 'phoenix', name: 'Phoenix', primaryStat: 'fly', primaryXp: 18, secondaryStat: 'power', secondaryXp: 8, jobId: 'cloud_delivery', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ff6d00', accent: '#ffea00' },
+
+    // 6 Dual-Activity Hybrid Animals (equal primary/secondary XP, common rarity)
+    penguin: { id: 'penguin', name: 'Penguin', primaryStat: 'swim', primaryXp: 9, secondaryStat: 'fly', secondaryXp: 9, jobId: 'underwater_treasure', jobIds: ['underwater_treasure', 'cloud_delivery'], hybrid: true, rare: false, modifiers: ['head', 'body', 'hands', 'feet'], color: '#263238', accent: '#fff8e1' },
+    seal: { id: 'seal', name: 'Seal', primaryStat: 'swim', primaryXp: 9, secondaryStat: 'run', secondaryXp: 9, jobId: 'underwater_treasure', jobIds: ['underwater_treasure', 'berry_harvest'], hybrid: true, rare: false, modifiers: ['head', 'body', 'hands', 'tail'], color: '#90a4ae', accent: '#eceff1' },
+    bear: { id: 'bear', name: 'Bear', primaryStat: 'swim', primaryXp: 9, secondaryStat: 'power', secondaryXp: 9, jobId: 'underwater_treasure', jobIds: ['underwater_treasure', 'crystal_mining'], hybrid: true, rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#6d4c41', accent: '#d7ccc8' },
+    bunny: { id: 'bunny', name: 'Bunny', primaryStat: 'fly', primaryXp: 9, secondaryStat: 'run', secondaryXp: 9, jobId: 'cloud_delivery', jobIds: ['cloud_delivery', 'berry_harvest'], hybrid: true, rare: false, modifiers: ['head', 'hands', 'feet', 'tail'], color: '#f8bbd0', accent: '#ffffff' },
+    peacock: { id: 'peacock', name: 'Peacock', primaryStat: 'fly', primaryXp: 9, secondaryStat: 'power', secondaryXp: 9, jobId: 'cloud_delivery', jobIds: ['cloud_delivery', 'crystal_mining'], hybrid: true, rare: false, modifiers: ['head', 'body', 'feet', 'tail'], color: '#00897b', accent: '#ffd54f' },
+    boar: { id: 'boar', name: 'Boar', primaryStat: 'run', primaryXp: 9, secondaryStat: 'power', secondaryXp: 9, jobId: 'berry_harvest', jobIds: ['berry_harvest', 'crystal_mining'], hybrid: true, rare: false, modifiers: ['head', 'body', 'feet', 'tail'], color: '#5d4037', accent: '#ffe0b2' },
   };
 
   var JOB_REWARD_POOLS = {
-    underwater_treasure: { stat: 'swim', commonAnimals: ['dolphin', 'otter', 'frog'], rareAnimal: 'mermaid' },
-    crystal_mining: { stat: 'power', commonAnimals: ['mole', 'beetle', 'gopher'], rareAnimal: 'dragon' },
-    berry_harvest: { stat: 'run', commonAnimals: ['cheetah', 'pony', 'husky'], rareAnimal: 'rainbow_unicorn' },
-    cloud_delivery: { stat: 'fly', commonAnimals: ['eagle', 'duck', 'cardinal'], rareAnimal: 'phoenix' },
+    underwater_treasure: { stat: 'swim', commonAnimals: ['dolphin', 'otter', 'frog', 'penguin', 'seal', 'bear'], rareAnimal: 'mermaid' },
+    crystal_mining: { stat: 'power', commonAnimals: ['mole', 'beetle', 'gopher', 'bear', 'peacock', 'boar'], rareAnimal: 'dragon' },
+    berry_harvest: { stat: 'run', commonAnimals: ['cheetah', 'pony', 'husky', 'seal', 'bunny', 'boar'], rareAnimal: 'rainbow_unicorn' },
+    cloud_delivery: { stat: 'fly', commonAnimals: ['eagle', 'duck', 'cardinal', 'penguin', 'bunny', 'peacock'], rareAnimal: 'phoenix' },
   };
 
   var FRUITS = {
     berry: { id: 'berry', name: 'Sweet Berry', price: 15, color: '#ec407a', moodBoost: 12, bellyBoost: 18, staminaBoost: 10, staminaXp: 6, helperBondGain: 1, desc: 'A plump garden berry that fills belly and boosts cheer.' },
     garden_fruit: { id: 'garden_fruit', name: 'Garden Apple', price: 25, color: '#66bb6a', moodBoost: 14, bellyBoost: 24, staminaBoost: 16, staminaXp: 8, helperBondGain: 1, desc: 'Crisp and sweet! Great for belly and stamina.' },
     star_fruit: { id: 'star_fruit', name: 'Star Fruit', price: 35, color: '#ffca28', moodBoost: 18, bellyBoost: 20, staminaBoost: 22, staminaXp: 10, helperBondGain: 2, desc: 'Sparkly star snack for extra race pep!' },
-    heart_fruit: { id: 'heart_fruit', name: 'Heart Pear', price: 45, color: '#ff7043', moodBoost: 25, bellyBoost: 28, staminaBoost: 18, staminaXp: 12, helperBondGain: 2, desc: 'Warm and cozy fruit that makes Chao super happy.' },
+    peach: { id: 'peach', name: 'Sweet Peach', price: 45, color: '#ff8a65', moodBoost: 25, bellyBoost: 28, staminaBoost: 18, staminaXp: 12, helperBondGain: 2, desc: 'Juicy peach that fills belly and makes Chao super happy.' },
+    // Priced at 40g (~53.3% of basic classic egg price 75g); triggers heart mode instead of snack stats
+    heart_fruit: { id: 'heart_fruit', name: 'Heart Fruit', price: 40, color: '#ec407a', moodBoost: 0, bellyBoost: 0, staminaBoost: 0, staminaXp: 0, helperBondGain: 0, isSpecial: true, desc: 'Triggers heart mode so two evolved Chao can lay an egg.' },
+  };
+
+  // Free garden tree bonus fruits (kept outside Catalog.FRUITS to avoid missing shop PNG 404s)
+  var BONUS_TREE_FRUITS = {
+    orange: { id: 'orange', name: 'Palm Orange', color: '#ff8f00', moodBoost: 16, bellyBoost: 22, staminaBoost: 18, staminaXp: 3, desc: 'Juicy palm tree orange!' },
   };
 
   var HATS = {
@@ -1079,7 +1110,7 @@
     // End-game unlocks
     { id: 'gamma', name: 'E-102 Gamma', tier: 'end', price: 2400, alignment: 'neutral', waveStyle: 'friendly', popAnim: 'lockon_laser', shiftDelta: 0, color: '#d84315', modelUrl: '../../models/sonic-the-hedgehog/e-102_gamma-_sonic_adventure_dx_directors_cut.glb', portraitUrl: './public/helpers/gamma.png', unlockRule: 'intermediate_2', unlockLabel: 'Win 4 Cups', desc: 'Polite robot pal who delivers every berry and hat with precision.' },
     { id: 'omega', name: 'E-123 Omega', tier: 'end', price: 2800, alignment: 'dark', waveStyle: 'dismissive', popAnim: 'shoulder_rocket', shiftDelta: -2.1, color: '#b71c1c', modelUrl: '../../models/sonic-the-hedgehog/sonic_generations_-_e-123_omega_statue.glb', portraitUrl: './public/helpers/omega.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Heavy-duty bot stomping around like a gentle giant.' },
-    { id: 'chaos', name: 'Chaos', tier: 'end', price: 3200, alignment: 'hero', waveStyle: 'friendly', popAnim: 'water_geyser', shiftDelta: 2.1, color: '#00bcd4', modelUrl: '../../models/sonic-the-hedgehog/chaos_sonic.glb', portraitUrl: './public/helpers/chaos.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Splashy water guardian who loves hanging out beside the pond!' },
+    { id: 'chaos', name: 'Chaos', tier: 'end', price: 3200, alignment: 'neutral', waveStyle: 'friendly', popAnim: 'water_geyser', shiftDelta: 0, color: '#00bcd4', modelUrl: '../../models/sonic-the-hedgehog/chaos_sonic.glb', portraitUrl: './public/helpers/chaos.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Splashy water guardian who loves hanging out beside the pond!' },
     { id: 'big', name: 'Big the Cat', tier: 'end', price: 3000, alignment: 'neutral', waveStyle: 'friendly', popAnim: 'fishing_bobber_cast', shiftDelta: 0.6, color: '#7e57c2', modelUrl: '../../models/sonic-the-hedgehog/sonic_generations_-_big_the_cat_statue.glb', portraitUrl: './public/helpers/big.png', unlockRule: 'all_star', unlockLabel: 'Win Lv 6 Cup', desc: 'Cozy fishing buddy who keeps the garden super relaxed.' },
     { id: 'rusty_rose', name: 'Rusty Rose', tier: 'end', price: 3600, alignment: 'dark', waveStyle: 'dismissive', popAnim: 'cyber_hammer_toss', shiftDelta: -2.2, color: '#78909c', modelUrl: '../../models/sonic-the-hedgehog/rusty_rose_-__sonic_dash.glb', portraitUrl: './public/helpers/rusty_rose.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Cyber metal helper zooming around the checkered meadow!' },
     { id: 'metal_sonic', name: 'Metal Sonic', tier: 'end', price: 3800, alignment: 'dark', waveStyle: 'dismissive', popAnim: 'jet_dash_arc', shiftDelta: -2.4, color: '#1565c0', modelUrl: '../../models/sonic-the-hedgehog/sonic_blitz_-_metal_sonic.glb', portraitUrl: './public/helpers/metal_sonic.png', unlockRule: 'master_grand_prix', unlockLabel: 'Win Lv 8 Cup', desc: 'Sleek metal speedster patrolling the garden at top speed.' },
@@ -1577,6 +1608,7 @@
     ANIMAL_SLOTS: ANIMAL_SLOTS,
     JOB_REWARD_POOLS: JOB_REWARD_POOLS,
     FRUITS: FRUITS,
+    BONUS_TREE_FRUITS: BONUS_TREE_FRUITS,
     HATS: HATS,
     JOBS: JOBS,
     CUP_CATEGORIES: CUP_CATEGORIES,

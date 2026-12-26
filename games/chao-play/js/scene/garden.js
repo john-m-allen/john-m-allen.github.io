@@ -677,7 +677,7 @@
           var odx = cx - ob.x;
           var odz = cz - ob.z;
           var od = Math.hypot(odx, odz);
-          var minR = ob.r + r + 0.15;
+          var minR = ob.soft ? (ob.r * 0.65 + r) : (ob.r + r + 0.15);
           if (od < minR) {
             if (od < 0.001) { odx = 1; odz = 0; od = 1; }
             cx = ob.x + (odx / od) * minR;
@@ -716,15 +716,15 @@
       });
     }
 
-    // ---- Walkable Accessible Fruit Bushes (2x berries; regrow up to 2 fruits every 3-5 minutes) ----
-    var BUSH_FRUIT_SCALE = 2.0;
-    var PALM_ORANGE_SCALE = 3.0;
+    // ---- Walkable Accessible Fruit Bushes (1.5x berries; regrow up to 2 fruits every 3-5 minutes) ----
+    var BUSH_FRUIT_SCALE = 1.5;
+    var PALM_ORANGE_SCALE = 2.25;
     var BUSH_CONFIGS = [
-      { x: 0.9, z: 3.15, fruitId: 'berry', fruitScale: BUSH_FRUIT_SCALE },
-      { x: -0.3, z: -3.65, fruitId: 'garden_fruit', fruitScale: BUSH_FRUIT_SCALE },
-      { x: 3.15, z: -1.65, fruitId: 'berry', fruitScale: BUSH_FRUIT_SCALE },
+      { x: 0.9, z: 3.15, r: 0.65, soft: true, fruitId: 'berry', fruitScale: BUSH_FRUIT_SCALE },
+      { x: -0.3, z: -3.65, r: 0.65, soft: true, fruitId: 'garden_fruit', fruitScale: BUSH_FRUIT_SCALE },
+      { x: 3.15, z: -1.65, r: 0.65, soft: true, fruitId: 'berry', fruitScale: BUSH_FRUIT_SCALE },
     ];
-    var PALM_TREE_CFG = { x: -3.25, z: -4.65, fruitId: 'orange', fruitScale: PALM_ORANGE_SCALE };
+    var PALM_TREE_CFG = { x: -3.25, z: -4.65, r: 0.56, soft: true, fruitId: 'orange', fruitScale: PALM_ORANGE_SCALE };
     var BUSH_REGROW_MIN = 180;
     var BUSH_REGROW_MAX = 300;
     var bushes = [];
@@ -793,8 +793,8 @@
       bg.add(base, puffL, puffR, puffTop);
 
       var slotMeshes = [];
-      // Raised/outward offsets so 2x berries sit prominently on the bush canopy without clipping
-      var slotOffsets = [[-0.44, 0.72, 0.50], [0.46, 0.74, 0.44]];
+      // Tuned offsets so 1.5x berries sit snugly on the leafy canopy without floating or deep clipping
+      var slotOffsets = [[-0.36, 0.66, 0.42], [0.38, 0.68, 0.36]];
       for (var si = 0; si < 2; si++) {
         var fm = buildFruitPropMesh(bc.fruitId, bc.fruitScale);
         fm.position.set(slotOffsets[si][0], slotOffsets[si][1], slotOffsets[si][2]);
@@ -804,6 +804,7 @@
       var bushHit = addTapHitbox(bg, 'bush', 0.96, 1.42);
       bushHit.userData = { kind: 'bush', bushIndex: bIdx };
       scene.add(bg);
+      OBSTACLES.push({ name: 'bush', x: bc.x, z: bc.z, r: bc.r || 0.65, soft: true });
       var bushRec = {
         index: bIdx,
         kind: 'bush',
@@ -812,10 +813,11 @@
         z: bc.z,
         fruitId: bc.fruitId,
         fruitScale: bc.fruitScale,
-        dropStartY: 0.95,
+        dropStartY: 0.92,
         fruits: 1, // Start with 1 ready fruit on boot for instant delight
         maxFruits: 2,
         regrowTimer: nextBushTimer(),
+        critterCooldown: 0,
         slotMeshes: slotMeshes,
         shakeTimer: 0,
       };
@@ -898,11 +900,11 @@
       }
       pg.add(crownGroup);
 
-      // 2 giant 3x Palm Oranges hanging prominently beneath the frond canopy!
+      // 2 plump 2.25x Palm Oranges nestled cleanly beneath the frond canopy
       var slotMeshes = [];
       var orangeSlots = [
-        [-0.56, -0.44, 0.42],
-        [0.54, -0.40, 0.36],
+        [-0.44, -0.32, 0.34],
+        [0.43, -0.29, 0.29],
       ];
       for (var oi = 0; oi < 2; oi++) {
         var om = buildFruitPropMesh(cfg.fruitId, cfg.fruitScale);
@@ -914,7 +916,7 @@
       var palmHit = addTapHitbox(pg, 'bush', 1.15, 3.6);
       palmHit.userData = { kind: 'bush', bushIndex: bushIndex };
       scene.add(pg);
-      OBSTACLES.push({ name: 'palm_tree', x: cfg.x, z: cfg.z, r: 0.56 });
+      OBSTACLES.push({ name: 'palm_tree', x: cfg.x, z: cfg.z, r: cfg.r || 0.56, soft: true });
 
       slotMeshes[0].visible = true;
       slotMeshes[1].visible = true;
@@ -926,10 +928,11 @@
         z: cfg.z,
         fruitId: cfg.fruitId,
         fruitScale: cfg.fruitScale,
-        dropStartY: crownY - 0.35,
-        fruits: 2, // Start with both giant 3x oranges ready to admire & shake!
+        dropStartY: crownY - 0.32,
+        fruits: 2, // Start with both 2.25x oranges ready to admire & shake!
         maxFruits: 2,
         regrowTimer: nextBushTimer(),
+        critterCooldown: 0,
         slotMeshes: slotMeshes,
         shakeTimer: 0,
       };
@@ -946,7 +949,16 @@
     function assignDroppedFruitsToChao() {
       for (var i = 0; i < droppedFruits.length; i++) {
         var df = droppedFruits[i];
-        if (!df.landed || df.claimedBy || df.consumed) continue;
+        if (!df.landed || df.consumed) continue;
+        // Release stale claimedBy if the claiming Chao disappeared or entered eating/climbState without consuming
+        if (df.claimedBy) {
+          var claimActor = chaoActors.get(df.claimedBy);
+          if (!claimActor || claimActor.state.eating || claimActor.state.climbState) {
+            df.claimedBy = null;
+          } else {
+            continue;
+          }
+        }
         var bestActor = null;
         var bestDist = Infinity;
         chaoActors.forEach(function (actor, id) {
@@ -960,7 +972,6 @@
           }
         });
         if (bestActor && bestActor.assignSeekFruit) {
-          df.claimedBy = bestActor.id || true;
           (function (dropRef, actorRef) {
             var chaoIdRef = null;
             chaoActors.forEach(function (val, key) { if (val === actorRef) chaoIdRef = key; });
@@ -971,23 +982,31 @@
                 dropRef.claimedBy = null;
                 return;
               }
-              dropRef.consumed = true;
-              disposeObjectTree(dropRef.mesh);
               var crumbCol = getCrumbColor('fruit', dropRef.fruitId);
-              var started = actorRef.triggerUseItem('fruit', function () {
-                if (callbacks && callbacks.onBonusFruitEaten && chaoIdRef) {
-                  callbacks.onBonusFruitEaten(chaoIdRef, dropRef.fruitId);
+              var started = Boolean(actorRef.triggerUseItem(
+                'fruit',
+                null,
+                null,
+                function (mx, my, mz) { spawnCrumbs(mx, my, mz, crumbCol); },
+                function () { spawnBurst(actorRef.group.position.x, 1.05, actorRef.group.position.z, '#ffd54f', 12); },
+                {
+                  itemId: dropRef.fruitId,
+                  sourceMeta: { source: 'bush', helperId: null },
+                  onConsume: function () {
+                    if (callbacks && callbacks.onBonusFruitEaten && chaoIdRef) {
+                      callbacks.onBonusFruitEaten(chaoIdRef, dropRef.fruitId);
+                    }
+                  },
                 }
-              }, function (mx, my, mz) {
-                spawnCrumbs(mx, my, mz, crumbCol);
-              }, {
-                itemId: dropRef.fruitId,
-                sourceMeta: { source: 'bush', helperId: null },
-              });
-              if (!started) {
+              ));
+              if (started) {
+                dropRef.consumed = true;
+                disposeObjectTree(dropRef.mesh);
+                var rmIdx = droppedFruits.indexOf(dropRef);
+                if (rmIdx >= 0) droppedFruits.splice(rmIdx, 1);
+              } else {
                 dropRef.consumed = false;
                 dropRef.claimedBy = null;
-                scene.add(dropRef.mesh);
               }
             });
           })(df, bestActor);
@@ -999,9 +1018,16 @@
       var b = bushes[bushIndex];
       if (!b) return false;
       b.shakeTimer = 0.38;
+      var critterStat = b.kind === 'palm_tree' ? 'fly' : 'run';
+      var critterSource = b.kind === 'palm_tree' ? 'palm_tree' : 'bush';
+      var triggeredCritter = false;
+      if (b.critterCooldown <= 0 && canSpawnDiscoveryCritter()) {
+        triggeredCritter = queueCritterInvestigation(b, critterStat, critterSource);
+        if (triggeredCritter) b.critterCooldown = CRITTER_COOLDOWN_SEC;
+      }
       if (b.fruits <= 0) {
-        spawnBurst(b.x, 0.72, b.z, '#81c784', 4);
-        return false;
+        spawnBurst(b.x, 0.72, b.z, b.kind === 'palm_tree' ? '#ffb74d' : '#81c784', 4);
+        return triggeredCritter;
       }
       b.fruits -= 1;
       syncBushVisuals(b);
@@ -1027,7 +1053,7 @@
         tz = fallbackSpot.z;
       }
       var fScale = b.fruitScale || BUSH_FRUIT_SCALE;
-      var startY = b.dropStartY || 0.95;
+      var startY = b.dropStartY || 0.92;
       var landY = 0.16 * fScale;
       var fm = buildFruitPropMesh(b.fruitId, fScale);
       fm.position.set(b.x, startY, b.z);
@@ -1053,12 +1079,27 @@
       return true;
     }
 
-    // ---- Floating Balloon Animals & Unique Helper Pop VFX ----
+    // ---- Floating Balloon Animals, Critter Discovery Spots & Unified FIFO Pickup Queue ----
     var BALLOON_MIN_SPAWN = (Catalog.BALLOON_CONFIG && Catalog.BALLOON_CONFIG.minSpawnSec) || 60;
     var BALLOON_MAX_SPAWN = (Catalog.BALLOON_CONFIG && Catalog.BALLOON_CONFIG.maxSpawnSec) || 180;
     var BALLOON_CROSS_SEC = (Catalog.BALLOON_CONFIG && Catalog.BALLOON_CONFIG.crossingSec) || 30;
     var activeBalloon = null;
     var droppedAnimals = [];
+    var pendingAnimalPickups = [];
+    var activeAnimalPickup = null;
+    var pickupSeq = 1;
+    var critterInvestigations = [];
+    var CRITTER_COOLDOWN_SEC = 45;
+    var MAX_PENDING_CRITTERS = 3;
+    var binLidBounceTimer = 0;
+    var latestSaveRef = null;
+    var heartRings = new Map();
+    var superstarHalos = new Map();
+    var chaoMetaById = new Map();
+    var prevBellyByChao = new Map();
+    var moodSparkleTimers = new Map();
+    var snackCueCooldowns = new Map();
+    var superstarFlairTimers = new Map();
     var popVfxList = [];
     var balloonSpawnTimer = BALLOON_MIN_SPAWN + Math.random() * (BALLOON_MAX_SPAWN - BALLOON_MIN_SPAWN);
 
@@ -1320,24 +1361,261 @@
       }
     }
 
-    function dropBalloonAnimal(animalId, bx, by, bz) {
-      var land = clampToWalkable(bx, bz, 0.48);
+    // ---- Interactive Dirt Mounds ('power') & Shimmering Pond Bubbles ('swim') ----
+    var DIRT_MOUND_COORDS = [
+      { x: 1.45, z: 0.35 },
+      { x: 1.65, z: -4.45 },
+    ];
+    var dirtMounds = [];
+    var pondBubbles = [];
+    var pondBubbleSpawnTimer = 0;
+
+    DIRT_MOUND_COORDS.forEach(function (mc, mi) {
+      var mg = new THREE.Group();
+      mg.position.set(mc.x, 0, mc.z);
+      var mound = new THREE.Mesh(
+        new THREE.SphereGeometry(0.46, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+        makeMat(0x8d6e63, 0.96, 0.02)
+      );
+      mound.scale.set(1.15, 0.62, 1.05);
+      mound.position.y = 0.01;
+      mound.receiveShadow = true;
+      var rim = new THREE.Mesh(
+        new THREE.TorusGeometry(0.48, 0.045, 7, 18),
+        new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.45, depthWrite: false })
+      );
+      rim.rotation.x = Math.PI * 0.5;
+      rim.position.y = 0.045;
+      var pebbleA = new THREE.Mesh(new THREE.DodecahedronGeometry(0.11, 0), makeMat(0xbcaaa4, 0.9));
+      pebbleA.position.set(-0.22, 0.08, 0.18);
+      var pebbleB = new THREE.Mesh(new THREE.DodecahedronGeometry(0.085, 0), makeMat(0xa1887f, 0.9));
+      pebbleB.position.set(0.24, 0.07, -0.15);
+      mg.add(mound, rim, pebbleA, pebbleB);
+      var mHit = addTapHitbox(mg, 'dirt_mound', 0.72, 0.9);
+      mHit.userData = { kind: 'dirt_mound', moundIndex: mi };
+      scene.add(mg);
+      dirtMounds.push({
+        index: mi,
+        kind: 'dirt_mound',
+        group: mg,
+        glowRing: rim,
+        x: mc.x,
+        z: mc.z,
+        critterCooldown: 0,
+        shakeTimer: 0,
+      });
+    });
+
+    (function buildPondBubbleCluster() {
+      var bg = new THREE.Group();
+      bg.position.set(POND_CFG.x + 0.45, 0.04, POND_CFG.z - 0.35);
+      var bubbles = [];
+      var bMatBase = new THREE.MeshStandardMaterial({
+        color: 0xe1f5fe, roughness: 0.15, metalness: 0.1,
+        emissive: 0x4fc3f7, emissiveIntensity: 0.45, transparent: true, opacity: 0.86,
+      });
+      var offsets = [[0, 0, 0.14], [-0.22, 0.16, 0.10], [0.24, -0.12, 0.11], [0.06, 0.25, 0.08]];
+      for (var bi = 0; bi < offsets.length; bi++) {
+        var bm = new THREE.Mesh(new THREE.SphereGeometry(offsets[bi][2], 10, 8), bMatBase.clone());
+        bm.position.set(offsets[bi][0], 0.04 + bi * 0.05, offsets[bi][1]);
+        bg.add(bm);
+        bubbles.push({ mesh: bm, phase: bi * 1.45, baseX: offsets[bi][0], baseZ: offsets[bi][1], baseR: offsets[bi][2] });
+      }
+      var shimRing = new THREE.Mesh(
+        new THREE.TorusGeometry(0.46, 0.032, 6, 20),
+        new THREE.MeshBasicMaterial({ color: 0x81d4fa, transparent: true, opacity: 0.6, depthWrite: false })
+      );
+      shimRing.rotation.x = Math.PI * 0.5;
+      shimRing.position.y = 0.02;
+      bg.add(shimRing);
+      var bHit = addTapHitbox(bg, 'pond_bubble', 0.82, 0.95);
+      bHit.userData = { kind: 'pond_bubble', bubbleIndex: 0 };
+      scene.add(bg);
+      pondBubbles.push({
+        index: 0,
+        kind: 'pond_bubble',
+        group: bg,
+        ring: shimRing,
+        bubbles: bubbles,
+        x: bg.position.x,
+        z: bg.position.z,
+        active: true,
+        critterCooldown: 0,
+        phase: 0,
+      });
+    })();
+
+    function canSpawnDiscoveryCritter() {
+      return (pendingAnimalPickups.length + critterInvestigations.length) < MAX_PENDING_CRITTERS;
+    }
+
+    function pickAnimalIdForDiscovery(stat) {
+      if (Economy && Economy.pickAnimalByStat) {
+        return Economy.pickAnimalByStat(latestSaveRef || { chao: [], inventory: { animals: {} } }, stat);
+      }
+      var fallbackByStat = { swim: 'otter', fly: 'duck', run: 'cheetah', power: 'gopher' };
+      return fallbackByStat[stat] || 'cheetah';
+    }
+
+    function enqueueAnimalPickup(animalId, sx, sy, sz, source, skipSurprise) {
+      var land = clampToWalkable(sx + (Math.random() - 0.5) * 0.7, sz + (Math.random() - 0.5) * 0.7, 0.48);
       var aMesh = buildCarriedAnimalMesh(animalId);
-      aMesh.position.set(bx, by, bz);
+      aMesh.position.set(sx, sy, sz);
       scene.add(aMesh);
-      droppedAnimals.push({
-        mesh: aMesh,
+      var rec = {
+        id: 'pk-' + (pickupSeq++),
         animalId: animalId,
-        x: bx,
-        y: by,
-        z: bz,
+        source: source || 'discovery',
+        skipSurprise: Boolean(skipSurprise),
+        mesh: aMesh,
+        sx: sx,
+        sy: sy,
+        sz: sz,
         tx: land.x,
         tz: land.z,
         elapsed: 0,
-        duration: 0.72,
+        duration: source === 'balloon' ? 0.72 : 0.62,
         landed: false,
-        handedOff: false,
+        phase: 'arc',
+        timer: 0,
+        timeout: 0,
+        deposited: false,
+        directToBin: false,
+      };
+      pendingAnimalPickups.push(rec);
+      return rec;
+    }
+
+    function depositAnimalRecord(rec) {
+      if (!rec || rec.deposited) return false;
+      rec.deposited = true;
+      if (rec.mesh) {
+        disposeObjectTree(rec.mesh);
+        rec.mesh = null;
+      }
+      if (callbacks && callbacks.onAnimalDeposited) {
+        callbacks.onAnimalDeposited(rec.animalId, rec.source);
+      } else if (rec.source === 'balloon' && callbacks && callbacks.onBalloonAnimalDelivered) {
+        var targetId = selectedChaoId;
+        if (!chaoActors.has(targetId)) {
+          chaoActors.forEach(function (_, k) { if (!targetId) targetId = k; });
+        }
+        if (targetId) callbacks.onBalloonAnimalDelivered(targetId, rec.animalId);
+      }
+      return true;
+    }
+
+    function flushPendingAnimalDeposits() {
+      var flushed = 0;
+      if (activeHelper && activeHelper.clearCarriedAnimal) {
+        activeHelper.clearCarriedAnimal();
+      }
+      activeAnimalPickup = null;
+      for (var i = 0; i < pendingAnimalPickups.length; i++) {
+        var rec = pendingAnimalPickups[i];
+        if (!rec.deposited) {
+          if (depositAnimalRecord(rec)) flushed += 1;
+        } else if (rec.mesh) {
+          disposeObjectTree(rec.mesh);
+          rec.mesh = null;
+        }
+      }
+      pendingAnimalPickups = [];
+      for (var j = 0; j < droppedAnimals.length; j++) {
+        var da = droppedAnimals[j];
+        if (da && da.mesh) disposeObjectTree(da.mesh);
+      }
+      droppedAnimals = [];
+      return flushed;
+    }
+
+    function spawnCritterFromSpot(spot, stat, source, originX, originY, originZ) {
+      var animalId = pickAnimalIdForDiscovery(stat);
+      var launchX = typeof originX === 'number' ? originX : spot.x;
+      var launchY = typeof originY === 'number' ? originY : 0.72;
+      var launchZ = typeof originZ === 'number' ? originZ : spot.z;
+      enqueueAnimalPickup(animalId, launchX, launchY, launchZ, source, false);
+      var burstColor = stat === 'swim' ? '#4fc3f7' : stat === 'fly' ? '#ffd54f' : stat === 'power' ? '#d7ccc8' : '#a5d6a7';
+      spawnBurst(launchX, Math.max(0.5, launchY), launchZ, burstColor, 10);
+      if (callbacks && callbacks.onAnimalDiscovered) callbacks.onAnimalDiscovered(animalId, stat, source);
+      return animalId;
+    }
+
+    function queueCritterInvestigation(spot, stat, source) {
+      if (!canSpawnDiscoveryCritter()) return false;
+      var chosen = null;
+      var chosenId = null;
+      var bestScore = Infinity;
+      // Pick closest available Chao (prefer not eating/climbing/racing; fallback nearest)
+      chaoActors.forEach(function (actor, id) {
+        var busy = Boolean(actor.state.eating || actor.state.climbState || actor.state.aiState === 'racing');
+        var d = Math.hypot(actor.group.position.x - spot.x, actor.group.position.z - spot.z);
+        var score = d + (busy ? 100 : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          chosen = actor;
+          chosenId = id;
+        }
       });
+      if (!chosen) {
+        spawnCritterFromSpot(spot, stat, source, spot.x, 0.55, spot.z);
+        return true;
+      }
+      var edge = clampToWalkable(
+        spot.x + (chosen.group.position.x >= spot.x ? 0.85 : -0.85),
+        spot.z + (chosen.group.position.z >= spot.z ? 0.55 : -0.55),
+        0.46
+      );
+      if (!chosen.state.eating && !chosen.state.climbState) {
+        chosen.state.targetX = edge.x;
+        chosen.state.targetZ = edge.z;
+        chosen.state.aiState = 'investigate';
+        chosen.state.wanderTimer = 4.5;
+      }
+      critterInvestigations.push({
+        chaoId: chosenId,
+        spot: spot,
+        stat: stat,
+        source: source,
+        tx: edge.x,
+        tz: edge.z,
+        elapsed: 0,
+        timeout: 4.0,
+      });
+      return true;
+    }
+
+    function tapDirtMound(moundIndex) {
+      var m = dirtMounds[moundIndex || 0];
+      if (!m) return false;
+      m.shakeTimer = 0.36;
+      spawnBurst(m.x, 0.3, m.z, '#bcaaa4', 8);
+      if (m.critterCooldown > 0 || !canSpawnDiscoveryCritter()) return false;
+      var ok = queueCritterInvestigation(m, 'power', 'dirt_mound');
+      if (ok) m.critterCooldown = CRITTER_COOLDOWN_SEC;
+      return ok;
+    }
+
+    function tapPondBubble(bubbleIndex) {
+      var pb = pondBubbles[bubbleIndex || 0];
+      if (!pb || !pb.active) {
+        spawnPondRipples(POND_CFG.x, POND_CFG.z);
+        return false;
+      }
+      spawnPondRipples(pb.x, pb.z);
+      if (pb.critterCooldown > 0 || !canSpawnDiscoveryCritter()) return false;
+      var ok = queueCritterInvestigation(pb, 'swim', 'pond_bubble');
+      if (ok) {
+        pb.critterCooldown = CRITTER_COOLDOWN_SEC;
+        pb.active = false;
+        pb.group.visible = false;
+        pondBubbleSpawnTimer = 18;
+      }
+      return ok;
+    }
+
+    function dropBalloonAnimal(animalId, bx, by, bz) {
+      enqueueAnimalPickup(animalId, bx, by, bz, 'balloon', true);
     }
 
     function popBalloon() {
@@ -1395,6 +1673,8 @@
 
     function tapLandmark(kind, index) {
       if (kind === 'pond') { spawnPondRipples(POND_CFG.x, POND_CFG.z); return true; }
+      if (kind === 'pond_bubble') { return tapPondBubble(index || 0); }
+      if (kind === 'dirt_mound') { return tapDirtMound(index || 0); }
       if (kind === 'rock') { spawnRockDust(); return true; }
       if (kind === 'bush') { return tapBush(index || 0); }
       if (kind === 'helper') { return triggerHelperWave(); }
@@ -1470,14 +1750,91 @@
       });
     }
 
+    function buildHeartFlowerRing() {
+      var rg = new THREE.Group();
+      var ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.56, 0.032, 6, 24),
+        new THREE.MeshBasicMaterial({ color: 0xf48fb1, transparent: true, opacity: 0.72, depthWrite: false })
+      );
+      ring.rotation.x = Math.PI * 0.5;
+      rg.add(ring);
+      var petalColors = [0xec407a, 0xffd54f, 0xf48fb1, 0xff80ab, 0xfff59d];
+      for (var i = 0; i < 5; i++) {
+        var a = (i / 5) * Math.PI * 2;
+        var p = new THREE.Mesh(
+          new THREE.SphereGeometry(0.068, 7, 6),
+          new THREE.MeshBasicMaterial({ color: petalColors[i], transparent: true, opacity: 0.92 })
+        );
+        p.position.set(Math.cos(a) * 0.56, 0.04, Math.sin(a) * 0.56);
+        rg.add(p);
+      }
+      rg.position.y = 0.24;
+      return rg;
+    }
+
+    function buildSuperstarHalo() {
+      var hg = new THREE.Group();
+      var halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.32, 0.028, 6, 20),
+        new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.85, depthWrite: false })
+      );
+      halo.rotation.x = Math.PI * 0.5;
+      hg.add(halo);
+      for (var i = 0; i < 3; i++) {
+        var a = (i / 3) * Math.PI * 2;
+        var spark = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.055, 0),
+          new THREE.MeshBasicMaterial({ color: 0xfff59d, transparent: true, opacity: 0.95 })
+        );
+        spark.position.set(Math.cos(a) * 0.36, 0.02, Math.sin(a) * 0.36);
+        hg.add(spark);
+      }
+      hg.position.y = 1.62;
+      return hg;
+    }
+
+    function spawnHeartBurst(x, y, z) {
+      var bx = typeof x === 'number' ? x : -2.35;
+      var by = typeof y === 'number' ? y : 0.85;
+      var bz = typeof z === 'number' ? z : -0.35;
+      spawnBurst(bx, by, bz, '#ec407a', 12);
+      spawnBurst(bx, by + 0.18, bz, '#ffd54f', 8);
+      spawnRipple(bx, bz);
+    }
+
+    function triggerEggLaidVfx(x, z) {
+      spawnHeartBurst(typeof x === 'number' ? x : -2.35, 0.72, typeof z === 'number' ? z : -0.35);
+    }
+
+    function triggerTummyFullVfx(chaoId) {
+      var a = chaoActors.get(chaoId);
+      if (!a) return false;
+      if (a.triggerCelebrate) a.triggerCelebrate();
+      spawnBurst(a.group.position.x, 1.05, a.group.position.z, '#ffd54f', 16);
+      spawnRipple(a.group.position.x, a.group.position.z);
+      return true;
+    }
+
     function syncHelper(helperDef) {
       var nextId = helperDef ? helperDef.id : null;
       if (nextId === activeHelperId) return;
       activeHelperId = nextId;
       helperLoadToken += 1;
       var token = helperLoadToken;
+      // Balloon helper-swap safety: release any claimed balloon BEFORE disposing previous helper
+      if (activeBalloon && activeBalloon.claimed) {
+        clearBalloon(true);
+        resetBalloonTimer();
+      }
+      if (activeAnimalPickup) {
+        var swapIdx = pendingAnimalPickups.indexOf(activeAnimalPickup);
+        if (swapIdx >= 0) pendingAnimalPickups.splice(swapIdx, 1);
+        depositAnimalRecord(activeAnimalPickup);
+        activeAnimalPickup = null;
+      }
       if (activeHelper) {
         clearPopVfx();
+        if (activeHelper.clearCarriedAnimal) activeHelper.clearCarriedAnimal();
         if (activeHelper.clearPopState) activeHelper.clearPopState();
         if (activeHelper.dispose) activeHelper.dispose();
         scene.remove(activeHelper.group);
@@ -1496,6 +1853,7 @@
     }
 
     function syncChao(save) {
+      latestSaveRef = save;
       selectedChaoId = save.selectedChaoId;
       var inv = save.inventory || { fruits: {}, animals: {}, drives: {} };
       var total = 0;
@@ -1508,6 +1866,15 @@
       var keep = new Set();
       (save.chao || []).forEach(function (c) {
         keep.add(c.id);
+        var prevBelly = prevBellyByChao.has(c.id) ? prevBellyByChao.get(c.id) : null;
+        var curBelly = Number(c.belly || 0);
+        prevBellyByChao.set(c.id, curBelly);
+        chaoMetaById.set(c.id, {
+          belly: curBelly,
+          mood: Number(c.mood || 0),
+          heartReady: c.heartReady === true,
+        });
+
         var existing = chaoActors.get(c.id);
         if (existing) {
           existing.updateData(c);
@@ -1515,6 +1882,40 @@
           var actor = ModelLoader.createChaoActor(c);
           scene.add(actor.group);
           chaoActors.set(c.id, actor);
+          existing = actor;
+        }
+        // Tummy Full rising transition hook
+        if (prevBelly !== null && prevBelly < 100 && curBelly === 100) {
+          triggerTummyFullVfx(c.id);
+        }
+        // Heart-flower ring around any Chao with heartReady === true
+        var hr = heartRings.get(c.id);
+        if (c.heartReady === true) {
+          if (!hr) {
+            hr = buildHeartFlowerRing();
+            scene.add(hr);
+            heartRings.set(c.id, hr);
+          }
+          hr.visible = true;
+          hr.position.set(existing.group.position.x, 0.24, existing.group.position.z);
+        } else if (hr) {
+          disposeObjectTree(hr);
+          heartRings.delete(c.id);
+        }
+        // Superstar golden halo indicator (mood >= 85 && belly >= 85)
+        var isSuperstar = (Number(c.mood || 0) >= 85 && curBelly >= 85);
+        var sh = superstarHalos.get(c.id);
+        if (isSuperstar) {
+          if (!sh) {
+            sh = buildSuperstarHalo();
+            scene.add(sh);
+            superstarHalos.set(c.id, sh);
+          }
+          sh.visible = true;
+          sh.position.set(existing.group.position.x, existing.group.position.y + 1.62, existing.group.position.z);
+        } else if (sh) {
+          disposeObjectTree(sh);
+          superstarHalos.delete(c.id);
         }
       });
       chaoActors.forEach(function (actor, id) {
@@ -1523,6 +1924,15 @@
           scene.remove(actor.group);
           if (actor && actor.dispose) actor.dispose();
           chaoActors.delete(id);
+          chaoMetaById.delete(id);
+          prevBellyByChao.delete(id);
+          moodSparkleTimers.delete(id);
+          snackCueCooldowns.delete(id);
+          superstarFlairTimers.delete(id);
+          var rmHr = heartRings.get(id);
+          if (rmHr) { disposeObjectTree(rmHr); heartRings.delete(id); }
+          var rmSh = superstarHalos.get(id);
+          if (rmSh) { disposeObjectTree(rmSh); superstarHalos.delete(id); }
         }
       });
       syncEggs(save.eggs);
@@ -1548,7 +1958,9 @@
 
     function hopChao(chaoId, colorHex) {
       var a = chaoActors.get(chaoId); if (!a) return;
-      a.triggerHop(3.2);
+      var meta = chaoMetaById.get(chaoId);
+      var belly = (meta && typeof meta.belly === 'number') ? meta.belly : 80;
+      a.triggerHop(belly >= 80 ? 3.8 : 3.2);
       spawnBurst(a.group.position.x, 1.05, a.group.position.z, colorHex || '#ff80ab', 8);
     }
 
@@ -1562,6 +1974,8 @@
     function reactChaoToTap(chaoId, completedClasses) {
       var a = chaoActors.get(chaoId); if (!a) return false;
       if (a.cancelIdleAnim) a.cancelIdleAnim();
+      var meta = chaoMetaById.get(chaoId);
+      var belly = (meta && typeof meta.belly === 'number') ? meta.belly : 80;
       if (a.triggerClassReaction && Array.isArray(completedClasses) && completedClasses.length > 0) {
         var started = a.triggerClassReaction(completedClasses);
         if (started) {
@@ -1569,7 +1983,7 @@
           return true;
         }
       }
-      a.triggerHop(3.2);
+      a.triggerHop(belly >= 80 ? 3.8 : 3.2);
       spawnBurst(a.group.position.x, 1.05, a.group.position.z, '#ff80ab', 8);
       return false;
     }
@@ -1700,12 +2114,25 @@
     }
 
     function getScaledPanBounds(dist) {
-      var zoomFactor = Math.max(0, Math.min(1, (MAX_ZOOM - dist) / (MAX_ZOOM - MIN_ZOOM)));
+      var d = Number.isFinite(dist) ? Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, dist)) : DEFAULT_ZOOM;
+      var aspect = (camera && Number.isFinite(camera.aspect) && camera.aspect > 0.1) ? camera.aspect : 1.0;
+      var pitch = (Number.isFinite(CAMERA_PITCH_RAD) && CAMERA_PITCH_RAD > 0.05 && CAMERA_PITCH_RAD < 1.55)
+        ? CAMERA_PITCH_RAD
+        : THREE.MathUtils.degToRad(CAMERA_PITCH_DEG);
+      var halfViewH = d * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV * 0.5));
+      var halfViewW = halfViewH * aspect;
+      var halfGroundZ = halfViewH / Math.sin(pitch);
+      // Symmetric world target limits derived from garden footprint + rock margin so portrait & desktop
+      // can ALWAYS pan smoothly to view and tap ROCK_CFG (x: -6.85 +/- 1.38, z: 5.1 +/- 1.38) with zero void
+      var targetLimitX = Math.max(5.5, Math.min(9.5, 11.4 - halfViewW * 0.52));
+      var targetLimitZ = Math.max(4.8, Math.min(8.5, 11.0 - halfGroundZ * 0.42));
+      var baseX = Number.isFinite(camTargetX) ? camTargetX : 0;
+      var baseZ = Number.isFinite(camTargetZ) ? camTargetZ : -0.5;
       return {
-        minX: PAN_BOUNDS.minX * zoomFactor,
-        maxX: PAN_BOUNDS.maxX * zoomFactor,
-        minZ: PAN_BOUNDS.minZ * zoomFactor,
-        maxZ: PAN_BOUNDS.maxZ * zoomFactor,
+        minX: -targetLimitX - baseX,
+        maxX: targetLimitX - baseX,
+        minZ: -targetLimitZ - baseZ,
+        maxZ: targetLimitZ - baseZ,
       };
     }
 
@@ -1932,6 +2359,9 @@
       isPanning = false;
       if (wasPanning || Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > TAP_SLOP_PX) return;
       var hit = getHit(e.clientX, e.clientY);
+      if (hit && (hit.kind === 'dirt_mound' || hit.kind === 'pond_bubble')) {
+        tapLandmark(hit.kind, hit.kind === 'dirt_mound' ? hit.moundIndex : hit.bubbleIndex);
+      }
       if (hit && callbacks && callbacks.onWorldTap) {
         callbacks.onWorldTap(hit, e.clientX, e.clientY);
       }
@@ -2089,7 +2519,7 @@
           }
         }
       }
-      // Re-clamp grounded actors strictly outside solid obstacles (especially the rock) & inside WORLD_BOUNDS!
+      // Re-clamp grounded actors strictly outside solid obstacles (gentle push-out only for soft bushes/palm!) & inside WORLD_BOUNDS
       var clampOutside = function (pos, bodyR) {
         for (var oi = 0; oi < OBSTACLES.length; oi++) {
           var ob = OBSTACLES[oi];
@@ -2099,8 +2529,14 @@
           var minR = ob.r + bodyR;
           if (od < minR) {
             if (od < 0.001) { odx = 1; odz = 0; od = 1; }
-            pos.x = ob.x + (odx / od) * minR;
-            pos.z = ob.z + (odz / od) * minR;
+            if (ob.soft) {
+              var sPush = Math.min(0.06, (minR - od) * 0.14);
+              pos.x += (odx / od) * sPush;
+              pos.z += (odz / od) * sPush;
+            } else {
+              pos.x = ob.x + (odx / od) * minR;
+              pos.z = ob.z + (odz / od) * minR;
+            }
           }
         }
         pos.x = Math.max(WORLD_BOUNDS.minX, Math.min(WORLD_BOUNDS.maxX, pos.x));
@@ -2145,6 +2581,11 @@
 
         chaoActors.forEach(function (actor, id) {
           actorList.push(actor);
+          var preX = actor.group.position.x;
+          var preZ = actor.group.position.z;
+          var cData = chaoMetaById.get(id) || {};
+          var cBelly = typeof cData.belly === 'number' ? cData.belly : 85;
+          var cMood = typeof cData.mood === 'number' ? cData.mood : 85;
           try {
             if (cocoonAnim && cocoonAnim.chaoId === id) {
               cocoonAnim.elapsed += dt;
@@ -2158,10 +2599,76 @@
                 if (done.onComplete) done.onComplete();
               }
             } else {
+              // Snack-Seeking AI (belly < 55): bias autonomous wander toward nearest bush or palm tree
+              if (cBelly < 55 && !actor.state.eating && !actor.state.climbState && !actor.state.seekFruit && actor.state.aiState !== 'investigate') {
+                var nearestBush = null;
+                var nearestDist = Infinity;
+                for (var nbi = 0; nbi < bushes.length; nbi++) {
+                  var nb = bushes[nbi];
+                  var nd = Math.hypot(nb.x - actor.group.position.x, nb.z - actor.group.position.z);
+                  if (nd < nearestDist) { nearestDist = nd; nearestBush = nb; }
+                }
+                if (nearestBush) {
+                  var cueCd = (snackCueCooldowns.get(id) || 0) - dt;
+                  if (nearestDist > 1.55) {
+                    var bSpot = clampToWalkable(nearestBush.x, nearestBush.z + 0.9, 0.45);
+                    actor.state.targetX = bSpot.x;
+                    actor.state.targetZ = bSpot.z;
+                  } else if (cueCd <= 0 && actor.triggerHop) {
+                    actor.triggerHop(1.9);
+                    cueCd = 4.2;
+                  }
+                  snackCueCooldowns.set(id, cueCd);
+                }
+              }
+
               actor.update(dt, elapsed, id === selectedChaoId, function (sx, sz) {
                 spawnRipple(sx, sz);
                 if (callbacks && callbacks.onSplash) callbacks.onSplash();
               }, env);
+
+              // Zoomies (belly >= 80): +15% walk speed multiplier
+              if (cBelly >= 80 && !actor.state.eating && !actor.state.climbState) {
+                var ddx = actor.group.position.x - preX;
+                var ddz = actor.group.position.z - preZ;
+                if (Math.hypot(ddx, ddz) > 0.0005 && Math.hypot(ddx, ddz) < 0.35) {
+                  actor.group.position.x += ddx * 0.15;
+                  actor.group.position.z += ddz * 0.15;
+                }
+              }
+
+              // Happy Mood (mood >= 80): occasional subtle heart/sparkle particles while wandering
+              if (cMood >= 80 && !actor.state.climbState) {
+                var spT = (moodSparkleTimers.get(id) || (1.8 + Math.random() * 1.6)) - dt;
+                if (spT <= 0) {
+                  spawnBurst(actor.group.position.x, actor.group.position.y + 1.1, actor.group.position.z, Math.random() < 0.5 ? '#ff80ab' : '#fff176', 2);
+                  spT = 2.6 + Math.random() * 2.0;
+                }
+                moodSparkleTimers.set(id, spT);
+              }
+
+              // Superstar (mood >= 85 && belly >= 85): occasional celebratory spin/hop/jump idle flair
+              if (cMood >= 85 && cBelly >= 85 && !actor.state.eating && !actor.state.climbState && actor.state.aiState === 'idle') {
+                var flT = (superstarFlairTimers.get(id) || (5.0 + Math.random() * 4.0)) - dt;
+                if (flT <= 0 && actor.triggerCelebrate) {
+                  actor.triggerCelebrate();
+                  spawnBurst(actor.group.position.x, actor.group.position.y + 1.25, actor.group.position.z, '#ffd54f', 5);
+                  flT = 9.0 + Math.random() * 6.0;
+                }
+                superstarFlairTimers.set(id, flT);
+              }
+            }
+
+            // Follow Chao with heartReady flower ring & superstar halo
+            var hRing = heartRings.get(id);
+            if (hRing) {
+              hRing.position.set(actor.group.position.x, 0.24 + Math.sin(elapsed * 3.0) * 0.04, actor.group.position.z);
+              hRing.rotation.y += dt * 1.1;
+            }
+            var sHalo = superstarHalos.get(id);
+            if (sHalo) {
+              sHalo.position.set(actor.group.position.x, actor.group.position.y + 1.62 + Math.sin(elapsed * 3.6) * 0.05, actor.group.position.z);
+              sHalo.rotation.y -= dt * 1.6;
             }
           } catch (actorErr) {
             reportFrameError('chao', actorErr, nowMs);
@@ -2171,6 +2678,56 @@
 
         try {
           if (activeHelper && !cocoonAnim) {
+            // Coordinate unified FIFO animal pickup steering when activeHelper has no fruit delivery
+            if (activeAnimalPickup && !activeHelper.isDeliveryBusy()) {
+              var pk = activeAnimalPickup;
+              if (pk.phase === 'surprise') {
+                pk.timer -= dt;
+                activeHelper.state.idleMode = null;
+                activeHelper.state.idleTimer = 0;
+                activeHelper.state.wanderX = activeHelper.group.position.x;
+                activeHelper.state.wanderZ = activeHelper.group.position.z;
+                activeHelper.group.rotation.y = Math.atan2(pk.tx - activeHelper.group.position.x, pk.tz - activeHelper.group.position.z);
+                if (pk.timer <= 0) {
+                  pk.phase = 'to_animal';
+                  pk.timeout = 6.5;
+                }
+              } else if (pk.phase === 'to_animal') {
+                pk.timeout -= dt;
+                activeHelper.state.idleMode = null;
+                activeHelper.state.idleTimer = 0;
+                activeHelper.state.petCooldown = 22.0;
+                activeHelper.state.wanderX = pk.tx;
+                activeHelper.state.wanderZ = pk.tz;
+                var dToAn = Math.hypot(activeHelper.group.position.x - pk.tx, activeHelper.group.position.z - pk.tz);
+                if (dToAn <= 1.05 || pk.timeout <= 0) {
+                  if (pk.mesh) {
+                    disposeObjectTree(pk.mesh);
+                    pk.mesh = null;
+                  }
+                  if (activeHelper.setCarriedAnimal) activeHelper.setCarriedAnimal(pk.animalId);
+                  pk.phase = 'to_bin';
+                  pk.timeout = 7.0;
+                }
+              } else if (pk.phase === 'to_bin') {
+                pk.timeout -= dt;
+                activeHelper.state.idleMode = null;
+                activeHelper.state.idleTimer = 0;
+                activeHelper.state.petCooldown = 22.0;
+                activeHelper.state.wanderX = STORAGE_POS.x + 0.95;
+                activeHelper.state.wanderZ = STORAGE_POS.z + 0.3;
+                var dToBin = Math.hypot(activeHelper.group.position.x - STORAGE_POS.x, activeHelper.group.position.z - STORAGE_POS.z);
+                if (dToBin <= 1.85 || pk.timeout <= 0) {
+                  if (activeHelper.clearCarriedAnimal) activeHelper.clearCarriedAnimal();
+                  binLidBounceTimer = 0.58;
+                  spawnBurst(STORAGE_POS.x, 1.05, STORAGE_POS.z, '#ffd54f', 14);
+                  var doneIdx = pendingAnimalPickups.indexOf(pk);
+                  if (doneIdx >= 0) pendingAnimalPickups.splice(doneIdx, 1);
+                  activeAnimalPickup = null;
+                  depositAnimalRecord(pk);
+                }
+              }
+            }
             activeHelper.update(dt, elapsed, chaoPositions, function (chaoId, helperDef, hx, hz) {
               spawnBurst(hx, 1.0, hz, helperDef.color || '#ffd54f', 10);
               var targetActor = chaoActors.get(chaoId);
@@ -2205,6 +2762,15 @@
             binStar.rotation.y += dt * 2.2;
             binStar.position.y = 1.25 + Math.sin(elapsed * 3.8) * 0.1;
           }
+          if (binLidBounceTimer > 0) {
+            binLidBounceTimer = Math.max(0, binLidBounceTimer - dt);
+            var lidP = Math.sin((binLidBounceTimer / 0.58) * Math.PI);
+            binLid.position.y = 0.78 + lidP * 0.24;
+            binLid.rotation.x = -lidP * 0.42;
+          } else {
+            binLid.position.y = 0.78;
+            binLid.rotation.x = 0;
+          }
           boardBeacon.visible = boardBeaconReady;
           if (boardBeaconReady) {
             boardBeacon.rotation.z += dt * 3.2;
@@ -2219,6 +2785,7 @@
           var isVisible = typeof document === 'undefined' || !document.hidden;
           for (var bi = 0; bi < bushes.length; bi++) {
             var b = bushes[bi];
+            if (b.critterCooldown > 0) b.critterCooldown = Math.max(0, b.critterCooldown - dt);
             if (isVisible && b.fruits < b.maxFruits) {
               b.regrowTimer -= dt;
               if (b.regrowTimer <= 0) {
@@ -2233,6 +2800,66 @@
               b.group.rotation.z = Math.sin(elapsed * 42) * shakeAmp * (b.shakeTimer / 0.38);
             } else {
               b.group.rotation.z = 0;
+            }
+          }
+
+          // Animate dirt mounds ('power') & shimmering pond bubbles ('swim')
+          for (var mi = 0; mi < dirtMounds.length; mi++) {
+            var dm = dirtMounds[mi];
+            if (dm.critterCooldown > 0) dm.critterCooldown = Math.max(0, dm.critterCooldown - dt);
+            dm.glowRing.material.opacity = dm.critterCooldown <= 0
+              ? (0.34 + Math.sin(elapsed * 3.4 + mi * 1.5) * 0.18)
+              : 0.10;
+            if (dm.shakeTimer > 0) {
+              dm.shakeTimer = Math.max(0, dm.shakeTimer - dt);
+              dm.group.scale.setScalar(1 + Math.sin(elapsed * 48) * 0.08 * (dm.shakeTimer / 0.36));
+            } else {
+              dm.group.scale.setScalar(1);
+            }
+          }
+          for (var pbi = 0; pbi < pondBubbles.length; pbi++) {
+            var pb = pondBubbles[pbi];
+            if (pb.critterCooldown > 0) pb.critterCooldown = Math.max(0, pb.critterCooldown - dt);
+            if (!pb.active) {
+              pondBubbleSpawnTimer -= dt;
+              if (pondBubbleSpawnTimer <= 0) {
+                var angB = Math.random() * Math.PI * 2;
+                var radB = 0.45 + Math.random() * (POND_CFG.swimR - 1.05);
+                pb.x = POND_CFG.x + Math.cos(angB) * radB;
+                pb.z = POND_CFG.z + Math.sin(angB) * radB;
+                pb.group.position.set(pb.x, 0.04, pb.z);
+                pb.active = true;
+                pb.group.visible = true;
+              }
+            } else {
+              pb.ring.scale.setScalar(0.92 + Math.sin(elapsed * 3.2) * 0.12);
+              pb.ring.material.opacity = pb.critterCooldown <= 0 ? (0.48 + Math.sin(elapsed * 3.8) * 0.22) : 0.18;
+              for (var subB = 0; subB < pb.bubbles.length; subB++) {
+                var sb = pb.bubbles[subB];
+                var bCy = ((elapsed * 0.75 + sb.phase) % 1);
+                sb.mesh.position.y = 0.04 + bCy * 0.38;
+                sb.mesh.scale.setScalar(0.7 + Math.sin(bCy * Math.PI) * 0.55);
+                sb.mesh.material.opacity = Math.sin(bCy * Math.PI) * 0.85;
+              }
+            }
+          }
+
+          // Closest-Chao investigation arrival & timeout resolution
+          for (var cii = critterInvestigations.length - 1; cii >= 0; cii--) {
+            var ciRec = critterInvestigations[cii];
+            ciRec.elapsed += dt;
+            var ciActor = chaoActors.get(ciRec.chaoId);
+            var arrived = !ciActor || Math.hypot(ciActor.group.position.x - ciRec.tx, ciActor.group.position.z - ciRec.tz) <= 0.95;
+            if (arrived || ciRec.elapsed >= ciRec.timeout) {
+              critterInvestigations.splice(cii, 1);
+              if (ciActor) {
+                if (ciActor.triggerHop) ciActor.triggerHop(2.8);
+                if (!ciActor.state.eating && !ciActor.state.climbState) {
+                  ciActor.state.aiState = 'idle';
+                  ciActor.state.wanderTimer = 1.2;
+                }
+              }
+              spawnCritterFromSpot(ciRec.spot, ciRec.stat, ciRec.source, ciRec.spot.x, ciRec.spot.dropStartY || 0.55, ciRec.spot.z);
             }
           }
 
@@ -2290,56 +2917,79 @@
             }
           }
 
-          // Dropped balloon animals: float gently to ground, then helper delivers (or direct fallback)
-          for (var dai = droppedAnimals.length - 1; dai >= 0; dai--) {
-            var da = droppedAnimals[dai];
-            if (!da.landed) {
-              da.elapsed += dt;
-              var ap = Math.min(1, da.elapsed / Math.max(0.01, da.duration));
-              da.mesh.position.set(
-                da.x + (da.tx - da.x) * ap,
-                da.y * (1 - ap) + 0.18 * ap + Math.sin(ap * Math.PI) * 0.45,
-                da.z + (da.tz - da.z) * ap
-              );
-              da.mesh.rotation.y += dt * 3.0;
-              if (ap >= 1) {
-                da.landed = true;
-                da.mesh.position.set(da.tx, 0.18, da.tz);
+          // Unified FIFO animal pickup & deposit queue (landmarks + balloons)
+          for (var pki = pendingAnimalPickups.length - 1; pki >= 0; pki--) {
+            var pRec = pendingAnimalPickups[pki];
+            if (pRec.phase === 'arc') {
+              pRec.elapsed += dt;
+              var ap = Math.min(1, pRec.elapsed / Math.max(0.01, pRec.duration));
+              if (pRec.mesh) {
+                pRec.mesh.position.set(
+                  pRec.sx + (pRec.tx - pRec.sx) * ap,
+                  pRec.sy * (1 - ap) + 0.18 * ap + Math.sin(ap * Math.PI) * 0.55,
+                  pRec.sz + (pRec.tz - pRec.sz) * ap
+                );
+                pRec.mesh.rotation.y += dt * 3.0;
               }
-            } else if (!da.handedOff) {
-              da.handedOff = true;
-              (function (dropAn) {
-                var targetId = selectedChaoId;
-                if (!chaoActors.has(targetId)) {
-                  chaoActors.forEach(function (_, k) { if (!targetId) targetId = k; });
-                }
-                if (activeHelper && activeHelper.queueAnimalPickup && targetId) {
-                  var started = activeHelper.queueAnimalPickup(dropAn.animalId, dropAn.tx, dropAn.tz, targetId, function (deliveredChaoId, anId) {
-                    disposeObjectTree(dropAn.mesh);
-                    var idx = droppedAnimals.indexOf(dropAn);
-                    if (idx >= 0) droppedAnimals.splice(idx, 1);
-                    if (callbacks && callbacks.onBalloonAnimalDelivered) {
-                      callbacks.onBalloonAnimalDelivered(deliveredChaoId, anId);
-                    }
-                  }, function () {
-                    disposeObjectTree(dropAn.mesh);
-                    var idx = droppedAnimals.indexOf(dropAn);
-                    if (idx >= 0) droppedAnimals.splice(idx, 1);
-                  });
-                  if (started) {
-                    disposeObjectTree(dropAn.mesh);
-                    var rmIdx = droppedAnimals.indexOf(dropAn);
-                    if (rmIdx >= 0) droppedAnimals.splice(rmIdx, 1);
-                  }
+              if (ap >= 1) {
+                pRec.landed = true;
+                if (pRec.mesh) pRec.mesh.position.set(pRec.tx, 0.18, pRec.tz);
+                pRec.phase = 'waiting';
+              }
+            } else if (pRec.phase === 'waiting' && pRec.mesh) {
+              pRec.mesh.position.y = 0.18 + Math.sin(elapsed * 4.5 + pki) * 0.03;
+            } else if (pRec.phase === 'direct_bin') {
+              pRec.elapsed += dt;
+              var dp = Math.min(1, pRec.elapsed / Math.max(0.01, pRec.duration));
+              if (pRec.mesh) {
+                pRec.mesh.position.set(
+                  pRec.sx + (STORAGE_POS.x - pRec.sx) * dp,
+                  pRec.sy * (1 - dp) + 0.85 * dp + Math.sin(dp * Math.PI) * 1.35,
+                  pRec.sz + (STORAGE_POS.z - pRec.sz) * dp
+                );
+                pRec.mesh.rotation.y += dt * 4.0;
+              }
+              if (dp >= 1) {
+                binLidBounceTimer = 0.58;
+                spawnBurst(STORAGE_POS.x, 1.05, STORAGE_POS.z, '#ffd54f', 14);
+                pendingAnimalPickups.splice(pki, 1);
+                depositAnimalRecord(pRec);
+              }
+            }
+          }
+
+          // Start head of FIFO queue when helper is free (or arc directly to bin if no helper is loaded)
+          if (!activeAnimalPickup) {
+            var nextWaiting = null;
+            for (var wi = 0; wi < pendingAnimalPickups.length; wi++) {
+              if (pendingAnimalPickups[wi].phase === 'waiting') {
+                nextWaiting = pendingAnimalPickups[wi];
+                break;
+              }
+            }
+            if (nextWaiting) {
+              if (activeHelper && !activeHelper.isDeliveryBusy()) {
+                activeAnimalPickup = nextWaiting;
+                if (nextWaiting.skipSurprise) {
+                  nextWaiting.phase = 'to_animal';
+                  nextWaiting.timeout = 6.5;
                 } else {
-                  disposeObjectTree(dropAn.mesh);
-                  var dIdx = droppedAnimals.indexOf(dropAn);
-                  if (dIdx >= 0) droppedAnimals.splice(dIdx, 1);
-                  if (targetId && callbacks && callbacks.onBalloonAnimalDelivered) {
-                    callbacks.onBalloonAnimalDelivered(targetId, dropAn.animalId);
-                  }
+                  nextWaiting.phase = 'surprise';
+                  nextWaiting.timer = 0.75;
+                  activeHelper.group.rotation.y = Math.atan2(
+                    nextWaiting.tx - activeHelper.group.position.x,
+                    nextWaiting.tz - activeHelper.group.position.z
+                  );
+                  if (activeHelper.triggerSurprised) activeHelper.triggerSurprised(0.75);
                 }
-              })(da);
+              } else if (!activeHelper) {
+                nextWaiting.phase = 'direct_bin';
+                nextWaiting.sx = nextWaiting.tx;
+                nextWaiting.sy = 0.25;
+                nextWaiting.sz = nextWaiting.tz;
+                nextWaiting.elapsed = 0;
+                nextWaiting.duration = 0.82;
+              }
             }
           }
 
@@ -2506,6 +3156,21 @@
           duration: activeBalloon.duration,
         };
       },
+      spawnHeartBurst: spawnHeartBurst,
+      triggerEggLaidVfx: triggerEggLaidVfx,
+      triggerTummyFullVfx: triggerTummyFullVfx,
+      flushPendingAnimalDeposits: flushPendingAnimalDeposits,
+      getPendingAnimalCount: function () { return pendingAnimalPickups.length; },
+      getHeartReadyChaoIds: function () { return Array.from(heartRings.keys()); },
+      getSuperstarChaoIds: function () { return Array.from(superstarHalos.keys()); },
+      getDiscoveryState: function () {
+        return {
+          dirtMounds: dirtMounds.map(function (m) { return { index: m.index, x: m.x, z: m.z, critterCooldown: m.critterCooldown }; }),
+          pondBubbles: pondBubbles.map(function (pb) { return { index: pb.index, x: pb.x, z: pb.z, active: pb.active, critterCooldown: pb.critterCooldown }; }),
+          investigations: critterInvestigations.length,
+          pendingPickups: pendingAnimalPickups.length,
+        };
+      },
       getBushStates: function () {
         return bushes.map(function (b) {
           return {
@@ -2518,6 +3183,7 @@
             fruits: b.fruits,
             maxFruits: b.maxFruits,
             regrowTimer: b.regrowTimer,
+            critterCooldown: b.critterCooldown || 0,
           };
         });
       },
@@ -2546,10 +3212,17 @@
         renderer.domElement.removeEventListener('gestureend', blockZoomEvent);
         clearBalloon(true);
         clearPopVfx();
+        flushPendingAnimalDeposits();
         droppedFruits.forEach(function (df) { disposeObjectTree(df.mesh); });
         droppedFruits = [];
-        droppedAnimals.forEach(function (da) { disposeObjectTree(da.mesh); });
-        droppedAnimals = [];
+        dirtMounds.forEach(function (dm) { disposeObjectTree(dm.group); });
+        dirtMounds = [];
+        pondBubbles.forEach(function (pb) { disposeObjectTree(pb.group); });
+        pondBubbles = [];
+        heartRings.forEach(function (hr) { disposeObjectTree(hr); });
+        heartRings.clear();
+        superstarHalos.forEach(function (sh) { disposeObjectTree(sh); });
+        superstarHalos.clear();
         if (activeHelper && activeHelper.dispose) activeHelper.dispose();
         chaoActors.forEach(function (a) { if (a && a.dispose) a.dispose(); });
         renderer.dispose();

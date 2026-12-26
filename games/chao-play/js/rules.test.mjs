@@ -79,7 +79,7 @@ test('storage defaults to Pip + ready starter egg, expressions, zero voiceEnable
   });
   assert.equal(migrated.gold, 120);
   assert.equal(migrated.chao[0].stats.swim.level, 20);
-  assert.equal(migrated.chao[0].stats.swim.xp, 39);
+  assert.equal(migrated.chao[0].stats.swim.xp, 0);
   assert.ok(Catalog.EXPRESSIONS.some((e) => e.id === migrated.chao[0].expression));
 });
 
@@ -98,7 +98,7 @@ test('single-item prize capsule, egg >60s incubation timer, random facial expres
   const lvlRes = Economy.addStatXp(chao, 'swim', 85);
   assert.equal(lvlRes.levelsGained, 2);
   assert.equal(chao.stats.swim.level, 3);
-  assert.equal(chao.stats.swim.xp, 5);
+  assert.equal(chao.stats.swim.xp, 2);
 
   // EXACTLY 1 item per prize capsule
   const capFruit = Economy.rollPrizeCapsule(chao, () => 0.1);
@@ -122,12 +122,12 @@ test('single-item prize capsule, egg >60s incubation timer, random facial expres
   Economy.addCapsuleToInventory(save, capAnimal);
   assert.equal(save.inventory.animals[capAnimal.animalId], 1);
 
-  // Activity-exclusive animal pools + rare unlock at >= 30 gold
+  // Activity-exclusive animal pools (16 base + 6 hybrids = 22) + rare unlock at >= 30 gold
   assert.deepEqual(Array.from(Catalog.ANIMAL_SLOTS), ['head', 'body', 'hands', 'feet', 'tail']);
-  assert.equal(Object.keys(Catalog.ANIMALS).length, 16);
+  assert.equal(Object.keys(Catalog.ANIMALS).length, 22);
   const swimPoolLow = Economy.getJobRewardPool('underwater_treasure', 15);
   assert.equal(swimPoolLow.rareUnlocked, false);
-  assert.deepEqual(Array.from(swimPoolLow.commonAnimals), ['dolphin', 'otter', 'frog']);
+  assert.deepEqual(Array.from(swimPoolLow.commonAnimals), ['dolphin', 'otter', 'frog', 'penguin', 'seal', 'bear']);
   assert.equal(swimPoolLow.rareAnimal, 'mermaid');
   const swimPoolHigh = Economy.getJobRewardPool('underwater_treasure', 30);
   assert.equal(swimPoolHigh.rareUnlocked, true);
@@ -138,7 +138,7 @@ test('single-item prize capsule, egg >60s incubation timer, random facial expres
     let idx = 0;
     const roll = Economy.rollPrizeCapsule(chao, () => seq[idx++ % seq.length], 'crystal_mining', 29);
     assert.equal(roll.kind, 'animal');
-    assert.ok(['mole', 'beetle', 'gopher'].includes(roll.animalId), 'rare dragon must stay locked below 30 gold');
+    assert.ok(['mole', 'beetle', 'gopher', 'bear', 'peacock', 'boar'].includes(roll.animalId), 'rare dragon must stay locked below 30 gold');
   }
   // At >= 30 gold: rare animal unlocks for each activity!
   const expectedRares = {
@@ -378,16 +378,27 @@ test('slow ±80 Fierce-Kind progression, evolved-only breeding, clinic anim unlo
   // Evolve only c1 -> still locked until c2 evolves too
   Catalog.STATS.forEach((k) => { c1.stats[k].level = 5; });
   Economy.evolveChao(save, c1.id);
-  assert.equal(Economy.canChaoBreed(c1), true);
+  assert.equal(Economy.canChaoBreed(c1), false, 'evolved Chao without heartReady must not breed');
   assert.equal(Economy.getEligibleBreedPartners(save, c1.id).length, 0);
   assert.equal(Economy.breedChao(save, c1.id, c2.id).reason, 'not_ready');
 
-  // Evolve c2 -> NOW breeding succeeds!
+  // Evolve c2 -> still locked without heart_fruit and heartReady!
   Catalog.STATS.forEach((k) => { c2.stats[k].level = 5; });
   Economy.evolveChao(save, c2.id);
+  assert.equal(Economy.breedChao(save, c1.id, c2.id).reason, 'no_heart_fruit');
+  save.inventory.fruits.heart_fruit = 1;
+  assert.equal(Economy.breedChao(save, c1.id, c2.id).reason, 'not_heart_ready');
+  const hfRes = Economy.applyHeartFruit(save, c1.id);
+  assert.equal(hfRes.ok, true);
+  assert.equal(c1.heartReady, true);
+  assert.equal(Economy.canChaoBreed(c1, save), true);
   assert.equal(Economy.getEligibleBreedPartners(save, c1.id).length, 1);
   const bRes = Economy.breedChao(save, c1.id, c2.id, () => 0.5);
   assert.equal(bRes.ok, true);
+  assert.equal(save.inventory.fruits.heart_fruit, 0, 'breeding consumes 1 heart_fruit');
+  assert.equal(c1.heartReady, false, 'breeding clears heartReady');
+  assert.equal(c2.heartReady, false);
+  assert.ok(bRes.inheritedGrades && bRes.inheritedColor);
 
   // Clinic idle animations unlock progressively with stats/grades/evolution
   const fresh = Storage.createDefaultSave().chao[0];
@@ -586,10 +597,10 @@ test('classroom defaults, hidden 14 unlocks, level milestones, cup wins, and per
   assert.equal(Economy.getTotalUnseenClasses(save), 4);
 });
 
-test('all 16 animal photos, all 17 classroom photos, 5 face-covering hats, 4-bite eat state, camera lock, rock collider, and top-left schoolhouse', () => {
+test('all 22 animal photos, all 17 classroom photos, 5 face-covering hats, 4-bite eat state, camera lock, rock collider, and top-left schoolhouse', () => {
   const gameDir = path.resolve(__dirname, '..');
   const animalIds = Object.keys(Catalog.ANIMALS);
-  assert.equal(animalIds.length, 16);
+  assert.equal(animalIds.length, 22);
   for (const aid of animalIds) {
     const p = path.join(gameDir, 'public/items/animal_' + aid + '.png');
     assert.equal(fs.existsSync(p), true, 'Missing rendered animal photo: ' + aid);
@@ -621,7 +632,7 @@ test('all 16 animal photos, all 17 classroom photos, 5 face-covering hats, 4-bit
   assert.equal(/MIN_ZOOM\s*=\s*8/.test(gardenText) && /MAX_ZOOM\s*=\s*26/.test(gardenText), true, 'Zoom must clamp between 8 and 26');
   assert.equal(/baseR:\s*1\.38/.test(gardenText) && /r:\s*ROCK_CFG\.baseR/.test(gardenText), true, 'Rock collider must match actual ground radius 1.38');
   const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v21'"), true);
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v22'"), true);
   assert.equal(swText.includes("RACE_BGM_ASSET_URL = new URL('../../audio/chaorace.mp3'"), true, 'sw.js must configure non-atomic ../../audio/chaorace.mp3 precache');
   assert.equal(swText.includes("OVERWORLD_BGM_ASSET_URL = new URL('../../audio/chao_garden_overworld.mp3'"), true, 'sw.js must configure non-atomic ../../audio/chao_garden_overworld.mp3 precache');
   assert.equal(/buildRangeResponse/.test(swText) && /206/.test(swText) && /416/.test(swText), true, 'sw.js must support HTTP Range 206/416 for MP3');
@@ -808,6 +819,7 @@ test('quad_race balance: 25% per leg, 15s beat Master AI, 20s beat Grand Master 
     const c = Storage.createDefaultSave().chao[0];
     c.evolved = false;
     c.alignment = 'neutral';
+    c.mood = 75;
     ['run', 'power', 'fly', 'swim', 'stamina'].forEach((k) => {
       c.grades[k] = 'C';
       c.stats[k].level = 1;
@@ -937,6 +949,7 @@ test('helperFeedCounts strictly counts helper deliveries, triggers 100-berry mor
   const save = Storage.createDefaultSave();
   save.inventory.fruits.berry = 400;
   const chao = save.chao[0];
+  chao.mood = 50;
   assert.equal(chao.helperInfluenceId, null);
 
   // Player taps NEVER increment helperFeedCounts
@@ -946,8 +959,9 @@ test('helperFeedCounts strictly counts helper deliveries, triggers 100-berry mor
   assert.equal(Object.keys(chao.helperFeedCounts).length, 0);
   assert.equal(chao.helperInfluenceId, null);
 
-  // 99 helper feeds from Sonic -> still null
+  // 99 helper feeds from Sonic (mood held at 50 to test exact +1 base bond) -> still null
   for (let i = 0; i < 99; i++) {
+    chao.mood = 50;
     const r = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'sonic' });
     assert.equal(r.ok, true);
     assert.equal(r.helperInfluenceId, null);
@@ -956,6 +970,7 @@ test('helperFeedCounts strictly counts helper deliveries, triggers 100-berry mor
   assert.equal(chao.helperInfluenceId, null);
 
   // 100th helper feed from Sonic -> unlocks Sonic morph!
+  chao.mood = 50;
   const r100 = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'sonic' });
   assert.equal(r100.helperFeedCount, 100);
   assert.equal(r100.helperInfluenceId, 'sonic');
@@ -963,6 +978,7 @@ test('helperFeedCounts strictly counts helper deliveries, triggers 100-berry mor
 
   // Knuckles reaches 100 -> tie broken by first-to-100 (sonic stays!)
   for (let i = 0; i < 100; i++) {
+    chao.mood = 50;
     Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'knuckles' });
   }
   assert.equal(chao.helperFeedCounts.knuckles, 100);
@@ -970,6 +986,7 @@ test('helperFeedCounts strictly counts helper deliveries, triggers 100-berry mor
   assert.deepEqual(Array.from(chao.helperReached100Order), ['sonic', 'knuckles']);
 
   // Knuckles reaches 101 -> higher count wins!
+  chao.mood = 50;
   const rWin = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'knuckles' });
   assert.equal(rWin.helperInfluenceId, 'knuckles');
   assert.equal(rWin.helperInfluenceChanged, true);
@@ -981,7 +998,7 @@ test('helperFeedCounts strictly counts helper deliveries, triggers 100-berry mor
   assert.equal(migrated.chao[0].helperInfluenceId, 'knuckles');
 });
 
-test('all 17 helper morph specs and all 16 animal part builders run cleanly against real Three.js', () => {
+test('all 17 helper morph specs and all 22 animal part builders run cleanly against real Three.js', () => {
   const gameDir = path.resolve(__dirname, '..');
   const threeCode = fs.readFileSync(path.join(gameDir, 'vendor/three.global.js'), 'utf8');
   const attachCode = fs.readFileSync(path.join(gameDir, 'js/chao-model/attachments.js'), 'utf8');
@@ -1014,9 +1031,9 @@ test('all 17 helper morph specs and all 16 animal part builders run cleanly agai
     assert.ok(count > 0, 'Empty head+body morph for helper: ' + hid);
   }
 
-  // All 16 animals build non-empty geometry across all 5 slots (including left/right single limb mode)
+  // All 22 animals build non-empty geometry across all 5 slots (including left/right single limb mode)
   const animalIds = Object.keys(Catalog.ANIMALS);
-  assert.equal(animalIds.length, 16);
+  assert.equal(animalIds.length, 22);
   for (const aid of animalIds) {
     for (const slot of ['head', 'body', 'tail']) {
       const g = Attachments.buildAnimalSlotMesh(slot, aid);
@@ -1081,8 +1098,10 @@ test('v17 polish: Step 1 UI, feeding guards, neutral rainbow texture, secPhase, 
   assert.equal(/\?v=17/.test(swText), false, 'sw.js must not have stale ?v=17 tags');
   assert.equal(/\?v=20/.test(idxText), false, 'index.html must not have stale ?v=20 tags');
   assert.equal(/\?v=20/.test(swText), false, 'sw.js must not have stale ?v=20 tags');
-  assert.equal(/\?v=21/.test(idxText), true, 'index.html must use ?v=21 tags');
-  assert.equal(/\?v=21/.test(swText), true, 'sw.js must use ?v=21 tags');
+  assert.equal(/\?v=21/.test(idxText), false, 'index.html must not have stale ?v=21 tags');
+  assert.equal(/\?v=21/.test(swText), false, 'sw.js must not have stale ?v=21 tags');
+  assert.equal(/\?v=22/.test(idxText), true, 'index.html must use ?v=22 tags');
+  assert.equal(/\?v=22/.test(swText), true, 'sw.js must use ?v=22 tags');
 });
 
 test('v18 regression (a): fruit reservation release on direct-feed false, helper onAbort, Daycare sweep, 12s TTL, double-release guard', () => {
@@ -1256,6 +1275,8 @@ test('v18 regression (c): Rainbow egg tieDyePattern persisted in buyEgg & breedC
   const bSave = Storage.createDefaultSave();
   bSave.chao = [p1, p2];
   bSave.eggs = [];
+  bSave.inventory.fruits.heart_fruit = 1;
+  p1.heartReady = true;
   let tickB = 0.23;
   const rngB = () => { tickB = (tickB + 0.19) % 1; return tickB; };
   const bred = Economy.breedChao(bSave, 'p1', 'p2', rngB);
@@ -1351,12 +1372,12 @@ test('v19 (1): fruit tier XP (6/8/10/12), helper bond (+1/+1/+2/+2) crossing 100
   const appText = fs.readFileSync(path.join(gameDir, 'js/app.js'), 'utf8');
   const idxText = fs.readFileSync(path.join(gameDir, 'index.html'), 'utf8');
 
-  // Exact fruit tier XP and helper bond deltas
+  // Exact fruit tier XP and helper bond deltas (peach replaces heart_fruit food slot)
   const expected = {
     berry: { xp: 6, bond: 1 },
     garden_fruit: { xp: 8, bond: 1 },
     star_fruit: { xp: 10, bond: 2 },
-    heart_fruit: { xp: 12, bond: 2 },
+    peach: { xp: 12, bond: 2 },
   };
   for (const [fid, exp] of Object.entries(expected)) {
     const fDef = Catalog.FRUITS[fid];
@@ -1367,25 +1388,35 @@ test('v19 (1): fruit tier XP (6/8/10/12), helper bond (+1/+1/+2/+2) crossing 100
     const save = Storage.createDefaultSave();
     save.inventory.fruits[fid] = 1;
     const ch = save.chao[0];
+    ch.mood = 50;
     const startXp = ch.stats.stamina.xp;
     const res = Economy.applyFruitToChao(save, ch.id, fid, { source: 'helper', helperId: 'sonic' });
     assert.equal(res.ok, true);
     assert.equal(ch.helperFeedCounts.sonic, exp.bond, fid + ' helper bond increment mismatch');
-    const totalXp = (ch.stats.stamina.level - 1) * Catalog.XP_PER_LEVEL + ch.stats.stamina.xp - startXp;
+    const totalXp = (ch.stats.stamina.level - 1) * Economy.getXpForLevel(1) + ch.stats.stamina.xp - startXp;
     assert.equal(totalXp, exp.xp, fid + ' XP delta mismatch');
   }
 
-  // Heart fruit (bond +2) crossing 100 from 99 triggers helper influence strictly on helper source
+  // Happy Chao (mood >= 75) gain 1.5x rounded helper bond
+  const happyBondSave = Storage.createDefaultSave();
+  happyBondSave.inventory.fruits.berry = 1;
+  happyBondSave.chao[0].mood = 85;
+  Economy.applyFruitToChao(happyBondSave, happyBondSave.chao[0].id, 'berry', { source: 'helper', helperId: 'sonic' });
+  assert.equal(happyBondSave.chao[0].helperFeedCounts.sonic, 2, 'happy Chao berry helper bond should be rounded 1.5x');
+
+  // Peach (bond +2) crossing 100 from 99 triggers helper influence strictly on helper source
   const bondSave = Storage.createDefaultSave();
-  bondSave.inventory.fruits.heart_fruit = 5;
+  bondSave.inventory.fruits.peach = 5;
   const bChao = bondSave.chao[0];
+  bChao.mood = 50;
   bChao.helperFeedCounts = { tails: 99 };
-  const playerTry = Economy.applyFruitToChao(bondSave, bChao.id, 'heart_fruit', { source: 'player', helperId: null });
+  const playerTry = Economy.applyFruitToChao(bondSave, bChao.id, 'peach', { source: 'player', helperId: null });
   assert.equal(playerTry.ok, true);
   assert.equal(bChao.helperFeedCounts.tails, 99, 'player feed must NOT advance helper bond');
   assert.equal(bChao.helperInfluenceId, null);
 
-  const helperCross = Economy.applyFruitToChao(bondSave, bChao.id, 'heart_fruit', { source: 'helper', helperId: 'tails' });
+  bChao.mood = 50;
+  const helperCross = Economy.applyFruitToChao(bondSave, bChao.id, 'peach', { source: 'helper', helperId: 'tails' });
   assert.equal(helperCross.helperFeedCount, 101);
   assert.equal(helperCross.helperInfluenceId, 'tails');
   assert.equal(helperCross.helperInfluenceChanged, true);
@@ -1542,10 +1573,12 @@ test('additive face pool: legacy intact, 5 eyes x 8 mouths, 14 presets, egg/hatc
   vm.runInContext(loaderText, loaderCtx, { filename: 'chao-model/loader.js' });
   const ModelLoader = loaderCtx.ChaoPlayModelLoader;
 
-  // 1. Versioning check: v21 and zero leftover ?v=20 tags
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v21'"), true);
+  // 1. Versioning check: v22 and zero leftover ?v=20 / ?v=21 tags
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v22'"), true);
   assert.equal(swText.includes('?v=20'), false, 'sw.js must have zero leftover ?v=20 tags');
   assert.equal(htmlText.includes('?v=20'), false, 'index.html must have zero leftover ?v=20 tags');
+  assert.equal(swText.includes('?v=21'), false, 'sw.js must have zero leftover ?v=21 tags');
+  assert.equal(htmlText.includes('?v=21'), false, 'index.html must have zero leftover ?v=21 tags');
 
   // 2. All 8 legacy expressions + internal singing intact
   const legacyIds = ['big_smile', 'medium_smile', 'small_smile', 'neutral', 'sad', 'surprised', 'confused', 'wink'];
@@ -1639,6 +1672,8 @@ test('additive face pool: legacy intact, 5 eyes x 8 mouths, 14 presets, egg/hatc
   // Bred egg persists rolled eyeId/mouthId (free mix bucket -> 0.90)
   remigrated2.chao[0].evolved = true;
   keptChao.evolved = true;
+  remigrated2.inventory.fruits.heart_fruit = 1;
+  remigrated2.chao[0].heartReady = true;
   const breedRes = Economy.breedChao(remigrated2, remigrated2.chao[0].id, keptChao.id, seqRng([0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.90, 0.85, 0.65]), 2000);
   assert.equal(breedRes.ok, true);
   assert.ok(expectedEyes.includes(breedRes.egg.eyeId));
@@ -1692,10 +1727,12 @@ test('v20: all 35 Chao idle animations, 1/2-1/4-1/4 roll distribution, tendency 
   const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
   const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
 
-  // 1. Versioning: chao-garden-v21 and zero leftover ?v=20
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v21'"), true);
+  // 1. Versioning: chao-garden-v22 and zero leftover ?v=20 / ?v=21
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v22'"), true);
   assert.equal(/\?v=20/.test(swText), false, 'sw.js must have zero leftover ?v=20 tags');
   assert.equal(/\?v=20/.test(htmlText), false, 'index.html must have zero leftover ?v=20 tags');
+  assert.equal(/\?v=21/.test(swText), false, 'sw.js must have zero leftover ?v=21 tags');
+  assert.equal(/\?v=21/.test(htmlText), false, 'index.html must have zero leftover ?v=21 tags');
 
   // 2. Exactly 35 unique idle animations with valid metadata & kid-friendly labels
   const expectedIds = [
@@ -1849,9 +1886,11 @@ test('v21: animation freeze hardening, 2x bush berries, and school palm tree wit
   const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
 
   // 1. Cache/versioning check
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v21'"), true);
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v22'"), true);
   assert.equal(/\?v=20/.test(swText), false);
   assert.equal(/\?v=20/.test(htmlText), false);
+  assert.equal(/\?v=21/.test(swText), false);
+  assert.equal(/\?v=21/.test(htmlText), false);
 
   // 2. BONUS_TREE_FRUITS.orange exists and does NOT pollute Catalog.FRUITS (no missing PNG 404)
   assert.ok(Catalog.BONUS_TREE_FRUITS && Catalog.BONUS_TREE_FRUITS.orange, 'BONUS_TREE_FRUITS.orange must exist');
@@ -1894,14 +1933,174 @@ test('v21: animation freeze hardening, 2x bush berries, and school palm tree wit
   assert.equal(/Number\.isFinite\(rawDt\)/.test(gardenText) && /Number\.isFinite\(elapsed\s*\+\s*dt\)/.test(gardenText), true, 'garden.js must guard dt/elapsed against NaN');
   assert.equal(/checkHeartbeat/.test(gardenText) && /gardenScene\.checkHeartbeat/.test(appText), true, 'app.js must call gardenScene.checkHeartbeat');
 
-  // 6. 2x bush berries & school palm tree with 3x oranges sharing the exact bush mechanic
-  assert.equal(/BUSH_FRUIT_SCALE\s*=\s*2(\.0)?/.test(gardenText), true, 'bush fruit scale must be 2x');
-  assert.equal(/PALM_ORANGE_SCALE\s*=\s*3(\.0)?/.test(gardenText), true, 'palm orange scale must be 3x');
+  // 6. 1.5x bush berries & school palm tree with 2.25x oranges sharing the exact bush mechanic
+  assert.equal(/BUSH_FRUIT_SCALE\s*=\s*1\.5\b/.test(gardenText), true, 'bush fruit scale must be 1.5x');
+  assert.equal(/PALM_ORANGE_SCALE\s*=\s*2\.25\b/.test(gardenText), true, 'palm orange scale must be 2.25x');
   assert.equal(/PALM_TREE_CFG/.test(gardenText) && /fruitId:\s*'orange'/.test(gardenText), true, 'garden.js must define PALM_TREE_CFG with orange fruit');
   assert.equal(/function buildOrangePalmTree/.test(gardenText), true, 'garden.js must define buildOrangePalmTree');
-  assert.equal(/name:\s*'palm_tree'/.test(gardenText), true, 'palm tree must register a solid trunk obstacle');
+  assert.equal(/name:\s*'palm_tree'/.test(gardenText), true, 'palm tree must register a trunk obstacle');
   assert.equal(/kind:\s*'palm_tree'/.test(gardenText) && /bushes\.push\(buildOrangePalmTree\(PALM_TREE_CFG,\s*bushes\.length\)\)/.test(gardenText), true, 'palm tree must be registered in bushes[] for shared bush mechanics');
 });
+
+test('v22: lockstep, hybrids, heart_fruit breeding, 7% XP curve, soft obstacles, pan bounds, drift & meter payoffs', () => {
+  const gameDir = path.resolve(__dirname, '..');
+  const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
+  const htmlText = fs.readFileSync(path.join(gameDir, 'index.html'), 'utf8');
+  const appText = fs.readFileSync(path.join(gameDir, 'js/app.js'), 'utf8');
+  const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
+  const uiText = fs.readFileSync(path.join(gameDir, 'js/ui/uiOverlays.js'), 'utf8');
+  const cssText = fs.readFileSync(path.join(gameDir, 'styles.css'), 'utf8');
+
+  // 1. v22 / ?v=22 lockstep + 6 hybrid PNGs precached (fruit_peach.png excluded since absent)
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v22'"), true);
+  assert.equal(/\?v=2[01]/.test(swText), false, 'zero ?v=20/?v=21 in sw.js');
+  assert.equal(/\?v=2[01]/.test(htmlText), false, 'zero ?v=20/?v=21 in index.html');
+  assert.equal(/\?v=22/.test(swText) && /\?v=22/.test(htmlText), true);
+  for (const hId of ['penguin', 'seal', 'bear', 'bunny', 'peacock', 'boar']) {
+    const rel = 'public/items/animal_' + hId + '.png';
+    assert.equal(fs.existsSync(path.join(gameDir, rel)), true, 'missing ' + rel);
+    assert.equal(swText.includes(rel), true, 'sw.js missing precache ' + rel);
+  }
+  assert.equal(swText.includes('fruit_peach.png'), false, 'nonexistent fruit_peach.png must not be precached');
+
+  // 2. Preserved invariants & fruit scales & bonus Stamina XP
+  assert.equal(Catalog.FRUITS.orange, undefined);
+  assert.equal(/baseR:\s*1\.38/.test(gardenText), true);
+  assert.equal(/name:\s*'palm_tree'/.test(gardenText) && /kind:\s*'palm_tree'/.test(gardenText) && /buildOrangePalmTree/.test(gardenText), true);
+  assert.equal(/BUSH_FRUIT_SCALE\s*=\s*1\.5\b/.test(gardenText), true);
+  assert.equal(/PALM_ORANGE_SCALE\s*=\s*2\.25\b/.test(gardenText), true);
+  assert.equal(Catalog.BONUS_TREE_FRUITS.orange.staminaXp, 3);
+
+  const bSave = Storage.createDefaultSave();
+  bSave.inventory.fruits.berry = 4;
+  bSave.chao[0].stats.stamina = { level: 5, xp: 0 };
+  const bushBerry = Economy.applyBonusFruitToChao(bSave, bSave.chao[0].id, 'berry', { source: 'bush' });
+  assert.equal(bushBerry.ok, true);
+  assert.equal(bushBerry.staminaXp, 2);
+  assert.equal(bSave.chao[0].stats.stamina.xp, 2);
+  assert.equal(bSave.inventory.fruits.berry, 4);
+  const palmOrange = Economy.applyBonusFruitToChao(bSave, bSave.chao[0].id, 'orange', { source: 'palm_tree' });
+  assert.equal(palmOrange.ok, true);
+  assert.equal(palmOrange.staminaXp, 3);
+  assert.equal(bSave.chao[0].stats.stamina.xp, 5);
+  assert.equal(bSave.inventory.fruits.berry, 4);
+
+  // 3. Garden structural checks: 6-arg triggerUseItem, non-early dispose, soft obstacles, helper balloon release
+  assert.equal(/actorRef\.triggerUseItem\(\s*'fruit',\s*null,\s*null,[\s\S]{0,400}onConsume:/.test(gardenText), true, 'dropped fruit must use 6-arg triggerUseItem');
+  assert.equal(/if\s*\(started\)\s*\{\s*dropRef\.consumed\s*=\s*true;\s*disposeObjectTree\(dropRef\.mesh\);/.test(gardenText), true, 'must only dispose dropped fruit mesh after started===true');
+  assert.equal((gardenText.match(/soft:\s*true/g) || []).length >= 2, true, 'bushes and palm_tree must be marked soft: true');
+  assert.equal(/if\s*\(activeBalloon\s*&&\s*activeBalloon\.claimed\)\s*\{\s*clearBalloon\(true\);\s*resetBalloonTimer\(\);/.test(gardenText), true, 'syncHelper must clear claimed balloon');
+  assert.equal(/flushPendingAnimalDeposits/.test(gardenText) && /flushGardenAnimalDeposits/.test(appText), true);
+  assert.equal(/hit\.kind === 'dirt_mound'/.test(appText) && /hit\.kind === 'pond_bubble'/.test(appText), true);
+
+  // 4. getScaledPanBounds reveals ROCK_CFG (-6.85, 5.1) on 390x844 portrait at DEFAULT_ZOOM=21.5 and MAX_ZOOM=26
+  const aspect = 390 / 844;
+  const pitch = (50 * Math.PI) / 180;
+  for (const dist of [21.5, 26]) {
+    const halfViewH = dist * Math.tan((45 * 0.5) * Math.PI / 180);
+    const halfViewW = halfViewH * aspect;
+    const halfGroundZ = halfViewH / Math.sin(pitch);
+    const targetLimitX = Math.max(5.5, Math.min(9.5, 11.4 - halfViewW * 0.52));
+    const targetLimitZ = Math.max(4.8, Math.min(8.5, 11.0 - halfGroundZ * 0.42));
+    assert.ok((-targetLimitX - halfViewW) <= (-6.85 - 1.38), 'portrait must pan to rock X at dist=' + dist);
+    assert.ok((targetLimitZ + halfGroundZ) >= (5.1 + 1.38), 'portrait must pan to rock Z at dist=' + dist);
+  }
+
+  // 5. 6 hybrids at exact 9/9 across all 6 unique stat pairs + matching common drop pools
+  const hybrids = Object.values(Catalog.ANIMALS).filter((a) => a.hybrid);
+  assert.equal(hybrids.length, 6);
+  const expectedPairs = new Set(['fly:swim', 'run:swim', 'power:swim', 'fly:run', 'fly:power', 'power:run']);
+  const seenPairs = new Set();
+  for (const h of hybrids) {
+    assert.equal(h.primaryXp, 9);
+    assert.equal(h.secondaryXp, 9);
+    assert.equal(Boolean(h.rare), false);
+    const pairKey = [h.primaryStat, h.secondaryStat].sort().join(':');
+    seenPairs.add(pairKey);
+    for (const jid of h.jobIds) {
+      assert.ok(Catalog.JOB_REWARD_POOLS[jid].commonAnimals.includes(h.id), h.id + ' missing in pool ' + jid);
+    }
+  }
+  assert.deepEqual(Array.from(seenPairs).sort(), Array.from(expectedPairs).sort());
+
+  // 6. heart_fruit gives 0 xp/bond, skipped by quick-feed, and breeding error guards
+  assert.equal(Catalog.FRUITS.heart_fruit.staminaXp, 0);
+  assert.equal(Catalog.FRUITS.heart_fruit.helperBondGain, 0);
+  assert.equal(/order = \['berry', 'garden_fruit', 'star_fruit', 'peach'\]/.test(appText), true);
+  assert.equal(/cp-doc-breed-box/.test(uiText), false, '.cp-doc-breed-box must be removed from uiOverlays.js');
+  assert.equal(/cp-doc-breed-box/.test(cssText), false, '.cp-doc-breed-box must be removed from styles.css');
+
+  const hfSave = Storage.createDefaultSave();
+  hfSave.inventory.fruits.heart_fruit = 2;
+  const hfChao = hfSave.chao[0];
+  assert.equal(Economy.applyHeartFruit(hfSave, hfChao.id).reason, 'not_evolved');
+  assert.equal(hfSave.inventory.fruits.heart_fruit, 2);
+  hfChao.evolved = true;
+  assert.equal(Economy.applyHeartFruit(hfSave, hfChao.id).reason, 'no_partner');
+  assert.equal(hfSave.inventory.fruits.heart_fruit, 2);
+  const mate = Economy.hatchEgg(hfSave, 'egg-1', 'Mate', () => 0.5).chao;
+  mate.evolved = true;
+  hfSave.eggs = [1, 2, 3, 4, 5, 6].map((i) => ({ id: 'e' + i, colorId: 'classic', laidAtMs: 0 }));
+  assert.equal(Economy.applyHeartFruit(hfSave, hfChao.id).reason, 'nest_full');
+  assert.equal(hfSave.inventory.fruits.heart_fruit, 2);
+  hfSave.eggs = [];
+  const startStamXp = hfChao.stats.stamina.xp;
+  const routeRes = Economy.applyFruitToChao(hfSave, hfChao.id, 'heart_fruit', { source: 'helper', helperId: 'sonic' });
+  assert.equal(routeRes.ok, true);
+  assert.equal(hfChao.stats.stamina.xp, startStamXp, 'heart_fruit must grant 0 XP');
+  assert.equal(Object.keys(hfChao.helperFeedCounts || {}).length, 0, 'heart_fruit must grant 0 helper bond');
+  assert.equal(hfChao.helperInfluenceId, null, 'heart_fruit must never trigger helper morph');
+
+  // 7. Clean 7% XP curve
+  assert.equal(Economy.getXpForLevel(1), 40);
+  assert.equal(Economy.getXpForLevel(10), 74);
+  assert.equal(Economy.getXpForLevel(19), 135);
+  let xpSum = 0;
+  for (let lv = 1; lv <= 19; lv++) xpSum += Economy.getXpForLevel(lv);
+  assert.equal(xpSum, 1494);
+  assert.equal(/Catalog\.XP_PER_LEVEL/.test(appText.slice(appText.indexOf('var xpNeed'), appText.indexOf('var xpNeed') + 140)), true);
+
+  // 8. chaos neutral, pickAnimalByStat primaryStat & rare gate, pending deposit flush
+  const chaosDef = Catalog.HELPERS.find((h) => h.id === 'chaos');
+  assert.equal(chaosDef.alignment, 'neutral');
+  assert.equal(chaosDef.shiftDelta, 0);
+  const lowPickSave = Storage.createDefaultSave();
+  for (let i = 0; i < 30; i++) {
+    const aId = Economy.pickAnimalByStat(lowPickSave, 'swim', () => (i * 0.03) % 1);
+    assert.equal(Catalog.ANIMALS[aId].rare, false);
+    assert.ok(Catalog.ANIMALS[aId].primaryStat === 'swim' || Catalog.ANIMALS[aId].secondaryStat === 'swim');
+  }
+  const highPickSave = Storage.createDefaultSave();
+  highPickSave.chao[0].stats.swim.level = 15;
+  let sawSwimRare = false;
+  for (let i = 0; i < 40; i++) {
+    const aId = Economy.pickAnimalByStat(highPickSave, 'swim', () => (i * 0.02) % 1);
+    if (Catalog.ANIMALS[aId].rare) sawSwimRare = true;
+  }
+  assert.equal(sawSwimRare, true);
+
+  // 9. Passive drift floor 20, Zoomies/Mood/Tummy Full/Superstar hooks
+  assert.equal(/DRIFT_BELLY_SEC\s*=\s*45/.test(appText) && /DRIFT_MOOD_SEC\s*=\s*90/.test(appText) && /DRIFT_FLOOR\s*=\s*20/.test(appText), true);
+  assert.equal(/isActiveGardenPlay/.test(appText) && /getZoomiesXpMultiplier/.test(appText) && /grantSuperstarBonus/.test(appText), true);
+  const raceChao = Storage.createDefaultSave().chao[0];
+  raceChao.mood = 100;
+  raceChao.belly = 100;
+  raceChao.raceStaminaShield = true;
+  const raceMatch = Competitions.createMatch(raceChao, 'run_1', { skipIntro: true });
+  assert.equal(raceMatch.staminaShield, true);
+  assert.equal(raceMatch.readyCheerActive, true);
+  assert.ok(Math.abs(raceMatch.happyMoodBoost - 0.10) < 1e-6);
+  const stamBefore = raceMatch.stamina;
+  assert.equal(Competitions.triggerCheerBoost(raceMatch), true);
+  assert.equal(raceMatch.stamina, stamBefore, 'Tummy Full shield must absorb stamina cost');
+  raceMatch.finished = true;
+  Competitions.finalizeMatchResult(Storage.createDefaultSave(), { ...raceMatch });
+  const shieldSave = Storage.createDefaultSave();
+  shieldSave.chao[0].raceStaminaShield = true;
+  Competitions.finalizeMatchResult(shieldSave, { cup: Competitions.getCupById('run_1'), chaoId: shieldSave.chao[0].id, won: true, finished: true, rivals: [] });
+  assert.equal(shieldSave.chao[0].raceStaminaShield, false, 'raceStaminaShield must clear on race finalize');
+});
+
 
 
 

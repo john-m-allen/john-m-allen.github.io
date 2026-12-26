@@ -62,7 +62,9 @@
   }
 
   function getStorageItemLabel(kind, itemId) {
-    if (kind === 'fruit' && Catalog.FRUITS[itemId]) return Catalog.FRUITS[itemId].name;
+    if (kind === 'fruit' && (Catalog.FRUITS[itemId] || (Catalog.BONUS_TREE_FRUITS && Catalog.BONUS_TREE_FRUITS[itemId]))) {
+      return (Catalog.FRUITS[itemId] || Catalog.BONUS_TREE_FRUITS[itemId]).name;
+    }
     if (kind === 'animal' && Catalog.ANIMALS[itemId]) return Catalog.ANIMALS[itemId].name;
     if (kind === 'drive' && Catalog.STAT_META[itemId]) return Catalog.STAT_META[itemId].label + ' Drive';
     if (kind === 'hat' && Catalog.HATS[itemId]) return Catalog.HATS[itemId].name;
@@ -74,6 +76,7 @@
     mole: true, beetle: true, gopher: true, dragon: true,
     cheetah: true, pony: true, husky: true, rainbow_unicorn: true,
     eagle: true, duck: true, cardinal: true, phoenix: true,
+    penguin: true, seal: true, bear: true, bunny: true, peacock: true, boar: true,
   };
 
   function getClassPhotoHtml(classId, sz, clsName) {
@@ -92,7 +95,15 @@
       var fbUrl = Icons.animalDataUrl ? Icons.animalDataUrl(itemId, s) : '';
       return '<img class="cp-bin-item-img" src="./public/items/animal_' + itemId + '.png" data-fallback="' + fbUrl + '" onerror="this.onerror=null;if(this.dataset.fallback)this.src=this.dataset.fallback;" alt="' + labelA + '" width="' + s + '" height="' + s + '" draggable="false" />';
     }
-    if (kind === 'fruit' || kind === 'drive' || kind === 'hat') {
+    if (kind === 'fruit') {
+      var labelF = getStorageItemLabel(kind, itemId);
+      if (itemId === 'peach' || itemId === 'orange') {
+        return Icons.fruit(itemId, s);
+      }
+      var fruitFb = (Icons.svgToDataUrl && Icons.fruit) ? Icons.svgToDataUrl(Icons.fruit(itemId, s)) : '';
+      return '<img class="cp-bin-item-img" src="./public/items/fruit_' + itemId + '.png" data-fallback="' + fruitFb + '" onerror="this.onerror=null;if(this.dataset.fallback)this.src=this.dataset.fallback;" alt="' + labelF + '" width="' + s + '" height="' + s + '" draggable="false" />';
+    }
+    if (kind === 'drive' || kind === 'hat') {
       var label = getStorageItemLabel(kind, itemId);
       return '<img class="cp-bin-item-img" src="./public/items/' + kind + '_' + itemId + '.png" alt="' + label + '" width="' + s + '" height="' + s + '" draggable="false" />';
     }
@@ -664,6 +675,7 @@
     body.querySelectorAll('[data-cup]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var cupId = btn.getAttribute('data-cup');
+        if (ctx.onFlushPendingAnimals) ctx.onFlushPendingAnimals();
         var match = Competitions.createMatch(racer, cupId, { save: save });
         if (!match) return;
         Audio.playTap();
@@ -775,7 +787,7 @@
           countdownEl.textContent = String(num);
           countdownEl.classList.remove('hidden', 'is-go');
         } else if (goFlashTimer > 0) {
-          countdownEl.textContent = 'GO!';
+          countdownEl.textContent = match.readyCheerActive ? 'Ready Cheer!' : 'GO!';
           countdownEl.classList.remove('hidden');
           countdownEl.classList.add('is-go');
         } else {
@@ -847,6 +859,8 @@
       if (!document.body.contains(body)) { cleanupRace(); return; }
       cleanupRace();
       var res = Competitions.finalizeMatchResult(ctx.save, match);
+      var superstarBonus = ctx.onRaceComplete ? ctx.onRaceComplete(match.chaoId) : null;
+      if (superstarBonus) res.superstarBonus = superstarBonus;
       ctx.onPersist();
       if (res.won) {
         renderConfetti(body);
@@ -1315,7 +1329,9 @@
 
     var statsHtml = Catalog.STATS.map(function (k) {
       var st = chao.stats[k];
-      var pct = Math.min(100, Math.round((st.xp / Catalog.XP_PER_LEVEL) * 100));
+      var maxLv = Catalog.MAX_LEVEL || 20;
+      var xpNeed = Economy.getXpForLevel ? Economy.getXpForLevel(st.level) : (Catalog.XP_PER_LEVEL || 40);
+      var pct = st.level >= maxLv ? 100 : Math.max(0, Math.min(100, Math.round((st.xp / Math.max(1, xpNeed)) * 100)));
       return '<div class="cp-stat-row">' +
         Icons.stat(k, 30) +
         '<div class="cp-stat-meta"><div class="cp-stat-line"><strong>' + Catalog.STAT_META[k].label + '</strong><span>Lv. ' + st.level + '</span></div>' +
@@ -1555,19 +1571,37 @@
         '</div>';
     }).join('');
 
-    // Breeding ONLY unlocked when selected Chao AND partner are both evolved (ZERO evolution spoilers!)
+    // Breeding requires Heart Fruit + two evolved Chao (ZERO evolution spoilers!)
+    var heartCount = (save.inventory && save.inventory.fruits && save.inventory.fruits.heart_fruit) || 0;
+    var hasOtherEvolved = chao.evolved === true && save.chao.some(function (c) { return c && c.id !== chao.id && c.evolved === true; });
     var eligibleMates = Economy.getEligibleBreedPartners ? Economy.getEligibleBreedPartners(save, chao.id) : [];
     var nestFull = save.eggs.length >= 6;
-    var breedHtml = (!nestFull && eligibleMates.length > 0)
-      ? '<div class="cp-doc-breed-box">' +
-        '<div class="cp-sec-title">Breed With</div>' +
-        '<div class="cp-inv-row">' +
-        eligibleMates.map(function (m) {
-          return '<button type="button" class="cp-btn cp-btn-soft" data-breed="' + m.id + '">' +
-            chaoThumbHtml(m, 28) + '<span>' + chao.name + ' + ' + m.name + '</span></button>';
-        }).join('') +
-        '</div></div>'
-      : (nestFull ? '<div class="cp-empty-note" data-testid="breed-locked-note">Egg nest is full (6/6).</div>' : '');
+    var breedHtml = '';
+    if (chao.evolved === true && nestFull) {
+      breedHtml = '<div class="cp-empty-note" data-testid="breed-locked-note">Egg nest is full (6/6).</div>';
+    } else if (hasOtherEvolved) {
+      var heartBtnHtml = !chao.heartReady
+        ? '<div class="cp-inv-row">' +
+            '<button type="button" class="cp-btn cp-btn-soft" data-heart-fruit="' + chao.id + '" data-testid="give-heart-fruit-btn"' + (heartCount < 1 ? ' disabled' : '') + '>' +
+            Icons.fruit('heart_fruit', 26) +
+            '<span>' + (heartCount >= 1 ? 'Give Heart Fruit (' + heartCount + ')' : 'Need Heart Fruit (0)') + '</span>' +
+            '</button>' +
+          '</div>'
+        : '<div class="cp-empty-note" data-testid="heart-ready-note">Heart ready! Choose a partner.</div>';
+      var partnersHtml = eligibleMates.length > 0
+        ? '<div class="cp-sec-title">Breed With</div>' +
+          '<div class="cp-inv-row">' +
+          eligibleMates.map(function (m) {
+            return '<button type="button" class="cp-btn cp-btn-soft" data-breed="' + m.id + '">' +
+              chaoThumbHtml(m, 28) + '<span>' + chao.name + ' + ' + m.name + '</span></button>';
+          }).join('') +
+          '</div>'
+        : '';
+      breedHtml = '<div class="cp-doc-heart-box" data-testid="doctor-heart-breed-box">' +
+        heartBtnHtml +
+        partnersHtml +
+        '</div>';
+    }
 
     body.innerHTML =
       '<div class="cp-chao-switcher" data-testid="doctor-switcher">' + chaoSwitcher + '</div>' +
@@ -1613,6 +1647,22 @@
       });
     });
 
+    body.querySelectorAll('[data-heart-fruit]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var cid = btn.getAttribute('data-heart-fruit');
+        var res = Economy.applyHeartFruit ? Economy.applyHeartFruit(save, cid) : { ok: false };
+        if (res.ok) {
+          Audio.playLevelUp();
+          ctx.onPersist();
+          ctx.onSyncGarden();
+          cleanupDoc();
+          renderDoctorModal(body, ctx);
+        } else {
+          Audio.playGentleTry();
+        }
+      });
+    });
+
     body.querySelectorAll('[data-breed]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var mateId = btn.getAttribute('data-breed');
@@ -1620,6 +1670,7 @@
         if (res.ok) {
           Audio.playLevelUp();
           renderConfetti(body);
+          if (ctx.onEggLaid) ctx.onEggLaid(-2.35, -0.35);
           ctx.onPersist();
           ctx.onSyncGarden();
           cleanupDoc();
@@ -1827,6 +1878,7 @@
         if (completedOnce) return;
         completedOnce = true;
         if (Economy.completeClass) Economy.completeClass(chao, clsDef.id);
+        if (ctx.onClassComplete) ctx.onClassComplete(chao.id, clsDef.id);
         ctx.onPersist();
         ctx.onSyncGarden();
       }

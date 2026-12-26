@@ -82,20 +82,24 @@
     });
     var fruits = Object.keys(Catalog.FRUITS).map(function (id) {
       var f = Catalog.FRUITS[id];
+      var isSpecial = Boolean(f.isSpecial || id === 'heart_fruit');
       return {
         id: f.id,
         kind: 'fruit',
+        category: isSpecial ? 'special' : 'fruits',
+        isSpecial: isSpecial,
         name: f.name,
         price: f.price || 15,
         color: f.color,
         unlocked: true,
         owned: false,
-        moodBoost: f.moodBoost || 10,
-        bellyBoost: f.bellyBoost || 18,
-        staminaBoost: f.staminaBoost || 10,
+        moodBoost: f.moodBoost || 0,
+        bellyBoost: f.bellyBoost || 0,
+        staminaBoost: f.staminaBoost || 0,
         desc: f.desc || 'A yummy fruit snack!',
       };
     });
+    var special = fruits.filter(function (f) { return f.isSpecial; });
     var helpers = (Catalog.HELPERS || []).map(function (h) {
       return {
         id: h.id,
@@ -112,7 +116,7 @@
         desc: h.desc,
       };
     });
-    return { hats: hats, eggs: eggs, fruits: fruits, helpers: helpers };
+    return { hats: hats, eggs: eggs, fruits: fruits, special: special, helpers: helpers };
   }
 
   function buyFruit(save, fruitId) {

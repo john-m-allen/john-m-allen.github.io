@@ -409,9 +409,13 @@
       duck: [0xffee58, 0xff8f00, 0xfbc02d],
       cardinal: [0xe53935, 0x212121, 0xb71c1c],
       phoenix: [0xff6d00, 0xffea00, 0xd50000],
+      penguin: [0x263238, 0xfff8e1, 0xffb300],
+      seal: [0x90a4ae, 0xeceff1, 0x546e7a],
+      bear: [0x6d4c41, 0xd7ccc8, 0x3e2723],
+      bunny: [0xf8bbd0, 0xffffff, 0xf48fb1],
     };
     var pal = armPalette[animalId] || [0x90a4ae, 0xffffff, 0x546e7a];
-    var isWebbed = animalId === 'dolphin' || animalId === 'frog' || animalId === 'mermaid' || animalId === 'duck';
+    var isWebbed = animalId === 'dolphin' || animalId === 'frog' || animalId === 'mermaid' || animalId === 'duck' || animalId === 'penguin' || animalId === 'seal';
     var isClaw = animalId === 'mole' || animalId === 'dragon' || animalId === 'gopher' || animalId === 'beetle';
     var isHoof = animalId === 'pony' || animalId === 'rainbow_unicorn';
     var isBird = animalId === 'eagle' || animalId === 'cardinal' || animalId === 'phoenix';
@@ -519,11 +523,16 @@
       duck: [0xff8f00, 0xffee58],
       cardinal: [0xff7043, 0x212121],
       phoenix: [0xffea00, 0xff3d00],
+      penguin: [0xffb300, 0xfff8e1],
+      bear: [0x6d4c41, 0xd7ccc8],
+      bunny: [0xf8bbd0, 0xffffff],
+      peacock: [0xffd54f, 0x00897b],
+      boar: [0x5d4037, 0xffe0b2],
     };
     var pal = footPalette[animalId] || [0xffb74d, 0xffffff];
-    var webbed = animalId === 'dolphin' || animalId === 'duck' || animalId === 'frog' || animalId === 'mermaid';
-    var hoof = animalId === 'pony' || animalId === 'rainbow_unicorn';
-    var talon = animalId === 'eagle' || animalId === 'cardinal' || animalId === 'phoenix';
+    var webbed = animalId === 'dolphin' || animalId === 'duck' || animalId === 'frog' || animalId === 'mermaid' || animalId === 'penguin';
+    var hoof = animalId === 'pony' || animalId === 'rainbow_unicorn' || animalId === 'boar';
+    var talon = animalId === 'eagle' || animalId === 'cardinal' || animalId === 'phoenix' || animalId === 'peacock';
 
     // Ankle cuff embedding cleanly into Chao leg
     var cuff = makeSeamCuff(pal[1], 0.092, 0.022, animalId === 'beetle' ? 0.28 : 0.80, animalId === 'beetle' ? 0.35 : 0.05);
@@ -827,6 +836,93 @@
         });
         g.add(phG);
         tagSec(g, phG, 'crest', 0, 0.13, 5.2, 0);
+      } else if (animalId === 'penguin') {
+        var pgCap = new THREE.Mesh(cGeo('pg_head_cap', function () { return new THREE.SphereGeometry(0.285, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56); }), cMat(0x263238, 0.55, 0.08));
+        pgCap.position.set(0, 0.055, -0.02);
+        pgCap.rotation.x = -0.14;
+        var pgBeak = new THREE.Mesh(cGeo('pg_beak', function () { return new THREE.ConeGeometry(0.068, 0.15, 7); }), cMat(0xffb300, 0.34, 0.10));
+        pgBeak.rotation.x = Math.PI * 0.52;
+        pgBeak.position.set(0, -0.125, 0.285);
+        var pgTuft = new THREE.Mesh(cGeo('pg_tuft', function () { return new THREE.ConeGeometry(0.045, 0.14, 6); }), cMat(0xfff8e1, 0.72, 0.04));
+        pgTuft.position.set(0, 0.28, -0.06);
+        pgTuft.rotation.x = -0.45;
+        g.add(pgCap, pgBeak, pgTuft);
+        tagSec(g, pgTuft, 'crest', 0, 0.08, 3.8, 0);
+      } else if (animalId === 'seal') {
+        var slCap = new THREE.Mesh(cGeo('sl_cap', function () { return new THREE.SphereGeometry(0.275, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.45); }), cMat(0x90a4ae, 0.42, 0.08));
+        slCap.position.set(0, 0.09, -0.02);
+        var slMuz = new THREE.Mesh(cGeo('sl_muzzle', function () { return new THREE.SphereGeometry(0.095, 9, 7); }), cMat(0xeceff1, 0.65, 0.04));
+        slMuz.scale.set(1.25, 0.68, 0.65);
+        slMuz.position.set(0, -0.135, 0.265);
+        var slNose = new THREE.Mesh(cGeo('sl_nose', function () { return new THREE.SphereGeometry(0.036, 7, 6); }), cMat(0x263238, 0.25, 0.16));
+        slNose.position.set(0, -0.115, 0.325);
+        var wMat = cMat(0xffffff, 0.55, 0.04);
+        [-1, 1].forEach(function (s) {
+          [-0.14, 0.08].forEach(function (rz) {
+            var wh = new THREE.Mesh(cGeo('sl_whisk', function () { return new THREE.CylinderGeometry(0.006, 0.005, 0.13, 5); }), wMat);
+            wh.rotation.z = Math.PI * 0.5 + s * rz;
+            wh.position.set(s * 0.13, -0.14 + rz * 0.12, 0.275);
+            g.add(wh);
+          });
+        });
+        g.add(slCap, slMuz, slNose);
+      } else if (animalId === 'bear') {
+        makeRichEarPair(g, 0x6d4c41, 0xd7ccc8, 0x3e2723, 'round', 1.28);
+        var brMuz = new THREE.Mesh(cGeo('br_muzzle', function () { return new THREE.SphereGeometry(0.098, 10, 8); }), cMat(0xd7ccc8, 0.86, 0.02));
+        brMuz.scale.set(1.18, 0.78, 0.72);
+        brMuz.position.set(0, -0.13, 0.262);
+        var brNose = new THREE.Mesh(cGeo('br_nose', function () { return new THREE.SphereGeometry(0.038, 8, 6); }), cMat(0x3e2723, 0.32, 0.12));
+        brNose.position.set(0, -0.105, 0.326);
+        g.add(brMuz, brNose);
+      } else if (animalId === 'bunny') {
+        var bEarGeo = makeExtrudeGeo('bunny_ear_out', [[-0.055, -0.02], [0.055, -0.02], [0.078, 0.22], [0.045, 0.42], [0, 0.48], [-0.045, 0.42], [-0.078, 0.22]], 0.038, 0.015);
+        var bInGeo = makeExtrudeGeo('bunny_ear_in', [[-0.032, 0.04], [0.032, 0.04], [0.044, 0.24], [0, 0.39], [-0.044, 0.24]], 0.018, 0.008);
+        [-1, 1].forEach(function (s) {
+          var eg = new THREE.Group();
+          eg.position.set(s * 0.145, 0.19, -0.02);
+          eg.rotation.set(s > 0 ? 0.08 : -0.06, 0, s * -0.18);
+          var outer = new THREE.Mesh(bEarGeo, cMat(0xf8bbd0, 0.82, 0.02));
+          var inner = new THREE.Mesh(bInGeo, cMat(0xffffff, 0.88, 0.02));
+          inner.position.set(0, 0.01, 0.024);
+          var cuffB = makeSeamCuff(0xffffff, 0.068, 0.020, 0.86, 0.02);
+          eg.add(cuffB, outer, inner);
+          g.add(eg);
+          tagSec(g, eg, 'ear', s, 0.16, 4.2, s > 0 ? 0.45 : 0);
+        });
+      } else if (animalId === 'peacock') {
+        var pkG = new THREE.Group();
+        pkG.position.set(0, 0.18, -0.02);
+        var pkStemM = cMat(0x00695c, 0.48, 0.12);
+        var pkGoldM = cMat(0xffd54f, 0.24, 0.45);
+        var pkAquaM = cMat(0x4dd0e1, 0.22, 0.35);
+        [-0.40, 0, 0.40].forEach(function (rz, idx) {
+          var st = new THREE.Mesh(cGeo('pk_stem', function () { return new THREE.CylinderGeometry(0.012, 0.010, 0.24, 6); }), pkStemM);
+          st.position.set(-rz * 0.22, 0.11, -0.02);
+          st.rotation.z = rz;
+          var dot = new THREE.Mesh(cGeo('pk_tip', function () { return new THREE.SphereGeometry(0.044, 8, 7); }), idx === 1 ? pkAquaM : pkGoldM);
+          dot.position.set(-rz * 0.46, 0.23, -0.02);
+          pkG.add(st, dot);
+        });
+        g.add(pkG);
+        var pkBeak = new THREE.Mesh(cGeo('pk_beak', function () { return new THREE.ConeGeometry(0.056, 0.13, 7); }), pkGoldM);
+        pkBeak.rotation.x = Math.PI * 0.52;
+        pkBeak.position.set(0, -0.115, 0.28);
+        g.add(pkBeak);
+        tagSec(g, pkG, 'crest', 0, 0.12, 4.4, 0);
+      } else if (animalId === 'boar') {
+        makeRichEarPair(g, 0x5d4037, 0xffe0b2, 0x3e2723, 'pointed', 0.92);
+        var brSnout = new THREE.Mesh(cGeo('boar_snout', function () { return new THREE.CylinderGeometry(0.072, 0.082, 0.065, 10); }), cMat(0xd7a88e, 0.65, 0.06));
+        brSnout.rotation.x = Math.PI * 0.5;
+        brSnout.position.set(0, -0.13, 0.295);
+        g.add(brSnout);
+        var tuskGeo = makeCurvedTubeGeo('boar_tusk', [[0, 0, 0], [0.04, 0.015, 0.05], [0.065, 0.09, 0.06]], 0.024, 0.007, 8, 6);
+        var tuskM = cMat(0xffe0b2, 0.28, 0.18);
+        [-1, 1].forEach(function (s) {
+          var tk = new THREE.Mesh(tuskGeo, tuskM);
+          tk.scale.set(s, 1, 1);
+          tk.position.set(s * 0.075, -0.16, 0.255);
+          g.add(tk);
+        });
       }
     } else if (slot === 'body') {
       // Mounted to `limbPivots.body` at torso center (0, 0.35, 0)
@@ -962,6 +1058,58 @@
         makeCompositeWingPair(g, 0xe53935, 0x212121, 0xb71c1c, 'feather', 1.06, 0.05, -0.15);
       } else if (animalId === 'phoenix') {
         makeCompositeWingPair(g, 0xff6d00, 0xffea00, 0xd50000, 'phoenix', 1.32, 0.08, -0.16);
+      } else if (animalId === 'penguin') {
+        var pgCoat = new THREE.Mesh(cGeo('body_pg_coat', function () { return new THREE.CylinderGeometry(0.245, 0.298, 0.28, 14); }), cMat(0x263238, 0.58, 0.08));
+        pgCoat.position.set(0, -0.02, -0.01);
+        var pgBelly = new THREE.Mesh(cGeo('body_pg_belly', function () { return new THREE.SphereGeometry(0.215, 12, 10); }), cMat(0xfff8e1, 0.72, 0.02));
+        pgBelly.scale.set(0.96, 1.0, 0.62);
+        pgBelly.position.set(0, -0.02, 0.165);
+        g.add(pgCoat, pgBelly);
+      } else if (animalId === 'seal') {
+        var slCoat = new THREE.Mesh(cGeo('body_sl_coat', function () { return new THREE.CylinderGeometry(0.248, 0.305, 0.27, 14); }), cMat(0x90a4ae, 0.42, 0.10));
+        slCoat.position.set(0, -0.02, 0);
+        var slPatch = new THREE.Mesh(cGeo('body_sl_patch', function () { return new THREE.SphereGeometry(0.205, 12, 10); }), cMat(0xeceff1, 0.52, 0.06));
+        slPatch.scale.set(0.98, 0.96, 0.62);
+        slPatch.position.set(0, -0.02, 0.165);
+        var slRing = makeSeamCuff(0xeceff1, 0.246, 0.036, 0.60, 0.04);
+        slRing.position.set(0, 0.105, 0);
+        g.add(slCoat, slPatch, slRing);
+      } else if (animalId === 'bear') {
+        var brCoat = new THREE.Mesh(cGeo('body_br_coat', function () { return new THREE.CylinderGeometry(0.26, 0.312, 0.27, 14); }), cMat(0x6d4c41, 0.90, 0.02));
+        brCoat.position.set(0, -0.02, 0);
+        var brBelly = new THREE.Mesh(cGeo('body_br_belly', function () { return new THREE.SphereGeometry(0.20, 12, 10); }), cMat(0xd7ccc8, 0.90, 0.02));
+        brBelly.scale.set(0.96, 0.94, 0.62);
+        brBelly.position.set(0, -0.02, 0.175);
+        var brCollar = makeSeamCuff(0xd7ccc8, 0.256, 0.042, 0.90, 0.02);
+        brCollar.position.set(0, 0.11, 0);
+        g.add(brCoat, brBelly, brCollar);
+      } else if (animalId === 'peacock') {
+        var pkVest = new THREE.Mesh(cGeo('body_pk_vest', function () { return new THREE.CylinderGeometry(0.242, 0.292, 0.25, 14); }), cMat(0x00897b, 0.38, 0.18));
+        pkVest.position.set(0, -0.02, 0);
+        var pkNeck = makeSeamCuff(0xffd54f, 0.246, 0.028, 0.28, 0.45);
+        pkNeck.position.set(0, 0.10, 0);
+        makeCompositeWingPair(g, 0x00897b, 0xffd54f, 0x00695c, 'feather', 0.96, 0.05, -0.15);
+        g.add(pkVest, pkNeck);
+      } else if (animalId === 'boar') {
+        var boCoat = new THREE.Mesh(cGeo('body_bo_coat', function () { return new THREE.CylinderGeometry(0.255, 0.308, 0.27, 14); }), cMat(0x5d4037, 0.90, 0.02));
+        boCoat.position.set(0, -0.02, 0);
+        var boManeG = new THREE.Group();
+        [0.09, 0.0, -0.09].forEach(function (by, idx) {
+          var bristle = new THREE.Mesh(cGeo('bo_bristle', function () { return new THREE.ConeGeometry(0.05, 0.15, 6); }), cMat(idx === 1 ? 0x3e2723 : 0x4e342e, 0.92, 0.02));
+          bristle.position.set(0, by, -0.255);
+          bristle.rotation.x = -Math.PI * 0.42;
+          boManeG.add(bristle);
+        });
+        g.add(boCoat, boManeG);
+      } else if (animalId === 'bunny') {
+        var bnVest = new THREE.Mesh(cGeo('body_bn_vest', function () { return new THREE.CylinderGeometry(0.242, 0.294, 0.25, 14); }), cMat(0xf8bbd0, 0.86, 0.02));
+        bnVest.position.set(0, -0.02, 0);
+        var bnFluff = new THREE.Mesh(cGeo('body_bn_fluff', function () { return new THREE.SphereGeometry(0.185, 12, 10); }), cMat(0xffffff, 0.92, 0.02));
+        bnFluff.scale.set(0.95, 0.88, 0.58);
+        bnFluff.position.set(0, 0.01, 0.175);
+        var bnCollar = makeSeamCuff(0xffffff, 0.246, 0.040, 0.92, 0.02);
+        bnCollar.position.set(0, 0.105, 0);
+        g.add(bnVest, bnFluff, bnCollar);
       }
     } else if (slot === 'hands') {
       if (side === -1 || side === 1) {
@@ -1120,6 +1268,74 @@
         rootSeam.rotation.x = 0;
         g.add(rootSeam, fanG);
         tagSec(g, fanG, 'tail', 0, 0.20, 4.4, 0);
+      } else if (animalId === 'penguin') {
+        var pgTailGeo = makeExtrudeGeo('tail_pg_stub', [[-0.085, 0], [0.085, 0], [0.048, -0.15], [0, -0.20], [-0.048, -0.15]], 0.046, 0.014);
+        var pgTail = new THREE.Mesh(pgTailGeo, cMat(0x263238, 0.58, 0.08));
+        pgTail.rotation.x = Math.PI * 0.42;
+        pgTail.position.set(0, 0.01, -0.04);
+        var pgTailTrim = new THREE.Mesh(cGeo('tail_pg_trim', function () { return new THREE.SphereGeometry(0.048, 8, 6); }), cMat(0xfff8e1, 0.72, 0.02));
+        pgTailTrim.scale.set(1.25, 0.55, 0.85);
+        pgTailTrim.position.set(0, -0.025, -0.175);
+        rootSeam = makeSeamCuff(0xfff8e1, 0.080, 0.020, 0.72, 0.02);
+        rootSeam.rotation.x = 0;
+        g.add(rootSeam, pgTail, pgTailTrim);
+        tagSec(g, pgTail, 'tail', 0, 0.16, 4.8, 0);
+      } else if (animalId === 'seal') {
+        var slTGeo = makeCurvedTubeGeo('tail_seal', [[0, 0, 0.04], [0, -0.02, -0.15], [0, -0.01, -0.30]], 0.095, 0.048, 10, 8);
+        var slT = new THREE.Mesh(slTGeo, cMat(0x90a4ae, 0.40, 0.10));
+        var slFluke = makeExtrudeGeo('tail_seal_fluke', [[0, -0.03], [0.18, -0.12], [0.22, -0.04], [0.12, 0.05], [0, 0.01], [-0.12, 0.05], [-0.22, -0.04], [-0.18, -0.12]], 0.030, 0.010);
+        var slF = new THREE.Mesh(slFluke, cMat(0x607d8b, 0.42, 0.08));
+        slF.rotation.x = -Math.PI * 0.45;
+        slF.position.set(0, -0.01, -0.30);
+        rootSeam = makeSeamCuff(0xeceff1, 0.088, 0.022, 0.56, 0.04);
+        rootSeam.rotation.x = 0;
+        g.add(rootSeam, slT, slF);
+        tagSec(g, slT, 'tail', 0, 0.18, 4.4, 0);
+        tagSec(g, slF, 'tail', 0, 0.22, 4.4, 0.35);
+      } else if (animalId === 'bear') {
+        var brTail = new THREE.Mesh(cGeo('tail_bear_puff', function () { return new THREE.SphereGeometry(0.105, 10, 8); }), cMat(0x6d4c41, 0.92, 0.02));
+        brTail.position.set(0, 0.02, -0.075);
+        g.add(brTail);
+        tagSec(g, brTail, 'tail', 0, 0.14, 5.2, 0);
+      } else if (animalId === 'bunny') {
+        var bnTail = new THREE.Mesh(cGeo('tail_bunny_puff', function () { return new THREE.SphereGeometry(0.115, 10, 8); }), cMat(0xffffff, 0.94, 0.02));
+        bnTail.position.set(0, 0.02, -0.085);
+        var bnRing = makeSeamCuff(0xf8bbd0, 0.082, 0.020, 0.88, 0.02);
+        bnRing.rotation.x = 0;
+        g.add(bnRing, bnTail);
+        tagSec(g, bnTail, 'tail', 0, 0.18, 6.2, 0);
+      } else if (animalId === 'peacock') {
+        var pkFanG = new THREE.Group();
+        var pkFGeo = makeExtrudeGeo('tail_pk_fan_f', [[-0.045, 0], [0.045, 0], [0.085, 0.30], [0.04, 0.46], [0, 0.49], [-0.04, 0.46], [-0.085, 0.30]], 0.022, 0.008);
+        var pkMatMain = cMat(0x00897b, 0.36, 0.22);
+        var pkEyeOuter = cMat(0xffd54f, 0.24, 0.48);
+        var pkEyeInner = cMat(0x26c6da, 0.22, 0.36);
+        [-2, -1, 0, 1, 2].forEach(function (off) {
+          var fg = new THREE.Group();
+          fg.scale.setScalar(1.0 - Math.abs(off) * 0.10);
+          fg.rotation.set(-0.62, 0, -off * 0.36);
+          fg.position.set(off * 0.055, 0.04, -0.08 - (2 - Math.abs(off)) * 0.012);
+          var fm = new THREE.Mesh(pkFGeo, pkMatMain);
+          var eyeO = new THREE.Mesh(cGeo('pk_eye_o', function () { return new THREE.SphereGeometry(0.052, 8, 7); }), pkEyeOuter);
+          eyeO.scale.set(1.0, 1.15, 0.42);
+          eyeO.position.set(0, 0.36, 0.018);
+          var eyeI = new THREE.Mesh(cGeo('pk_eye_i', function () { return new THREE.SphereGeometry(0.028, 7, 6); }), pkEyeInner);
+          eyeI.scale.set(1.0, 1.15, 0.48);
+          eyeI.position.set(0, 0.36, 0.032);
+          fg.add(fm, eyeO, eyeI);
+          pkFanG.add(fg);
+        });
+        rootSeam = makeSeamCuff(0xffd54f, 0.080, 0.024, 0.36, 0.32);
+        rootSeam.rotation.x = 0;
+        g.add(rootSeam, pkFanG);
+        tagSec(g, pkFanG, 'tail', 0, 0.16, 3.6, 0);
+      } else if (animalId === 'boar') {
+        var boGeo = makeCurvedTubeGeo('tail_boar', [[0, 0, 0.03], [0, 0.04, -0.10], [0.04, 0.10, -0.16], [0, 0.16, -0.14]], 0.036, 0.016, 10, 7);
+        var boT = new THREE.Mesh(boGeo, cMat(0x5d4037, 0.86, 0.02));
+        var boTip = new THREE.Mesh(cGeo('boar_tail_tip', function () { return new THREE.ConeGeometry(0.044, 0.11, 6); }), cMat(0x3e2723, 0.90, 0.02));
+        boTip.position.set(0, 0.18, -0.14);
+        g.add(boT, boTip);
+        tagSec(g, boT, 'tail', 0, 0.24, 5.8, 0);
       }
     }
 
@@ -1720,6 +1936,157 @@
       });
       addEyes(g, 0.088, 0.72, 0.215, 0.035, 0x161b26);
       g.add(body, chest, head, beak, c1, c2, c3, wings);
+    } else if (animalId === 'penguin') {
+      var pgDark = stdMat(0x263238, 0.56, 0.08);
+      var pgCream = stdMat(0xfff8e1, 0.72);
+      var pgBeakM = stdMat(0xffb300, 0.36);
+      var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.28, 8, 12), pgDark);
+      body.position.set(0, 0.36, 0);
+      var belly = new THREE.Mesh(new THREE.SphereGeometry(0.20, 10, 9), pgCream);
+      belly.scale.set(0.96, 1.15, 0.65); belly.position.set(0, 0.34, 0.16);
+      var head = new THREE.Mesh(new THREE.SphereGeometry(0.20, 12, 10), pgDark);
+      head.position.set(0, 0.68, 0.04);
+      var faceP = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), pgCream);
+      faceP.scale.set(1.06, 0.90, 0.68); faceP.position.set(0, 0.65, 0.14);
+      var beak = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.16, 7), pgBeakM);
+      beak.rotation.x = Math.PI * 0.52; beak.position.set(0, 0.63, 0.28);
+      [-1, 1].forEach(function (s) {
+        var flp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 7), pgDark);
+        flp.scale.set(0.35, 1.1, 0.68); flp.position.set(s * 0.26, 0.34, 0.02); flp.rotation.z = s * -0.25;
+        var ft = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.045, 0.20), pgBeakM);
+        ft.position.set(s * 0.12, 0.04, 0.08); ft.rotation.y = s * 0.18;
+        g.add(flp, ft);
+      });
+      addEyes(g, 0.085, 0.68, 0.22, 0.032);
+      g.add(body, belly, head, faceP, beak);
+    } else if (animalId === 'seal') {
+      var slGrey = stdMat(0x90a4ae, 0.44, 0.08);
+      var slLt = stdMat(0xeceff1, 0.62);
+      var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.36, 8, 12), slGrey);
+      body.rotation.x = Math.PI * 0.42; body.position.set(0, 0.28, -0.02);
+      var belly = new THREE.Mesh(new THREE.SphereGeometry(0.20, 10, 8), slLt);
+      belly.scale.set(0.95, 1.15, 0.62); belly.position.set(0, 0.25, 0.12);
+      var head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), slGrey);
+      head.position.set(0, 0.56, 0.20);
+      var muz = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 7), slLt);
+      muz.scale.set(1.25, 0.72, 0.75); muz.position.set(0, 0.52, 0.36);
+      var nose = new THREE.Mesh(new THREE.SphereGeometry(0.038, 7, 6), stdMat(0x263238, 0.28));
+      nose.position.set(0, 0.54, 0.43);
+      [-1, 1].forEach(function (s) {
+        var fin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.048, 0.14), slGrey);
+        fin.position.set(s * 0.27, 0.18, 0.10); fin.rotation.z = s * -0.32; fin.rotation.y = s * -0.25;
+        var fluke = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.042, 0.16), stdMat(0x607d8b, 0.46));
+        fluke.position.set(s * 0.10, 0.12, -0.38); fluke.rotation.y = s * 0.42;
+        g.add(fin, fluke);
+      });
+      addEyes(g, 0.09, 0.59, 0.36, 0.034);
+      g.add(body, belly, head, muz, nose);
+    } else if (animalId === 'bear') {
+      var brFur = stdMat(0x6d4c41, 0.88);
+      var brCr = stdMat(0xd7ccc8, 0.86);
+      var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.24, 8, 12), brFur);
+      body.position.set(0, 0.34, 0);
+      var belly = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), brCr);
+      belly.scale.set(0.95, 1.08, 0.65); belly.position.set(0, 0.32, 0.18);
+      var head = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 10), brFur);
+      head.position.set(0, 0.68, 0.05);
+      var muz = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 7), brCr);
+      muz.scale.set(1.15, 0.82, 0.78); muz.position.set(0, 0.62, 0.23);
+      var nose = new THREE.Mesh(new THREE.SphereGeometry(0.038, 7, 6), stdMat(0x3e2723, 0.34));
+      nose.position.set(0, 0.65, 0.31);
+      var ears = makeEars(0x6d4c41, 0xd7ccc8, 'round', 0.88);
+      ears.position.set(0, 0.80, 0.02);
+      var tail = new THREE.Mesh(new THREE.SphereGeometry(0.082, 8, 7), brFur);
+      tail.position.set(0, 0.19, -0.27);
+      [-1, 1].forEach(function (s) {
+        var arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.15, 6, 8), brFur);
+        arm.position.set(s * 0.26, 0.38, 0.08); arm.rotation.z = s * 0.42;
+        var ft = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 6), stdMat(0x5d4037, 0.88));
+        ft.scale.set(1, 0.58, 1.32); ft.position.set(s * 0.13, 0.06, 0.09);
+        g.add(arm, ft);
+      });
+      addEyes(g, 0.095, 0.70, 0.24, 0.034);
+      g.add(body, belly, head, muz, nose, ears, tail);
+    } else if (animalId === 'bunny') {
+      var bnPink = stdMat(0xf8bbd0, 0.82);
+      var bnWht = stdMat(0xffffff, 0.90);
+      var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.24, 8, 12), bnPink);
+      body.position.set(0, 0.32, 0);
+      var belly = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), bnWht);
+      belly.scale.set(0.95, 1.1, 0.65); belly.position.set(0, 0.30, 0.15);
+      var head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), bnPink);
+      head.position.set(0, 0.62, 0.04);
+      [-1, 1].forEach(function (s) {
+        var ear = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.30, 6, 8), bnPink);
+        ear.position.set(s * 0.10, 0.90, 0.0); ear.rotation.z = s * -0.14;
+        var inner = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.22, 5, 7), bnWht);
+        inner.position.set(s * 0.10, 0.89, 0.042); inner.rotation.z = s * -0.14;
+        var ft = new THREE.Mesh(new THREE.SphereGeometry(0.088, 7, 6), bnWht);
+        ft.scale.set(0.95, 0.55, 1.52); ft.position.set(s * 0.12, 0.06, 0.12);
+        g.add(ear, inner, ft);
+      });
+      var tail = new THREE.Mesh(new THREE.SphereGeometry(0.095, 8, 7), bnWht);
+      tail.position.set(0, 0.19, -0.24);
+      var nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), stdMat(0xf06292, 0.52));
+      nose.position.set(0, 0.59, 0.245);
+      addEyes(g, 0.09, 0.65, 0.215, 0.032);
+      g.add(body, belly, head, tail, nose);
+    } else if (animalId === 'peacock') {
+      var pkTeal = stdMat(0x00897b, 0.38, 0.18);
+      var pkGold = stdMat(0xffd54f, 0.28, 0.42);
+      var pkCyan = stdMat(0x4dd0e1, 0.26, 0.32);
+      var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.20, 0.26, 8, 12), pkTeal);
+      body.position.set(0, 0.36, 0);
+      var head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), pkTeal);
+      head.position.set(0, 0.68, 0.08);
+      var beak = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.14, 6), pkGold);
+      beak.rotation.x = Math.PI * 0.52; beak.position.set(0, 0.64, 0.26);
+      [-0.36, 0, 0.36].forEach(function (rz, idx) {
+        var dot = new THREE.Mesh(new THREE.SphereGeometry(0.038, 7, 6), idx === 1 ? pkCyan : pkGold);
+        dot.position.set(-rz * 0.25, 0.90, 0.06);
+        g.add(dot);
+      });
+      [-2, -1, 0, 1, 2].forEach(function (off) {
+        var plume = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.44, 0.03), pkTeal);
+        plume.position.set(off * 0.11, 0.44 - Math.abs(off) * 0.04, -0.24);
+        plume.rotation.z = -off * 0.30; plume.rotation.x = -0.35;
+        var spot = new THREE.Mesh(new THREE.SphereGeometry(0.045, 7, 6), pkGold);
+        spot.position.set(off * 0.16, 0.58 - Math.abs(off) * 0.05, -0.28);
+        g.add(plume, spot);
+      });
+      [-1, 1].forEach(function (s) {
+        var ft = new THREE.Mesh(new THREE.SphereGeometry(0.072, 7, 6), pkGold);
+        ft.scale.set(1, 0.5, 1.4); ft.position.set(s * 0.11, 0.05, 0.09);
+        g.add(ft);
+      });
+      addEyes(g, 0.082, 0.70, 0.22, 0.030);
+      g.add(body, head, beak);
+    } else if (animalId === 'boar') {
+      var boBr = stdMat(0x5d4037, 0.88);
+      var boDk = stdMat(0x3e2723, 0.90);
+      var boIv = stdMat(0xffe0b2, 0.36);
+      var body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.28, 8, 12), boBr);
+      body.rotation.x = Math.PI * 0.44; body.position.set(0, 0.32, -0.02);
+      var head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), boBr);
+      head.position.set(0, 0.48, 0.22);
+      var snout = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.092, 0.08, 10), stdMat(0xd7a88e, 0.68));
+      snout.rotation.x = Math.PI * 0.5; snout.position.set(0, 0.44, 0.42);
+      var ears = makeEars(0x5d4037, 0xffe0b2, 'pointed', 0.62);
+      ears.position.set(0, 0.59, 0.18);
+      [-1, 1].forEach(function (s) {
+        var tusk = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.13, 6), boIv);
+        tusk.position.set(s * 0.095, 0.46, 0.39); tusk.rotation.z = s * -0.45; tusk.rotation.x = 0.25;
+        [0.14, -0.18].forEach(function (z) {
+          var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.048, 0.20, 8), boDk);
+          leg.position.set(s * 0.13, 0.11, z);
+          g.add(leg);
+        });
+        g.add(tusk);
+      });
+      var tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.16, 5, 7), boDk);
+      tail.position.set(0, 0.36, -0.32); tail.rotation.x = 0.65;
+      addEyes(g, 0.095, 0.52, 0.38, 0.032);
+      g.add(body, head, snout, ears, tail);
     } else {
       // Safe fallback creature
       var orb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), stdMat(0x7e57c2, 0.6));
