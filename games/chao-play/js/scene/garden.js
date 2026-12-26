@@ -331,7 +331,8 @@
 
     // ---- Solid Obstacle Collision Registry (Buildings + Trees + Storage Bin + Rock; Daycare Building Removed) ----
     var POND_CFG = { x: -4.3, z: 3.05, swimR: 2.35 };
-    var STORAGE_POS = { x: -2.35, z: -2.25 }; // Just above nest (-2.35, -0.35)
+    var NEST_POS = { x: -5.25, z: -1.65 }; // Far left under top-left trees/classroom, north of pond
+    var STORAGE_POS = { x: -1.65, z: -2.05 }; // Open meadow with 360-degree walking space
     var ROCK_ENTRY_LEN = Math.hypot(1.0, 0.25);
     var ROCK_ENTRY_DIR_X = 1.0 / ROCK_ENTRY_LEN; // Meadow-facing outer wall (dry ground, inside WORLD_BOUNDS)
     var ROCK_ENTRY_DIR_Z = 0.25 / ROCK_ENTRY_LEN;
@@ -361,7 +362,7 @@
       raycastOuterRadius: null, // Populated once rock meshes exist
     }; // Bottom-left of pond
     var OBSTACLES = [
-      { name: 'nest', x: -2.35, z: -0.35, r: 0.92 },
+      { name: 'nest', x: NEST_POS.x, z: NEST_POS.z, r: 0.92 },
       { name: 'board', x: 0.2, z: -6.9, r: 1.15 },
       { name: 'gate', x: 3.55, z: -6.15, r: 1.28 },
       { name: 'shop', x: 4.15, z: 2.25, r: 1.2 },
@@ -441,7 +442,7 @@
 
     // ---- 1. Egg Nest ----
     var nestGroup = new THREE.Group();
-    nestGroup.position.set(-2.35, 0, -0.35);
+    nestGroup.position.set(NEST_POS.x, 0, NEST_POS.z);
     var nestRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.22, 8, 18), makeMat(0xd7a86e, 0.92));
     nestRing.rotation.x = Math.PI * 0.5; nestRing.position.y = 0.14;
     var nestFloor = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.9, 0.16, 16), makeMat(0xfff3c4, 0.95));
@@ -668,6 +669,55 @@
       }
     }
 
+    function spawnSparkleBurst(x, y, z) {
+      var sx = typeof x === 'number' ? x : 0;
+      var sy = typeof y === 'number' ? y : 0.65;
+      var sz = typeof z === 'number' ? z : 0;
+      var cols = ['#fff59d', '#ffffff', '#4fc3f7', '#ffd54f'];
+      // Bright multi-color rising twinkle particles (lighter gravity, crisp fade)
+      for (var i = 0; i < 16; i++) {
+        var col = cols[i % cols.length];
+        var mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 1 });
+        var m = new THREE.Mesh(i % 3 === 0 ? crumbGeo : particleGeo, mat);
+        var ang = (i / 16) * Math.PI * 2 + Math.random() * 0.25;
+        var spd = 0.65 + Math.random() * 1.15;
+        m.position.set(sx + Math.cos(ang) * 0.16, sy, sz + Math.sin(ang) * 0.16);
+        m.scale.setScalar(i % 2 === 0 ? 1.25 : 0.9);
+        scene.add(m);
+        particles.push({
+          mesh: m,
+          vx: Math.cos(ang) * spd,
+          vy: 1.85 + Math.random() * 1.75,
+          vz: Math.sin(ang) * spd,
+          gravity: 1.8,
+          life: 0.72 + Math.random() * 0.28,
+          maxLife: 1.0,
+        });
+      }
+      // Expanding bright glow ring / pop flash
+      for (var ri = 0; ri < 2; ri++) {
+        var rMat = new THREE.MeshBasicMaterial({
+          color: ri === 0 ? '#ffffff' : '#ffd54f',
+          transparent: true,
+          opacity: ri === 0 ? 0.95 : 0.85,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        var rm = new THREE.Mesh(rippleGeo, rMat);
+        rm.rotation.x = -Math.PI * 0.5;
+        rm.position.set(sx, Math.max(0.06, sy * 0.2 + ri * 0.03), sz);
+        scene.add(rm);
+        ripples.push({
+          mesh: rm,
+          delay: ri * 0.08,
+          life: 0.55 + ri * 0.12,
+          maxLife: 0.55 + ri * 0.12,
+          maxScale: 2.3 + ri * 1.1,
+          baseOpacity: ri === 0 ? 0.95 : 0.82,
+        });
+      }
+    }
+
     function clampToWalkable(x, z, bodyR) {
       var r = bodyR || 0.45;
       var cx = Math.max(WORLD_BOUNDS.minX + r, Math.min(WORLD_BOUNDS.maxX - r, x));
@@ -721,11 +771,10 @@
     var BUSH_FRUIT_SCALE = 1.5;
     var PALM_ORANGE_SCALE = 2.25;
     var BUSH_CONFIGS = [
-      { x: 0.9, z: 3.15, r: 0.65, soft: true, fruitId: 'berry', fruitScale: BUSH_FRUIT_SCALE },
-      { x: -0.3, z: -3.65, r: 0.65, soft: true, fruitId: 'garden_fruit', fruitScale: BUSH_FRUIT_SCALE },
-      { x: 3.15, z: -1.65, r: 0.65, soft: true, fruitId: 'berry', fruitScale: BUSH_FRUIT_SCALE },
+      { x: 1.35, z: -3.25, r: 0.65, soft: true, fruitId: 'garden_fruit', fruitScale: BUSH_FRUIT_SCALE },
+      { x: 0.85, z: 1.55, r: 0.65, soft: true, fruitId: 'berry', fruitScale: BUSH_FRUIT_SCALE },
     ];
-    var PALM_TREE_CFG = { x: -3.25, z: -4.65, r: 0.56, soft: true, fruitId: 'orange', fruitScale: PALM_ORANGE_SCALE };
+    var PALM_TREE_CFG = { x: -2.5, z: -5.15, r: 0.56, soft: true, fruitId: 'orange', fruitScale: PALM_ORANGE_SCALE };
     var BUSH_REGROW_MIN = 180;
     var BUSH_REGROW_MAX = 300;
     var bushes = [];
@@ -1135,7 +1184,14 @@
         chaoActors.forEach(function (a) { if (!refChao) refChao = a; });
       }
       var tx, tz;
-      if (refChao) {
+      if (b.kind === 'palm_tree') {
+        // Bias dropped 2.25x oranges into open south/east walkable arc clear of classroom & north wall
+        var palmAng = Math.PI * (0.08 + Math.random() * 0.52);
+        var palmRad = 1.25 + Math.random() * 0.95;
+        var palmSpot = clampToWalkable(b.x + Math.cos(palmAng) * palmRad, b.z + Math.sin(palmAng) * palmRad, 0.45);
+        tx = palmSpot.x;
+        tz = palmSpot.z;
+      } else if (refChao) {
         var fwdX = Math.sin(refChao.group.rotation.y);
         var fwdZ = Math.cos(refChao.group.rotation.y);
         var spread = (Math.random() - 0.5) * 0.9;
@@ -1176,8 +1232,8 @@
     }
 
     // ---- Floating Balloon Animals, Critter Discovery Spots & Unified FIFO Pickup Queue ----
-    var BALLOON_MIN_SPAWN = 45;
-    var BALLOON_MAX_SPAWN = 90;
+    var BALLOON_MIN_SPAWN = (Catalog.BALLOON_CONFIG && Catalog.BALLOON_CONFIG.minSpawnSec) || 45;
+    var BALLOON_MAX_SPAWN = (Catalog.BALLOON_CONFIG && Catalog.BALLOON_CONFIG.maxSpawnSec) || 90;
     var BALLOON_CROSS_SEC = (Catalog.BALLOON_CONFIG && Catalog.BALLOON_CONFIG.crossingSec) || 30;
     var activeBalloon = null;
     var droppedAnimals = [];
@@ -1462,8 +1518,8 @@
 
     // ---- Interactive Dirt Mounds ('power') & Shimmering Pond Bubbles ('swim') ----
     var DIRT_MOUND_COORDS = [
-      { x: 1.45, z: 0.35 },
-      { x: 1.65, z: -4.45 },
+      { x: 3.35, z: -1.55 },
+      { x: -0.65, z: 4.15 },
     ];
     var dirtMounds = [];
     var pondBubbles = [];
@@ -1650,7 +1706,14 @@
     }
 
     function enqueueAnimalPickup(animalId, sx, sy, sz, source, skipSurprise) {
-      var land = clampToWalkable(sx + (Math.random() - 0.5) * 0.7, sz + (Math.random() - 0.5) * 0.7, 0.48);
+      var land;
+      if (source === 'palm_tree') {
+        var paAng = Math.PI * (0.08 + Math.random() * 0.52);
+        var paRad = 1.15 + Math.random() * 0.85;
+        land = clampToWalkable(sx + Math.cos(paAng) * paRad, sz + Math.sin(paAng) * paRad, 0.48);
+      } else {
+        land = clampToWalkable(sx + (Math.random() - 0.5) * 0.7, sz + (Math.random() - 0.5) * 0.7, 0.48);
+      }
       var aMesh = buildCarriedAnimalMesh(animalId);
       aMesh.position.set(sx, sy, sz);
       scene.add(aMesh);
@@ -1723,6 +1786,22 @@
         if (da && da.mesh) disposeObjectTree(da.mesh);
       }
       droppedAnimals = [];
+      for (var c = 0; c < critterInvestigations.length; c++) {
+        var ci = critterInvestigations[c];
+        if (ci && ci.spot) {
+          ci.spot.investigating = false;
+          if (ci.spot.kind === 'dirt_mound') {
+            ci.spot.group.visible = false;
+            if (ci.spot.hitbox) ci.spot.hitbox.visible = false;
+          } else if (ci.spot.kind === 'pond_bubble') {
+            ci.spot.active = false;
+            ci.spot.group.visible = false;
+            if (ci.spot.hitbox) ci.spot.hitbox.visible = false;
+          }
+          if (ci.spot.sign) ci.spot.sign.visible = false;
+        }
+      }
+      critterInvestigations = [];
       if (activeDiscoverySpot && !activeDiscoverySpot.hasAnimal && !activeDiscoverySpot.investigating && critterInvestigations.length === 0) {
         activeDiscoverySpot = null;
         resetGlobalDiscoveryTimer();
@@ -1736,6 +1815,11 @@
       var launchY = typeof originY === 'number' ? originY : 0.72;
       var launchZ = typeof originZ === 'number' ? originZ : spot.z;
       enqueueAnimalPickup(animalId, launchX, launchY, launchZ, source, false);
+      // Decouple activeDiscoverySpot once the discovery animal actually spawns (do not hold hostage on unrelated balloons)
+      if (activeDiscoverySpot && source !== 'balloon' && activeDiscoverySpot === spot) {
+        activeDiscoverySpot = null;
+        resetGlobalDiscoveryTimer();
+      }
       var burstColor = stat === 'swim' ? '#4fc3f7' : stat === 'fly' ? '#ffd54f' : stat === 'power' ? '#d7ccc8' : '#a5d6a7';
       spawnBurst(launchX, Math.max(0.5, launchY), launchZ, burstColor, 10);
       if (callbacks && callbacks.onAnimalDiscovered) callbacks.onAnimalDiscovered(animalId, stat, source);
@@ -1791,8 +1875,12 @@
         source: source,
         tx: edge.x,
         tz: edge.z,
+        phase: 'walking',
         elapsed: 0,
         timeout: 8.5,
+        revealTimer: 0,
+        revealDuration: 1.0,
+        fxTimer: 0,
       });
       return true;
     }
@@ -1993,16 +2081,16 @@
     }
 
     function spawnHeartBurst(x, y, z) {
-      var bx = typeof x === 'number' ? x : -2.35;
+      var bx = typeof x === 'number' ? x : NEST_POS.x;
       var by = typeof y === 'number' ? y : 0.85;
-      var bz = typeof z === 'number' ? z : -0.35;
+      var bz = typeof z === 'number' ? z : NEST_POS.z;
       spawnBurst(bx, by, bz, '#ec407a', 12);
       spawnBurst(bx, by + 0.18, bz, '#ffd54f', 8);
       spawnRipple(bx, bz);
     }
 
     function triggerEggLaidVfx(x, z) {
-      spawnHeartBurst(typeof x === 'number' ? x : -2.35, 0.72, typeof z === 'number' ? z : -0.35);
+      spawnHeartBurst(typeof x === 'number' ? x : NEST_POS.x, 0.72, typeof z === 'number' ? z : NEST_POS.z);
     }
 
     function triggerTummyFullVfx(chaoId) {
@@ -2878,8 +2966,9 @@
                 activeHelper.state.idleMode = null;
                 activeHelper.state.idleTimer = 0;
                 activeHelper.state.petCooldown = 22.0;
-                activeHelper.state.wanderX = STORAGE_POS.x + 0.95;
-                activeHelper.state.wanderZ = STORAGE_POS.z + 0.3;
+                var binStandoff = clampToWalkable(STORAGE_POS.x + 0.95, STORAGE_POS.z + 0.3, 0.45);
+                activeHelper.state.wanderX = binStandoff.x;
+                activeHelper.state.wanderZ = binStandoff.z;
                 var dToBin = Math.hypot(activeHelper.group.position.x - STORAGE_POS.x, activeHelper.group.position.z - STORAGE_POS.z);
                 if (dToBin <= 1.55 || pk.timeout <= 0) {
                   if (activeHelper.clearCarriedAnimal) activeHelper.clearCarriedAnimal();
@@ -3056,39 +3145,94 @@
             }
           }
 
-          // Closest-Chao investigation arrival & timeout resolution
+          // Closest-Chao two-stage investigation ('walking' -> 'acting' 1.0s delay -> sparkle pop-out)
           for (var cii = critterInvestigations.length - 1; cii >= 0; cii--) {
             var ciRec = critterInvestigations[cii];
-            ciRec.elapsed += dt;
+            var ciSpot = ciRec.spot;
             var ciActor = chaoActors.get(ciRec.chaoId);
-            var arrived = !ciActor || Math.hypot(ciActor.group.position.x - ciRec.tx, ciActor.group.position.z - ciRec.tz) <= 1.05;
-            if (arrived || ciRec.elapsed >= ciRec.timeout) {
-              critterInvestigations.splice(cii, 1);
-              var ciSpot = ciRec.spot;
-              if (ciSpot) {
-                ciSpot.investigating = false;
-                if (ciSpot.kind === 'dirt_mound') {
-                  ciSpot.group.visible = false;
-                  if (ciSpot.hitbox) ciSpot.hitbox.visible = false;
-                  if (ciSpot.sign) ciSpot.sign.visible = false;
-                } else if (ciSpot.kind === 'pond_bubble') {
-                  ciSpot.active = false;
-                  ciSpot.group.visible = false;
-                  if (ciSpot.hitbox) ciSpot.hitbox.visible = false;
-                  if (ciSpot.sign) ciSpot.sign.visible = false;
-                } else {
-                  ciSpot.shakeTimer = 0.45;
-                  ciSpot.shakeDuration = 0.45;
+            if (ciRec.phase !== 'acting') {
+              ciRec.elapsed += dt;
+              var arrived = !ciActor || Math.hypot(ciActor.group.position.x - ciRec.tx, ciActor.group.position.z - ciRec.tz) <= 1.05;
+              if (arrived || ciRec.elapsed >= ciRec.timeout) {
+                ciRec.phase = 'acting';
+                ciRec.revealTimer = 1.0;
+                ciRec.revealDuration = 1.0;
+                ciRec.fxTimer = 0.32;
+                // Keep Chao anchored facing the spot during the 1.0s action
+                if (ciActor && !ciActor.state.eating && !ciActor.state.climbState) {
+                  ciActor.state.targetX = ciActor.group.position.x;
+                  ciActor.state.targetZ = ciActor.group.position.z;
+                  ciActor.state.aiState = 'investigate';
+                  ciActor.state.wanderTimer = 1.5;
+                  if (ciSpot) {
+                    ciActor.group.rotation.y = Math.atan2(ciSpot.x - ciActor.group.position.x, ciSpot.z - ciActor.group.position.z);
+                  }
+                }
+                if (ciSpot) {
+                  if (ciSpot.kind === 'pond_bubble') {
+                    if (ciActor && ciActor.triggerHop) ciActor.triggerHop(2.6);
+                    spawnPondRipples(ciSpot.x, ciSpot.z);
+                  } else if (ciSpot.kind === 'dirt_mound') {
+                    ciSpot.shakeTimer = 1.0;
+                    ciSpot.shakeDuration = 1.0;
+                    if (ciActor && ciActor.triggerHop) ciActor.triggerHop(2.5);
+                    spawnBurst(ciSpot.x, 0.28, ciSpot.z, '#bcaaa4', 8);
+                  } else {
+                    // bush or palm_tree
+                    ciSpot.shakeTimer = 1.0;
+                    ciSpot.shakeDuration = 1.0;
+                    if (ciActor && ciActor.triggerHop) ciActor.triggerHop(2.6);
+                    spawnBurst(ciSpot.x, ciSpot.kind === 'palm_tree' ? (ciSpot.dropStartY || 2.1) : 0.78, ciSpot.z, ciSpot.kind === 'palm_tree' ? '#ffb74d' : '#81c784', 7);
+                  }
                 }
               }
-              if (ciActor) {
-                if (ciActor.triggerHop) ciActor.triggerHop(2.8);
-                if (!ciActor.state.eating && !ciActor.state.climbState) {
+            } else {
+              // Stage 2: 'acting' — hold spot visible & non-tappable while Chao interacts for 1.0s
+              ciRec.revealTimer -= dt;
+              ciRec.fxTimer -= dt;
+              if (ciActor && !ciActor.state.eating && !ciActor.state.climbState) {
+                ciActor.state.targetX = ciActor.group.position.x;
+                ciActor.state.targetZ = ciActor.group.position.z;
+                ciActor.state.wanderTimer = Math.max(ciActor.state.wanderTimer || 0, 0.8);
+                if (ciSpot) {
+                  ciActor.group.rotation.y = Math.atan2(ciSpot.x - ciActor.group.position.x, ciSpot.z - ciActor.group.position.z);
+                }
+              }
+              if (ciSpot && ciRec.fxTimer <= 0 && ciRec.revealTimer > 0.12) {
+                ciRec.fxTimer = 0.34;
+                if (ciSpot.kind === 'pond_bubble') {
+                  spawnPondRipples(ciSpot.x, ciSpot.z);
+                } else if (ciSpot.kind === 'dirt_mound') {
+                  spawnBurst(ciSpot.x, 0.26, ciSpot.z, '#bcaaa4', 4);
+                } else {
+                  spawnBurst(ciSpot.x, ciSpot.kind === 'palm_tree' ? (ciSpot.dropStartY || 2.1) : 0.78, ciSpot.z, ciSpot.kind === 'palm_tree' ? '#ffb74d' : '#81c784', 4);
+                }
+              }
+              if (ciRec.revealTimer <= 0) {
+                critterInvestigations.splice(cii, 1);
+                if (ciSpot) {
+                  ciSpot.investigating = false;
+                  if (ciSpot.kind === 'dirt_mound') {
+                    ciSpot.group.visible = false;
+                    if (ciSpot.hitbox) ciSpot.hitbox.visible = false;
+                    if (ciSpot.sign) ciSpot.sign.visible = false;
+                  } else if (ciSpot.kind === 'pond_bubble') {
+                    ciSpot.active = false;
+                    ciSpot.group.visible = false;
+                    if (ciSpot.hitbox) ciSpot.hitbox.visible = false;
+                    if (ciSpot.sign) ciSpot.sign.visible = false;
+                  }
+                }
+                if (ciActor && !ciActor.state.eating && !ciActor.state.climbState) {
                   ciActor.state.aiState = 'idle';
                   ciActor.state.wanderTimer = 1.2;
                 }
+                if (ciSpot) {
+                  var sparkleY = ciSpot.kind === 'pond_bubble' ? 0.42 : (ciSpot.dropStartY || 0.58);
+                  spawnSparkleBurst(ciSpot.x, sparkleY, ciSpot.z);
+                  spawnCritterFromSpot(ciSpot, ciRec.stat, ciRec.source, ciSpot.x, ciSpot.dropStartY || 0.55, ciSpot.z);
+                }
               }
-              spawnCritterFromSpot(ciSpot, ciRec.stat, ciRec.source, ciSpot.x, ciSpot.dropStartY || 0.55, ciSpot.z);
             }
           }
 
@@ -3245,7 +3389,8 @@
             if (p.life <= 0) {
               scene.remove(p.mesh); p.mesh.material.dispose(); particles.splice(i, 1);
             } else {
-              p.vy -= 5.8 * dt;
+              var pGrav = typeof p.gravity === 'number' ? p.gravity : 5.8;
+              p.vy -= pGrav * dt;
               p.mesh.position.x += p.vx * dt; p.mesh.position.y += p.vy * dt; p.mesh.position.z += p.vz * dt;
               p.mesh.material.opacity = p.life / p.maxLife;
             }
@@ -3262,8 +3407,8 @@
               scene.remove(rp.mesh); rp.mesh.material.dispose(); ripples.splice(r, 1);
             } else {
               var prog = 1 - rp.life / rp.maxLife;
-              rp.mesh.scale.setScalar(1 + prog * 2.8);
-              rp.mesh.material.opacity = (1 - prog) * 0.65;
+              rp.mesh.scale.setScalar(1 + prog * (rp.maxScale || 2.8));
+              rp.mesh.material.opacity = (1 - prog) * (rp.baseOpacity || 0.65);
             }
           }
         } catch (fxErr) {
@@ -3410,7 +3555,9 @@
             hasAnimal: Boolean(activeDiscoverySpot.hasAnimal),
             investigating: Boolean(activeDiscoverySpot.investigating),
           } : null,
+          nestPos: { x: NEST_POS.x, z: NEST_POS.z },
           storagePos: { x: STORAGE_POS.x, z: STORAGE_POS.z },
+          palmPos: { x: PALM_TREE_CFG.x, z: PALM_TREE_CFG.z },
           dirtMounds: dirtMounds.map(function (m) {
             return {
               index: m.index,
@@ -3438,6 +3585,13 @@
             };
           }),
           investigations: critterInvestigations.length,
+          investigationPhases: critterInvestigations.map(function (ci) {
+            return {
+              source: ci.source,
+              phase: ci.phase || 'walking',
+              revealTimer: ci.revealTimer || 0,
+            };
+          }),
           pendingPickups: pendingAnimalPickups.length,
         };
       },

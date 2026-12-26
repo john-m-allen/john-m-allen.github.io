@@ -1118,8 +1118,8 @@
   ];
 
   var BALLOON_CONFIG = Object.freeze({
-    minSpawnSec: 60,
-    maxSpawnSec: 180,
+    minSpawnSec: 45,
+    maxSpawnSec: 90,
     crossingSec: 30,
   });
 

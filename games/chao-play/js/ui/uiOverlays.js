@@ -1673,7 +1673,7 @@
         if (res.ok) {
           Audio.playLevelUp();
           renderConfetti(body);
-          if (ctx.onEggLaid) ctx.onEggLaid(-2.35, -0.35);
+          if (ctx.onEggLaid) ctx.onEggLaid(-5.25, -1.65);
           ctx.onPersist();
           ctx.onSyncGarden();
           cleanupDoc();
