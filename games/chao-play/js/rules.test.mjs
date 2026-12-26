@@ -632,7 +632,7 @@ test('all 22 animal photos, all 17 classroom photos, 5 face-covering hats, 4-bit
   assert.equal(/MIN_ZOOM\s*=\s*8/.test(gardenText) && /MAX_ZOOM\s*=\s*26/.test(gardenText), true, 'Zoom must clamp between 8 and 26');
   assert.equal(/baseR:\s*1\.38/.test(gardenText) && /r:\s*ROCK_CFG\.baseR/.test(gardenText), true, 'Rock collider must match actual ground radius 1.38');
   const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v23'"), true);
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v24'"), true);
   assert.equal(swText.includes("RACE_BGM_ASSET_URL = new URL('../../audio/chaorace.mp3'"), true, 'sw.js must configure non-atomic ../../audio/chaorace.mp3 precache');
   assert.equal(swText.includes("OVERWORLD_BGM_ASSET_URL = new URL('../../audio/chao_garden_overworld.mp3'"), true, 'sw.js must configure non-atomic ../../audio/chao_garden_overworld.mp3 precache');
   assert.equal(/buildRangeResponse/.test(swText) && /206/.test(swText) && /416/.test(swText), true, 'sw.js must support HTTP Range 206/416 for MP3');
@@ -1100,8 +1100,8 @@ test('v17 polish: Step 1 UI, feeding guards, neutral rainbow texture, secPhase, 
   assert.equal(/\?v=20/.test(swText), false, 'sw.js must not have stale ?v=20 tags');
   assert.equal(/\?v=21/.test(idxText), false, 'index.html must not have stale ?v=21 tags');
   assert.equal(/\?v=21/.test(swText), false, 'sw.js must not have stale ?v=21 tags');
-  assert.equal(/\?v=23/.test(idxText), true, 'index.html must use ?v=23 tags');
-  assert.equal(/\?v=23/.test(swText), true, 'sw.js must use ?v=23 tags');
+  assert.equal(/\?v=24/.test(idxText), true, 'index.html must use ?v=24 tags');
+  assert.equal(/\?v=24/.test(swText), true, 'sw.js must use ?v=24 tags');
 });
 
 test('v18 regression (a): fruit reservation release on direct-feed false, helper onAbort, Daycare sweep, 12s TTL, double-release guard', () => {
@@ -1573,8 +1573,8 @@ test('additive face pool: legacy intact, 5 eyes x 8 mouths, 14 presets, egg/hatc
   vm.runInContext(loaderText, loaderCtx, { filename: 'chao-model/loader.js' });
   const ModelLoader = loaderCtx.ChaoPlayModelLoader;
 
-  // 1. Versioning check: v23 and zero leftover ?v=20 / ?v=21 / ?v=22 tags
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v23'"), true);
+  // 1. Versioning check: v24 and zero leftover ?v=20 / ?v=21 / ?v=22 / ?v=23 tags
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v24'"), true);
   assert.equal(swText.includes('?v=20'), false, 'sw.js must have zero leftover ?v=20 tags');
   assert.equal(htmlText.includes('?v=20'), false, 'index.html must have zero leftover ?v=20 tags');
   assert.equal(swText.includes('?v=21'), false, 'sw.js must have zero leftover ?v=21 tags');
@@ -1727,8 +1727,8 @@ test('v20: all 35 Chao idle animations, 1/2-1/4-1/4 roll distribution, tendency 
   const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
   const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
 
-  // 1. Versioning: chao-garden-v23 and zero leftover ?v=20 / ?v=21 / ?v=22
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v23'"), true);
+  // 1. Versioning: chao-garden-v24 and zero leftover ?v=20 / ?v=21 / ?v=22 / ?v=23
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v24'"), true);
   assert.equal(/\?v=20/.test(swText), false, 'sw.js must have zero leftover ?v=20 tags');
   assert.equal(/\?v=20/.test(htmlText), false, 'index.html must have zero leftover ?v=20 tags');
   assert.equal(/\?v=21/.test(swText), false, 'sw.js must have zero leftover ?v=21 tags');
@@ -1886,7 +1886,7 @@ test('v21: animation freeze hardening, 2x bush berries, and school palm tree wit
   const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
 
   // 1. Cache/versioning check
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v23'"), true);
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v24'"), true);
   assert.equal(/\?v=20/.test(swText), false);
   assert.equal(/\?v=20/.test(htmlText), false);
   assert.equal(/\?v=21/.test(swText), false);
@@ -1959,11 +1959,11 @@ test('v23: lockstep, hybrids, heart_fruit 300g & special tab, 7% XP curve, real 
   vm.runInContext(gardenText, gCtx, { filename: 'scene/garden.js' });
   const Garden = gCtx.ChaoPlayGarden;
 
-  // 1. v23 / ?v=23 lockstep (zero leftover ?v=20/?v=21/?v=22) + 6 hybrid PNGs precached (fruit_peach.png excluded)
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v23'"), true);
-  assert.equal(/\?v=2[012]\b/.test(swText), false, 'zero ?v=20/?v=21/?v=22 in sw.js');
-  assert.equal(/\?v=2[012]\b/.test(htmlText), false, 'zero ?v=20/?v=21/?v=22 in index.html');
-  assert.equal(/\?v=23/.test(swText) && /\?v=23/.test(htmlText), true);
+  // 1. v24 / ?v=24 lockstep (zero leftover ?v=20/?v=21/?v=22/?v=23) + 6 hybrid PNGs precached (fruit_peach.png excluded)
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v24'"), true);
+  assert.equal(/\?v=2[0123]\b/.test(swText), false, 'zero ?v=20/?v=21/?v=22/?v=23 in sw.js');
+  assert.equal(/\?v=2[0123]\b/.test(htmlText), false, 'zero ?v=20/?v=21/?v=22/?v=23 in index.html');
+  assert.equal(/\?v=24/.test(swText) && /\?v=24/.test(htmlText), true);
   for (const hId of ['penguin', 'seal', 'bear', 'bunny', 'peacock', 'boar']) {
     const rel = 'public/items/animal_' + hId + '.png';
     assert.equal(fs.existsSync(path.join(gameDir, rel)), true, 'missing ' + rel);
@@ -2003,8 +2003,8 @@ test('v23: lockstep, hybrids, heart_fruit 300g & special tab, 7% XP curve, real 
   assert.equal(/flushPendingAnimalDeposits\(\{\s*silent:\s*true/.test(gardenText), true, 'dispose must flush deposits silently');
   assert.equal(/hit\.kind === 'dirt_mound'/.test(appText) && /hit\.kind === 'pond_bubble'/.test(appText), true);
   assert.equal(/if\s*\(hit\s*&&\s*\(hit\.kind === 'dirt_mound'\s*\|\|\s*hit\.kind === 'pond_bubble'\)\)/.test(gardenText), false, 'garden.js pointer-up must not double-fire tapLandmark');
-  assert.equal(/dm\.group\.visible\s*=\s*dmReady/.test(gardenText), true, 'dirt_mound must hide when empty/on cooldown');
-  assert.equal(/if\s*\(dm\.hitbox\)\s*dm\.hitbox\.visible\s*=\s*dmReady/.test(gardenText), true, 'dirt_mound hitbox must disable when empty');
+  assert.equal(/dm\.group\.visible\s*=\s*dmVisible/.test(gardenText), true, 'dirt_mound must stay hidden when idle and stay visible during investigation');
+  assert.equal(/if\s*\(dm\.hitbox\)\s*dm\.hitbox\.visible\s*=\s*Boolean\(dm\.hasAnimal\s*&&\s*!dm\.investigating\)/.test(gardenText), true, 'dirt_mound hitbox must disable when idle or investigating');
   assert.equal(/createDiscoverySign/.test(gardenText), true, 'floating ! discovery signs must exist');
   assert.equal(/superstarHalos|buildSuperstarHalo/.test(gardenText), false, 'superstarHalos must be removed');
   assert.equal(/if\s*\(prevBelly\s*!==\s*null\s*&&\s*prevBelly\s*<\s*100/.test(gardenText), false, 'syncChao must not double-trigger triggerTummyFullVfx');
@@ -2146,6 +2146,251 @@ test('v23: lockstep, hybrids, heart_fruit 300g & special tab, 7% XP curve, real 
   shieldSave.chao[0].raceStaminaShield = true;
   Competitions.finalizeMatchResult(shieldSave, { cup: Competitions.getCupById('run_1'), chaoId: shieldSave.chao[0].id, won: true, finished: true, rivals: [] });
   assert.equal(shieldSave.chao[0].raceStaminaShield, false, 'raceStaminaShield must clear on race finalize');
+});
+
+test('v24: Attachments fix, yellow ! (no circle), equal 25% 30-60s global discovery scheduler, 3s shake, deferred mound/bubble hide, Storage Bin delivery, independent balloons & zero +2 XP toast', () => {
+  const gameDir = path.resolve(__dirname, '..');
+  const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
+  const appText = fs.readFileSync(path.join(gameDir, 'js/app.js'), 'utf8');
+  const uiText = fs.readFileSync(path.join(gameDir, 'js/ui/uiOverlays.js'), 'utf8');
+
+  // 1. Root cause fix: garden.js MUST bind Attachments = root.ChaoPlayAttachments (prevented discovery pop-outs & balloons!)
+  assert.equal(/var Attachments = root\.ChaoPlayAttachments;/.test(gardenText), true, 'garden.js must bind Attachments');
+
+  // 2. Yellow "!" sign draws ONLY yellow exclamation with dark outline — NO arc() circle/badge
+  const fnStart = gardenText.indexOf('function drawDiscoveryExclamation');
+  const fnEnd = gardenText.indexOf('var discoverySignMat');
+  assert.ok(fnStart >= 0 && fnEnd > fnStart);
+  const drawFnSrc = gardenText.slice(fnStart, fnEnd);
+  assert.equal(/\.arc\(/.test(drawFnSrc), false, 'yellow ! sign must NOT draw a circular badge/arc');
+  assert.equal(/fillStyle\s*=\s*'#ffeb3b'/.test(drawFnSrc), true, 'yellow ! sign must use yellow fill');
+  assert.equal(/strokeStyle\s*=\s*'#3e2723'/.test(drawFnSrc), true, 'yellow ! sign must use dark outline');
+
+  // 3. No "+2 Stamina XP" / "+3 Stamina XP" toast text on bush & palm tree fruits
+  const bonusFnStart = appText.indexOf('onBonusFruitEaten:');
+  const bonusFnBody = appText.slice(bonusFnStart, bonusFnStart + 1200);
+  assert.equal(/Stamina XP|\+\s*'\s*\+\s*xpGain/.test(bonusFnBody), false, 'onBonusFruitEaten must NOT display Stamina XP text');
+  assert.equal(/showToast\(target\.name \+ ' found a ' \+ fName \+ '!'/.test(bonusFnBody), true);
+
+  // 4. Special shop tab detail card renders inline Icons.fruit SVG (never falls back to fruit_heart_fruit.png)
+  assert.equal(/selItem\.kind === 'fruit' && selItem\.isSpecial[\s\S]{0,120}Icons\.fruit\(selItem\.id,\s*52\)/.test(uiText), true, 'Shop Special detail card must render inline SVG');
+  assert.equal(/fruit_heart_fruit\.png/.test(uiText), false);
+
+  // 5. Real equal 25% type-first weighting in Garden.pickNextDiscoverySpot despite 3 bushes / 2 mounds / 1 palm / 1 pond
+  const gCtx = { console, Math, Date, Number, String, Boolean, Array, Object, Set, Map, JSON, RegExp, isFinite, ChaoPlayCatalog: Catalog, ChaoPlayEconomy: Economy };
+  gCtx.window = gCtx;
+  gCtx.globalThis = gCtx;
+  vm.createContext(gCtx);
+  vm.runInContext(gardenText, gCtx, { filename: 'scene/garden.js' });
+  const Garden = gCtx.ChaoPlayGarden;
+  assert.deepEqual(Array.from(Garden.DISCOVERY_TYPES), ['palm_tree', 'pond_bubble', 'dirt_mound', 'bush']);
+  const pools = {
+    palm_tree: [{ kind: 'palm_tree', index: 3 }],
+    pond_bubble: [{ kind: 'pond_bubble', index: 0 }],
+    dirt_mound: [{ kind: 'dirt_mound', index: 0 }, { kind: 'dirt_mound', index: 1 }],
+    bush: [{ kind: 'bush', index: 0 }, { kind: 'bush', index: 1 }, { kind: 'bush', index: 2 }],
+  };
+  let seed = 1337;
+  function rng() {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  const counts = { palm_tree: 0, pond_bubble: 0, dirt_mound: 0, bush: 0 };
+  const N = 4000;
+  for (let i = 0; i < N; i++) {
+    const picked = Garden.pickNextDiscoverySpot(pools, rng);
+    counts[picked.kind] += 1;
+  }
+  for (const t of Garden.DISCOVERY_TYPES) {
+    const pct = counts[t] / N;
+    assert.ok(pct > 0.21 && pct < 0.29, `type ${t} share ${(pct * 100).toFixed(1)}% should be ~25%`);
+  }
+
+  // 6. Live runtime simulation against real three.global.js + attachments.js + garden.js
+  let fakeNow = 1000;
+  const rafQueue = [];
+  const mockCanvas = {
+    width: 390,
+    height: 844,
+    style: {},
+    clientWidth: 390,
+    clientHeight: 844,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    getContext: (type) => {
+      if (type === '2d') {
+        return {
+          clearRect: () => {}, fillRect: () => {}, beginPath: () => {}, moveTo: () => {}, lineTo: () => {},
+          quadraticCurveTo: () => {}, closePath: () => {}, stroke: () => {}, fill: () => {},
+          arc: () => { throw new Error('arc() must NOT be called for yellow ! sign'); },
+        };
+      }
+      if (type === 'webgl2' || type === 'webgl') {
+        return { getExtension: () => null, getParameter: () => 'MockHardwareGL' };
+      }
+      return null;
+    },
+  };
+  const fakeDoc = {
+    hidden: false,
+    createElement: (tag) => (tag === 'canvas' ? mockCanvas : { style: {}, appendChild: () => {}, addEventListener: () => {} }),
+  };
+  const fakeMount = {
+    clientWidth: 390,
+    clientHeight: 844,
+    innerHTML: '',
+    appendChild: () => {},
+    removeChild: () => {},
+  };
+  const mockRenderer = {
+    domElement: mockCanvas,
+    shadowMap: {},
+    setPixelRatio: () => {},
+    setSize: () => {},
+    render: () => {},
+    dispose: () => {},
+    getContext: () => null,
+  };
+  const simCtx = {
+    console, Math, Date, Number, String, Boolean, Array, Object, Set, Map, JSON, RegExp, isFinite,
+    Float32Array, Uint16Array, Uint32Array,
+    performance: { now: () => fakeNow },
+    document: fakeDoc,
+    innerWidth: 390,
+    innerHeight: 844,
+    devicePixelRatio: 1,
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+    cancelAnimationFrame: () => {},
+    setTimeout: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+    clearTimeout: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    ChaoPlayCatalog: Catalog,
+    ChaoPlayEconomy: Economy,
+  };
+  simCtx.window = simCtx;
+  simCtx.globalThis = simCtx;
+  vm.createContext(simCtx);
+  vm.runInContext(fs.readFileSync(path.join(gameDir, 'vendor/three.global.js'), 'utf8'), simCtx, { filename: 'three.global.js' });
+  const realThree = simCtx.THREE;
+  simCtx.THREE = Object.create(realThree, {
+    WebGLRenderer: { value: function () { return mockRenderer; }, configurable: true },
+  });
+  vm.runInContext(fs.readFileSync(path.join(gameDir, 'js/chao-model/attachments.js'), 'utf8'), simCtx, { filename: 'attachments.js' });
+  // Minimal mock ModelLoader with 1 Chao actor
+  simCtx.ChaoPlayModelLoader = {
+    createChaoActor: (c) => {
+      const grp = new simCtx.THREE.Group();
+      grp.position.set(1.45, 0, 0.9);
+      return {
+        group: grp,
+        state: { eating: false, climbState: null, aiState: 'idle', targetX: 1.45, targetZ: 0.9, wanderTimer: 0, eatTimer: 0, currentMode: 'idle', idleAnim: null },
+        updateData: () => {},
+        update: () => {},
+        triggerHop: () => {},
+        triggerCelebrate: () => {},
+        dispose: () => {},
+      };
+    },
+    loadHelperTemplate: () => Promise.resolve(null),
+    createHelperActor: () => null,
+  };
+  vm.runInContext(gardenText, simCtx, { filename: 'garden.js' });
+
+  const deposited = [];
+  const discovered = [];
+  const sceneErrors = [];
+  const origWarn = simCtx.console.warn;
+  simCtx.console.warn = (...args) => { sceneErrors.push(args.join(' ')); };
+
+  const g = simCtx.ChaoPlayGarden.createGardenScene(fakeMount, {
+    onAnimalDiscovered: (aId, stat, src) => discovered.push({ aId, stat, src }),
+    onAnimalDeposited: (aId, src) => deposited.push({ aId, src }),
+    onGetBalloonAnimal: () => Economy.pickAnimalByStat(saveSim, 'power'),
+  });
+  const saveSim = Storage.createDefaultSave();
+  g.syncChao(saveSim);
+
+  function stepFrames(totalSec, dtSec = 0.05) {
+    const steps = Math.ceil(totalSec / dtSec);
+    for (let i = 0; i < steps; i++) {
+      fakeNow += dtSec * 1000;
+      const fn = rafQueue.shift();
+      if (fn) fn();
+    }
+  }
+
+  // (a) Boot state: ZERO spots showing !, dirt mounds & pond bubbles hidden, globalTimer in [30, 60]
+  const bootDisc = g.getDiscoveryState();
+  assert.equal(bootDisc.activeSpot, null, 'zero active spots on initial load');
+  assert.ok(bootDisc.globalTimer >= 30 && bootDisc.globalTimer <= 60, 'global timer must start in [30, 60]s');
+  assert.equal(bootDisc.dirtMounds.every((m) => !m.visible && !m.signVisible && !m.hitboxVisible), true);
+  assert.equal(bootDisc.pondBubbles.every((p) => !p.visible && !p.active && !p.signVisible && !p.hitboxVisible), true);
+  assert.equal(g.getBushStates().every((b) => !b.hasAnimal && !b.signVisible), true);
+
+  // (b) Activate palm_tree -> immediate shake + ! visible, then re-shakes after 3.0s
+  g.activateDiscoverySpot('palm_tree', 0);
+  const palmOnSpawn = g.getBushStates().find((b) => b.kind === 'palm_tree');
+  assert.equal(palmOnSpawn.hasAnimal, true);
+  assert.equal(palmOnSpawn.signVisible, true);
+  assert.ok(palmOnSpawn.shakeTimer > 0, 'palm tree must shake immediately on discovery spawn');
+  stepFrames(0.6); // initial shake completes
+  const palmQuiet = g.getBushStates().find((b) => b.kind === 'palm_tree');
+  assert.equal(palmQuiet.shakeTimer, 0);
+  stepFrames(2.55); // crosses 3.0s mark
+  const palmReshake = g.getBushStates().find((b) => b.kind === 'palm_tree');
+  assert.ok(palmReshake.shakeTimer > 0, 'palm tree must shake again every 3.0s while waiting');
+
+  // (c) Tap palm_tree -> ! clears, investigating starts, Chao arrives -> real animal mesh pops out -> direct_bin delivers to STORAGE_POS & resets timer
+  assert.equal(g.tapLandmark('bush', palmReshake.index), true);
+  const afterTapPalm = g.getBushStates().find((b) => b.kind === 'palm_tree');
+  assert.equal(afterTapPalm.hasAnimal, false);
+  assert.equal(afterTapPalm.signVisible, false);
+  assert.equal(afterTapPalm.investigating, true);
+  stepFrames(10.0); // investigation completes -> animal pops out -> arcs -> direct_bin to STORAGE_POS -> deposits
+  assert.ok(discovered.length >= 1, 'discovery animal MUST pop out (no ReferenceError!)');
+  assert.equal(deposited.length, 1, 'animal must deposit via STORAGE_POS flow');
+  assert.equal(g.getDiscoveryState().activeSpot, null, 'activeSpot resets after deposit');
+  assert.ok(g.getDiscoveryState().globalTimer >= 20 && g.getDiscoveryState().globalTimer <= 60, 'global timer restarts in [30,60] after deposit');
+
+  // (d) Dirt mound stays visible & locked during walk-over, hides on Chao arrival, and spawns animal
+  g.activateDiscoverySpot('dirt_mound', 0);
+  assert.equal(g.getDiscoveryState().dirtMounds[0].visible, true);
+  assert.equal(g.getDiscoveryState().dirtMounds[0].signVisible, true);
+  assert.equal(g.getDiscoveryState().dirtMounds[0].hitboxVisible, true);
+  assert.equal(g.tapLandmark('dirt_mound', 0), true);
+  const dmMid = g.getDiscoveryState().dirtMounds[0];
+  assert.equal(dmMid.signVisible, false, '! clears immediately on tap');
+  assert.equal(dmMid.hitboxVisible, false, 'hitbox locks immediately on tap');
+  assert.equal(dmMid.visible, true, 'dirt mound MUST stay visible during Chao walk-over');
+  assert.equal(g.tapLandmark('dirt_mound', 0), false, 'repeat tap must be rejected');
+  stepFrames(0.1); // close Chao arrives quickly
+  assert.equal(g.getDiscoveryState().dirtMounds[0].visible, false, 'dirt mound hides when Chao arrives');
+  assert.ok(discovered.length >= 2, 'dirt mound animal popped out cleanly');
+  stepFrames(2.0);
+  assert.equal(deposited.length, 2);
+
+  // (e) Independent floating animal balloon spawner (45-90s, visible bounds, clean pop & animal drop, zero swallowed errors)
+  const balBoot = g.getBalloonState();
+  assert.equal(balBoot.active, false);
+  assert.ok(balBoot.spawnTimer >= 45 && balBoot.spawnTimer <= 90, 'balloon timer must start in [45, 90]s');
+  assert.equal(g.spawnBalloon(), true, 'spawnBalloon must succeed with Attachments bound');
+  const balLive = g.getBalloonState();
+  assert.equal(balLive.active, true);
+  assert.ok(balLive.x >= -7.5 && balLive.x <= 7.5 && balLive.y >= 2.8 && balLive.y <= 3.7 && balLive.z >= -1.5 && balLive.z <= 1.5, 'balloon spawns in visible garden bounds');
+  assert.equal(g.popBalloon(), true, 'popBalloon must succeed');
+  stepFrames(2.5);
+  assert.equal(deposited.length, 3, 'balloon animal must drop & deposit cleanly');
+  assert.equal(sceneErrors.length, 0, 'zero garden frame errors expected, got: ' + sceneErrors.join(' | '));
+
+  // (f) Source confirms helper to_bin & direct_bin restore STORAGE_POS + binLidBounceTimer = 0.58
+  assert.equal(/activeHelper\.state\.wanderX = STORAGE_POS\.x \+ 0\.95;/.test(gardenText), true);
+  assert.equal(/binLidBounceTimer = 0\.58;/.test(gardenText), true);
+  assert.equal(/Economy\.pickAnimalByStat\(save,\s*bStat\)/.test(appText), true, 'balloons use Economy.pickAnimalByStat');
+
+  g.dispose();
+  simCtx.console.warn = origWarn;
 });
 
 

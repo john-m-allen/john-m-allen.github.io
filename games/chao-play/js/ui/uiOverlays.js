@@ -1058,7 +1058,9 @@
         '<div class="cp-adv-preview-top">' +
         (selItem.kind === 'helper' && selItem.portraitUrl
           ? '<div class="cp-adv-helper-hero"><img class="cp-helper-portrait-lg" src="' + selItem.portraitUrl + '" alt="' + selItem.name + '" draggable="false" /></div>'
-          : '<div class="cp-adv-stat-grid">' +
+          : selItem.kind === 'fruit' && selItem.isSpecial
+            ? '<div class="cp-adv-helper-hero">' + Icons.fruit(selItem.id, 52) + '</div>'
+            : '<div class="cp-adv-stat-grid">' +
             '<div><span>Md</span><b>' + fmtDelta(selItem.moodBoost) + '</b></div>' +
             '<div><span>Bl</span><b>' + fmtDelta(selItem.bellyBoost) + '</b></div>' +
             '<div><span>St</span><b>' + fmtDelta(selItem.staminaBoost) + '</b></div>' +

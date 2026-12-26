@@ -1027,7 +1027,11 @@
         onSplash: function () { Audio.playSplash(); },
         onZoomChange: syncZoomButtons,
         onGetBalloonAnimal: function () {
-          return (Economy && Economy.pickBalloonAnimal) ? Economy.pickBalloonAnimal(save) : 'cheetah';
+          var bStats = ['swim', 'fly', 'run', 'power'];
+          var bStat = bStats[Math.floor(Math.random() * bStats.length) % bStats.length];
+          return (Economy && Economy.pickAnimalByStat)
+            ? Economy.pickAnimalByStat(save, bStat)
+            : ((Economy && Economy.pickBalloonAnimal) ? Economy.pickBalloonAnimal(save) : 'cheetah');
         },
         onBushShake: function () {
           Audio.playTap();
@@ -1048,8 +1052,7 @@
               (Catalog.BONUS_TREE_FRUITS && Catalog.BONUS_TREE_FRUITS[fruitId]) ||
               null;
             var fName = (fDef && fDef.name) || 'snack';
-            var xpGain = Number.isFinite(br.staminaXp) ? br.staminaXp : (fruitId === 'orange' ? 3 : 2);
-            showToast(target.name + ' found a ' + fName + '! (+' + xpGain + ' Stamina XP)', '#66bb6a');
+            showToast(target.name + ' found a ' + fName + '!', '#66bb6a');
             persist();
             if (gardenScene) gardenScene.syncChao(save);
             checkAutoEvolution();
