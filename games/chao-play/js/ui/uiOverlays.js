@@ -97,7 +97,7 @@
     }
     if (kind === 'fruit') {
       var labelF = getStorageItemLabel(kind, itemId);
-      if (itemId === 'peach' || itemId === 'orange') {
+      if (itemId === 'peach' || itemId === 'orange' || itemId === 'heart_fruit') {
         return Icons.fruit(itemId, s);
       }
       var fruitFb = (Icons.svgToDataUrl && Icons.fruit) ? Icons.svgToDataUrl(Icons.fruit(itemId, s)) : '';
@@ -991,7 +991,7 @@
     var save = ctx.save;
     var cat = Shop.getShopCatalog(save);
     var tab = initialTab || 'fruits';
-    var list = tab === 'fruits' ? cat.fruits : tab === 'hats' ? cat.hats : tab === 'eggs' ? cat.eggs : cat.helpers;
+    var list = tab === 'fruits' ? cat.fruits : tab === 'special' ? (cat.special || []) : tab === 'hats' ? cat.hats : tab === 'eggs' ? cat.eggs : cat.helpers;
     var selId = initialItemId && list.some(function (it) { return it.id === initialItemId; }) ? initialItemId : (list[0] ? list[0].id : null);
     var selItem = list.find(function (it) { return it.id === selId; }) || list[0];
 
@@ -1077,6 +1077,7 @@
       '<div class="cp-adv-shop-head">' +
       '<div class="cp-adv-tabs">' +
       '<button type="button" class="' + (tab === 'fruits' ? 'is-active' : '') + '" data-shoptab="fruits">Fruit</button>' +
+      '<button type="button" class="' + (tab === 'special' ? 'is-active' : '') + '" data-shoptab="special">Special</button>' +
       '<button type="button" class="' + (tab === 'hats' ? 'is-active' : '') + '" data-shoptab="hats">Hats</button>' +
       '<button type="button" class="' + (tab === 'eggs' ? 'is-active' : '') + '" data-shoptab="eggs">Eggs</button>' +
       '<button type="button" class="' + (tab === 'helpers' ? 'is-active' : '') + '" data-shoptab="helpers">Helpers</button>' +

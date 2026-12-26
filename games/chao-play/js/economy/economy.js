@@ -275,7 +275,16 @@
     save.eggs.push(egg);
     a.heartReady = false;
     b.heartReady = false;
-    save.inventory.fruits.heart_fruit -= 1;
+    save.inventory.fruits.heart_fruit = Math.max(0, (save.inventory.fruits.heart_fruit || 0) - 1);
+    // Clear any orphaned heartReady flags on other Chao when stock reaches 0
+    if (save.inventory.fruits.heart_fruit <= 0) {
+      if (Array.isArray(save.chao)) {
+        save.chao.forEach(function (c) { if (c) c.heartReady = false; });
+      }
+      if (Array.isArray(save.daycare)) {
+        save.daycare.forEach(function (c) { if (c) c.heartReady = false; });
+      }
+    }
     return { ok: true, egg: egg, inheritedGrades: inherited, inheritedColor: inheritedColor };
   }
 
@@ -517,7 +526,8 @@
     } else if (statLevelOrChao && statLevelOrChao.stats && jp.stat && statLevelOrChao.stats[jp.stat]) {
       statLevel = Number(statLevelOrChao.stats[jp.stat].level) || 1;
     }
-    // Unlock rare animals at relevant stat level >= 15 regardless of letter grade (preserving legacy >= 30g check if no stat passed)
+    // Jobs unlock rare animals at stat level >= 15 OR high-payout goldEarned >= 30.
+    // (Balloons and garden discovery spots use isRareAnimalUnlocked: strictly stat level >= 15.)
     var rareUnlocked = Boolean(jp.rareAnimal) && (
       (statLevel !== null && statLevel >= 15) || Number(goldEarned) >= 30
     );
@@ -736,6 +746,7 @@
     };
   }
 
+  // Balloons and garden discovery spots unlock rare animals strictly at stat level >= 15.
   function isRareAnimalUnlocked(save, animal) {
     if (!animal || !animal.rare) return false;
     var stat = animal.primaryStat;
@@ -764,18 +775,27 @@
     var targetStat = (stat === 'run' || stat === 'fly' || stat === 'power' || stat === 'swim') ? stat : null;
     if (!targetStat) return pickBalloonAnimal(save, rng);
     var matchingIds = Object.keys(Catalog.ANIMALS).filter(function (id) {
-      return Catalog.ANIMALS[id] && Catalog.ANIMALS[id].primaryStat === targetStat;
+      var a = Catalog.ANIMALS[id];
+      return a && (a.primaryStat === targetStat || a.secondaryStat === targetStat);
     });
     if (matchingIds.length === 0) return pickBalloonAnimal(save, rng);
-    var commonIds = matchingIds.filter(function (id) { return !Catalog.ANIMALS[id].rare; });
-    var unlockedRareIds = matchingIds.filter(function (id) {
-      return isRareAnimalUnlocked(save, Catalog.ANIMALS[id]);
+    // Weight primaryStat matches 2x and secondaryStat-only matches 1x so every matching hybrid has nonzero drop chance
+    var weightedCommon = [];
+    var unlockedRareIds = [];
+    matchingIds.forEach(function (id) {
+      var a = Catalog.ANIMALS[id];
+      if (a.rare) {
+        if (isRareAnimalUnlocked(save, a)) unlockedRareIds.push(id);
+      } else {
+        weightedCommon.push(id);
+        if (a.primaryStat === targetStat) weightedCommon.push(id);
+      }
     });
     if (unlockedRareIds.length > 0 && rng() < 0.22) {
       return unlockedRareIds[Math.floor(rng() * unlockedRareIds.length) % unlockedRareIds.length];
     }
-    if (commonIds.length === 0) return matchingIds[0];
-    return commonIds[Math.floor(rng() * commonIds.length) % commonIds.length];
+    if (weightedCommon.length === 0) return matchingIds[0];
+    return weightedCommon[Math.floor(rng() * weightedCommon.length) % weightedCommon.length];
   }
 
   function addCapsuleToInventory(save, capsule) {

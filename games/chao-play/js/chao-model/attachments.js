@@ -2453,26 +2453,42 @@
     return g.children.length > 0 ? g : null;
   }
 
-  // ---- Evolution Emotion Ball (Halo ONLY on evolved Kind Chao!) ----
+  // ---- Alignment Head Topper (Strictly matches Catalog.ALIGNMENTS: neutral=sphere, hero=halo, dark=spiky) ----
   function buildEmotionBall(alignment, evolved) {
+    var align = (alignment === 'hero' || alignment === 'dark') ? alignment : 'neutral';
     var g = new THREE.Group();
-    g.name = 'emotion_ball_' + alignment + (evolved ? '_evo' : '');
+    g.name = 'emotion_ball_' + align + (evolved ? '_evo' : '');
 
-    if (evolved && alignment === 'hero') {
-      var haloMat = stdMat(0xffe066, 0.22, 0.72, 0xffca28, 0.65);
+    if (align === 'hero') {
+      // Kind: replace floating ball with golden halo only (no sphere underneath/inside)
+      var haloMat = stdMat(0xffd54f, 0.22, 0.72, 0xffca28, 0.55);
       var halo = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.036, 8, 22), haloMat);
       halo.rotation.x = Math.PI * 0.5;
-      var inner = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), stdMat(0xffffff, 0.2, 0.1, 0xfff59d, 0.8));
-      g.add(halo, inner);
-    } else if (evolved && alignment === 'dark') {
-      var darkMat = stdMat(0xff1744, 0.28, 0.38, 0xd500f9, 0.65);
-      var spike = new THREE.Mesh(new THREE.OctahedronGeometry(0.145, 0), darkMat);
-      spike.scale.set(0.82, 1.48, 0.82);
-      g.add(spike);
-      var mini = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.02, 6, 4), stdMat(0xe040fb, 0.3, 0.45, 0xaa00ff, 0.5));
-      mini.rotation.x = Math.PI * 0.45;
-      g.add(mini);
+      g.add(halo);
+    } else if (align === 'dark') {
+      // Fierce: replace floating ball with spiky ball (core orb + outward cone spikes; no smooth ball, no halo)
+      var spikeMat = stdMat(0xff1744, 0.28, 0.32, 0xd50000, 0.52);
+      var core = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), spikeMat);
+      g.add(core);
+      var spikeGeo = new THREE.ConeGeometry(0.040, 0.115, 6);
+      var dirs = [
+        [0, 1, 0], [0, -1, 0],
+        [1, 0, 0], [-1, 0, 0],
+        [0, 0, 1], [0, 0, -1],
+        [0.7, 0.7, 0], [-0.7, 0.7, 0],
+        [0, 0.7, 0.7], [0, 0.7, -0.7],
+        [0.7, -0.7, 0], [-0.7, -0.7, 0],
+      ];
+      var upVec = new THREE.Vector3(0, 1, 0);
+      dirs.forEach(function (d) {
+        var dir = new THREE.Vector3(d[0], d[1], d[2]).normalize();
+        var sp = new THREE.Mesh(spikeGeo, spikeMat);
+        sp.position.copy(dir).multiplyScalar(0.118);
+        sp.quaternion.setFromUnitVectors(upVec, dir);
+        g.add(sp);
+      });
     } else {
+      // Balanced: smooth yellow floating ball only (no halo, no spikes)
       var dotMat = stdMat(0xffeb3b, 0.32, 0.12, 0xfdd835, 0.34);
       var sphere = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), dotMat);
       g.add(sphere);

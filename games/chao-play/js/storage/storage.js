@@ -100,6 +100,7 @@
       alignmentScore: 0,
       evolved: false,
       heartReady: false,
+      raceStaminaShield: false,
       statLean: null,
       mood: 85,
       belly: 85,
@@ -299,6 +300,7 @@
     base.alignmentScore = clampNum(raw.alignmentScore, -100, 100, 0);
     base.evolved = Boolean(raw.evolved);
     base.heartReady = Boolean(raw.heartReady);
+    base.raceStaminaShield = Boolean(raw.raceStaminaShield);
     base.statLean = ['swim', 'fly', 'run', 'power', 'stamina'].indexOf(raw.statLean) >= 0 ? raw.statLean : null;
     base.mood = clampNum(raw.mood, 20, 100, 85);
     base.belly = clampNum(raw.belly, 20, 100, 85);

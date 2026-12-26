@@ -740,13 +740,77 @@
         { color: '#ec407a' };
     }
 
+    // Shared high-contrast floating "!" sprite for active/ready discovery spots (reused across all spots)
+    var discoverySignTex = null;
+    var discoverySignMat = null;
+    function getDiscoverySignMaterial() {
+      if (discoverySignMat) return discoverySignMat;
+      if (typeof document !== 'undefined' && THREE.CanvasTexture && THREE.SpriteMaterial) {
+        var cvs = document.createElement('canvas');
+        cvs.width = 128;
+        cvs.height = 128;
+        var g2 = cvs.getContext('2d');
+        if (g2) {
+          g2.clearRect(0, 0, 128, 128);
+          // Bold circular golden badge with thick dark outline for crisp mobile readability
+          g2.beginPath();
+          g2.arc(64, 64, 48, 0, Math.PI * 2);
+          g2.fillStyle = '#ffca28';
+          g2.fill();
+          g2.lineWidth = 10;
+          g2.strokeStyle = '#3e2723';
+          g2.stroke();
+          // Exclamation stem & dot (geometric paths, zero Unicode glyphs)
+          g2.fillStyle = '#ffffff';
+          g2.strokeStyle = '#3e2723';
+          g2.lineWidth = 5;
+          g2.beginPath();
+          g2.moveTo(54, 30);
+          g2.lineTo(74, 30);
+          g2.lineTo(70, 74);
+          g2.lineTo(58, 74);
+          g2.closePath();
+          g2.fill();
+          g2.stroke();
+          g2.beginPath();
+          g2.arc(64, 92, 9.5, 0, Math.PI * 2);
+          g2.fill();
+          g2.stroke();
+        }
+        discoverySignTex = new THREE.CanvasTexture(cvs);
+        if (THREE.SRGBColorSpace) discoverySignTex.colorSpace = THREE.SRGBColorSpace;
+        discoverySignMat = new THREE.SpriteMaterial({ map: discoverySignTex, transparent: true, depthTest: false, depthWrite: false });
+        return discoverySignMat;
+      }
+      return null;
+    }
+
+    function createDiscoverySign(baseY) {
+      var mat = getDiscoverySignMaterial();
+      if (mat && THREE.Sprite) {
+        var sp = new THREE.Sprite(mat);
+        sp.scale.set(0.78, 0.78, 1);
+        sp.position.set(0, baseY, 0);
+        sp.renderOrder = 10;
+        sp.userData = { isDiscoverySign: true, baseY: baseY };
+        return sp;
+      }
+      // Minimal headless fallback for non-canvas environments
+      var grp = new THREE.Group();
+      grp.position.set(0, baseY, 0);
+      grp.userData = { isDiscoverySign: true, baseY: baseY };
+      return grp;
+    }
+
     function buildFruitPropMesh(fruitId, scaleMult) {
       var fDef = lookupFruitDef(fruitId);
       var isOrange = fruitId === 'orange';
+      // Render top-bush garden_fruit berries bright pink so they pop cleanly against green foliage
+      var visualColor = fruitId === 'garden_fruit' ? '#ff5fa2' : (fDef.color || '#ec407a');
       var g = new THREE.Group();
       var body = new THREE.Mesh(
         new THREE.SphereGeometry(0.16, 12, 10),
-        makeMat(fDef.color || '#ec407a', isOrange ? 0.44 : 0.38, isOrange ? 0.04 : 0.06)
+        makeMat(visualColor, isOrange ? 0.44 : 0.36, isOrange ? 0.04 : 0.06)
       );
       body.castShadow = true;
       g.add(body);
@@ -801,6 +865,8 @@
         bg.add(fm);
         slotMeshes.push(fm);
       }
+      var bushSign = createDiscoverySign(1.65);
+      bg.add(bushSign);
       var bushHit = addTapHitbox(bg, 'bush', 0.96, 1.42);
       bushHit.userData = { kind: 'bush', bushIndex: bIdx };
       scene.add(bg);
@@ -809,6 +875,8 @@
         index: bIdx,
         kind: 'bush',
         group: bg,
+        sign: bushSign,
+        signBaseY: 1.65,
         x: bc.x,
         z: bc.z,
         fruitId: bc.fruitId,
@@ -913,6 +981,8 @@
         slotMeshes.push(om);
       }
 
+      var palmSign = createDiscoverySign(crownY + 1.45);
+      pg.add(palmSign);
       var palmHit = addTapHitbox(pg, 'bush', 1.15, 3.6);
       palmHit.userData = { kind: 'bush', bushIndex: bushIndex };
       scene.add(pg);
@@ -924,6 +994,8 @@
         index: bushIndex,
         kind: 'palm_tree',
         group: pg,
+        sign: palmSign,
+        signBaseY: crownY + 1.45,
         x: cfg.x,
         z: cfg.z,
         fruitId: cfg.fruitId,
@@ -991,10 +1063,10 @@
                 function () { spawnBurst(actorRef.group.position.x, 1.05, actorRef.group.position.z, '#ffd54f', 12); },
                 {
                   itemId: dropRef.fruitId,
-                  sourceMeta: { source: 'bush', helperId: null },
+                  sourceMeta: { source: dropRef.sourceKind || 'bush', helperId: null },
                   onConsume: function () {
                     if (callbacks && callbacks.onBonusFruitEaten && chaoIdRef) {
-                      callbacks.onBonusFruitEaten(chaoIdRef, dropRef.fruitId);
+                      callbacks.onBonusFruitEaten(chaoIdRef, dropRef.fruitId, dropRef.sourceKind || 'bush');
                     }
                   },
                 }
@@ -1023,7 +1095,10 @@
       var triggeredCritter = false;
       if (b.critterCooldown <= 0 && canSpawnDiscoveryCritter()) {
         triggeredCritter = queueCritterInvestigation(b, critterStat, critterSource);
-        if (triggeredCritter) b.critterCooldown = CRITTER_COOLDOWN_SEC;
+        if (triggeredCritter) {
+          b.critterCooldown = CRITTER_COOLDOWN_SEC;
+          if (b.sign) b.sign.visible = false;
+        }
       }
       if (b.fruits <= 0) {
         spawnBurst(b.x, 0.72, b.z, b.kind === 'palm_tree' ? '#ffb74d' : '#81c784', 4);
@@ -1061,6 +1136,7 @@
       droppedFruits.push({
         mesh: fm,
         fruitId: b.fruitId,
+        sourceKind: b.kind === 'palm_tree' ? 'palm_tree' : 'bush',
         fruitScale: fScale,
         sx: b.x,
         sy: startY,
@@ -1094,7 +1170,6 @@
     var binLidBounceTimer = 0;
     var latestSaveRef = null;
     var heartRings = new Map();
-    var superstarHalos = new Map();
     var chaoMetaById = new Map();
     var prevBellyByChao = new Map();
     var moodSparkleTimers = new Map();
@@ -1390,7 +1465,8 @@
       pebbleA.position.set(-0.22, 0.08, 0.18);
       var pebbleB = new THREE.Mesh(new THREE.DodecahedronGeometry(0.085, 0), makeMat(0xa1887f, 0.9));
       pebbleB.position.set(0.24, 0.07, -0.15);
-      mg.add(mound, rim, pebbleA, pebbleB);
+      var mSign = createDiscoverySign(1.05);
+      mg.add(mound, rim, pebbleA, pebbleB, mSign);
       var mHit = addTapHitbox(mg, 'dirt_mound', 0.72, 0.9);
       mHit.userData = { kind: 'dirt_mound', moundIndex: mi };
       scene.add(mg);
@@ -1398,6 +1474,9 @@
         index: mi,
         kind: 'dirt_mound',
         group: mg,
+        hitbox: mHit,
+        sign: mSign,
+        signBaseY: 1.05,
         glowRing: rim,
         x: mc.x,
         z: mc.z,
@@ -1427,7 +1506,8 @@
       );
       shimRing.rotation.x = Math.PI * 0.5;
       shimRing.position.y = 0.02;
-      bg.add(shimRing);
+      var bSign = createDiscoverySign(1.05);
+      bg.add(shimRing, bSign);
       var bHit = addTapHitbox(bg, 'pond_bubble', 0.82, 0.95);
       bHit.userData = { kind: 'pond_bubble', bubbleIndex: 0 };
       scene.add(bg);
@@ -1435,6 +1515,9 @@
         index: 0,
         kind: 'pond_bubble',
         group: bg,
+        hitbox: bHit,
+        sign: bSign,
+        signBaseY: 1.05,
         ring: shimRing,
         bubbles: bubbles,
         x: bg.position.x,
@@ -1486,16 +1569,17 @@
       return rec;
     }
 
-    function depositAnimalRecord(rec) {
+    function depositAnimalRecord(rec, opts) {
       if (!rec || rec.deposited) return false;
       rec.deposited = true;
       if (rec.mesh) {
         disposeObjectTree(rec.mesh);
         rec.mesh = null;
       }
+      var silent = Boolean(opts && (opts.silent || opts.skipVisuals));
       if (callbacks && callbacks.onAnimalDeposited) {
-        callbacks.onAnimalDeposited(rec.animalId, rec.source);
-      } else if (rec.source === 'balloon' && callbacks && callbacks.onBalloonAnimalDelivered) {
+        callbacks.onAnimalDeposited(rec.animalId, rec.source, silent ? { silent: true, skipVisuals: true } : undefined);
+      } else if (!silent && rec.source === 'balloon' && callbacks && callbacks.onBalloonAnimalDelivered) {
         var targetId = selectedChaoId;
         if (!chaoActors.has(targetId)) {
           chaoActors.forEach(function (_, k) { if (!targetId) targetId = k; });
@@ -1505,7 +1589,7 @@
       return true;
     }
 
-    function flushPendingAnimalDeposits() {
+    function flushPendingAnimalDeposits(opts) {
       var flushed = 0;
       if (activeHelper && activeHelper.clearCarriedAnimal) {
         activeHelper.clearCarriedAnimal();
@@ -1514,7 +1598,7 @@
       for (var i = 0; i < pendingAnimalPickups.length; i++) {
         var rec = pendingAnimalPickups[i];
         if (!rec.deposited) {
-          if (depositAnimalRecord(rec)) flushed += 1;
+          if (depositAnimalRecord(rec, opts)) flushed += 1;
         } else if (rec.mesh) {
           disposeObjectTree(rec.mesh);
           rec.mesh = null;
@@ -1587,28 +1671,35 @@
 
     function tapDirtMound(moundIndex) {
       var m = dirtMounds[moundIndex || 0];
-      if (!m) return false;
-      m.shakeTimer = 0.36;
+      if (!m || m.critterCooldown > 0) return false;
+      if (!canSpawnDiscoveryCritter()) return false;
       spawnBurst(m.x, 0.3, m.z, '#bcaaa4', 8);
-      if (m.critterCooldown > 0 || !canSpawnDiscoveryCritter()) return false;
       var ok = queueCritterInvestigation(m, 'power', 'dirt_mound');
-      if (ok) m.critterCooldown = CRITTER_COOLDOWN_SEC;
+      if (ok) {
+        m.critterCooldown = CRITTER_COOLDOWN_SEC;
+        m.shakeTimer = 0.36;
+        if (m.sign) m.sign.visible = false;
+        // Hide mole hole and disable its tap hitbox immediately until the next discovery spawns
+        m.group.visible = false;
+        if (m.hitbox) m.hitbox.visible = false;
+      }
       return ok;
     }
 
     function tapPondBubble(bubbleIndex) {
       var pb = pondBubbles[bubbleIndex || 0];
-      if (!pb || !pb.active) {
-        spawnPondRipples(POND_CFG.x, POND_CFG.z);
+      if (!pb || !pb.active || pb.critterCooldown > 0) {
         return false;
       }
       spawnPondRipples(pb.x, pb.z);
-      if (pb.critterCooldown > 0 || !canSpawnDiscoveryCritter()) return false;
+      if (!canSpawnDiscoveryCritter()) return false;
       var ok = queueCritterInvestigation(pb, 'swim', 'pond_bubble');
       if (ok) {
         pb.critterCooldown = CRITTER_COOLDOWN_SEC;
         pb.active = false;
         pb.group.visible = false;
+        if (pb.hitbox) pb.hitbox.visible = false;
+        if (pb.sign) pb.sign.visible = false;
         pondBubbleSpawnTimer = 18;
       }
       return ok;
@@ -1772,27 +1863,6 @@
       return rg;
     }
 
-    function buildSuperstarHalo() {
-      var hg = new THREE.Group();
-      var halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.32, 0.028, 6, 20),
-        new THREE.MeshBasicMaterial({ color: 0xffd54f, transparent: true, opacity: 0.85, depthWrite: false })
-      );
-      halo.rotation.x = Math.PI * 0.5;
-      hg.add(halo);
-      for (var i = 0; i < 3; i++) {
-        var a = (i / 3) * Math.PI * 2;
-        var spark = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.055, 0),
-          new THREE.MeshBasicMaterial({ color: 0xfff59d, transparent: true, opacity: 0.95 })
-        );
-        spark.position.set(Math.cos(a) * 0.36, 0.02, Math.sin(a) * 0.36);
-        hg.add(spark);
-      }
-      hg.position.y = 1.62;
-      return hg;
-    }
-
     function spawnHeartBurst(x, y, z) {
       var bx = typeof x === 'number' ? x : -2.35;
       var by = typeof y === 'number' ? y : 0.85;
@@ -1884,10 +1954,6 @@
           chaoActors.set(c.id, actor);
           existing = actor;
         }
-        // Tummy Full rising transition hook
-        if (prevBelly !== null && prevBelly < 100 && curBelly === 100) {
-          triggerTummyFullVfx(c.id);
-        }
         // Heart-flower ring around any Chao with heartReady === true
         var hr = heartRings.get(c.id);
         if (c.heartReady === true) {
@@ -1901,21 +1967,6 @@
         } else if (hr) {
           disposeObjectTree(hr);
           heartRings.delete(c.id);
-        }
-        // Superstar golden halo indicator (mood >= 85 && belly >= 85)
-        var isSuperstar = (Number(c.mood || 0) >= 85 && curBelly >= 85);
-        var sh = superstarHalos.get(c.id);
-        if (isSuperstar) {
-          if (!sh) {
-            sh = buildSuperstarHalo();
-            scene.add(sh);
-            superstarHalos.set(c.id, sh);
-          }
-          sh.visible = true;
-          sh.position.set(existing.group.position.x, existing.group.position.y + 1.62, existing.group.position.z);
-        } else if (sh) {
-          disposeObjectTree(sh);
-          superstarHalos.delete(c.id);
         }
       });
       chaoActors.forEach(function (actor, id) {
@@ -1931,8 +1982,6 @@
           superstarFlairTimers.delete(id);
           var rmHr = heartRings.get(id);
           if (rmHr) { disposeObjectTree(rmHr); heartRings.delete(id); }
-          var rmSh = superstarHalos.get(id);
-          if (rmSh) { disposeObjectTree(rmSh); superstarHalos.delete(id); }
         }
       });
       syncEggs(save.eggs);
@@ -2114,26 +2163,11 @@
     }
 
     function getScaledPanBounds(dist) {
-      var d = Number.isFinite(dist) ? Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, dist)) : DEFAULT_ZOOM;
       var aspect = (camera && Number.isFinite(camera.aspect) && camera.aspect > 0.1) ? camera.aspect : 1.0;
       var pitch = (Number.isFinite(CAMERA_PITCH_RAD) && CAMERA_PITCH_RAD > 0.05 && CAMERA_PITCH_RAD < 1.55)
         ? CAMERA_PITCH_RAD
         : THREE.MathUtils.degToRad(CAMERA_PITCH_DEG);
-      var halfViewH = d * Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV * 0.5));
-      var halfViewW = halfViewH * aspect;
-      var halfGroundZ = halfViewH / Math.sin(pitch);
-      // Symmetric world target limits derived from garden footprint + rock margin so portrait & desktop
-      // can ALWAYS pan smoothly to view and tap ROCK_CFG (x: -6.85 +/- 1.38, z: 5.1 +/- 1.38) with zero void
-      var targetLimitX = Math.max(5.5, Math.min(9.5, 11.4 - halfViewW * 0.52));
-      var targetLimitZ = Math.max(4.8, Math.min(8.5, 11.0 - halfGroundZ * 0.42));
-      var baseX = Number.isFinite(camTargetX) ? camTargetX : 0;
-      var baseZ = Number.isFinite(camTargetZ) ? camTargetZ : -0.5;
-      return {
-        minX: -targetLimitX - baseX,
-        maxX: targetLimitX - baseX,
-        minZ: -targetLimitZ - baseZ,
-        maxZ: targetLimitZ - baseZ,
-      };
+      return computeScaledPanBounds(dist, aspect, pitch, camTargetX, camTargetZ);
     }
 
     function sanitizeCameraState() {
@@ -2290,6 +2324,14 @@
       var hits = raycaster.intersectObjects(scene.children, true);
       for (var i = 0; i < hits.length; i++) {
         var obj = hits[i].object;
+        if (obj && obj.visible === false) continue;
+        var hiddenAncestor = false;
+        var scan = obj;
+        while (scan) {
+          if (scan.visible === false) { hiddenAncestor = true; break; }
+          scan = scan.parent;
+        }
+        if (hiddenAncestor) continue;
         while (obj) {
           if (obj.userData && obj.userData.kind && obj.userData.kind !== 'ground') {
             return obj.userData;
@@ -2359,9 +2401,6 @@
       isPanning = false;
       if (wasPanning || Math.hypot(e.clientX - tapStartX, e.clientY - tapStartY) > TAP_SLOP_PX) return;
       var hit = getHit(e.clientX, e.clientY);
-      if (hit && (hit.kind === 'dirt_mound' || hit.kind === 'pond_bubble')) {
-        tapLandmark(hit.kind, hit.kind === 'dirt_mound' ? hit.moundIndex : hit.bubbleIndex);
-      }
       if (hit && callbacks && callbacks.onWorldTap) {
         callbacks.onWorldTap(hit, e.clientX, e.clientY);
       }
@@ -2519,33 +2558,33 @@
           }
         }
       }
-      // Re-clamp grounded actors strictly outside solid obstacles (gentle push-out only for soft bushes/palm!) & inside WORLD_BOUNDS
-      var clampOutside = function (pos, bodyR) {
-        for (var oi = 0; oi < OBSTACLES.length; oi++) {
-          var ob = OBSTACLES[oi];
-          var odx = pos.x - ob.x;
-          var odz = pos.z - ob.z;
-          var od = Math.hypot(odx, odz);
-          var minR = ob.r + bodyR;
-          if (od < minR) {
-            if (od < 0.001) { odx = 1; odz = 0; od = 1; }
-            if (ob.soft) {
-              var sPush = Math.min(0.06, (minR - od) * 0.14);
-              pos.x += (odx / od) * sPush;
-              pos.z += (odz / od) * sPush;
-            } else {
-              pos.x = ob.x + (odx / od) * minR;
-              pos.z = ob.z + (odz / od) * minR;
-            }
+      for (var ci = 0; ci < actorList.length; ci++) {
+        if (!actorList[ci].state.climbState) clampOutsideActor(actorList[ci].group.position, 0.44);
+      }
+      if (activeHelper) clampOutsideActor(activeHelper.group.position, 0.48);
+    }
+
+    function clampOutsideActor(pos, bodyR) {
+      for (var oi = 0; oi < OBSTACLES.length; oi++) {
+        var ob = OBSTACLES[oi];
+        var odx = pos.x - ob.x;
+        var odz = pos.z - ob.z;
+        var od = Math.hypot(odx, odz);
+        var minR = ob.r + bodyR;
+        if (od < minR) {
+          if (od < 0.001) { odx = 1; odz = 0; od = 1; }
+          if (ob.soft) {
+            var sPush = Math.min(0.06, (minR - od) * 0.14);
+            pos.x += (odx / od) * sPush;
+            pos.z += (odz / od) * sPush;
+          } else {
+            pos.x = ob.x + (odx / od) * minR;
+            pos.z = ob.z + (odz / od) * minR;
           }
         }
-        pos.x = Math.max(WORLD_BOUNDS.minX, Math.min(WORLD_BOUNDS.maxX, pos.x));
-        pos.z = Math.max(WORLD_BOUNDS.minZ, Math.min(WORLD_BOUNDS.maxZ, pos.z));
-      };
-      for (var ci = 0; ci < actorList.length; ci++) {
-        if (!actorList[ci].state.climbState) clampOutside(actorList[ci].group.position, 0.44);
       }
-      if (activeHelper) clampOutside(activeHelper.group.position, 0.48);
+      pos.x = Math.max(WORLD_BOUNDS.minX, Math.min(WORLD_BOUNDS.maxX, pos.x));
+      pos.z = Math.max(WORLD_BOUNDS.minZ, Math.min(WORLD_BOUNDS.maxZ, pos.z));
     }
 
     function reportFrameError(label, err, nowMs) {
@@ -2627,13 +2666,14 @@
                 if (callbacks && callbacks.onSplash) callbacks.onSplash();
               }, env);
 
-              // Zoomies (belly >= 80): +15% walk speed multiplier
+              // Zoomies (belly >= 80): +15% walk speed multiplier, strictly re-clamped inside WORLD_BOUNDS & outside solid colliders
               if (cBelly >= 80 && !actor.state.eating && !actor.state.climbState) {
                 var ddx = actor.group.position.x - preX;
                 var ddz = actor.group.position.z - preZ;
                 if (Math.hypot(ddx, ddz) > 0.0005 && Math.hypot(ddx, ddz) < 0.35) {
                   actor.group.position.x += ddx * 0.15;
                   actor.group.position.z += ddz * 0.15;
+                  clampOutsideActor(actor.group.position, 0.44);
                 }
               }
 
@@ -2647,7 +2687,7 @@
                 moodSparkleTimers.set(id, spT);
               }
 
-              // Superstar (mood >= 85 && belly >= 85): occasional celebratory spin/hop/jump idle flair
+              // Superstar (mood >= 85 && belly >= 85): occasional celebratory spin/hop/jump idle flair (no halo!)
               if (cMood >= 85 && cBelly >= 85 && !actor.state.eating && !actor.state.climbState && actor.state.aiState === 'idle') {
                 var flT = (superstarFlairTimers.get(id) || (5.0 + Math.random() * 4.0)) - dt;
                 if (flT <= 0 && actor.triggerCelebrate) {
@@ -2659,16 +2699,11 @@
               }
             }
 
-            // Follow Chao with heartReady flower ring & superstar halo
+            // Follow Chao with heartReady flower ring
             var hRing = heartRings.get(id);
             if (hRing) {
               hRing.position.set(actor.group.position.x, 0.24 + Math.sin(elapsed * 3.0) * 0.04, actor.group.position.z);
               hRing.rotation.y += dt * 1.1;
-            }
-            var sHalo = superstarHalos.get(id);
-            if (sHalo) {
-              sHalo.position.set(actor.group.position.x, actor.group.position.y + 1.62 + Math.sin(elapsed * 3.6) * 0.05, actor.group.position.z);
-              sHalo.rotation.y -= dt * 1.6;
             }
           } catch (actorErr) {
             reportFrameError('chao', actorErr, nowMs);
@@ -2714,13 +2749,16 @@
                 activeHelper.state.idleMode = null;
                 activeHelper.state.idleTimer = 0;
                 activeHelper.state.petCooldown = 22.0;
-                activeHelper.state.wanderX = STORAGE_POS.x + 0.95;
-                activeHelper.state.wanderZ = STORAGE_POS.z + 0.3;
-                var dToBin = Math.hypot(activeHelper.group.position.x - STORAGE_POS.x, activeHelper.group.position.z - STORAGE_POS.z);
-                if (dToBin <= 1.85 || pk.timeout <= 0) {
+                var targetChaoActor = chaoActors.get(selectedChaoId) || actorList[0] || null;
+                var destX = targetChaoActor ? targetChaoActor.group.position.x : STORAGE_POS.x;
+                var destZ = targetChaoActor ? targetChaoActor.group.position.z : STORAGE_POS.z;
+                activeHelper.state.wanderX = destX + 0.55;
+                activeHelper.state.wanderZ = destZ + 0.35;
+                var dToDest = Math.hypot(activeHelper.group.position.x - destX, activeHelper.group.position.z - destZ);
+                if (dToDest <= 1.35 || pk.timeout <= 0) {
                   if (activeHelper.clearCarriedAnimal) activeHelper.clearCarriedAnimal();
-                  binLidBounceTimer = 0.58;
-                  spawnBurst(STORAGE_POS.x, 1.05, STORAGE_POS.z, '#ffd54f', 14);
+                  spawnBurst(destX, 1.05, destZ, '#ffd54f', 14);
+                  if (targetChaoActor && targetChaoActor.triggerCelebrate) targetChaoActor.triggerCelebrate();
                   var doneIdx = pendingAnimalPickups.indexOf(pk);
                   if (doneIdx >= 0) pendingAnimalPickups.splice(doneIdx, 1);
                   activeAnimalPickup = null;
@@ -2801,20 +2839,40 @@
             } else {
               b.group.rotation.z = 0;
             }
+            if (b.sign) {
+              var bReady = b.critterCooldown <= 0;
+              b.sign.visible = bReady;
+              if (bReady) {
+                var bPulse = 0.92 + Math.sin(elapsed * 4.5 + bi * 1.1) * 0.1;
+                b.sign.position.y = (b.signBaseY || 1.65) + Math.sin(elapsed * 4.0 + bi * 1.3) * 0.12;
+                b.sign.scale.set(0.78 * bPulse, 0.78 * bPulse, 1);
+              }
+            }
           }
 
-          // Animate dirt mounds ('power') & shimmering pond bubbles ('swim')
+          // Animate dirt mounds ('power') & shimmering pond bubbles ('swim') + floating "!" signs
           for (var mi = 0; mi < dirtMounds.length; mi++) {
             var dm = dirtMounds[mi];
             if (dm.critterCooldown > 0) dm.critterCooldown = Math.max(0, dm.critterCooldown - dt);
-            dm.glowRing.material.opacity = dm.critterCooldown <= 0
-              ? (0.34 + Math.sin(elapsed * 3.4 + mi * 1.5) * 0.18)
-              : 0.10;
-            if (dm.shakeTimer > 0) {
-              dm.shakeTimer = Math.max(0, dm.shakeTimer - dt);
-              dm.group.scale.setScalar(1 + Math.sin(elapsed * 48) * 0.08 * (dm.shakeTimer / 0.36));
-            } else {
-              dm.group.scale.setScalar(1);
+            var dmReady = dm.critterCooldown <= 0;
+            dm.group.visible = dmReady;
+            if (dm.hitbox) dm.hitbox.visible = dmReady;
+            if (dm.sign) {
+              dm.sign.visible = dmReady;
+              if (dmReady) {
+                var mPulse = 0.94 + Math.sin(elapsed * 4.6 + mi) * 0.1;
+                dm.sign.position.y = (dm.signBaseY || 1.05) + Math.sin(elapsed * 4.2 + mi * 1.5) * 0.12;
+                dm.sign.scale.set(0.78 * mPulse, 0.78 * mPulse, 1);
+              }
+            }
+            if (dmReady) {
+              dm.glowRing.material.opacity = 0.34 + Math.sin(elapsed * 3.4 + mi * 1.5) * 0.18;
+              if (dm.shakeTimer > 0) {
+                dm.shakeTimer = Math.max(0, dm.shakeTimer - dt);
+                dm.group.scale.setScalar(1 + Math.sin(elapsed * 48) * 0.08 * (dm.shakeTimer / 0.36));
+              } else {
+                dm.group.scale.setScalar(1);
+              }
             }
           }
           for (var pbi = 0; pbi < pondBubbles.length; pbi++) {
@@ -2822,7 +2880,7 @@
             if (pb.critterCooldown > 0) pb.critterCooldown = Math.max(0, pb.critterCooldown - dt);
             if (!pb.active) {
               pondBubbleSpawnTimer -= dt;
-              if (pondBubbleSpawnTimer <= 0) {
+              if (pondBubbleSpawnTimer <= 0 && pb.critterCooldown <= 0) {
                 var angB = Math.random() * Math.PI * 2;
                 var radB = 0.45 + Math.random() * (POND_CFG.swimR - 1.05);
                 pb.x = POND_CFG.x + Math.cos(angB) * radB;
@@ -2830,10 +2888,20 @@
                 pb.group.position.set(pb.x, 0.04, pb.z);
                 pb.active = true;
                 pb.group.visible = true;
+                if (pb.hitbox) pb.hitbox.visible = true;
               }
             } else {
+              var pbReady = pb.critterCooldown <= 0;
+              if (pb.sign) {
+                pb.sign.visible = pbReady;
+                if (pbReady) {
+                  var pPulse = 0.94 + Math.sin(elapsed * 4.4 + pbi) * 0.1;
+                  pb.sign.position.y = (pb.signBaseY || 1.05) + Math.sin(elapsed * 4.0 + pbi * 1.2) * 0.12;
+                  pb.sign.scale.set(0.78 * pPulse, 0.78 * pPulse, 1);
+                }
+              }
               pb.ring.scale.setScalar(0.92 + Math.sin(elapsed * 3.2) * 0.12);
-              pb.ring.material.opacity = pb.critterCooldown <= 0 ? (0.48 + Math.sin(elapsed * 3.8) * 0.22) : 0.18;
+              pb.ring.material.opacity = pbReady ? (0.48 + Math.sin(elapsed * 3.8) * 0.22) : 0.18;
               for (var subB = 0; subB < pb.bubbles.length; subB++) {
                 var sb = pb.bubbles[subB];
                 var bCy = ((elapsed * 0.75 + sb.phase) % 1);
@@ -2941,17 +3009,21 @@
             } else if (pRec.phase === 'direct_bin') {
               pRec.elapsed += dt;
               var dp = Math.min(1, pRec.elapsed / Math.max(0.01, pRec.duration));
+              var flyTarget = chaoActors.get(selectedChaoId) || actorList[0] || null;
+              var fx = flyTarget ? flyTarget.group.position.x : STORAGE_POS.x;
+              var fz = flyTarget ? flyTarget.group.position.z : STORAGE_POS.z;
+              var fy = flyTarget ? (flyTarget.group.position.y + 0.9) : 0.85;
               if (pRec.mesh) {
                 pRec.mesh.position.set(
-                  pRec.sx + (STORAGE_POS.x - pRec.sx) * dp,
-                  pRec.sy * (1 - dp) + 0.85 * dp + Math.sin(dp * Math.PI) * 1.35,
-                  pRec.sz + (STORAGE_POS.z - pRec.sz) * dp
+                  pRec.sx + (fx - pRec.sx) * dp,
+                  pRec.sy * (1 - dp) + fy * dp + Math.sin(dp * Math.PI) * 1.15,
+                  pRec.sz + (fz - pRec.sz) * dp
                 );
                 pRec.mesh.rotation.y += dt * 4.0;
               }
               if (dp >= 1) {
-                binLidBounceTimer = 0.58;
-                spawnBurst(STORAGE_POS.x, 1.05, STORAGE_POS.z, '#ffd54f', 14);
+                spawnBurst(fx, fy + 0.15, fz, '#ffd54f', 14);
+                if (flyTarget && flyTarget.triggerCelebrate) flyTarget.triggerCelebrate();
                 pendingAnimalPickups.splice(pki, 1);
                 depositAnimalRecord(pRec);
               }
@@ -3160,13 +3232,38 @@
       triggerEggLaidVfx: triggerEggLaidVfx,
       triggerTummyFullVfx: triggerTummyFullVfx,
       flushPendingAnimalDeposits: flushPendingAnimalDeposits,
+      getScaledPanBounds: getScaledPanBounds,
       getPendingAnimalCount: function () { return pendingAnimalPickups.length; },
       getHeartReadyChaoIds: function () { return Array.from(heartRings.keys()); },
-      getSuperstarChaoIds: function () { return Array.from(superstarHalos.keys()); },
+      getSuperstarChaoIds: function () {
+        var ids = [];
+        chaoMetaById.forEach(function (meta, cid) {
+          if (meta && meta.mood >= 85 && meta.belly >= 85) ids.push(cid);
+        });
+        return ids;
+      },
       getDiscoveryState: function () {
         return {
-          dirtMounds: dirtMounds.map(function (m) { return { index: m.index, x: m.x, z: m.z, critterCooldown: m.critterCooldown }; }),
-          pondBubbles: pondBubbles.map(function (pb) { return { index: pb.index, x: pb.x, z: pb.z, active: pb.active, critterCooldown: pb.critterCooldown }; }),
+          dirtMounds: dirtMounds.map(function (m) {
+            return {
+              index: m.index,
+              x: m.x,
+              z: m.z,
+              visible: Boolean(m.group && m.group.visible),
+              signVisible: Boolean(m.sign && m.sign.visible),
+              critterCooldown: m.critterCooldown,
+            };
+          }),
+          pondBubbles: pondBubbles.map(function (pb) {
+            return {
+              index: pb.index,
+              x: pb.x,
+              z: pb.z,
+              active: pb.active,
+              signVisible: Boolean(pb.sign && pb.sign.visible),
+              critterCooldown: pb.critterCooldown,
+            };
+          }),
           investigations: critterInvestigations.length,
           pendingPickups: pendingAnimalPickups.length,
         };
@@ -3212,17 +3309,17 @@
         renderer.domElement.removeEventListener('gestureend', blockZoomEvent);
         clearBalloon(true);
         clearPopVfx();
-        flushPendingAnimalDeposits();
+        flushPendingAnimalDeposits({ silent: true, skipVisuals: true });
         droppedFruits.forEach(function (df) { disposeObjectTree(df.mesh); });
         droppedFruits = [];
         dirtMounds.forEach(function (dm) { disposeObjectTree(dm.group); });
         dirtMounds = [];
         pondBubbles.forEach(function (pb) { disposeObjectTree(pb.group); });
         pondBubbles = [];
+        if (discoverySignMat && discoverySignMat.dispose) { discoverySignMat.dispose(); discoverySignMat = null; }
+        if (discoverySignTex && discoverySignTex.dispose) { discoverySignTex.dispose(); discoverySignTex = null; }
         heartRings.forEach(function (hr) { disposeObjectTree(hr); });
         heartRings.clear();
-        superstarHalos.forEach(function (sh) { disposeObjectTree(sh); });
-        superstarHalos.clear();
         if (activeHelper && activeHelper.dispose) activeHelper.dispose();
         chaoActors.forEach(function (a) { if (a && a.dispose) a.dispose(); });
         renderer.dispose();
@@ -3230,8 +3327,43 @@
     };
   }
 
-  root.ChaoPlayGarden = {
+  function computeScaledPanBounds(dist, aspect, pitchRad, baseX, baseZ) {
+    var minZoom = 8;
+    var maxZoom = 26;
+    var defaultZoom = 21.5;
+    var fovDeg = 45;
+    var d = Number.isFinite(dist) ? Math.max(minZoom, Math.min(maxZoom, dist)) : defaultZoom;
+    var asp = (Number.isFinite(aspect) && aspect > 0.1) ? aspect : 1.0;
+    var pitch = (Number.isFinite(pitchRad) && pitchRad > 0.05 && pitchRad < 1.55)
+      ? pitchRad
+      : (50 * Math.PI) / 180;
+    var halfViewH = d * Math.tan((fovDeg * 0.5) * Math.PI / 180);
+    var halfViewW = halfViewH * asp;
+    var halfGroundZ = halfViewH / Math.sin(pitch);
+    // Symmetric world target limits derived from garden footprint + rock margin so portrait & desktop
+    // can ALWAYS pan smoothly to view and tap ROCK_CFG (x: -6.85 +/- 1.38, z: 5.1 +/- 1.38) with zero void
+    var targetLimitX = Math.max(5.5, Math.min(9.5, 11.4 - halfViewW * 0.52));
+    var targetLimitZ = Math.max(4.8, Math.min(8.5, 11.0 - halfGroundZ * 0.42));
+    var bx = Number.isFinite(baseX) ? baseX : 0;
+    var bz = Number.isFinite(baseZ) ? baseZ : -0.5;
+    return {
+      minX: -targetLimitX - bx,
+      maxX: targetLimitX - bx,
+      minZ: -targetLimitZ - bz,
+      maxZ: targetLimitZ - bz,
+      halfViewW: halfViewW,
+      halfGroundZ: halfGroundZ,
+      targetLimitX: targetLimitX,
+      targetLimitZ: targetLimitZ,
+    };
+  }
+
+  var gardenApi = {
     createGardenScene: createGardenScene,
     detectSoftwareGl: detectSoftwareGl,
+    getScaledPanBounds: computeScaledPanBounds,
+    computeScaledPanBounds: computeScaledPanBounds,
   };
+  if (typeof module !== 'undefined' && module.exports) module.exports = gardenApi;
+  root.ChaoPlayGarden = gardenApi;
 })(typeof window !== 'undefined' ? window : globalThis);

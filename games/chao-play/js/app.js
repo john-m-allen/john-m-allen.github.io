@@ -567,6 +567,7 @@
     if (kind === 'fruit' && itemId === 'heart_fruit') {
       var hr = Economy.applyHeartFruit ? Economy.applyHeartFruit(save, chao.id) : { ok: false };
       if (hr && hr.ok) {
+        save.selectedChaoId = chao.id;
         Audio.playLevelUp();
         persist();
         if (gardenScene) gardenScene.syncChao(save);
@@ -650,7 +651,7 @@
         var fr = Economy.applyFruitToChao(save, chao.id, itemId, finalSourceMeta || sourceMeta);
         if (fr && fr.ok) {
           // Zoomies (belly >= 80): 1.25x XP multiplier on helper-delivered fruits
-          if ((finalSourceMeta || sourceMeta).source === 'helper' && preBelly >= 80 && fr.fruit && fr.fruit.staminaXp > 0) {
+          if ((finalSourceMeta || sourceMeta || {}).source === 'helper' && preBelly >= 80 && fr.fruit && fr.fruit.staminaXp > 0) {
             var zBonus = Math.max(1, Math.round(fr.fruit.staminaXp * 0.25));
             var zRes = Economy.addStatXp(target, 'stamina', zBonus);
             if (zRes.levelsGained > 0) fr.levelUp = true;
@@ -1031,11 +1032,11 @@
         onBushShake: function () {
           Audio.playTap();
         },
-        onBonusFruitEaten: function (chaoId, fruitId) {
+        onBonusFruitEaten: function (chaoId, fruitId, sourceKind) {
           var target = save.chao.find(function (c) { return c.id === chaoId; });
           if (!target) return;
           var preBelly = typeof target.belly === 'number' ? target.belly : 85;
-          var srcMeta = { source: fruitId === 'orange' ? 'palm_tree' : 'bush', helperId: null };
+          var srcMeta = { source: sourceKind || (fruitId === 'orange' ? 'palm_tree' : 'bush'), helperId: null };
           var br = (Economy && Economy.applyBonusFruitToChao)
             ? Economy.applyBonusFruitToChao(save, chaoId, fruitId, srcMeta)
             : null;
@@ -1057,19 +1058,21 @@
         onBalloonPop: function () {
           Audio.playTap();
         },
-        onAnimalDeposited: function (animalId, source) {
+        onAnimalDeposited: function (animalId, source, opts) {
           var target = save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
           if (!target) return;
           var bar = (Economy && Economy.applyBonusAnimalToChao)
             ? Economy.applyBonusAnimalToChao(save, target.id, animalId)
             : null;
           if (bar && bar.ok) {
+            var isSilent = Boolean(opts && (opts.silent || opts.skipVisuals));
+            persist();
+            if (isSilent) return;
             if (bar.levelUps > 0) Audio.playLevelUp();
             else Audio.playChime();
             var aName = (Catalog.ANIMALS && Catalog.ANIMALS[animalId] && Catalog.ANIMALS[animalId].name) || 'friend';
             var slotMsg = bar.changedSlot ? (' (' + bar.changedSlot + '!)') : '';
             showToast(target.name + ' met ' + aName + '!' + slotMsg, '#4fc3f7');
-            persist();
             if (gardenScene) {
               gardenScene.syncChao(save);
               gardenScene.celebrateChao(target.id, '#ffd54f');

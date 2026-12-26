@@ -733,25 +733,25 @@
 
   // 22 Activity Animals (16 base: 3 common + 1 rare per activity; plus 6 common dual-activity hybrids)
   var ANIMALS = {
-    // Treasure Swim (Swim) — Common: Dolphin, Otter, Frog | Rare (Lv 15+ / 30+ Gold): Mermaid
+    // Treasure Swim (Swim) — Common: Dolphin, Otter, Frog | Rare (Lv 15+ in balloons/discovery; Lv 15+ or 30+ Gold in jobs): Mermaid
     dolphin: { id: 'dolphin', name: 'Dolphin', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'fly', secondaryXp: 6, jobId: 'underwater_treasure', rare: false, modifiers: ['head', 'body', 'feet', 'tail'], color: '#4fc3f7', accent: '#e1f5fe' },
     otter: { id: 'otter', name: 'Otter', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, jobId: 'underwater_treasure', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#8d6e63', accent: '#efebe9' },
     frog: { id: 'frog', name: 'Frog', primaryStat: 'swim', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, jobId: 'underwater_treasure', rare: false, modifiers: ['head', 'body', 'hands', 'feet'], color: '#66bb6a', accent: '#c8e6c9' },
     mermaid: { id: 'mermaid', name: 'Mermaid', primaryStat: 'swim', primaryXp: 18, secondaryStat: 'fly', secondaryXp: 8, jobId: 'underwater_treasure', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#26c6da', accent: '#f48fb1' },
 
-    // Crystal Mine (Power) — Common: Mole, Beetle, Gopher | Rare (Lv 15+ / 30+ Gold): Dragon
+    // Crystal Mine (Power) — Common: Mole, Beetle, Gopher | Rare (Lv 15+ in balloons/discovery; Lv 15+ or 30+ Gold in jobs): Dragon
     mole: { id: 'mole', name: 'Mole', primaryStat: 'power', primaryXp: 12, secondaryStat: 'stamina', secondaryXp: 6, jobId: 'crystal_mining', rare: false, modifiers: ['head', 'hands', 'feet', 'tail'], color: '#6d4c41', accent: '#f8bbd0' },
     beetle: { id: 'beetle', name: 'Beetle', primaryStat: 'power', primaryXp: 12, secondaryStat: 'fly', secondaryXp: 6, jobId: 'crystal_mining', rare: false, modifiers: ['head', 'body', 'hands', 'feet'], color: '#3949ab', accent: '#ffca28' },
     gopher: { id: 'gopher', name: 'Gopher', primaryStat: 'power', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, jobId: 'crystal_mining', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#a1887f', accent: '#fff8e1' },
     dragon: { id: 'dragon', name: 'Dragon', primaryStat: 'power', primaryXp: 18, secondaryStat: 'fly', secondaryXp: 8, jobId: 'crystal_mining', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#7e57c2', accent: '#ffd54f' },
 
-    // Berry Dash (Run) — Common: Cheetah, Pony, Husky | Rare (Lv 15+ / 30+ Gold): Rainbow Unicorn
+    // Berry Dash (Run) — Common: Cheetah, Pony, Husky | Rare (Lv 15+ in balloons/discovery; Lv 15+ or 30+ Gold in jobs): Rainbow Unicorn
     cheetah: { id: 'cheetah', name: 'Cheetah', primaryStat: 'run', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, jobId: 'berry_harvest', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ffb74d', accent: '#4e342e' },
     pony: { id: 'pony', name: 'Pony', primaryStat: 'run', primaryXp: 12, secondaryStat: 'stamina', secondaryXp: 6, jobId: 'berry_harvest', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#f48fb1', accent: '#ffd54f' },
     husky: { id: 'husky', name: 'Husky', primaryStat: 'run', primaryXp: 12, secondaryStat: 'swim', secondaryXp: 6, jobId: 'berry_harvest', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#78909c', accent: '#eceff1' },
     rainbow_unicorn: { id: 'rainbow_unicorn', name: 'Rainbow Unicorn', primaryStat: 'run', primaryXp: 18, secondaryStat: 'fly', secondaryXp: 8, jobId: 'berry_harvest', rare: true, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ff80ab', accent: '#64ffda' },
 
-    // Cloud Mail (Fly) — Common: Eagle, Duck, Cardinal | Rare (Lv 15+ / 30+ Gold): Phoenix
+    // Cloud Mail (Fly) — Common: Eagle, Duck, Cardinal | Rare (Lv 15+ in balloons/discovery; Lv 15+ or 30+ Gold in jobs): Phoenix
     eagle: { id: 'eagle', name: 'Eagle', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'power', secondaryXp: 6, jobId: 'cloud_delivery', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#795548', accent: '#ffd54f' },
     duck: { id: 'duck', name: 'Duck', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'swim', secondaryXp: 6, jobId: 'cloud_delivery', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#ffee58', accent: '#ff8f00' },
     cardinal: { id: 'cardinal', name: 'Cardinal', primaryStat: 'fly', primaryXp: 12, secondaryStat: 'run', secondaryXp: 6, jobId: 'cloud_delivery', rare: false, modifiers: ['head', 'body', 'hands', 'feet', 'tail'], color: '#e53935', accent: '#212121' },
@@ -778,8 +778,8 @@
     garden_fruit: { id: 'garden_fruit', name: 'Garden Apple', price: 25, color: '#66bb6a', moodBoost: 14, bellyBoost: 24, staminaBoost: 16, staminaXp: 8, helperBondGain: 1, desc: 'Crisp and sweet! Great for belly and stamina.' },
     star_fruit: { id: 'star_fruit', name: 'Star Fruit', price: 35, color: '#ffca28', moodBoost: 18, bellyBoost: 20, staminaBoost: 22, staminaXp: 10, helperBondGain: 2, desc: 'Sparkly star snack for extra race pep!' },
     peach: { id: 'peach', name: 'Sweet Peach', price: 45, color: '#ff8a65', moodBoost: 25, bellyBoost: 28, staminaBoost: 18, staminaXp: 12, helperBondGain: 2, desc: 'Juicy peach that fills belly and makes Chao super happy.' },
-    // Priced at 40g (~53.3% of basic classic egg price 75g); triggers heart mode instead of snack stats
-    heart_fruit: { id: 'heart_fruit', name: 'Heart Fruit', price: 40, color: '#ec407a', moodBoost: 0, bellyBoost: 0, staminaBoost: 0, staminaXp: 0, helperBondGain: 0, isSpecial: true, desc: 'Triggers heart mode so two evolved Chao can lay an egg.' },
+    // Priced at 300g (Special tab item); triggers heart mode instead of snack stats
+    heart_fruit: { id: 'heart_fruit', name: 'Heart Fruit', price: 300, color: '#ec407a', moodBoost: 0, bellyBoost: 0, staminaBoost: 0, staminaXp: 0, helperBondGain: 0, isSpecial: true, desc: 'Triggers heart mode so two evolved Chao can lay an egg.' },
   };
 
   // Free garden tree bonus fruits (kept outside Catalog.FRUITS to avoid missing shop PNG 404s)

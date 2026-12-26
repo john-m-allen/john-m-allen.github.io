@@ -80,7 +80,7 @@
         desc: 'Hatches a cheerful ' + c.name + ' Chao after 60 seconds in the nest!',
       };
     });
-    var fruits = Object.keys(Catalog.FRUITS).map(function (id) {
+    var allFruits = Object.keys(Catalog.FRUITS).map(function (id) {
       var f = Catalog.FRUITS[id];
       var isSpecial = Boolean(f.isSpecial || id === 'heart_fruit');
       return {
@@ -99,7 +99,8 @@
         desc: f.desc || 'A yummy fruit snack!',
       };
     });
-    var special = fruits.filter(function (f) { return f.isSpecial; });
+    var fruits = allFruits.filter(function (f) { return !f.isSpecial; });
+    var special = allFruits.filter(function (f) { return f.isSpecial; });
     var helpers = (Catalog.HELPERS || []).map(function (h) {
       return {
         id: h.id,

@@ -1950,8 +1950,30 @@
       beltMount.visible = showBelt;
       beltMount.position.z = data.cupOutfit === 'swim' ? 0.14 : (data.cupOutfit ? 0.08 : 0);
 
-      // Emotion ball: HALO ONLY WHEN EVOLVED AND HERO (Kind)!
-      while (ballMount.children.length > 0) ballMount.remove(ballMount.children[0]);
+      // Alignment head topper: neutral=yellow sphere, hero=golden halo, dark=red spiky ball
+      while (ballMount.children.length > 0) {
+        var oldBall = ballMount.children[0];
+        ballMount.remove(oldBall);
+        if (oldBall && oldBall.traverse) {
+          var disposedGeos = new Set();
+          var disposedMats = new Set();
+          oldBall.traverse(function (obj) {
+            if (obj.geometry && !disposedGeos.has(obj.geometry) && typeof obj.geometry.dispose === 'function') {
+              disposedGeos.add(obj.geometry);
+              obj.geometry.dispose();
+            }
+            if (obj.material) {
+              var mList = Array.isArray(obj.material) ? obj.material : [obj.material];
+              mList.forEach(function (m) {
+                if (m && !disposedMats.has(m) && typeof m.dispose === 'function') {
+                  disposedMats.add(m);
+                  m.dispose();
+                }
+              });
+            }
+          });
+        }
+      }
       ballMount.add(Attachments.buildEmotionBall(data.alignment || 'neutral', Boolean(data.evolved)));
       ballMount.position.y = hatLayout.ballY;
     }
