@@ -40,6 +40,11 @@
       prefKeys: [],
       embeddedTimestampKey: null,
     },
+    'princess-house': {
+      coreKeys: ['princess_house_save_v1'],
+      prefKeys: ['princess_house_muted'],
+      embeddedTimestampKey: 'updatedAt',
+    },
     'princess-tea-party': {
       coreKeys: [],
       prefKeys: [],

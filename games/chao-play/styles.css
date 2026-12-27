@@ -2602,6 +2602,13 @@ body {
   color: #01579b;
 }
 
+.cp-doc-descriptor {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0277bd;
+  margin-top: -2px;
+}
+
 .cp-doc-mood-tag {
   display: inline-block;
   align-self: flex-start;

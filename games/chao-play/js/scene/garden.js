@@ -1100,7 +1100,7 @@
         var bestActor = null;
         var bestDist = Infinity;
         chaoActors.forEach(function (actor, id) {
-          if (actor.state.eating || actor.state.seekFruit || actor.state.climbState) return;
+          if (pendingEvoIds.has(id) || actor.state.eating || actor.state.seekFruit || actor.state.climbState) return;
           // Prefer idle/non-eating Chao; slightly favor selected Chao
           var d = Math.hypot(actor.group.position.x - df.tx, actor.group.position.z - df.tz);
           if (id === selectedChaoId) d -= 1.2;
@@ -1251,6 +1251,7 @@
     var latestSaveRef = null;
     var heartRings = new Map();
     var chaoMetaById = new Map();
+    var pendingEvoIds = new Set();
     var prevBellyByChao = new Map();
     var moodSparkleTimers = new Map();
     var snackCueCooldowns = new Map();
@@ -1833,6 +1834,7 @@
       var bestScore = Infinity;
       // Pick closest available Chao (prefer not eating/climbing/racing; fallback nearest)
       chaoActors.forEach(function (actor, id) {
+        if (pendingEvoIds.has(id)) return;
         var busy = Boolean(actor.state.eating || actor.state.climbState || actor.state.aiState === 'racing');
         var d = Math.hypot(actor.group.position.x - spot.x, actor.group.position.z - spot.z);
         var score = d + (busy ? 100 : 0);
@@ -2150,6 +2152,7 @@
       total += (save.ownedHats || []).length;
       hasBinItems = total > 0;
 
+      pendingEvoIds = new Set(Array.isArray(save.pendingEvolutionIds) ? save.pendingEvolutionIds : []);
       var keep = new Set();
       (save.chao || []).forEach(function (c) {
         keep.add(c.id);
@@ -2846,7 +2849,7 @@
             if (cocoonAnim && cocoonAnim.chaoId === id) {
               cocoonAnim.elapsed += dt;
               var p = Math.min(1, cocoonAnim.elapsed / Math.max(0.01, cocoonAnim.duration));
-              actor.setCocoon(true, cocoonAnim.alignment, elapsed, p);
+              actor.setCocoon(true, 'neutral', elapsed, p);
               if (p >= 1) {
                 var done = cocoonAnim;
                 cocoonAnim = null;
@@ -2854,7 +2857,11 @@
                 spawnBurst(actor.group.position.x, 1.1, actor.group.position.z, Catalog.ALIGNMENTS[done.alignment].aura, 20);
                 if (done.onComplete) done.onComplete();
               }
+            } else if (pendingEvoIds.has(id)) {
+              // Anchored spoiler-free interactive cocoon until player taps it
+              actor.setCocoon(true, 'neutral', elapsed, 0.25);
             } else {
+              if (actor.setCocoon) actor.setCocoon(false);
               // Snack-Seeking AI (belly < 55): bias autonomous wander toward nearest bush or palm tree
               if (cBelly < 55 && !actor.state.eating && !actor.state.climbState && !actor.state.seekFruit && actor.state.aiState !== 'investigate') {
                 var nearestBush = null;

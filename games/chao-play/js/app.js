@@ -482,36 +482,37 @@
     return Boolean(gardenScene && gardenScene.isDeliveryBusy && gardenScene.isDeliveryBusy());
   }
 
-  // Hidden automatic evolution — cheerful silent cocoon glow with ZERO spoilers!
-  function triggerEvolution(chaoId, forcedAlignment) {
+  // Interactive spoiler-free evolution: ready Chao enter a glowing cocoon until the player taps them.
+  function revealPendingEvolution(chaoId) {
+    var pending = Array.isArray(save.pendingEvolutionIds) ? save.pendingEvolutionIds : [];
+    if (pending.indexOf(chaoId) < 0) return false;
     var chao = save.chao.find(function (c) { return c.id === chaoId; });
-    if (!chao) return;
-    var targetAlign = forcedAlignment || Economy.getPendingEvolutionAlignment(chao);
-    showToast(chao.name + ' is glowing!', '#ffd54f');
-    Audio.playCapsuleBurst();
-
-    var finishEvo = function () {
-      Economy.evolveChao(save, chaoId, targetAlign);
-      persist();
-      if (gardenScene) {
-        gardenScene.syncChao(save);
-        gardenScene.celebrateChao(chaoId, '#ffd54f');
-      }
-      Audio.playLevelUp();
-      showToast('Look at ' + chao.name + '!', '#ffd54f');
-    };
-
-    if (gardenScene && gardenScene.triggerEvolutionCocoon) {
-      gardenScene.triggerEvolutionCocoon(chaoId, targetAlign, finishEvo);
-    } else {
-      finishEvo();
+    if (!chao || chao.evolved) return false;
+    save.selectedChaoId = chaoId;
+    var res = Economy.evolveChao(save, chaoId);
+    if (!res || !res.ok) return false;
+    if (Audio.playHatchPop) Audio.playHatchPop();
+    else Audio.playLevelUp();
+    persist();
+    if (gardenScene) {
+      gardenScene.syncChao(save);
+      gardenScene.celebrateChao(chaoId, '#ffd54f');
     }
+    openModal(chao.name + ' Evolved!', function (body) {
+      if (Overlays.renderEvolutionRevealModal) {
+        Overlays.renderEvolutionRevealModal(body, chao, makeCtx());
+      } else {
+        Overlays.renderWelcomeHatchedModal(body, chao, null, makeCtx());
+      }
+    });
+    return true;
   }
 
   function checkAutoEvolution() {
     var newly = Economy.queueReadyEvolutions(save);
-    if (newly.length > 0 && el.modal.classList.contains('hidden')) {
-      triggerEvolution(newly[0]);
+    if (newly.length > 0) {
+      persist();
+      if (gardenScene) gardenScene.syncChao(save);
     }
   }
 
@@ -562,6 +563,11 @@
     }
     var chao = save.chao.find(function (c) { return c.id === chaoId; }) || save.chao[0];
     if (!chao) return;
+    if (Array.isArray(save.pendingEvolutionIds) && save.pendingEvolutionIds.indexOf(chao.id) >= 0) {
+      showToast('Tap the glowing cocoon first!', '#80deea');
+      Audio.playGentleTry();
+      return;
+    }
 
     // Route Heart Fruit strictly through Economy.applyHeartFruit -> heart-flower ring + partner picker!
     if (kind === 'fruit' && itemId === 'heart_fruit') {
@@ -663,12 +669,7 @@
           if (fr.levelUp) Audio.playLevelUp();
           else Audio.playChime();
           unlockedClassMsg = Boolean(fr.newlyUnlockedClasses && fr.newlyUnlockedClasses.length);
-          if (fr.helperInfluenceChanged && fr.helperInfluenceId) {
-            var infHelper = (Catalog.HELPERS || []).find(function (h) { return h.id === fr.helperInfluenceId; }) || { name: fr.helperInfluenceId, color: '#66bb6a' };
-            showToast(target.name + ' looks a bit like ' + infHelper.name + '!', infHelper.color || '#66bb6a');
-          } else {
-            showToast(unlockedClassMsg ? 'New Class!' : (target.name + ' ate ' + itemLabel + '!'), unlockedClassMsg ? '#5c6bc0' : '#66bb6a');
-          }
+          showToast(unlockedClassMsg ? 'New Class!' : (target.name + ' ate ' + itemLabel + '!'), unlockedClassMsg ? '#5c6bc0' : '#66bb6a');
           if (getAvailableFruitCount(itemId) > 0) {
             showQuickFeedChip(target.id, itemId);
           } else {
@@ -1062,25 +1063,20 @@
           Audio.playTap();
         },
         onAnimalDeposited: function (animalId, source, opts) {
-          var target = save.chao.find(function (c) { return c.id === save.selectedChaoId; }) || save.chao[0];
-          if (!target) return;
-          var bar = (Economy && Economy.applyBonusAnimalToChao)
-            ? Economy.applyBonusAnimalToChao(save, target.id, animalId)
+          var res = (Economy && Economy.addAnimalToInventory)
+            ? Economy.addAnimalToInventory(save, animalId, 1)
             : null;
-          if (bar && bar.ok) {
-            var isSilent = Boolean(opts && (opts.silent || opts.skipVisuals));
-            persist();
-            if (isSilent) return;
-            if (bar.levelUps > 0) Audio.playLevelUp();
-            else Audio.playChime();
-            var aName = (Catalog.ANIMALS && Catalog.ANIMALS[animalId] && Catalog.ANIMALS[animalId].name) || 'friend';
-            var slotMsg = bar.changedSlot ? (' (' + bar.changedSlot + '!)') : '';
-            showToast(target.name + ' met ' + aName + '!' + slotMsg, '#4fc3f7');
-            if (gardenScene) {
-              gardenScene.syncChao(save);
-              gardenScene.celebrateChao(target.id, '#ffd54f');
-            }
-            checkAutoEvolution();
+          if (!res || !res.ok) return;
+          var isSilent = Boolean(opts && (opts.silent || opts.skipVisuals));
+          persist();
+          if (isSilent) return;
+          Audio.playChime();
+          var aName = (Catalog.ANIMALS && Catalog.ANIMALS[animalId] && Catalog.ANIMALS[animalId].name) || 'friend';
+          showToast('Stored a ' + aName + '!', '#4fc3f7');
+          if (el.modal && !el.modal.classList.contains('hidden') && el.modalBody && el.modalBody.classList.contains('is-storage-bin')) {
+            var activeTabBtn = el.modalBody.querySelector('.cp-bin-tab.is-active');
+            var activeFilter = (activeTabBtn && activeTabBtn.getAttribute('data-bin-tab')) || 'all';
+            Overlays.renderStorageModal(el.modalBody, makeCtx(), activeFilter);
           }
         },
         onBalloonAnimalDelivered: function (chaoId, animalId) {
@@ -1156,6 +1152,10 @@
             Audio.playTap();
             openDaycareModal();
           } else if (hit.kind === 'chao') {
+            if (Array.isArray(save.pendingEvolutionIds) && save.pendingEvolutionIds.indexOf(hit.chaoId) >= 0) {
+              revealPendingEvolution(hit.chaoId);
+              return;
+            }
             save.selectedChaoId = hit.chaoId;
             var ch = save.chao.find(function (c) { return c.id === hit.chaoId; });
             if (ch) {

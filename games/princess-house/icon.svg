@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffd6e7"/>
+      <stop offset="50%" stop-color="#f7e6ff"/>
+      <stop offset="100%" stop-color="#ffe7c7"/>
+    </linearGradient>
+    <linearGradient id="roof" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f06292"/>
+      <stop offset="100%" stop-color="#d84b80"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffe082"/>
+      <stop offset="100%" stop-color="#f4b400"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Soft sparkle stars -->
+  <path d="M108 118l7 19 19 7-19 7-7 19-7-19-19-7 19-7z" fill="#ffffff" opacity="0.9"/>
+  <path d="M408 134l6 15 15 6-15 6-6 15-6-15-15-6 15-6z" fill="#ffe082" opacity="0.95"/>
+  <circle cx="96" cy="360" r="10" fill="#ffffff" opacity="0.75"/>
+  <circle cx="420" cy="340" r="12" fill="#f8bbd0" opacity="0.85"/>
+  <!-- Dollhouse body -->
+  <rect x="112" y="232" width="288" height="202" rx="22" fill="#fff7fa" stroke="#c96b93" stroke-width="10"/>
+  <!-- Upstairs window -->
+  <rect x="148" y="262" width="76" height="62" rx="12" fill="#cfe9ff" stroke="#d489a9" stroke-width="7"/>
+  <line x1="186" y1="262" x2="186" y2="324" stroke="#ffffff" stroke-width="5"/>
+  <line x1="148" y1="293" x2="224" y2="293" stroke="#ffffff" stroke-width="5"/>
+  <!-- Upstairs right window -->
+  <rect x="288" y="262" width="76" height="62" rx="12" fill="#fff0c4" stroke="#d489a9" stroke-width="7"/>
+  <line x1="326" y1="262" x2="326" y2="324" stroke="#ffffff" stroke-width="5"/>
+  <line x1="288" y1="293" x2="364" y2="293" stroke="#ffffff" stroke-width="5"/>
+  <!-- Arched front door -->
+  <path d="M214 434v-54a42 42 0 0 1 84 0v54z" fill="#f48fb1" stroke="#b8547a" stroke-width="8"/>
+  <circle cx="278" cy="392" r="7" fill="#ffe082"/>
+  <!-- Scalloped pastel roof -->
+  <path d="M84 246L256 122l172 124c8 6 4 18-6 18H90c-10 0-14-12-6-18z" fill="url(#roof)" stroke="#a83964" stroke-width="10" stroke-linejoin="round"/>
+  <!-- Heart emblem on gable -->
+  <path d="M256 226c-22-16-36-30-36-46 0-11 9-20 20-20 7 0 13 4 16 9 3-5 9-9 16-9 11 0 20 9 20 20 0 16-14 30-36 46z" fill="#fff0f6"/>
+  <!-- Golden crown perched above roof -->
+  <path d="M206 118l-14-44 38 24 26-38 26 38 38-24-14 44z" fill="url(#gold)" stroke="#b37800" stroke-width="7" stroke-linejoin="round"/>
+  <circle cx="192" cy="70" r="8" fill="#ff80ab"/>
+  <circle cx="256" cy="54" r="10" fill="#ffffff"/>
+  <circle cx="320" cy="70" r="8" fill="#ff80ab"/>
+</svg>

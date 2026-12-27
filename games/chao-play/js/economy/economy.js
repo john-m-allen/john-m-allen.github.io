@@ -14,7 +14,7 @@
   var HERO_THRESHOLD = Catalog.HERO_THRESHOLD || 80;
   var DARK_THRESHOLD = Catalog.DARK_THRESHOLD || -80;
   var EGG_HATCH_MS = Catalog.EGG_HATCH_MS || 60000;
-  var HELPER_MORPH_THRESHOLD = 100;
+  var HELPER_EVO_MIN_COUNT = 20;
 
   function getXpForLevel(level) {
     var lv = Math.max(1, Math.floor(Number(level) || 1));
@@ -30,28 +30,75 @@
     return sum + Math.max(0, Number(xp) || 0);
   }
 
-  function resolveHelperInfluence(chao) {
-    if (!chao) return null;
-    if (!chao.helperFeedCounts || typeof chao.helperFeedCounts !== 'object') chao.helperFeedCounts = {};
-    if (!Array.isArray(chao.helperReached100Order)) chao.helperReached100Order = [];
+  function isValidHelperId(hid) {
+    if (!hid || typeof hid !== 'string') return false;
+    var helpers = Catalog.HELPERS || [];
+    for (var i = 0; i < helpers.length; i++) {
+      if (helpers[i] && helpers[i].id === hid) return true;
+    }
+    return false;
+  }
+
+  function findHelperDef(hid) {
+    if (!hid || typeof hid !== 'string') return null;
+    var helpers = Catalog.HELPERS || [];
+    for (var i = 0; i < helpers.length; i++) {
+      if (helpers[i] && helpers[i].id === hid) return helpers[i];
+    }
+    return null;
+  }
+
+  // Most-helped valid helper strictly > 20 helps (21+), tie-broken by activeHelperId then lexicographically.
+  function resolveEvolutionHelperAffinity(chao, activeHelperId) {
+    if (!chao || !chao.helperFeedCounts || typeof chao.helperFeedCounts !== 'object') return null;
     var counts = chao.helperFeedCounts;
-    var order = chao.helperReached100Order;
-    Object.keys(counts).forEach(function (hid) {
-      if ((counts[hid] || 0) >= HELPER_MORPH_THRESHOLD && order.indexOf(hid) < 0) {
-        order.push(hid);
-      }
+    var validKeys = Object.keys(counts).filter(function (hid) {
+      return isValidHelperId(hid) && Math.floor(Number(counts[hid]) || 0) > HELPER_EVO_MIN_COUNT;
     });
-    var bestHid = null;
-    var bestCount = HELPER_MORPH_THRESHOLD - 1;
-    order.forEach(function (hid) {
-      var c = counts[hid] || 0;
-      if (c > bestCount) {
-        bestCount = c;
-        bestHid = hid;
-      }
+    if (!validKeys.length) return null;
+    var maxCount = -1;
+    validKeys.forEach(function (hid) {
+      var c = Math.floor(Number(counts[hid]) || 0);
+      if (c > maxCount) maxCount = c;
     });
-    chao.helperInfluenceId = bestHid;
-    return bestHid;
+    var leaders = validKeys.filter(function (hid) {
+      return Math.floor(Number(counts[hid]) || 0) === maxCount;
+    });
+    if (leaders.length === 1) return leaders[0];
+    if (activeHelperId && leaders.indexOf(activeHelperId) >= 0) return activeHelperId;
+    leaders.sort();
+    return leaders[0] || null;
+  }
+
+  function getAdultDescriptor(chao) {
+    if (!chao || !chao.evolved) return null;
+    var alignLabel = chao.alignment === 'hero'
+      ? 'Light'
+      : chao.alignment === 'dark'
+        ? 'Dark'
+        : 'Neutral';
+    var hDef = findHelperDef(chao.helperInfluenceId);
+    if (hDef && hDef.name) {
+      return alignLabel + ' ' + hDef.name + ' Chao';
+    }
+    return alignLabel + ' Chao';
+  }
+
+  function addAnimalToInventory(save, animalId, qty) {
+    if (!save || !animalId || !Catalog.ANIMALS || !Catalog.ANIMALS[animalId]) {
+      return { ok: false, reason: 'invalid_animal' };
+    }
+    if (!save.inventory || typeof save.inventory !== 'object') {
+      save.inventory = { fruits: {}, animals: {}, drives: {} };
+    }
+    if (!save.inventory.animals || typeof save.inventory.animals !== 'object') {
+      save.inventory.animals = {};
+    }
+    var addQty = Math.max(1, Math.floor(Number(qty) || 1));
+    var cur = Math.max(0, Math.floor(Number(save.inventory.animals[animalId]) || 0));
+    var newQty = cur + addQty;
+    save.inventory.animals[animalId] = newQty;
+    return { ok: true, animalId: animalId, qty: newQty };
   }
 
   function getEffectiveStatLevel(chao, statId) {
@@ -613,25 +660,14 @@
     chao.belly = Math.min(100, (chao.belly || 80) + (fruit.bellyBoost || 18));
     chao.stamina = Math.min(100, (chao.stamina || 100) + (fruit.staminaBoost || 10));
     var xpGain = Number.isFinite(fruit.staminaXp) ? fruit.staminaXp : 6;
-    var rawBond = Number.isFinite(fruit.helperBondGain) ? fruit.helperBondGain : 1;
-    // Happy Chao (mood >= 75) gain 1.5x helper bond (rounded)
-    var bondGain = preMood >= 75 ? Math.round(rawBond * 1.5) : rawBond;
     var xpRes = addStatXp(chao, 'stamina', xpGain);
     var src = (sourceMeta && sourceMeta.source === 'helper') ? 'helper' : 'player';
     var hId = (sourceMeta && sourceMeta.helperId) ? String(sourceMeta.helperId) : null;
     var helperFeedCount = 0;
-    var helperInfluenceChanged = false;
-    if (src === 'helper' && hId) {
+    if (src === 'helper' && hId && isValidHelperId(hId)) {
       if (!chao.helperFeedCounts || typeof chao.helperFeedCounts !== 'object') chao.helperFeedCounts = {};
-      if (!Array.isArray(chao.helperReached100Order)) chao.helperReached100Order = [];
-      var prevInfluence = chao.helperInfluenceId || null;
-      helperFeedCount = (chao.helperFeedCounts[hId] || 0) + bondGain;
+      helperFeedCount = Math.floor(Number(chao.helperFeedCounts[hId]) || 0) + 1;
       chao.helperFeedCounts[hId] = helperFeedCount;
-      if (helperFeedCount >= HELPER_MORPH_THRESHOLD && chao.helperReached100Order.indexOf(hId) < 0) {
-        chao.helperReached100Order.push(hId);
-      }
-      var nextInfluence = resolveHelperInfluence(chao);
-      helperInfluenceChanged = nextInfluence !== prevInfluence;
     }
     chao.lastFedBy = {
       source: src,
@@ -644,10 +680,10 @@
       chao: chao,
       fruit: fruit,
       source: chao.lastFedBy,
-      bondGain: bondGain,
+      bondGain: (src === 'helper' && hId && isValidHelperId(hId)) ? 1 : 0,
       helperFeedCount: helperFeedCount,
       helperInfluenceId: chao.helperInfluenceId || null,
-      helperInfluenceChanged: helperInfluenceChanged,
+      helperInfluenceChanged: false,
       levelUp: xpRes.levelsGained > 0,
       newlyUnlockedClasses: xpRes.newlyUnlockedClasses || [],
       readyToEvolve: isReadyToEvolve(chao),
@@ -873,13 +909,14 @@
       : getPendingEvolutionAlignment(chao);
     chao.alignment = align;
     chao.statLean = getHighestStat(chao);
+    chao.helperInfluenceId = resolveEvolutionHelperAffinity(chao, save && save.activeHelperId);
     chao.evolved = true;
     chao.mood = 100;
     chao.stamina = 100;
     if (Array.isArray(save.pendingEvolutionIds)) {
       save.pendingEvolutionIds = save.pendingEvolutionIds.filter(function (id) { return id !== chaoId; });
     }
-    return { ok: true, chao: chao, alignment: align, statLean: chao.statLean };
+    return { ok: true, chao: chao, alignment: align, statLean: chao.statLean, helperInfluenceId: chao.helperInfluenceId };
   }
 
   function ensureDaycare(save) {
@@ -929,7 +966,6 @@
       isRainbow: eggColor.isRainbow,
       tieDyePattern: tieDyePattern,
       helperFeedCounts: {},
-      helperReached100Order: [],
       helperInfluenceId: null,
       expression: rolledFace.expression,
       eyeId: rolledFace.eyeId || null,
@@ -1112,6 +1148,7 @@
     applyDriveToChao: applyDriveToChao,
     applyAnimalToChao: applyAnimalToChao,
     applyBonusAnimalToChao: applyBonusAnimalToChao,
+    addAnimalToInventory: addAnimalToInventory,
     pickBalloonAnimal: pickBalloonAnimal,
     pickAnimalByStat: pickAnimalByStat,
     getUnlockState: getUnlockState,
@@ -1122,8 +1159,8 @@
     sendChaoToDaycare: sendChaoToDaycare,
     bringChaoFromDaycare: bringChaoFromDaycare,
     releaseChao: releaseChao,
-    resolveHelperInfluence: resolveHelperInfluence,
-    HELPER_MORPH_THRESHOLD: HELPER_MORPH_THRESHOLD,
+    resolveEvolutionHelperAffinity: resolveEvolutionHelperAffinity,
+    getAdultDescriptor: getAdultDescriptor,
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -632,7 +632,7 @@ test('all 22 animal photos, all 17 classroom photos, 5 face-covering hats, 4-bit
   assert.equal(/MIN_ZOOM\s*=\s*8/.test(gardenText) && /MAX_ZOOM\s*=\s*26/.test(gardenText), true, 'Zoom must clamp between 8 and 26');
   assert.equal(/baseR:\s*1\.38/.test(gardenText) && /r:\s*ROCK_CFG\.baseR/.test(gardenText), true, 'Rock collider must match actual ground radius 1.38');
   const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v25'"), true);
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
   assert.equal(swText.includes("RACE_BGM_ASSET_URL = new URL('../../audio/chaorace.mp3'"), true, 'sw.js must configure non-atomic ../../audio/chaorace.mp3 precache');
   assert.equal(swText.includes("OVERWORLD_BGM_ASSET_URL = new URL('../../audio/chao_garden_overworld.mp3'"), true, 'sw.js must configure non-atomic ../../audio/chao_garden_overworld.mp3 precache');
   assert.equal(/buildRangeResponse/.test(swText) && /206/.test(swText) && /416/.test(swText), true, 'sw.js must support HTTP Range 206/416 for MP3');
@@ -945,57 +945,68 @@ test('static Rainbow tie-dye config, hatch uniqueness, legacy migration, samplin
   assert.equal(/buildTieDyeEggTexture/.test(gardenText), true, 'garden.js must paint static tie-dye egg texture');
 });
 
-test('helperFeedCounts strictly counts helper deliveries, triggers 100-berry morphs, handles ties, and persists', () => {
+test('helperFeedCounts strictly counts +1 per helper feed (no baby morph), resolves >20 affinity at evolution with tie-breaks, and persists', () => {
   const save = Storage.createDefaultSave();
-  save.inventory.fruits.berry = 400;
+  save.inventory.fruits.berry = 120;
+  save.activeHelperId = 'knuckles';
   const chao = save.chao[0];
-  chao.mood = 50;
+  chao.mood = 90; // High mood must NOT multiply helperFeedCounts!
   assert.equal(chao.helperInfluenceId, null);
 
   // Player taps NEVER increment helperFeedCounts
-  for (let i = 0; i < 105; i++) {
+  for (let i = 0; i < 30; i++) {
     Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'player', helperId: null });
   }
   assert.equal(Object.keys(chao.helperFeedCounts).length, 0);
   assert.equal(chao.helperInfluenceId, null);
 
-  // 99 helper feeds from Sonic (mood held at 50 to test exact +1 base bond) -> still null
-  for (let i = 0; i < 99; i++) {
-    chao.mood = 50;
+  // 20 helper feeds from Sonic -> NOT strictly > 20, still null!
+  for (let i = 0; i < 20; i++) {
     const r = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'sonic' });
     assert.equal(r.ok, true);
     assert.equal(r.helperInfluenceId, null);
+    assert.equal(r.helperInfluenceChanged, false);
   }
-  assert.equal(chao.helperFeedCounts.sonic, 99);
+  assert.equal(chao.helperFeedCounts.sonic, 20);
+  assert.equal(Economy.resolveEvolutionHelperAffinity(chao, 'sonic'), null);
+
+  // 21st helper feed from Sonic -> still null on BABY (never morphs pre-evolution!)
+  const r21 = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'sonic' });
+  assert.equal(r21.helperFeedCount, 21);
   assert.equal(chao.helperInfluenceId, null);
+  assert.equal(r21.helperInfluenceChanged, false);
 
-  // 100th helper feed from Sonic -> unlocks Sonic morph!
-  chao.mood = 50;
-  const r100 = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'sonic' });
-  assert.equal(r100.helperFeedCount, 100);
-  assert.equal(r100.helperInfluenceId, 'sonic');
-  assert.equal(r100.helperInfluenceChanged, true);
-
-  // Knuckles reaches 100 -> tie broken by first-to-100 (sonic stays!)
-  for (let i = 0; i < 100; i++) {
-    chao.mood = 50;
+  // Tie at 21 with activeHelperId === 'knuckles' prefers active helper
+  for (let i = 0; i < 21; i++) {
     Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'knuckles' });
   }
-  assert.equal(chao.helperFeedCounts.knuckles, 100);
-  assert.equal(chao.helperInfluenceId, 'sonic');
-  assert.deepEqual(Array.from(chao.helperReached100Order), ['sonic', 'knuckles']);
+  assert.equal(chao.helperFeedCounts.knuckles, 21);
+  assert.equal(Economy.resolveEvolutionHelperAffinity(chao, 'knuckles'), 'knuckles');
+  // Without active helper in tie, lexicographically smallest valid ID wins ('knuckles' < 'sonic')
+  assert.equal(Economy.resolveEvolutionHelperAffinity(chao, 'tails'), 'knuckles');
 
-  // Knuckles reaches 101 -> higher count wins!
-  chao.mood = 50;
-  const rWin = Economy.applyFruitToChao(save, chao.id, 'berry', { source: 'helper', helperId: 'knuckles' });
-  assert.equal(rWin.helperInfluenceId, 'knuckles');
-  assert.equal(rWin.helperInfluenceChanged, true);
+  // Invalid helper IDs ignored even with huge count
+  chao.helperFeedCounts.bogus_helper = 999;
+  assert.equal(Economy.resolveEvolutionHelperAffinity(chao, 'bogus_helper'), 'knuckles');
 
-  // Persists cleanly through save migration
-  const migrated = Storage.migrateSave(JSON.parse(JSON.stringify(save)));
-  assert.equal(migrated.chao[0].helperFeedCounts.sonic, 100);
-  assert.equal(migrated.chao[0].helperFeedCounts.knuckles, 101);
+  // Evolve locks helperInfluenceId permanently
+  const evoRes = Economy.evolveChao(save, chao.id, 'neutral');
+  assert.equal(evoRes.ok, true);
+  assert.equal(chao.evolved, true);
+  assert.equal(chao.helperInfluenceId, 'knuckles');
+
+  // Legacy helperReached100Order ignored; evolved valid affinity persists; baby affinity stripped
+  const rawSave = JSON.parse(JSON.stringify(save));
+  rawSave.chao[0].helperReached100Order = ['sonic'];
+  const baby = Storage.createStarterChao('chao-baby', 'Baby', 'classic');
+  baby.helperInfluenceId = 'sonic';
+  baby.helperFeedCounts = { sonic: 150 };
+  baby.helperReached100Order = ['sonic'];
+  rawSave.chao.push(baby);
+  const migrated = Storage.migrateSave(rawSave);
   assert.equal(migrated.chao[0].helperInfluenceId, 'knuckles');
+  assert.equal(migrated.chao[0].helperReached100Order, undefined);
+  assert.equal(migrated.chao[1].helperInfluenceId, null);
 });
 
 test('all 17 helper morph specs and all 22 animal part builders run cleanly against real Three.js', () => {
@@ -1072,7 +1083,7 @@ test('v17 polish: Step 1 UI, feeding guards, neutral rainbow texture, secPhase, 
   assert.equal(/if\s*\(isFruit\)\s*\{\s*if\s*\(state\.eating\)\s*return false;/.test(loaderText), true, 'triggerUseItem must guard active eating');
   assert.equal(/sourceMeta:\s*\{\s*source:\s*'player',\s*helperId:\s*null\s*\}/.test(gardenText), true, 'direct feed fallback must force player attribution');
   assert.equal(/inFlightFruitCounts/.test(appText), true, 'app.js must reserve in-flight fruits');
-  assert.equal(/fr\.helperInfluenceId/.test(appText), true, 'morph toast must resolve helper from fr.helperInfluenceId');
+  assert.equal(/fr\.helperInfluenceChanged/.test(appText), false, 'v26 must not emit pre-evolution morph toasts');
 
   // Neutral rainbow shading texture & accumulated secPhase & torso-mounted trophies & 256px snapshots
   assert.equal(/isRainbowTieDye\s*\?\s*null\s*:\s*baseTex/.test(loaderText), true, 'rainbow tie-dye must fall back to null instead of tinted baseTex');
@@ -1100,8 +1111,8 @@ test('v17 polish: Step 1 UI, feeding guards, neutral rainbow texture, secPhase, 
   assert.equal(/\?v=20/.test(swText), false, 'sw.js must not have stale ?v=20 tags');
   assert.equal(/\?v=21/.test(idxText), false, 'index.html must not have stale ?v=21 tags');
   assert.equal(/\?v=21/.test(swText), false, 'sw.js must not have stale ?v=21 tags');
-  assert.equal(/\?v=25/.test(idxText), true, 'index.html must use ?v=25 tags');
-  assert.equal(/\?v=25/.test(swText), true, 'sw.js must use ?v=25 tags');
+  assert.equal(/\?v=26/.test(idxText), true, 'index.html must use ?v=26 tags');
+  assert.equal(/\?v=26/.test(swText), true, 'sw.js must use ?v=26 tags');
 });
 
 test('v18 regression (a): fruit reservation release on direct-feed false, helper onAbort, Daycare sweep, 12s TTL, double-release guard', () => {
@@ -1392,34 +1403,33 @@ test('v19 (1): fruit tier XP (6/8/10/12), helper bond (+1/+1/+2/+2) crossing 100
     const startXp = ch.stats.stamina.xp;
     const res = Economy.applyFruitToChao(save, ch.id, fid, { source: 'helper', helperId: 'sonic' });
     assert.equal(res.ok, true);
-    assert.equal(ch.helperFeedCounts.sonic, exp.bond, fid + ' helper bond increment mismatch');
+    assert.equal(ch.helperFeedCounts.sonic, 1, fid + ' helper feed count must increment by +1');
     const totalXp = (ch.stats.stamina.level - 1) * Economy.getXpForLevel(1) + ch.stats.stamina.xp - startXp;
     assert.equal(totalXp, exp.xp, fid + ' XP delta mismatch');
   }
 
-  // Happy Chao (mood >= 75) gain 1.5x rounded helper bond
+  // Happy Chao (mood >= 75) still increment helperFeedCounts by exactly +1 (no multiplier)
   const happyBondSave = Storage.createDefaultSave();
   happyBondSave.inventory.fruits.berry = 1;
   happyBondSave.chao[0].mood = 85;
   Economy.applyFruitToChao(happyBondSave, happyBondSave.chao[0].id, 'berry', { source: 'helper', helperId: 'sonic' });
-  assert.equal(happyBondSave.chao[0].helperFeedCounts.sonic, 2, 'happy Chao berry helper bond should be rounded 1.5x');
+  assert.equal(happyBondSave.chao[0].helperFeedCounts.sonic, 1, 'helperFeedCounts must always increment by +1');
 
-  // Peach (bond +2) crossing 100 from 99 triggers helper influence strictly on helper source
+  // Baby feed never mutates helperInfluenceId; player feed never increments helperFeedCounts
   const bondSave = Storage.createDefaultSave();
   bondSave.inventory.fruits.peach = 5;
   const bChao = bondSave.chao[0];
   bChao.mood = 50;
-  bChao.helperFeedCounts = { tails: 99 };
+  bChao.helperFeedCounts = { tails: 25 };
   const playerTry = Economy.applyFruitToChao(bondSave, bChao.id, 'peach', { source: 'player', helperId: null });
   assert.equal(playerTry.ok, true);
-  assert.equal(bChao.helperFeedCounts.tails, 99, 'player feed must NOT advance helper bond');
+  assert.equal(bChao.helperFeedCounts.tails, 25, 'player feed must NOT advance helperFeedCounts');
   assert.equal(bChao.helperInfluenceId, null);
 
-  bChao.mood = 50;
-  const helperCross = Economy.applyFruitToChao(bondSave, bChao.id, 'peach', { source: 'helper', helperId: 'tails' });
-  assert.equal(helperCross.helperFeedCount, 101);
-  assert.equal(helperCross.helperInfluenceId, 'tails');
-  assert.equal(helperCross.helperInfluenceChanged, true);
+  const helperStep = Economy.applyFruitToChao(bondSave, bChao.id, 'peach', { source: 'helper', helperId: 'tails' });
+  assert.equal(helperStep.helperFeedCount, 26);
+  assert.equal(bChao.helperInfluenceId, null, 'baby must NOT morph before evolution');
+  assert.equal(helperStep.helperInfluenceChanged, false);
 
   // Bonus bush fruit does NOT deduct inventory or bump helperFeedCounts
   const bushSave = Storage.createDefaultSave();
@@ -1446,9 +1456,8 @@ test('v19 (1): fruit tier XP (6/8/10/12), helper bond (+1/+1/+2/+2) crossing 100
   const hitCommon = Economy.applyBonusAnimalToChao(commonSave, cCh.id, 'cheetah', () => 0.25);
   assert.ok(hitCommon.changedSlot, 'common animal should apply modifier roll at 0.25 (<0.30)');
 
-  // Non-spoiler Helper-Bond progress ring gated at >= 10, colored by active helper, zero morph spoilers
-  assert.equal(/bCount\s*>=\s*10/.test(uiText) && /cp-bond-ring/.test(uiText), true, 'bond ring must gate on >= 10');
-  assert.equal(/morph|transformation|resemble|look like/i.test(uiText.slice(uiText.indexOf('cp-bond-ring') - 200, uiText.indexOf('cp-bond-ring') + 600)), false, 'bond ring must NOT spoil morphs');
+  // Pre-evolution /100 bond ring removed in v26 (no morph spoilers)
+  assert.equal(/cp-bond-ring/.test(uiText), false, 'stale /100 bond ring must be removed');
 
   // Quick Feed chip & sidebar button wiring
   assert.equal(/id="cp-quick-feed-chip"/.test(idxText), true, 'index.html must include cp-quick-feed-chip');
@@ -1573,8 +1582,8 @@ test('additive face pool: legacy intact, 5 eyes x 8 mouths, 14 presets, egg/hatc
   vm.runInContext(loaderText, loaderCtx, { filename: 'chao-model/loader.js' });
   const ModelLoader = loaderCtx.ChaoPlayModelLoader;
 
-  // 1. Versioning check: v25 and zero leftover ?v=20..24 tags
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v25'"), true);
+  // 1. Versioning check: v26 and zero leftover ?v=20..25 tags
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
   assert.equal(swText.includes('?v=20'), false, 'sw.js must have zero leftover ?v=20 tags');
   assert.equal(htmlText.includes('?v=20'), false, 'index.html must have zero leftover ?v=20 tags');
   assert.equal(swText.includes('?v=21'), false, 'sw.js must have zero leftover ?v=21 tags');
@@ -1727,8 +1736,8 @@ test('v20: all 35 Chao idle animations, 1/2-1/4-1/4 roll distribution, tendency 
   const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
   const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
 
-  // 1. Versioning: chao-garden-v25 and zero leftover ?v=20..24 tags
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v25'"), true);
+  // 1. Versioning: chao-garden-v26 and zero leftover ?v=20..25 tags
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
   assert.equal(/\?v=20/.test(swText), false, 'sw.js must have zero leftover ?v=20 tags');
   assert.equal(/\?v=20/.test(htmlText), false, 'index.html must have zero leftover ?v=20 tags');
   assert.equal(/\?v=21/.test(swText), false, 'sw.js must have zero leftover ?v=21 tags');
@@ -1886,7 +1895,7 @@ test('v21: animation freeze hardening, 2x bush berries, and school palm tree wit
   const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
 
   // 1. Cache/versioning check
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v25'"), true);
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
   assert.equal(/\?v=20/.test(swText), false);
   assert.equal(/\?v=20/.test(htmlText), false);
   assert.equal(/\?v=21/.test(swText), false);
@@ -1959,11 +1968,11 @@ test('v23: lockstep, hybrids, heart_fruit 300g & special tab, 7% XP curve, real 
   vm.runInContext(gardenText, gCtx, { filename: 'scene/garden.js' });
   const Garden = gCtx.ChaoPlayGarden;
 
-  // 1. v25 / ?v=25 lockstep (zero leftover ?v=20..24) + 6 hybrid PNGs precached (fruit_peach.png excluded)
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v25'"), true);
-  assert.equal(/\?v=2[01234]\b/.test(swText), false, 'zero ?v=20..24 in sw.js');
-  assert.equal(/\?v=2[01234]\b/.test(htmlText), false, 'zero ?v=20..24 in index.html');
-  assert.equal(/\?v=25/.test(swText) && /\?v=25/.test(htmlText), true);
+  // 1. v26 / ?v=26 lockstep (zero leftover ?v=20..25) + 6 hybrid PNGs precached (fruit_peach.png excluded)
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
+  assert.equal(/\?v=2[012345]\b/.test(swText), false, 'zero ?v=20..25 in sw.js');
+  assert.equal(/\?v=2[012345]\b/.test(htmlText), false, 'zero ?v=20..25 in index.html');
+  assert.equal(/\?v=26/.test(swText) && /\?v=26/.test(htmlText), true);
   for (const hId of ['penguin', 'seal', 'bear', 'bunny', 'peacock', 'boar']) {
     const rel = 'public/items/animal_' + hId + '.png';
     assert.equal(fs.existsSync(path.join(gameDir, rel)), true, 'missing ' + rel);
@@ -2012,8 +2021,8 @@ test('v23: lockstep, hybrids, heart_fruit 300g & special tab, 7% XP curve, real 
   assert.equal(/sourceMeta:\s*\{\s*source:\s*dropRef\.sourceKind\s*\|\|\s*'bush'/.test(gardenText), true, 'assignDroppedFruitsToChao must pass real sourceKind');
   assert.equal(/\(finalSourceMeta\s*\|\|\s*sourceMeta\s*\|\|\s*\{\}\)\.source/.test(appText), true, 'app.js must null-guard sourceMeta');
   assert.equal(/save\.selectedChaoId\s*=\s*chao\.id;[\s\S]{0,220}openDoctorModal\(\)/.test(appText), true, 'direct heart_fruit feed must select target Chao before opening Doctor modal');
-  assert.equal(/buildEmotionBall[\s\S]{0,400}if\s*\(align\s*===\s*'hero'\)/.test(attachText), true, 'hero alignment topper shows halo for hero Chao');
-  assert.equal(/else\s*if\s*\(align\s*===\s*'dark'\)/.test(attachText), true, 'dark alignment topper shows spiky ball for dark Chao');
+  assert.equal(/buildEmotionBall[\s\S]{0,400}isEvo\s*&&\s*align\s*===\s*'hero'/.test(attachText), true, 'hero alignment topper shows halo only for evolved hero Chao');
+  assert.equal(/else\s*if\s*\(isEvo\s*&&\s*align\s*===\s*'dark'\)/.test(attachText), true, 'dark alignment topper shows spiky ball only for evolved dark Chao');
   assert.equal(/oldBall\.geometry|obj\.geometry\.dispose/.test(loaderText), true, 'loader.js must dispose old ballMount topper meshes on rebuild');
 
   // 4. Exercise REAL Garden.getScaledPanBounds export on 390x844 portrait at DEFAULT_ZOOM=21.5 and MAX_ZOOM=26
@@ -2405,11 +2414,11 @@ test('v25: 1.0s post-arrival delay + sparkle pop-out across all 4 spot types, fa
   const uiText = fs.readFileSync(path.join(gameDir, 'js/ui/uiOverlays.js'), 'utf8');
   const appText = fs.readFileSync(path.join(gameDir, 'js/app.js'), 'utf8');
 
-  // 1. Lockstep v25 + zero leftover ?v=20..24
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v25'"), true);
-  assert.equal(/\?v=2[01234]\b/.test(swText), false, 'no stale ?v=20..24 in sw.js');
-  assert.equal(/\?v=2[01234]\b/.test(htmlText), false, 'no stale ?v=20..24 in index.html');
-  assert.equal(/\?v=25/.test(swText) && /\?v=25/.test(htmlText), true);
+  // 1. Lockstep v26 + zero leftover ?v=20..25
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
+  assert.equal(/\?v=2[012345]\b/.test(swText), false, 'no stale ?v=20..25 in sw.js');
+  assert.equal(/\?v=2[012345]\b/.test(htmlText), false, 'no stale ?v=20..25 in index.html');
+  assert.equal(/\?v=26/.test(swText) && /\?v=26/.test(htmlText), true);
 
   // 2. BALLOON_CONFIG synced (45-90s) & zero Stamina XP popups/toasts + Shop inline heart SVG
   assert.equal(Catalog.BALLOON_CONFIG.minSpawnSec, 45);
@@ -2619,6 +2628,130 @@ test('v25: 1.0s post-arrival delay + sparkle pop-out across all 4 spot types, fa
   assert.ok(g.getDroppedFruitCount() >= 2, 'at least 2 palm oranges dropped cleanly');
 
   g.dispose();
+});
+
+test('v26: storage bin deposits, >20 helper affinity, adult descriptor, spoiler-free cocoon, Doctor Clinic & adult-only toppers', () => {
+  const gameDir = path.resolve(__dirname, '..');
+  const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
+  const htmlText = fs.readFileSync(path.join(gameDir, 'index.html'), 'utf8');
+  const appText = fs.readFileSync(path.join(gameDir, 'js/app.js'), 'utf8');
+  const uiText = fs.readFileSync(path.join(gameDir, 'js/ui/uiOverlays.js'), 'utf8');
+  const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
+  const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
+  const attachText = fs.readFileSync(path.join(gameDir, 'js/chao-model/attachments.js'), 'utf8');
+  const threeCode = fs.readFileSync(path.join(gameDir, 'vendor/three.global.js'), 'utf8');
+
+  // 1. Strict lockstep v26 versioning
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
+  assert.equal(/\?v=2[012345]\b/.test(swText), false, 'no stale ?v=20..25 in sw.js');
+  assert.equal(/\?v=2[012345]\b/.test(htmlText), false, 'no stale ?v=20..25 in index.html');
+
+  // 2. addAnimalToInventory safe init, validation & increment; app.js uses it instead of direct Chao mutation
+  const invSave = Storage.createDefaultSave();
+  delete invSave.inventory.animals;
+  const rBad = Economy.addAnimalToInventory(invSave, 'not_an_animal', 2);
+  assert.equal(rBad.ok, false);
+  const rOk1 = Economy.addAnimalToInventory(invSave, 'dolphin', 1);
+  assert.equal(rOk1.ok, true);
+  assert.equal(rOk1.qty, 1);
+  const rOk2 = Economy.addAnimalToInventory(invSave, 'dolphin', 2);
+  assert.equal(rOk2.qty, 3);
+  assert.equal(invSave.inventory.animals.dolphin, 3);
+  assert.equal(/onAnimalDeposited:[\s\S]{0,400}Economy\.addAnimalToInventory/.test(appText), true);
+  assert.equal(/onAnimalDeposited:[\s\S]{0,400}applyBonusAnimalToChao/.test(appText), false);
+  assert.equal(/Stored a /.test(appText), true);
+
+  // 3. getAdultDescriptor
+  const dChao = Storage.createStarterChao('c-desc', 'Pip', 'classic');
+  assert.equal(Economy.getAdultDescriptor(dChao), null);
+  dChao.evolved = true;
+  dChao.alignment = 'hero';
+  dChao.helperInfluenceId = null;
+  assert.equal(Economy.getAdultDescriptor(dChao), 'Light Chao');
+  dChao.alignment = 'dark';
+  dChao.helperInfluenceId = 'sonic';
+  const sonicDef = Catalog.HELPERS.find((h) => h.id === 'sonic');
+  assert.equal(Economy.getAdultDescriptor(dChao), 'Dark ' + sonicDef.name + ' Chao');
+  dChao.alignment = 'neutral';
+  dChao.helperInfluenceId = 'tails';
+  const tailsDef = Catalog.HELPERS.find((h) => h.id === 'tails');
+  assert.equal(Economy.getAdultDescriptor(dChao), 'Neutral ' + tailsDef.name + ' Chao');
+  dChao.helperInfluenceId = null;
+  assert.equal(Economy.getAdultDescriptor(dChao), 'Neutral Chao');
+
+  // 4. Interactive cocoon queueing & reveal wiring (no auto-evolve, anchored in garden, tap reveals single Chao)
+  const evoSave = Storage.createDefaultSave();
+  evoSave.chao.push(Storage.createStarterChao('chao-2', 'Pop', 'pink'));
+  Object.keys(evoSave.chao[0].stats).forEach((k) => { evoSave.chao[0].stats[k].level = 6; });
+  Object.keys(evoSave.chao[1].stats).forEach((k) => { evoSave.chao[1].stats[k].level = 6; });
+  const queued = Economy.queueReadyEvolutions(evoSave);
+  assert.equal(queued.length, 2);
+  assert.equal(evoSave.chao[0].evolved, false);
+  assert.equal(evoSave.chao[1].evolved, false);
+  assert.equal(evoSave.pendingEvolutionIds.length, 2);
+  Economy.evolveChao(evoSave, 'chao-1', 'hero');
+  assert.equal(evoSave.chao[0].evolved, true);
+  assert.equal(evoSave.chao[1].evolved, false, 'other queued Chao stays cocooned');
+  assert.deepEqual(Array.from(evoSave.pendingEvolutionIds), ['chao-2']);
+  assert.equal(/triggerEvolutionCocoon/.test(appText), false, 'app.js must not auto-evolve via 2.8s timer');
+  assert.equal(/revealPendingEvolution/.test(appText), true, 'app.js must reveal pending evolution on tap');
+  assert.equal(/pendingEvoIds\.has\(id\)/.test(gardenText), true, 'garden.js must anchor cocooned Chao');
+  assert.equal(/cocoonMount\.userData\.chaoId = chaoData\.id/.test(loaderText), true, 'cocoon must be raycastable');
+  assert.equal(/data-testid="doctor-adult-descriptor"/.test(uiText), true, 'Doctor Clinic must render adult descriptor');
+  assert.equal(/renderEvolutionRevealModal/.test(uiText), true, 'uiOverlays.js must export evolution reveal modal');
+  assert.equal(/data-testid="classroom-cocooned"/.test(uiText), true, 'Classroom must block cocooned Chao');
+
+  // 5. Real Three.js check: spoiler-free buildCocoonMesh + adult-only buildEmotionBall + Neutral helper color
+  const ctx = {
+    console, Math, Date, Number, String, Boolean, Array, Object, Set, Map, JSON, RegExp, isFinite,
+    Uint8Array, Uint16Array, Uint32Array, Int8Array, Int16Array, Int32Array, Float32Array, Float64Array,
+    ArrayBuffer, DataView, Promise, Error, TypeError, RangeError,
+    ChaoPlayCatalog: Catalog,
+    document: { createElement: () => ({ getContext: () => null, style: {} }) },
+    performance: { now: () => 0 },
+  };
+  ctx.window = ctx;
+  ctx.self = ctx;
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(threeCode, ctx, { filename: 'three.global.js' });
+  vm.runInContext(attachText, ctx, { filename: 'attachments.js' });
+  const Attachments = ctx.ChaoPlayAttachments;
+
+  const cHero = Attachments.buildCocoonMesh('hero');
+  const cDark = Attachments.buildCocoonMesh('dark');
+  const cNeut = Attachments.buildCocoonMesh('neutral');
+  assert.equal(cHero.name, 'evo_cocoon');
+  assert.equal(cHero.userData.shell.material.color.getHex(), cDark.userData.shell.material.color.getHex());
+  assert.equal(cHero.userData.shell.material.color.getHex(), cNeut.userData.shell.material.color.getHex());
+  assert.equal(cHero.userData.halo1.material.color.getHex(), cDark.userData.halo1.material.color.getHex());
+
+  // Baby topper always smooth yellow sphere regardless of alignment or helperInfluenceId
+  const bHero = Attachments.buildEmotionBall('hero', false, 'sonic');
+  const bDark = Attachments.buildEmotionBall('dark', false, 'knuckles');
+  assert.equal(bHero.children.length, 1);
+  assert.equal(bHero.children[0].geometry.type, 'SphereGeometry');
+  assert.equal(bHero.children[0].material.color.getHex(), 0xffeb3b);
+  assert.equal(bDark.children.length, 1);
+  assert.equal(bDark.children[0].geometry.type, 'SphereGeometry');
+  assert.equal(bDark.children[0].material.color.getHex(), 0xffeb3b);
+
+  // Evolved Hero = halo torus only; Evolved Dark = spiky orb (core + 12 cones)
+  const aHero = Attachments.buildEmotionBall('hero', true, 'sonic');
+  assert.equal(aHero.children.length, 1);
+  assert.equal(aHero.children[0].geometry.type, 'TorusGeometry');
+  const aDark = Attachments.buildEmotionBall('dark', true, 'sonic');
+  assert.equal(aDark.children.length, 13);
+  assert.equal(aDark.children[0].geometry.type, 'SphereGeometry');
+
+  // Evolved Neutral = smooth sphere colored by helperInfluenceId if valid, else yellow
+  const aNeutHelper = Attachments.buildEmotionBall('neutral', true, 'tails');
+  assert.equal(aNeutHelper.children.length, 1);
+  assert.equal(aNeutHelper.children[0].geometry.type, 'SphereGeometry');
+  assert.equal(aNeutHelper.children[0].material.color.getHex(), parseInt(tailsDef.color.slice(1), 16));
+  const aNeutPlain = Attachments.buildEmotionBall('neutral', true, null);
+  assert.equal(aNeutPlain.children[0].material.color.getHex(), 0xffeb3b);
+  assert.equal(/buildEmotionBall\(data\.alignment \|\| 'neutral', Boolean\(data\.evolved\), data\.helperInfluenceId \|\| null\)/.test(loaderText), true);
 });
 
 

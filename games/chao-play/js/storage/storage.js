@@ -17,7 +17,14 @@
     return Math.round(40 * Math.pow(1.07, lv - 1));
   }
 
-  var HELPER_MORPH_THRESHOLD = 100;
+  function isValidHelperId(hid) {
+    if (!hid || typeof hid !== 'string') return false;
+    var helpers = (Catalog && Catalog.HELPERS) || [];
+    for (var i = 0; i < helpers.length; i++) {
+      if (helpers[i] && helpers[i].id === hid) return true;
+    }
+    return false;
+  }
 
   var VALID_GRADES = ['E', 'D', 'C', 'B', 'A', 'S'];
   var VALID_EXPRESSIONS = [
@@ -91,7 +98,6 @@
       isRainbow: isRainbow,
       tieDyePattern: tieDyePattern,
       helperFeedCounts: {},
-      helperReached100Order: [],
       helperInfluenceId: null,
       expression: expr,
       eyeId: resolvedEyeId,
@@ -261,6 +267,9 @@
     } else {
       base.tieDyePattern = null;
     }
+    base.alignment = align;
+    base.alignmentScore = clampNum(raw.alignmentScore, -100, 100, 0);
+    base.evolved = Boolean(raw.evolved);
     var counts = {};
     if (raw.helperFeedCounts && typeof raw.helperFeedCounts === 'object') {
       Object.keys(raw.helperFeedCounts).forEach(function (hid) {
@@ -271,34 +280,11 @@
       });
     }
     base.helperFeedCounts = counts;
-    var order = [];
-    if (Array.isArray(raw.helperReached100Order)) {
-      raw.helperReached100Order.forEach(function (hid) {
-        if (typeof hid === 'string' && hid && (counts[hid] || 0) >= HELPER_MORPH_THRESHOLD && order.indexOf(hid) < 0) {
-          order.push(hid);
-        }
-      });
-    }
-    Object.keys(counts).forEach(function (hid) {
-      if (counts[hid] >= HELPER_MORPH_THRESHOLD && order.indexOf(hid) < 0) {
-        order.push(hid);
-      }
-    });
-    base.helperReached100Order = order;
-    // Resolve winning helper influence (highest count >= 100, tie-break by first in order)
-    var bestHid = null;
-    var bestCount = HELPER_MORPH_THRESHOLD - 1;
-    order.forEach(function (hid) {
-      var c = counts[hid] || 0;
-      if (c > bestCount) {
-        bestCount = c;
-        bestHid = hid;
-      }
-    });
-    base.helperInfluenceId = bestHid;
-    base.alignment = align;
-    base.alignmentScore = clampNum(raw.alignmentScore, -100, 100, 0);
-    base.evolved = Boolean(raw.evolved);
+    // Strip helperInfluenceId on unevolved Chao; preserve valid catalog helperInfluenceId on evolved adults.
+    // Legacy helperReached100Order is safely ignored.
+    base.helperInfluenceId = (base.evolved && isValidHelperId(raw.helperInfluenceId))
+      ? raw.helperInfluenceId
+      : null;
     base.heartReady = Boolean(raw.heartReady);
     base.raceStaminaShield = Boolean(raw.raceStaminaShield);
     base.statLean = ['swim', 'fly', 'run', 'power', 'stamina'].indexOf(raw.statLean) >= 0 ? raw.statLean : null;

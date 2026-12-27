@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=overlays-content" />
+  <meta name="theme-color" content="#f06292" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Princess House" />
+  <title>Princess House</title>
+  <meta name="description" content="A cozy 3D pastel dollhouse with dress-up, tea party, and cute friends." />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <!-- Shared Google Drive AppData save tracker -->
+  <script src="../../shared/save-tracker.js" defer></script>
+  <!-- Self-contained Three.js + GLTF/DRACO/SkeletonUtils loaders -->
+  <script src="./vendor/three.global.js" defer></script>
+  <script src="./vendor/three-loaders.global.js" defer></script>
+</head>
+<body data-state="splash" data-room="overview">
+  <div id="app">
+    <canvas id="scene-canvas" data-testid="dollhouse-canvas" aria-label="3D Princess Dollhouse"></canvas>
+
+    <!-- Top HUD (always inside safe-area + 28px edge padding) -->
+    <header class="hud-top" aria-label="House Controls">
+      <div class="hud-left">
+        <button id="btn-home" class="icon-btn round-btn hidden" type="button" tabindex="-1" aria-label="Back to Dollhouse">
+          <span class="btn-svg" id="icon-home"></span>
+        </button>
+        <div class="love-pill" aria-label="Love Meter">
+          <span class="love-heart" id="icon-love-heart"></span>
+          <div class="love-track" role="progressbar" aria-valuemin="0" aria-valuemax="50" aria-valuenow="20" id="love-progressbar">
+            <div class="love-fill" id="love-fill"></div>
+          </div>
+          <span class="love-count" id="love-count">20</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-hud-mute" class="icon-btn round-btn hidden" type="button" tabindex="-1" aria-label="Toggle TV Sound">
+          <span class="btn-svg small-svg" id="icon-hud-mute"></span>
+        </button>
+        <button id="btn-parent-gate" class="icon-btn round-btn parent-hold-btn" type="button" tabindex="-1" aria-label="Hold 3 seconds for Parent Settings">
+          <svg class="hold-ring" viewBox="0 0 56 56" aria-hidden="true">
+            <circle class="hold-ring-bg" cx="28" cy="28" r="24" />
+            <circle class="hold-ring-fill" id="parent-ring-fill" cx="28" cy="28" r="24" />
+          </svg>
+          <span class="btn-svg small-svg" id="icon-parent-lock"></span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Room Navigation Dock (Overview) / Context Dock (Bedroom, Dining, Stubs) -->
+    <nav id="bottom-dock" class="bottom-dock" aria-label="Room Activities"></nav>
+
+    <!-- Subtle floating room badge when inside a room -->
+    <div id="room-title-badge" class="room-title-badge hidden" aria-live="polite"></div>
+
+    <!-- Classroom Scissor-Viewport PiP Frame (Three.js draws live rotating 3D models inside #classroom-pip-viewport) -->
+    <div id="classroom-pip-wrap" class="pip-wrap hidden" aria-live="polite">
+      <div class="pip-header">
+        <span id="classroom-prompt" class="pip-prompt">Find the Friend!</span>
+        <div class="sticker-pill" aria-label="Classroom Stickers">
+          <span class="tiny-svg" id="icon-sticker-star"></span>
+          <span id="classroom-sticker-count">0</span>
+        </div>
+      </div>
+      <div class="pip-frame" data-testid="classroom-pip-frame">
+        <div id="classroom-pip-viewport" class="pip-viewport"></div>
+      </div>
+    </div>
+
+    <!-- Kitchen Recipe / Ingredient Slots Indicator -->
+    <div id="kitchen-bowl-pill" class="kitchen-bowl-pill hidden" aria-live="polite">
+      <span id="kitchen-slots" class="kitchen-slots"></span>
+      <span id="kitchen-treat-label" class="kitchen-treat-label"></span>
+    </div>
+
+    <!-- Living Room TV Theater Now Playing Pill -->
+    <div id="tv-now-playing" class="tv-now-playing hidden" aria-live="polite">
+      <span id="tv-channel-label" class="tv-channel-chip">Cute Friends</span>
+      <span id="tv-vignette-label" class="tv-vignette-title">Sparkle Pop Stage</span>
+      <span id="tv-shiny-badge" class="shiny-badge hidden" aria-label="Rare Shiny Cameo"></span>
+    </div>
+
+    <!-- Guest / Buddy Picker Drawer -->
+    <div id="picker-overlay" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Choose a Friend">
+      <div class="modal-card picker-card">
+        <div class="modal-header">
+          <h2 id="picker-title">Choose a Friend</h2>
+          <button id="btn-close-picker" class="icon-btn round-btn" type="button" tabindex="-1" aria-label="Close Picker">
+            <span class="btn-svg" id="icon-close-picker"></span>
+          </button>
+        </div>
+        <div id="picker-tabs" class="picker-tabs"></div>
+        <div id="picker-grid" class="picker-grid" data-scroll-strip="true"></div>
+      </div>
+    </div>
+
+    <!-- Stub Room Cozy Banner (Part 2 / Part 3) -->
+    <div id="stub-card" class="stub-card hidden" aria-live="polite">
+      <span class="stub-icon" id="stub-icon"></span>
+      <span class="stub-title" id="stub-title">Kitchen</span>
+      <button id="btn-stub-home" class="primary-pill-btn" type="button" tabindex="-1" aria-label="Back to House">
+        <span class="btn-svg tiny-svg" id="icon-stub-home"></span>
+        <span>House</span>
+      </button>
+    </div>
+
+    <!-- Parent Settings Drawer (behind 3-second hold gate) -->
+    <div id="parent-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Parent Settings">
+      <div class="modal-card parent-card">
+        <div class="modal-header">
+          <h2>Parent Menu</h2>
+          <button id="btn-close-parent" class="icon-btn round-btn" type="button" tabindex="-1" aria-label="Close Parent Menu">
+            <span class="btn-svg" id="icon-close-parent"></span>
+          </button>
+        </div>
+        <div class="parent-actions">
+          <button id="btn-toggle-sound" class="parent-row-btn" type="button" tabindex="-1" aria-label="Toggle Sound">
+            <span class="btn-svg" id="icon-sound-state"></span>
+            <span id="label-sound-state">Sound On</span>
+          </button>
+          <button id="btn-install-app" class="parent-row-btn hidden" type="button" tabindex="-1" aria-label="Install Princess House">
+            <span class="btn-svg" id="icon-install-app"></span>
+            <span>Install App</span>
+          </button>
+          <div class="sync-info-box">
+            <span class="btn-svg" id="icon-cloud-sync"></span>
+            <span id="sync-status-text">Saved on device</span>
+          </div>
+          <button id="btn-reset-save" class="parent-row-btn danger-btn" type="button" tabindex="-1" aria-label="Reset Room Progress">
+            <span>Reset Progress</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Celebratory Love Milestone Banner -->
+    <div id="celebration-banner" class="celebration-banner hidden" aria-live="polite">
+      <span class="btn-svg" id="icon-celeb-crown"></span>
+      <span id="celebration-text">50 Hearts!</span>
+    </div>
+
+    <!-- Loading Splash / Start Screen -->
+    <div id="start-overlay" class="start-overlay" role="dialog" aria-modal="true" aria-label="Start Princess House">
+      <div class="start-card">
+        <div class="start-crest" id="start-crest"></div>
+        <h1 class="start-title">Princess House</h1>
+        <div id="loading-bar-wrap" class="loading-bar-wrap">
+          <div class="loading-bar-track">
+            <div class="loading-bar-fill" id="loading-bar-fill"></div>
+          </div>
+        </div>
+        <button id="btn-play" class="play-btn hidden" type="button" tabindex="-1" aria-label="Play Princess House">
+          <span class="btn-svg" id="icon-play-crown"></span>
+          <span>Play</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

@@ -517,22 +517,24 @@
 
     // Step 1 — Select Chao FIRST (zero mention or hints of unearned hidden cups or trophies!)
     if (flowStep === 'chao') {
+      var pendingSet = new Set(Array.isArray(save.pendingEvolutionIds) ? save.pendingEvolutionIds : []);
       var chaoCardsHtml = save.chao.map(function (c) {
+        var isCocooned = pendingSet.has(c.id);
         var trophies = c.trophies || {};
         var badgeRow = '';
-        if (trophies.medal || trophies.belt) {
+        if (!isCocooned && (trophies.medal || trophies.belt)) {
           badgeRow = '<div class="cp-cup-trophy-row">' +
             (trophies.medal ? '<span class="cp-cup-trophy-mini" title="Gold Medal">' + Icons.ui('medal', 20) + '</span>' : '') +
             (trophies.belt ? '<span class="cp-cup-trophy-mini" title="Championship Belt">' + Icons.ui('belt', 22) + '</span>' : '') +
             '</div>';
         }
-        return '<button type="button" class="cp-cup-chao-card ' + (c.id === racer.id ? 'is-selected' : '') + '" data-race-chao="' + c.id + '" data-testid="race-chao-' + c.id + '">' +
+        return '<button type="button" class="cp-cup-chao-card ' + (c.id === racer.id && !isCocooned ? 'is-selected' : '') + '" data-race-chao="' + c.id + '" data-testid="race-chao-' + c.id + '"' + (isCocooned ? ' disabled aria-disabled="true"' : '') + '>' +
           '<div class="cp-cup-chao-top">' +
           chaoThumbHtml(c, 128) +
           badgeRow +
           '</div>' +
           '<strong class="cp-cup-chao-name">' + c.name + '</strong>' +
-          '<span class="cp-cup-lv-tag">Race!</span>' +
+          '<span class="cp-cup-lv-tag">' + (isCocooned ? 'Cocooned' : 'Race!') + '</span>' +
           '</button>';
       }).join('');
 
@@ -545,6 +547,10 @@
       body.querySelectorAll('[data-race-chao]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           var cid = btn.getAttribute('data-race-chao');
+          if (pendingSet.has(cid)) {
+            Audio.playGentleTry();
+            return;
+          }
           save.selectedChaoId = cid;
           Audio.playTap();
           ctx.onPersist();
@@ -1240,9 +1246,15 @@
               '</button>';
           }).join('') + '</div>';
 
+      var pendingBinSet = new Set(Array.isArray(save.pendingEvolutionIds) ? save.pendingEvolutionIds : []);
+      if (targetChao && pendingBinSet.has(targetChao.id)) {
+        targetChao = save.chao.find(function (c) { return !pendingBinSet.has(c.id); }) || null;
+        targetChaoId = targetChao ? targetChao.id : null;
+      }
       var chaoPickHtml = '<div class="cp-chao-switcher">' + save.chao.map(function (c) {
-        return '<button type="button" class="cp-chao-chip ' + (targetChao && c.id === targetChao.id ? 'is-active' : '') + '" data-bin-chao="' + c.id + '">' +
-          chaoThumbHtml(c, 28) + '<span>' + c.name + '</span></button>';
+        var cCoc = pendingBinSet.has(c.id);
+        return '<button type="button" class="cp-chao-chip ' + (targetChao && c.id === targetChao.id ? 'is-active' : '') + '" data-bin-chao="' + c.id + '"' + (cCoc ? ' disabled aria-disabled="true"' : '') + '>' +
+          chaoThumbHtml(c, 28) + '<span>' + (cCoc ? c.name + ' (Cocoon)' : c.name) + '</span></button>';
       }).join('') + '</div>';
 
       var actionHtml = '';
@@ -1368,28 +1380,10 @@
       ? '<div class="cp-trophy-toggles" data-testid="care-trophy-toggles">' + trophyButtons.join('') + '</div>'
       : '';
 
-    var bondRingHtml = '';
-    if (save.activeHelperId) {
-      var hDef = (Catalog.HELPERS || []).find(function (h) { return h.id === save.activeHelperId; });
-      var bCount = (chao.helperFeedCounts && chao.helperFeedCounts[save.activeHelperId]) || 0;
-      if (hDef && bCount >= 10) {
-        var bPct = Math.max(0, Math.min(1, bCount / 100));
-        var bCirc = 2 * Math.PI * 16;
-        var bOff = (bCirc * (1 - bPct)).toFixed(2);
-        bondRingHtml =
-          '<span class="cp-bond-ring" data-testid="helper-bond-ring" aria-label="' + hDef.name + ' bond ' + Math.min(100, bCount) + '/100">' +
-          '<svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">' +
-          '<circle cx="20" cy="20" r="16" fill="none" stroke="#e2e8f0" stroke-width="5" />' +
-          '<circle cx="20" cy="20" r="16" fill="none" stroke="' + (hDef.color || '#f06292') + '" stroke-width="5" stroke-linecap="round" stroke-dasharray="' + bCirc.toFixed(2) + '" stroke-dashoffset="' + bOff + '" transform="rotate(-90 20 20)" />' +
-          '<path d="M20 26.5c-4-2.8-6.5-5-6.5-7.6a3.4 3.4 0 016.5-1.4 3.4 3.4 0 016.5 1.4c0 2.6-2.5 4.8-6.5 7.6z" fill="' + (hDef.color || '#f06292') + '" />' +
-          '</svg></span>';
-      }
-    }
-
     body.innerHTML =
       '<div class="cp-chao-switcher">' + chaoSwitcher + '</div>' +
       '<div class="cp-care-head">' +
-      '<div class="cp-care-portrait">' + chaoThumbHtml(chao, 48) + bondRingHtml + '</div>' +
+      '<div class="cp-care-portrait">' + chaoThumbHtml(chao, 48) + '</div>' +
       '<div><strong>' + chao.name + '</strong><div class="cp-care-align">Garden ' + save.chao.length + '/' + (Catalog.MAX_ACTIVE_CHAO || 5) + '</div></div>' +
       '<div class="cp-care-btns">' +
       '<button type="button" class="cp-mini-act is-pet" id="cp-act-pet" aria-label="Pet Chao">' + Icons.ui('heart', 24) + '<span>Pet</span></button>' +
@@ -1606,12 +1600,20 @@
         '</div>';
     }
 
+    var docDescriptor = (chao.evolved === true && Economy.getAdultDescriptor)
+      ? Economy.getAdultDescriptor(chao)
+      : null;
+    var docDescriptorHtml = docDescriptor
+      ? '<div class="cp-doc-descriptor" data-testid="doctor-adult-descriptor">' + docDescriptor + '</div>'
+      : '';
+
     body.innerHTML =
       '<div class="cp-chao-switcher" data-testid="doctor-switcher">' + chaoSwitcher + '</div>' +
       '<div class="cp-doc-stage-card">' +
       '<div class="cp-doc-preview-lg" id="cp-doc-preview" data-testid="doctor-chao-preview" aria-label="' + chao.name + ' 3D preview"></div>' +
       '<div class="cp-doc-vitals-col">' +
       '<strong>' + chao.name + '</strong>' +
+      docDescriptorHtml +
       '<div class="cp-doc-vitals">' +
       '<div><span>Mood</span><strong>' + Math.round(chao.mood || 85) + '%</strong></div>' +
       '<div><span>Belly</span><strong>' + Math.round(chao.belly || 85) + '%</strong></div>' +
@@ -1685,19 +1687,13 @@
     });
   }
 
-  // ---- 10. Welcome Hatched Modal (Live Close-Up 3D Model View Replacing Egg SVG!) ----
-  function renderWelcomeHatchedModal(body, chao, sentToDaycare, ctx) {
+  function mountWelcomeStage(body, titleText, subText, chao, ctx, previewTestId) {
     renderConfetti(body);
-    var note = sentToDaycare
-      ? (sentToDaycare.id === chao.id
-        ? chao.name + ' moved to Daycare!'
-        : sentToDaycare.name + ' moved to Daycare to make room!')
-      : 'Say hello to ' + chao.name + '!';
     body.innerHTML =
       '<div class="cp-welcome-stage">' +
-      '<div class="cp-welcome-preview" id="cp-welcome-preview" data-testid="welcome-chao-preview"></div>' +
-      '<div class="cp-big-label">Welcome ' + chao.name + '!</div>' +
-      '<div class="cp-sub-label">' + note + '</div>' +
+      '<div class="cp-welcome-preview" id="cp-welcome-preview" data-testid="' + previewTestId + '"></div>' +
+      '<div class="cp-big-label">' + titleText + '</div>' +
+      '<div class="cp-sub-label">' + subText + '</div>' +
       '<button type="button" class="cp-btn cp-btn-primary" id="cp-hatch-done">Play!</button>' +
       '</div>';
 
@@ -1719,6 +1715,22 @@
       }
     });
     body.querySelector('#cp-hatch-done').addEventListener('click', ctx.onClose);
+  }
+
+  // ---- 10. Welcome Hatched Modal (Live Close-Up 3D Model View Replacing Egg SVG!) ----
+  function renderWelcomeHatchedModal(body, chao, sentToDaycare, ctx) {
+    var note = sentToDaycare
+      ? (sentToDaycare.id === chao.id
+        ? chao.name + ' moved to Daycare!'
+        : sentToDaycare.name + ' moved to Daycare to make room!')
+      : 'Say hello to ' + chao.name + '!';
+    mountWelcomeStage(body, 'Welcome ' + chao.name + '!', note, chao, ctx, 'welcome-chao-preview');
+  }
+
+  // ---- 10b. Evolution Reveal Modal (Reuses Welcome Hatched Stage + Adult Descriptor!) ----
+  function renderEvolutionRevealModal(body, chao, ctx) {
+    var descriptor = (Economy.getAdultDescriptor && Economy.getAdultDescriptor(chao)) || 'Adult Chao';
+    mountWelcomeStage(body, chao.name + '!', descriptor, chao, ctx, 'evolution-chao-preview');
   }
 
   // ---- 11. Daycare / Release Picker When Hatching an Egg Into a Full Garden ----
@@ -1995,18 +2007,21 @@
       ? (chao.name + ' completed every class! All classes complete!')
       : (chao.name + ' finished every open class! Try playing jobs or cups to discover more.');
 
-    var cardsHtml = available.length
-      ? '<div class="cp-class-grid" data-testid="classroom-list">' + available.map(function (cid) {
-          var def = (Catalog.CLASS_MAP && Catalog.CLASS_MAP[cid]) || { id: cid, name: cid, desc: '', color: '#ffb300', bg: '#fff3e0' };
-          var isNew = unseenSet.has(cid);
-          return '<button type="button" class="cp-class-card" data-class-pick="' + cid + '" data-testid="class-card-' + cid + '" style="background:' + def.bg + ';border-color:' + def.color + '">' +
-            (isNew ? '<span class="cp-new-class-badge">New Class!</span>' : '') +
-            '<div class="cp-class-icon">' + getClassPhotoHtml(cid, 88, 'cp-class-photo') + '</div>' +
-            '<strong>' + def.name + '</strong>' +
-            '<span>' + (def.desc || '') + '</span>' +
-            '</button>';
-        }).join('') + '</div>'
-      : '<div class="cp-empty-note" data-testid="classroom-empty">' + emptyMsg + '</div>';
+    var isChaoCocooned = Array.isArray(save.pendingEvolutionIds) && save.pendingEvolutionIds.indexOf(chao.id) >= 0;
+    var cardsHtml = isChaoCocooned
+      ? '<div class="cp-empty-note" data-testid="classroom-cocooned">' + chao.name + ' is resting in a glowing cocoon! Tap it in the garden first.</div>'
+      : available.length
+        ? '<div class="cp-class-grid" data-testid="classroom-list">' + available.map(function (cid) {
+            var def = (Catalog.CLASS_MAP && Catalog.CLASS_MAP[cid]) || { id: cid, name: cid, desc: '', color: '#ffb300', bg: '#fff3e0' };
+            var isNew = unseenSet.has(cid);
+            return '<button type="button" class="cp-class-card" data-class-pick="' + cid + '" data-testid="class-card-' + cid + '" style="background:' + def.bg + ';border-color:' + def.color + '">' +
+              (isNew ? '<span class="cp-new-class-badge">New Class!</span>' : '') +
+              '<div class="cp-class-icon">' + getClassPhotoHtml(cid, 88, 'cp-class-photo') + '</div>' +
+              '<strong>' + def.name + '</strong>' +
+              '<span>' + (def.desc || '') + '</span>' +
+              '</button>';
+          }).join('') + '</div>'
+        : '<div class="cp-empty-note" data-testid="classroom-empty">' + emptyMsg + '</div>';
 
     body.innerHTML =
       '<div class="cp-chao-switcher" data-testid="classroom-switcher">' + chaoSwitcher + '</div>' +
@@ -2079,6 +2094,7 @@
     renderClassroomModal: renderClassroomModal,
     renderShrineModal: renderDaycareModal,
     renderWelcomeHatchedModal: renderWelcomeHatchedModal,
+    renderEvolutionRevealModal: renderEvolutionRevealModal,
     renderDaycareChoiceModal: renderDaycareChoiceModal,
     renderHatchModal: renderHatchModal,
   };

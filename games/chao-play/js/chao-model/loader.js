@@ -1974,7 +1974,7 @@
           });
         }
       }
-      ballMount.add(Attachments.buildEmotionBall(data.alignment || 'neutral', Boolean(data.evolved)));
+      ballMount.add(Attachments.buildEmotionBall(data.alignment || 'neutral', Boolean(data.evolved), data.helperInfluenceId || null));
       ballMount.position.y = hatLayout.ballY;
     }
 
@@ -3369,24 +3369,33 @@
         pivot.visible = true;
         return;
       }
-      if (!cocoonMount.userData.align || cocoonMount.userData.align !== alignment) {
+      if (!cocoonMount.userData.cm) {
         while (cocoonMount.children.length > 0) cocoonMount.remove(cocoonMount.children[0]);
-        var cm = Attachments.buildCocoonMesh(alignment || 'neutral');
+        var cm = Attachments.buildCocoonMesh();
+        // Ensure cocoon taps always resolve to this Chao when pivot.visible = false
+        cm.traverse(function (obj) {
+          if (obj && obj.isMesh) {
+            obj.userData = obj.userData || {};
+            obj.userData.kind = 'chao';
+            obj.userData.chaoId = chaoData.id;
+          }
+        });
         cocoonMount.add(cm);
-        cocoonMount.userData.align = alignment;
         cocoonMount.userData.cm = cm;
       }
+      cocoonMount.userData.kind = 'chao';
+      cocoonMount.userData.chaoId = chaoData.id;
       cocoonMount.visible = true;
       pivot.visible = false;
       var p = Math.max(0, Math.min(1, progress || 0));
-      var wobble = Math.sin((elapsed || 0) * (9 + p * 18)) * (0.08 + p * 0.14);
-      var pulse = 1.0 + Math.sin((elapsed || 0) * 10) * (0.06 + p * 0.1);
+      var wobble = Math.sin((elapsed || 0) * (3.2 + p * 6)) * (0.045 + p * 0.06);
+      var pulse = 1.0 + Math.sin((elapsed || 0) * 3.8) * (0.04 + p * 0.05);
       cocoonMount.rotation.z = wobble;
-      cocoonMount.scale.setScalar(pulse * (0.95 + p * 0.2));
+      cocoonMount.scale.setScalar(pulse * (0.98 + p * 0.06));
       var cmRef = cocoonMount.userData.cm;
       if (cmRef && cmRef.userData) {
-        if (cmRef.userData.halo1) cmRef.userData.halo1.rotation.z = (elapsed || 0) * 3.2;
-        if (cmRef.userData.halo2) cmRef.userData.halo2.rotation.x = (elapsed || 0) * 2.5;
+        if (cmRef.userData.halo1) cmRef.userData.halo1.rotation.z = (elapsed || 0) * 1.4;
+        if (cmRef.userData.halo2) cmRef.userData.halo2.rotation.x = (elapsed || 0) * 1.1;
       }
     }
 

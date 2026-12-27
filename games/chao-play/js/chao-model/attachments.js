@@ -2453,20 +2453,21 @@
     return g.children.length > 0 ? g : null;
   }
 
-  // ---- Alignment Head Topper (Strictly matches Catalog.ALIGNMENTS: neutral=sphere, hero=halo, dark=spiky) ----
-  function buildEmotionBall(alignment, evolved) {
+  // ---- Alignment Head Topper (Adult-only halo/spiky/helper-tint; babies always show smooth yellow ball) ----
+  function buildEmotionBall(alignment, evolved, helperInfluenceId) {
+    var isEvo = Boolean(evolved);
     var align = (alignment === 'hero' || alignment === 'dark') ? alignment : 'neutral';
     var g = new THREE.Group();
-    g.name = 'emotion_ball_' + align + (evolved ? '_evo' : '');
+    g.name = 'emotion_ball_' + (isEvo ? align + '_evo' : 'baby');
 
-    if (align === 'hero') {
-      // Kind: replace floating ball with golden halo only (no sphere underneath/inside)
+    if (isEvo && align === 'hero') {
+      // Light Adult: golden halo ring only (no sphere inside)
       var haloMat = stdMat(0xffd54f, 0.22, 0.72, 0xffca28, 0.55);
       var halo = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.036, 8, 22), haloMat);
       halo.rotation.x = Math.PI * 0.5;
       g.add(halo);
-    } else if (align === 'dark') {
-      // Fierce: replace floating ball with spiky ball (core orb + outward cone spikes; no smooth ball, no halo)
+    } else if (isEvo && align === 'dark') {
+      // Dark Adult: red spiky ball only (core orb + outward cone spikes; no smooth ball, no halo)
       var spikeMat = stdMat(0xff1744, 0.28, 0.32, 0xd50000, 0.52);
       var core = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), spikeMat);
       g.add(core);
@@ -2488,8 +2489,34 @@
         g.add(sp);
       });
     } else {
-      // Balanced: smooth yellow floating ball only (no halo, no spikes)
-      var dotMat = stdMat(0xffeb3b, 0.32, 0.12, 0xfdd835, 0.34);
+      // Baby (unevolved) OR Neutral Adult: smooth floating sphere only
+      // Neutral Adult tinted by locked helperInfluenceId color if valid
+      var ballHex = 0xffeb3b;
+      var emissiveHex = 0xfdd835;
+      if (isEvo && align === 'neutral' && helperInfluenceId) {
+        var gScope = typeof window !== 'undefined' ? window : globalThis;
+        var catRef = gScope.ChaoPlayCatalog;
+        if (!catRef && typeof module !== 'undefined' && module.exports && typeof require === 'function') {
+          try { catRef = require('../data/catalog.js'); } catch {}
+        }
+        var helpersList = (catRef && Array.isArray(catRef.HELPERS)) ? catRef.HELPERS : [];
+        var hMatch = null;
+        for (var hi = 0; hi < helpersList.length; hi++) {
+          if (helpersList[hi] && helpersList[hi].id === helperInfluenceId) {
+            hMatch = helpersList[hi];
+            break;
+          }
+        }
+        if (hMatch && typeof hMatch.color === 'string' && hMatch.color.charAt(0) === '#') {
+          var parsed = parseInt(hMatch.color.slice(1), 16);
+          if (isFinite(parsed)) {
+            ballHex = parsed;
+            emissiveHex = parsed;
+            g.name = 'emotion_ball_neutral_evo_' + helperInfluenceId;
+          }
+        }
+      }
+      var dotMat = stdMat(ballHex, 0.32, 0.12, emissiveHex, 0.34);
       var sphere = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), dotMat);
       g.add(sphere);
     }
@@ -2549,23 +2576,24 @@
     return g.children.length > 0 ? g : null;
   }
 
-  function buildCocoonMesh(alignment) {
+  // Spoiler-free evolution cocoon: identical pearl-white / soft iridescent cyan shell for ALL alignments
+  function buildCocoonMesh() {
     var g = new THREE.Group();
-    g.name = 'evo_cocoon_' + alignment;
-    var mainCol = alignment === 'hero' ? 0xfffde7 : alignment === 'dark' ? 0x4a148c : 0x4dd0e1;
-    var emCol = alignment === 'hero' ? 0xffd54f : alignment === 'dark' ? 0xff1744 : 0x00e5ff;
-    var ringCol = alignment === 'hero' ? 0xffca28 : alignment === 'dark' ? 0xe040fb : 0x80deea;
+    g.name = 'evo_cocoon';
+    var mainCol = 0xf4fdff;
+    var emCol = 0xe0f7fa;
+    var ringCol = 0xb2ebf2;
 
     var shell = new THREE.Mesh(
       new THREE.SphereGeometry(0.68, 16, 14),
       new THREE.MeshStandardMaterial({
         color: mainCol,
-        roughness: 0.25,
-        metalness: 0.18,
+        roughness: 0.24,
+        metalness: 0.16,
         emissive: new THREE.Color(emCol),
-        emissiveIntensity: 0.65,
+        emissiveIntensity: 0.62,
         transparent: true,
-        opacity: 0.94,
+        opacity: 0.95,
       })
     );
     shell.scale.set(0.92, 1.24, 0.92);
