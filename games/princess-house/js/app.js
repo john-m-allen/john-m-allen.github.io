@@ -423,7 +423,6 @@ class PrincessHouseApp {
 
   _onCanvasPointerDown(e) {
     if (!this.started || this.pickerMode) return;
-    if (!document.getElementById('parent-modal').classList.contains('hidden')) return;
     if (this.activeRoomId !== 'art_room') return;
 
     this.sound.unlock();
@@ -455,7 +454,6 @@ class PrincessHouseApp {
 
   _onCanvasTap(e) {
     if (!this.started || this.pickerMode) return;
-    if (!document.getElementById('parent-modal').classList.contains('hidden')) return;
 
     this.sound.unlock();
     this._updatePointerRay(e);

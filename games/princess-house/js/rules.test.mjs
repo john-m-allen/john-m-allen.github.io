@@ -572,6 +572,11 @@ test('parent menu is removed, top-right sound button exists, and overview has no
   assert.equal(html.includes('parent-modal'), false, 'parent modal must be removed');
   assert.equal(html.includes('btn-sound-toggle'), true, 'top-right sound toggle button must exist');
 
+  const appSrc = fs.readFileSync(path.join(APP_ROOT, 'js/app.js'), 'utf8');
+  assert.equal(appSrc.includes('parent-modal'), false, 'app.js must not reference parent-modal');
+  assert.equal(appSrc.includes('btn-parent-gate'), false, 'app.js must not reference btn-parent-gate');
+  assert.equal(appSrc.includes('btn-hud-mute'), false, 'app.js must not reference btn-hud-mute');
+
   const lighting = fs.readFileSync(path.join(APP_ROOT, 'js/scene/lighting.js'), 'utf8');
   assert.match(lighting, /scene\.fog\s*=\s*null/);
   assert.match(lighting, /SphereGeometry\(180,/);

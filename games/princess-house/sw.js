@@ -89,14 +89,14 @@ self.addEventListener('fetch', (event) => {
   // Network-first with cache fallback for same-origin app shell
   if (isSameOrigin) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           if (res && res.ok) {
             caches.open(SHELL_CACHE).then((c) => c.put(req, res.clone())).catch(() => {});
           }
           return res;
         })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))
+        .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html')))
     );
   }
 });
