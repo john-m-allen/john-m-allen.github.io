@@ -51,6 +51,7 @@ import {
   MAX_ART_GALLERY_SLOTS,
   MAX_ART_THUMBNAIL_LEN,
   PRINCESS_ROOM_IDS,
+  DEFAULT_ROOM_PRINCESSES,
   getPrincessForRoom,
   setPrincessForRoom,
 } from './core/saveSystem.js';
@@ -66,7 +67,12 @@ import {
   computeAccessoryInverseScale,
 } from './scene/modelNormalizer.js';
 import { registerUpcomingRooms } from './rooms/stubRooms.js';
-import { computeFacingYaw, selectIdleClip } from './scene/animator.js';
+import {
+  computeFacingYaw,
+  selectIdleClip,
+  PRINCESS_IDLE_ACTIONS,
+  ANIMAL_IDLE_ACTIONS,
+} from './scene/animator.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, '..');
@@ -546,7 +552,7 @@ test('room-specific princess selection isolates changes per room across all 8 ro
   const s = createDefaultSave(6000);
   assert.equal(PRINCESS_ROOM_IDS.length, 8);
   for (const rid of PRINCESS_ROOM_IDS) {
-    assert.equal(getPrincessForRoom(s, rid), 'cinderella');
+    assert.equal(getPrincessForRoom(s, rid), DEFAULT_ROOM_PRINCESSES[rid]);
   }
 
   setPrincessForRoom(s, 'kitchen', 'elsa');
@@ -554,12 +560,12 @@ test('room-specific princess selection isolates changes per room across all 8 ro
   const clean = sanitizeSave(s);
   assert.equal(getPrincessForRoom(clean, 'kitchen'), 'elsa');
   assert.equal(getPrincessForRoom(clean, 'art_room'), 'aurora');
-  assert.equal(getPrincessForRoom(clean, 'bedroom'), 'cinderella');
-  assert.equal(getPrincessForRoom(clean, 'greenhouse'), 'cinderella');
-  assert.equal(getPrincessForRoom(clean, 'living'), 'cinderella');
-  assert.equal(getPrincessForRoom(clean, 'pet_patio'), 'cinderella');
-  assert.equal(getPrincessForRoom(clean, 'classroom'), 'cinderella');
-  assert.equal(getPrincessForRoom(clean, 'dining'), 'cinderella');
+  assert.equal(getPrincessForRoom(clean, 'bedroom'), DEFAULT_ROOM_PRINCESSES.bedroom);
+  assert.equal(getPrincessForRoom(clean, 'greenhouse'), DEFAULT_ROOM_PRINCESSES.greenhouse);
+  assert.equal(getPrincessForRoom(clean, 'living'), DEFAULT_ROOM_PRINCESSES.living);
+  assert.equal(getPrincessForRoom(clean, 'pet_patio'), DEFAULT_ROOM_PRINCESSES.pet_patio);
+  assert.equal(getPrincessForRoom(clean, 'classroom'), DEFAULT_ROOM_PRINCESSES.classroom);
+  assert.equal(getPrincessForRoom(clean, 'dining'), DEFAULT_ROOM_PRINCESSES.dining);
 
   // Invalid princess ID safely falls back to activePrincess
   const dirty = sanitizeSave({ activePrincess: 'tiana', roomPrincesses: { kitchen: 'not_a_princess' } });
@@ -580,4 +586,33 @@ test('parent menu is removed, top-right sound button exists, and overview has no
   const lighting = fs.readFileSync(path.join(APP_ROOT, 'js/scene/lighting.js'), 'utf8');
   assert.match(lighting, /scene\.fog\s*=\s*null/);
   assert.match(lighting, /SphereGeometry\(180,/);
+});
+
+test('ActorAnimator supports non-T-pose auto-rigging, princess idle repertoire, and cute animal idle repertoire', () => {
+  const animSrc = fs.readFileSync(path.join(APP_ROOT, 'js/scene/animator.js'), 'utf8');
+  for (const token of [
+    'clipAnimatedNames',
+    '_autoMapUnnamedSkeleton',
+    '_applyNaturalArmsAndGestures',
+    '_applyUpperBodyWarmth',
+    '_aimBoneToward',
+    'leftUpperArm',
+    'rightUpperArm',
+    'forearmBones',
+    'headBone',
+    'neckBone',
+    'spineBone',
+    'jawBone',
+  ]) {
+    assert.ok(animSrc.includes(token), `animator.js must include ${token}`);
+  }
+
+  const pIds = new Set(PRINCESS_IDLE_ACTIONS.map((a) => a.id));
+  for (const req of ['look_around', 'smile', 'laugh', 'hair_twirl', 'wave', 'point', 'hip_rest', 'curtsy_bow']) {
+    assert.ok(pIds.has(req), `PRINCESS_IDLE_ACTIONS missing ${req}`);
+  }
+  const aIds = new Set(ANIMAL_IDLE_ACTIONS.map((a) => a.id));
+  for (const req of ['stretch', 'meow', 'dig', 'sniff', 'groom', 'tail_chase', 'head_tilt', 'happy_hop']) {
+    assert.ok(aIds.has(req), `ANIMAL_IDLE_ACTIONS missing ${req}`);
+  }
 });

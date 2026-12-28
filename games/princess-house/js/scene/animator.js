@@ -1,4 +1,4 @@
-/* Actor animation controller: rest-pose safe procedural motion, gravity-pull hair solver, upright clip filtering, and true seated poses. */
+/* Actor animation controller: T-pose elimination, geometric auto-rigging, choreographed princess & cute animal idle actions, gravity-pulled hair, and true seated poses. */
 
 const BATTLE_OR_NON_IDLE_RE =
   /impactrueno|thunder|attack|battle|fight|hit|hurt|faint|die|roar|bite|slash|strike|kick|punch|shoot|blast|beam|angry|furious|sleep|nap|crawl|quadruped|prone|lie|lay|down/i;
@@ -6,11 +6,70 @@ const BATTLE_OR_NON_IDLE_RE =
 const HAIR_BONE_RE = /hair|bang|ponytail|braid|strand|lock|pigtail|tress|curl/i;
 const EAR_BONE_RE = /(?:^|[_:\s.\-])(?:[lr]_?)?ear\d*|\bleft_?ear|\bright_?ear/i;
 const TAIL_BONE_RE = /tail|ribbon|feeler/i;
+const HEAD_BONE_RE = /(?:^|[_:\s.\-])head(?:$|[_:\s.\d\-])|head1_head/i;
+const NECK_BONE_RE = /(?:^|[_:\s.\-])neck(?:$|[_:\s.\d\-])|head1_neck/i;
+const JAW_BONE_RE = /(?:^|[_:\s.\-])jaw(?:$|[_:\s.\d\-])/i;
+const SPINE_BONE_RE = /(?:^|[_:\s.\-])(chest|upper.?body|spine[123]?|torso)(?:$|[_:\s.\d\-])/i;
+const UPPER_ARM_RE =
+  /(?:upper.?arm|(?<!fore|lower)(?:left|right|_l_|_r_|[lr]_|\b[lr])arm\d*)(?!.*(?:fore|lower|hand|finger|wrist|clavic|collar|twist))/i;
+const FOREARM_RE = /(?:fore.?arm|lower.?arm|elbow)(?!.*(?:twist|hand|finger|wrist))/i;
+const HAND_RE = /(?:^|[_:\s.\-])(?:[lr]_?|left|right)?(?:hand|wrist)(?:$|[_:\s.\d\-])/i;
 const HIP_BONE_RE = /pelvis|(?:^|[_:\s.\-])hips?(?:$|[_:\s.\d\-])/i;
 const THIGH_BONE_RE = /upleg|upper.?leg|thigh|(?:^|[_:\s.\-])hip_[lr](?:$|[_:\s.\d\-])/i;
 const KNEE_BONE_RE = /lower.?leg|calf|shin|knee|(?:^|[_:\s.\-])[lr]_?leg\d*(?:$|[_:\s.\-])/i;
 const FOOT_BONE_RE = /foot|ankle/i;
-const EXCLUDE_JOINT_RE = /_rootjoint|rootnode|gltf_created|twist|toe|end_?\d*$/i;
+const EXCLUDE_JOINT_RE = /_rootjoint|rootnode|gltf_created|twist|toe|end_?\d*$|finger|thumb|index|middle|ring|pinky/i;
+
+const WIDE_GOWN_IDS = new Set(['elsa', 'aurora', 'sofia', 'alice', 'cinderella', 'peach', 'tiana']);
+
+export const PRINCESS_IDLE_ACTIONS = [
+  { id: 'look_around', dur: 3.1, weight: 1.3 },
+  { id: 'smile', dur: 2.3, weight: 1.2 },
+  { id: 'laugh', dur: 2.1, weight: 1.1 },
+  { id: 'hair_twirl', dur: 3.2, weight: 1.4 },
+  { id: 'wave', dur: 2.4, weight: 1.2 },
+  { id: 'point', dur: 2.4, weight: 1.2 },
+  { id: 'hip_rest', dur: 2.8, weight: 1.0 },
+  { id: 'curtsy_bow', dur: 2.1, weight: 0.9 },
+  { id: 'heart_hands', dur: 2.3, weight: 1.0 },
+  { id: 'dress_sway', dur: 2.6, weight: 1.0 },
+];
+
+export const ANIMAL_IDLE_ACTIONS = [
+  { id: 'stretch', dur: 2.8, weight: 1.3 },
+  { id: 'meow', dur: 2.0, weight: 1.3 },
+  { id: 'dig', dur: 2.4, weight: 1.3 },
+  { id: 'sniff', dur: 2.2, weight: 1.1 },
+  { id: 'groom', dur: 2.3, weight: 1.0 },
+  { id: 'tail_chase', dur: 2.2, weight: 1.0 },
+  { id: 'head_tilt', dur: 2.0, weight: 1.2 },
+  { id: 'shake_off', dur: 1.5, weight: 0.9 },
+  { id: 'play_bow', dur: 2.1, weight: 1.0 },
+  { id: 'happy_hop', dur: 1.4, weight: 1.1 },
+];
+
+function smoothstep01(x) {
+  const t = Math.max(0, Math.min(1, x));
+  return t * t * (3 - 2 * t);
+}
+
+function actionEnvelope(progress, fadeIn = 0.2, fadeOut = 0.2) {
+  if (progress <= 0 || progress >= 1) return 0;
+  const enter = smoothstep01(progress / Math.max(0.01, fadeIn));
+  const exit = smoothstep01((1 - progress) / Math.max(0.01, fadeOut));
+  return Math.min(enter, exit);
+}
+
+function pickWeightedAction(pool, lastId) {
+  const candidates = pool.filter((a) => a.id !== lastId);
+  const total = candidates.reduce((s, a) => s + a.weight, 0);
+  let r = Math.random() * total;
+  for (const a of candidates) {
+    r -= a.weight;
+    if (r <= 0) return a;
+  }
+  return candidates[0];
+}
 
 function normalizeAngleRad(a) {
   let out = a;
@@ -74,6 +133,21 @@ export class ActorAnimator {
     this.tailBones = [];
     this.wingBones = [];
     this.armBones = [];
+    this.forearmBones = [];
+    this.handBones = [];
+
+    this.leftUpperArm = null;
+    this.rightUpperArm = null;
+    this.leftForearm = null;
+    this.rightForearm = null;
+    this.leftHand = null;
+    this.rightHand = null;
+
+    this.headBone = null;
+    this.neckBone = null;
+    this.spineBone = null;
+    this.jawBone = null;
+    this.clipAnimatedNames = new Set();
 
     this.hipBone = null;
     this.thighBones = [];
@@ -88,16 +162,21 @@ export class ActorAnimator {
     this.restQuats = new Map();
     this.restPositions = new Map();
     this.hairSettledQuats = new Map();
+    this.boneSideMap = new Map(); // bone -> +1 (character left) or -1 (character right)
 
     // Scratch vectors/quats to avoid GC spikes during 60fps updates
     this._tmpV1 = THREE ? new THREE.Vector3() : null;
     this._tmpV2 = THREE ? new THREE.Vector3() : null;
     this._tmpV3 = THREE ? new THREE.Vector3() : null;
     this._tmpV4 = THREE ? new THREE.Vector3() : null;
+    this._tmpV5 = THREE ? new THREE.Vector3() : null;
+    this._tmpV6 = THREE ? new THREE.Vector3() : null;
     this._tmpQ1 = THREE ? new THREE.Quaternion() : null;
     this._tmpQ2 = THREE ? new THREE.Quaternion() : null;
     this._tmpQ3 = THREE ? new THREE.Quaternion() : null;
     this._tmpQ4 = THREE ? new THREE.Quaternion() : null;
+    this._idQuat = THREE ? new THREE.Quaternion() : null;
+    this._worldUp = THREE ? new THREE.Vector3(0, 1, 0) : null;
     this._worldDown = THREE ? new THREE.Vector3(0, -1, 0) : null;
     this._eulerScratch = THREE ? new THREE.Euler(0, 0, 0, 'XYZ') : null;
 
@@ -107,13 +186,14 @@ export class ActorAnimator {
     this.floating = Boolean(meta.floating);
     this.floatHeight = this.floating ? 0.58 : 0;
 
-    // Measured leg length / seat drop cached after rig setup
     this.isRiggedForSeating = false;
     this.seatDropY = 0;
     this.hasUpperArms = false;
+    this.isWideGown = WIDE_GOWN_IDS.has(String(meta.id || '').toLowerCase());
 
-    // One-shot celebration / juice states
+    // One-shot celebration / juice states & warm personality idle cadence
     this.phase = Math.random() * Math.PI * 2;
+    this.idleTempo = 0.88 + Math.random() * 0.28;
     this.twirlTimer = 0;
     this.bounceTimer = 0;
     this.waveTimer = 0;
@@ -123,12 +203,35 @@ export class ActorAnimator {
     this.baseRotY = rootGroup.rotation.y;
     this.holdingWand = false;
 
+    // Choreographed idle action state machine (princess vs animal repertoires)
+    this.activeIdleAction = null;
+    this.lastIdleAction = null;
+    this.idleActionTimer = 0;
+    this.idleActionDur = 0;
+    this.idleActionSide = Math.random() < 0.5 ? -1 : 1;
+    // Start first lively action quickly so characters feel alive right away!
+    this.idleCooldown = 0.4 + Math.random() * 1.8;
+
     this._setupRig(meta.modelRoot || rootGroup);
+    this._autoMapUnnamedSkeleton(meta.modelRoot || rootGroup);
+    this._classifyArmSides(meta.modelRoot || rootGroup);
     this._computeSeatMetrics();
   }
 
   setHoldingWand(holding) {
     this.holdingWand = Boolean(holding);
+  }
+
+  triggerIdleAction(actionId, durationOverride = null) {
+    const pool = this.meta.kind === 'princess' ? PRINCESS_IDLE_ACTIONS : ANIMAL_IDLE_ACTIONS;
+    const def = pool.find((a) => a.id === actionId);
+    if (!def) return false;
+    this.activeIdleAction = def.id;
+    this.lastIdleAction = def.id;
+    this.idleActionDur = durationOverride || def.dur;
+    this.idleActionTimer = this.idleActionDur;
+    this.idleActionSide = Math.random() < 0.5 ? -1 : 1;
+    return true;
   }
 
   _captureRest(node) {
@@ -148,6 +251,12 @@ export class ActorAnimator {
       if (idleClip) {
         this.activeAction = this.mixer.clipAction(idleClip);
         this.activeAction.play();
+        if (Array.isArray(idleClip.tracks)) {
+          idleClip.tracks.forEach((tr) => {
+            const name = String(tr?.name || '').split('.')[0];
+            if (name) this.clipAnimatedNames.add(name);
+          });
+        }
       }
     }
 
@@ -170,15 +279,31 @@ export class ActorAnimator {
       } else if (/wing|fin/.test(n) && (node.isBone || node.isObject3D)) {
         this.wingBones.push(node);
       } else if (
-        /(right|left|_l\b|_r\b|[lr](?:upper)?arm).*(arm|hand)|^(?:l|r)arm/i.test(n) &&
-        !/clavic|collar/i.test(n) &&
-        node.isBone
+        node.isBone &&
+        !skip &&
+        !/clavic|collar|shoulder/i.test(n) &&
+        (UPPER_ARM_RE.test(n) || FOREARM_RE.test(n) || HAND_RE.test(n))
       ) {
-        this.armBones.push(node);
+        if (FOREARM_RE.test(n)) {
+          this.forearmBones.push(node);
+        } else if (HAND_RE.test(n)) {
+          this.handBones.push(node);
+        } else if (UPPER_ARM_RE.test(n)) {
+          this.armBones.push(node);
+        }
       }
 
-      // Seated-pose rig joints
+      // Head / neck / spine / jaw & seated-pose leg joints
       if (node.isBone && !skip) {
+        if (!this.headBone && HEAD_BONE_RE.test(n) && !/headband|headset|hair|top|end/i.test(n)) {
+          this.headBone = node;
+        } else if (!this.neckBone && NECK_BONE_RE.test(n) && !/necklace|end/i.test(n)) {
+          this.neckBone = node;
+        } else if (!this.jawBone && JAW_BONE_RE.test(n)) {
+          this.jawBone = node;
+        } else if (!this.spineBone && SPINE_BONE_RE.test(n) && !/pelvis|hip|end/i.test(n)) {
+          this.spineBone = node;
+        }
         if (THIGH_BONE_RE.test(n) && !/twist/i.test(n)) {
           this.thighBones.push(node);
         } else if (KNEE_BONE_RE.test(n) && !THIGH_BONE_RE.test(n) && !/twist/i.test(n)) {
@@ -195,29 +320,304 @@ export class ActorAnimator {
         this._captureRest(node);
         this.skirtAllBones.push(node);
         this.skirtBoneSet.add(node);
-        if (/front/i.test(n)) {
-          this.skirtFrontBones.push(node);
-        } else if (/back/i.test(n)) {
-          this.skirtBackBones.push(node);
-        } else {
-          this.skirtSideBones.push(node);
-        }
+        if (/front/i.test(n)) this.skirtFrontBones.push(node);
+        else if (/back/i.test(n)) this.skirtBackBones.push(node);
+        else this.skirtSideBones.push(node);
       }
     });
 
-    // Sort hair and skirt bones top-down (parent before child) so world-space solvers drape smoothly
+    // Sort hair & skirt chains top-down (parent before child) so world-space solvers drape smoothly
     this.hairBones.sort((a, b) => getNodeDepth(a) - getNodeDepth(b));
     this.skirtFrontBones.sort((a, b) => getNodeDepth(a) - getNodeDepth(b));
     this.skirtSideBones.sort((a, b) => getNodeDepth(a) - getNodeDepth(b));
     this.skirtBackBones.sort((a, b) => getNodeDepth(a) - getNodeDepth(b));
 
-    // Identify upper arm bones for poised arms-down pose on static T-pose princesses
-    this.hasUpperArms = this.armBones.some((b) => {
-      const n = b.name.toLowerCase();
-      return /upperarm|shoulder|arm(?!.*fore|.*lower)/.test(n) && !/forearm|lower|hand|finger|wrist/.test(n);
+    this.hasUpperArms = this.armBones.length > 0;
+    this.isRiggedForSeating = this.thighBones.length >= 2 && this.kneeBones.length >= 2;
+  }
+
+  /* Geometric fallback for full humanoid skeletons with unnamed joints (e.g. Alice, Jasmine, Snow White jointNNN). */
+  _autoMapUnnamedSkeleton(target) {
+    if (!target || !this.THREE) return;
+    const needArms = this.armBones.length < 2;
+    const needHead = !this.headBone;
+    const needLegs = !this.isRiggedForSeating && this.meta.kind === 'princess';
+    if (!needArms && !needHead && !needLegs) return;
+
+    const allBones = [];
+    target.traverse((node) => {
+      if (node && node.isBone && !EXCLUDE_JOINT_RE.test(node.name || '')) {
+        this._captureRest(node);
+        allBones.push(node);
+      }
+    });
+    if (allBones.length < 10) return;
+
+    this.root.updateMatrixWorld(true);
+    const THREE = this.THREE;
+    const rootPos = new THREE.Vector3();
+    this.root.getWorldPosition(rootPos);
+    const rootWQ = new THREE.Quaternion();
+    this.root.getWorldQuaternion(rootWQ);
+    const actorFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rootWQ);
+    actorFwd.y = 0;
+    if (actorFwd.lengthSq() < 1e-5) actorFwd.set(0, 0, 1);
+    actorFwd.normalize();
+    const charLeft = new THREE.Vector3().crossVectors(this._worldUp, actorFwd).normalize();
+
+    const p = new THREE.Vector3();
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const boneData = allBones.map((b) => {
+      b.getWorldPosition(p);
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+      return { bone: b, pos: p.clone() };
+    });
+    const H = maxY - minY;
+    if (H < 0.25) return;
+
+    // Center X/Z from lower/mid bones near torso
+    const midBones = boneData.filter((d) => {
+      const yRel = (d.pos.y - minY) / H;
+      return yRel >= 0.45 && yRel <= 0.85;
+    });
+    let sumX = 0;
+    let sumZ = 0;
+    midBones.forEach((d) => { sumX += d.pos.x; sumZ += d.pos.z; });
+    const center = new THREE.Vector3(
+      midBones.length ? sumX / midBones.length : rootPos.x,
+      minY,
+      midBones.length ? sumZ / midBones.length : rootPos.z
+    );
+
+    const posMap = new Map(boneData.map((d) => [d.bone, d.pos]));
+    const latOf = (pos) => (pos.x - center.x) * charLeft.x + (pos.z - center.z) * charLeft.z;
+
+    // 1. Head, neck, spine along centerline
+    if (needHead || !this.spineBone) {
+      const centerBones = boneData
+        .map((d) => ({ ...d, yRel: (d.pos.y - minY) / H, absLat: Math.abs(latOf(d.pos)) }))
+        .filter((d) => d.absLat < H * 0.085);
+
+      if (needHead) {
+        const headCands = centerBones.filter((d) => d.yRel >= 0.77 && d.yRel <= 0.94);
+        headCands.sort((a, b) => a.yRel - b.yRel);
+        // Pick the base of the head chain (lowest bone above 0.78 with child reaching up, or top neck child)
+        const pickedHead =
+          headCands.find((d) => d.bone.children.some((c) => c.isBone && posMap.has(c) && (posMap.get(c).y - minY) / H > d.yRel + 0.03)) ||
+          headCands[0];
+        if (pickedHead) {
+          this.headBone = pickedHead.bone;
+          if (!this.neckBone && pickedHead.bone.parent && pickedHead.bone.parent.isBone && posMap.has(pickedHead.bone.parent)) {
+            const ny = (posMap.get(pickedHead.bone.parent).y - minY) / H;
+            if (ny >= 0.70 && ny <= 0.88) this.neckBone = pickedHead.bone.parent;
+          }
+        }
+      }
+
+      if (!this.spineBone) {
+        const spineCands = centerBones.filter((d) => d.yRel >= 0.56 && d.yRel <= 0.74);
+        spineCands.sort((a, b) => Math.abs(a.yRel - 0.64) - Math.abs(b.yRel - 0.64));
+        if (spineCands[0]) this.spineBone = spineCands[0].bone;
+      }
+    }
+
+    // 2. Left & Right UpperArm -> Forearm -> Hand chains (horizontal lateral bones in chest band)
+    if (needArms) {
+      const subtreeCache = new Map();
+      const countBoneSubtree = (node) => {
+        if (subtreeCache.has(node)) return subtreeCache.get(node);
+        let total = 1;
+        for (const c of node.children || []) {
+          if (c && c.isBone && !EXCLUDE_JOINT_RE.test(c.name || '')) {
+            total += countBoneSubtree(c);
+          }
+        }
+        subtreeCache.set(node, total);
+        return total;
+      };
+
+      const findArmChain = (sideSign) => {
+        const cands = [];
+        for (const d of boneData) {
+          const yRel = (d.pos.y - minY) / H;
+          if (yRel < 0.62 || yRel > 0.88) continue;
+          const lat = latOf(d.pos);
+          if (lat * sideSign < H * 0.04 || lat * sideSign > H * 0.28) continue;
+          // Prefer the true forearm branch (longest horizontal bone AND deep hand/finger subtree),
+          // avoiding 2-bone roll/twist helpers sitting at the same origin (Jasmine, Snow White)!
+          const bestChild = d.bone.children
+            .filter((c) => c.isBone && posMap.has(c))
+            .map((c) => {
+              const cp = posMap.get(c);
+              const dLat = (latOf(cp) - lat) * sideSign;
+              const dY = Math.abs(cp.y - d.pos.y);
+              const desc = countBoneSubtree(c);
+              return { node: c, dLat, dY, desc };
+            })
+            .filter((c) => c.dLat > H * 0.045 && c.dY < c.dLat * 1.35)
+            .sort((a, b) => {
+              const aHasHand = a.desc >= 8 ? 1 : 0;
+              const bHasHand = b.desc >= 8 ? 1 : 0;
+              if (aHasHand !== bHasHand) return bHasHand - aHasHand;
+              if (Math.abs(b.desc - a.desc) >= 6) return b.desc - a.desc;
+              return b.dLat - a.dLat;
+            })[0];
+          if (bestChild) {
+            cands.push({
+              upper: d.bone,
+              forearm: bestChild.node,
+              absLat: Math.abs(lat),
+              yRel,
+              desc: bestChild.desc,
+              dLat: bestChild.dLat,
+            });
+          }
+        }
+        // Prefer chains with real hand/finger subtrees, then innermost shoulder socket
+        cands.sort((a, b) => {
+          const aHasHand = a.desc >= 8 ? 1 : 0;
+          const bHasHand = b.desc >= 8 ? 1 : 0;
+          if (aHasHand !== bHasHand) return bHasHand - aHasHand;
+          return a.absLat - b.absLat;
+        });
+        return cands[0] || null;
+      };
+
+      const pickHandChild = (forearm) => {
+        if (!forearm) return null;
+        return forearm.children
+          .filter((c) => c.isBone && posMap.has(c))
+          .sort((a, b) => countBoneSubtree(b) - countBoneSubtree(a))[0] || null;
+      };
+
+      const leftChain = findArmChain(1);
+      const rightChain = findArmChain(-1);
+      if (leftChain && !this.armBones.includes(leftChain.upper)) {
+        this.armBones.push(leftChain.upper);
+        this.boneSideMap.set(leftChain.upper, 1);
+        if (!this.forearmBones.includes(leftChain.forearm)) {
+          this.forearmBones.push(leftChain.forearm);
+          this.boneSideMap.set(leftChain.forearm, 1);
+        }
+        const hand = pickHandChild(leftChain.forearm);
+        if (hand && !this.handBones.includes(hand)) {
+          this.handBones.push(hand);
+          this.boneSideMap.set(hand, 1);
+        }
+      }
+      if (rightChain && !this.armBones.includes(rightChain.upper)) {
+        this.armBones.push(rightChain.upper);
+        this.boneSideMap.set(rightChain.upper, -1);
+        if (!this.forearmBones.includes(rightChain.forearm)) {
+          this.forearmBones.push(rightChain.forearm);
+          this.boneSideMap.set(rightChain.forearm, -1);
+        }
+        const hand = pickHandChild(rightChain.forearm);
+        if (hand && !this.handBones.includes(hand)) {
+          this.handBones.push(hand);
+          this.boneSideMap.set(hand, -1);
+        }
+      }
+    }
+
+    // 3. Legs for seated poses on unnamed princess skeletons
+    if (needLegs) {
+      const findLeg = (sideSign) => {
+        const cands = [];
+        for (const d of boneData) {
+          const yRel = (d.pos.y - minY) / H;
+          if (yRel < 0.36 || yRel > 0.56) continue;
+          const lat = latOf(d.pos);
+          if (lat * sideSign < H * 0.02 || lat * sideSign > H * 0.16) continue;
+          const kneeChild = d.bone.children
+            .filter((c) => c.isBone && posMap.has(c))
+            .map((c) => {
+              const cp = posMap.get(c);
+              return { node: c, dy: d.pos.y - cp.y, dLat: Math.abs(latOf(cp) - lat) };
+            })
+            .filter((c) => c.dy > H * 0.08 && c.dLat < H * 0.08)
+            .sort((a, b) => b.dy - a.dy)[0];
+          if (kneeChild) cands.push({ thigh: d.bone, knee: kneeChild.node, dy: kneeChild.dy });
+        }
+        cands.sort((a, b) => b.dy - a.dy);
+        return cands[0] || null;
+      };
+      const ll = findLeg(1);
+      const rl = findLeg(-1);
+      if (ll && rl) {
+        this.thighBones = [ll.thigh, rl.thigh];
+        this.kneeBones = [ll.knee, rl.knee];
+      }
+    }
+
+    this.hasUpperArms = this.armBones.length > 0;
+    this.isRiggedForSeating = this.thighBones.length >= 2 && this.kneeBones.length >= 2;
+  }
+
+  _classifyArmSides(target) {
+    if (!target || !this.THREE || this.armBones.length === 0) return;
+    this.root.updateMatrixWorld(true);
+    const rootPos = new this.THREE.Vector3();
+    this.root.getWorldPosition(rootPos);
+    const rootWQ = new this.THREE.Quaternion();
+    this.root.getWorldQuaternion(rootWQ);
+    const actorFwd = new this.THREE.Vector3(0, 0, 1).applyQuaternion(rootWQ);
+    actorFwd.y = 0;
+    if (actorFwd.lengthSq() < 1e-5) actorFwd.set(0, 0, 1);
+    actorFwd.normalize();
+    const charLeft = new this.THREE.Vector3().crossVectors(this._worldUp, actorFwd).normalize();
+
+    const p = new this.THREE.Vector3();
+    const getSide = (bone) => {
+      if (this.boneSideMap.has(bone)) return this.boneSideMap.get(bone);
+      const n = (bone.name || '').toLowerCase();
+      if (/left|_l_|_l\b|\.l\b|^l(?:upper|fore)?arm/.test(n)) return 1;
+      if (/right|_r_|_r\b|\.r\b|^r(?:upper|fore)?arm/.test(n)) return -1;
+      bone.getWorldPosition(p);
+      const lat = (p.x - rootPos.x) * charLeft.x + (p.z - rootPos.z) * charLeft.z;
+      return lat >= 0 ? 1 : -1;
+    };
+
+    this.armBones.forEach((b) => {
+      const side = getSide(b);
+      this.boneSideMap.set(b, side);
+      if (side > 0 && !this.leftUpperArm) this.leftUpperArm = b;
+      else if (side < 0 && !this.rightUpperArm) this.rightUpperArm = b;
     });
 
-    this.isRiggedForSeating = this.thighBones.length >= 2 && this.kneeBones.length >= 2;
+    this.forearmBones.forEach((b) => {
+      const side = getSide(b);
+      this.boneSideMap.set(b, side);
+      if (side > 0 && !this.leftForearm) this.leftForearm = b;
+      else if (side < 0 && !this.rightForearm) this.rightForearm = b;
+    });
+
+    this.handBones.forEach((b) => {
+      const side = getSide(b);
+      this.boneSideMap.set(b, side);
+      if (side > 0 && !this.leftHand) this.leftHand = b;
+      else if (side < 0 && !this.rightHand) this.rightHand = b;
+    });
+
+    // If upperArm matched but forearm was named oddly, derive forearm from child bone
+    const ensureForearm = (upper, key) => {
+      if (!upper || this[key]) return;
+      const child =
+        upper.children.find((c) => FOREARM_RE.test(c.name || '')) ||
+        upper.children.find((c) => c.isBone && !/twist/i.test(c.name || '')) ||
+        null;
+      if (child) {
+        this._captureRest(child);
+        this[key] = child;
+        if (!this.forearmBones.includes(child)) this.forearmBones.push(child);
+        this.boneSideMap.set(child, this.boneSideMap.get(upper) || 1);
+      }
+    };
+    ensureForearm(this.leftUpperArm, 'leftForearm');
+    ensureForearm(this.rightUpperArm, 'rightForearm');
+    this.hasUpperArms = Boolean(this.leftUpperArm || this.rightUpperArm);
   }
 
   _computeSeatMetrics() {
@@ -239,10 +639,8 @@ export class ActorAnimator {
         countThigh += 1;
       });
       const avgThighRelY = countThigh > 0 ? sumThighRelY / countThigh : height * 0.52;
-      // Drop root so thighs rest squarely on the chair/sofa cushion top (never floating on top!)
       this.seatDropY = Math.max(0, Math.min(height * 0.44, avgThighRelY - 0.08 * (this.baseScale?.y || 1)));
     } else if (this.meta.kind === 'princess') {
-      // Unrigged princess GLBs tuck cleanly down so their skirt rests softly behind the chair/sofa rim
       this.seatDropY = height * 0.16;
     } else {
       this.seatDropY = 0;
@@ -253,7 +651,6 @@ export class ActorAnimator {
     const next = pose === 'seated' ? 'seated' : 'standing';
     if (this.pose === next) return;
     this.pose = next;
-    // Restore rest transforms immediately when switching back to standing
     if (next === 'standing') {
       this.thighBones.forEach((b) => {
         const rest = this.restQuats.get(b);
@@ -285,7 +682,6 @@ export class ActorAnimator {
   }
 
   triggerTwirl(duration = 0.85) {
-    // Keep seated characters cozy (gentle cheer bounce instead of spinning into backrest)
     if (this.pose === 'seated') {
       this.triggerBounce(0.55);
       this.triggerWave(0.8);
@@ -304,7 +700,12 @@ export class ActorAnimator {
   triggerWave(duration = 1.15) {
     this.waveTimer = Math.max(this.waveTimer, duration);
     this.bounceTimer = Math.max(this.bounceTimer, 0.48);
-    const waveClip = this.clips.find((c) => /wave|greet|hello|happy|cheer|joy/i.test(c.name || '') && !BATTLE_OR_NON_IDLE_RE.test(c.name || ''));
+    if (this.meta.kind === 'princess') {
+      this.triggerIdleAction('wave', Math.max(1.3, duration));
+    }
+    const waveClip = this.clips.find(
+      (c) => /wave|greet|hello|happy|cheer|joy/i.test(c.name || '') && !BATTLE_OR_NON_IDLE_RE.test(c.name || '')
+    );
     if (waveClip && this.mixer) {
       this._playClipTemp(waveClip, duration);
     }
@@ -349,19 +750,45 @@ export class ActorAnimator {
     bone.parent.getWorldQuaternion(parentWQ);
     bone.getWorldQuaternion(boneWQ);
     deltaWQ.setFromAxisAngle(axisWorld, angleRad);
-    // New world quat = deltaWQ * boneWQ; convert back to bone's parent-local space
     parentWQ.invert().multiply(deltaWQ).multiply(boneWQ);
     bone.quaternion.copy(parentWQ);
     bone.updateMatrixWorld(true);
   }
 
-  _applySeatedLegPose(hasActiveClip) {
+  _aimBoneToward(bone, child, desiredWorldDir, blend = 1) {
+    const THREE = this.THREE;
+    if (!bone || !bone.parent || !child || !THREE || blend <= 0.001) return;
+    bone.updateMatrixWorld(true);
+    const pBone = this._tmpV2;
+    const pChild = this._tmpV3;
+    const curDir = this._tmpV4;
+    bone.getWorldPosition(pBone);
+    child.getWorldPosition(pChild);
+    curDir.subVectors(pChild, pBone);
+    if (curDir.lengthSq() < 1e-6) return;
+    curDir.normalize();
+    const targetDir = this._tmpV5.copy(desiredWorldDir);
+    if (targetDir.lengthSq() < 1e-6) return;
+    targetDir.normalize();
+
+    const deltaWQ = this._tmpQ3.setFromUnitVectors(curDir, targetDir);
+    if (blend < 0.999) {
+      deltaWQ.slerp(this._idQuat, 1 - blend);
+    }
+    const parentWQ = this._tmpQ1;
+    const boneWQ = this._tmpQ2;
+    bone.parent.getWorldQuaternion(parentWQ);
+    bone.getWorldQuaternion(boneWQ);
+    parentWQ.invert().multiply(deltaWQ).multiply(boneWQ);
+    bone.quaternion.copy(parentWQ);
+    bone.updateMatrixWorld(true);
+  }
+
+  _applySeatedLegPose() {
     if (!this.isRiggedForSeating || !this.THREE) return;
-    // Reset leg bones to rest pose first so angles never accumulate
     this.thighBones.forEach((b) => {
       const rest = this.restQuats.get(b);
-      if (rest && !hasActiveClip) b.quaternion.copy(rest);
-      else if (rest && hasActiveClip) b.quaternion.copy(rest);
+      if (rest) b.quaternion.copy(rest);
     });
     this.kneeBones.forEach((b) => {
       const rest = this.restQuats.get(b);
@@ -374,11 +801,9 @@ export class ActorAnimator {
 
     this.root.updateMatrixWorld(true);
 
-    // Character local +Z in world space (guaranteed to be character's true forward direction!)
-    const actorFwd = this._tmpV1.set(0, 0, 1);
-    const rootWQ = this._tmpQ4;
-    this.root.getWorldQuaternion(rootWQ);
-    actorFwd.applyQuaternion(rootWQ);
+    const actorFwd = this._tmpV1.set(0, 0, 1).applyQuaternion(
+      this.root.getWorldQuaternion(this._tmpQ4)
+    );
     actorFwd.y = 0;
     if (actorFwd.lengthSq() < 1e-5) actorFwd.set(0, 0, 1);
     actorFwd.normalize();
@@ -387,7 +812,7 @@ export class ActorAnimator {
     const pChild = this._tmpV3;
     const limbDir = this._tmpV4;
 
-    // 1. Pitch thighs FORWARD ~78° toward actorFwd using world-space child vector
+    // 1. Pitch thighs forward ~78°
     const thighAngle = (78 * Math.PI) / 180;
     this.thighBones.forEach((thigh) => {
       thigh.getWorldPosition(pBone);
@@ -401,7 +826,6 @@ export class ActorAnimator {
       } else {
         limbDir.set(0, -1, 0);
       }
-      // axis = limbDir x actorFwd  =>  positive rotation pitches down (-Y) toward forward (+Z)!
       const axis = new this.THREE.Vector3().crossVectors(limbDir, actorFwd);
       if (axis.lengthSq() < 1e-5) {
         axis.crossVectors(new this.THREE.Vector3(0, -1, 0), actorFwd);
@@ -410,7 +834,7 @@ export class ActorAnimator {
       this._applyWorldAxisRotation(thigh, axis, thighAngle);
     });
 
-    // 2. Bend knees DOWNWARD toward world-down (0, -1, 0) so shins hang straight down — NEVER backward!
+    // 2. Bend knees straight downward toward world-down
     this.kneeBones.forEach((knee) => {
       knee.getWorldPosition(pBone);
       const child =
@@ -423,7 +847,6 @@ export class ActorAnimator {
       } else {
         limbDir.copy(actorFwd);
       }
-      // Desired lower leg direction is world down (slightly forward for natural relaxed knees)
       const desiredDown = new this.THREE.Vector3(actorFwd.x * 0.1, -1, actorFwd.z * 0.1).normalize();
       const dot = Math.max(-1, Math.min(1, limbDir.dot(desiredDown)));
       const angle = Math.acos(dot);
@@ -431,13 +854,12 @@ export class ActorAnimator {
         const axis = new this.THREE.Vector3().crossVectors(limbDir, desiredDown);
         if (axis.lengthSq() > 1e-5) {
           axis.normalize();
-          // Clamp bend <= 105° so knee joints stay natural
           this._applyWorldAxisRotation(knee, axis, Math.min(angle, (105 * Math.PI) / 180));
         }
       }
     });
 
-    // 3. Drape rigged skirt panels over bent thighs & knees (zero floating boots through rigid skirts!)
+    // 3. Drape rigged skirt panels over bent thighs & knees
     const drapeSkirtChain = (bones, rootPitchDeg, childForwardBias) => {
       const rootPitch = (rootPitchDeg * Math.PI) / 180;
       bones.forEach((bone) => {
@@ -452,7 +874,6 @@ export class ActorAnimator {
         } else {
           limbDir.set(0, -1, 0);
         }
-
         if (isRoot) {
           const axis = new this.THREE.Vector3().crossVectors(limbDir, actorFwd);
           if (axis.lengthSq() < 1e-5) {
@@ -461,7 +882,6 @@ export class ActorAnimator {
           axis.normalize();
           this._applyWorldAxisRotation(bone, axis, rootPitch);
         } else {
-          // Bend lower skirt segments back toward world-down so hem drapes over the knees
           const desiredDown = new this.THREE.Vector3(
             actorFwd.x * childForwardBias,
             -1,
@@ -479,7 +899,6 @@ export class ActorAnimator {
         }
       });
     };
-
     if (this.skirtFrontBones.length > 0) drapeSkirtChain(this.skirtFrontBones, 76, 0.16);
     if (this.skirtSideBones.length > 0) drapeSkirtChain(this.skirtSideBones, 52, 0.12);
   }
@@ -498,7 +917,6 @@ export class ActorAnimator {
     this.hairBones.forEach((bone, idx) => {
       const rest = this.restQuats.get(bone);
       if (!rest) return;
-      // Restore rest pose first so ZERO drift accumulates across frames
       bone.quaternion.copy(rest);
       bone.updateMatrixWorld(true);
 
@@ -511,10 +929,8 @@ export class ActorAnimator {
       if (curDir.lengthSq() < 1e-6) return;
       curDir.normalize();
 
-      // How strongly hair flares sideways or upward vs already hanging down
-      const downness = curDir.dot(down); // +1 = already straight down, -1 = pointing up
+      const downness = curDir.dot(down);
       if (downness < 0.92) {
-        // Blend softly toward world-down so hair drapes over shoulders/back instead of flaring sideways
         const pullWeight = downness < 0 ? 0.72 : 0.52 * (1 - downness);
         desiredDir.copy(curDir).lerp(down, pullWeight).normalize();
 
@@ -525,7 +941,6 @@ export class ActorAnimator {
         bone.getWorldQuaternion(boneWQ);
         deltaWQ.setFromUnitVectors(curDir, desiredDir);
 
-        // Compute target local quaternion from world gravity delta
         const targetLQ = parentWQ.invert().multiply(deltaWQ).multiply(boneWQ);
         let settled = this.hairSettledQuats.get(bone);
         if (!settled) {
@@ -535,14 +950,14 @@ export class ActorAnimator {
         settled.slerp(targetLQ, damp);
         bone.quaternion.copy(settled);
       } else {
-        // Already hanging straight down — keep settled at rest
         this.hairSettledQuats.set(bone, rest.clone());
       }
 
-      // Tiny bounded secondary sway (±0.03–0.05 rad) around the gravity-settled pose
-      const swayAmp = Math.min(0.05, 0.032 * energy);
-      const swayZ = Math.sin(t * 2.2 - idx * 0.55) * swayAmp;
-      const swayX = Math.cos(t * 1.65 - idx * 0.45) * (swayAmp * 0.55);
+      // Slightly livelier hair sway when twirling hair!
+      const twirlBoost = this.activeIdleAction === 'hair_twirl' ? 1.55 : 1.0;
+      const swayAmp = Math.min(0.065, 0.032 * energy * twirlBoost);
+      const swayZ = Math.sin(t * 2.3 * twirlBoost - idx * 0.55) * swayAmp;
+      const swayX = Math.cos(t * 1.75 - idx * 0.45) * (swayAmp * 0.55);
       this._eulerScratch.set(swayX, 0, swayZ);
       this._tmpQ4.setFromEuler(this._eulerScratch);
       bone.quaternion.multiply(this._tmpQ4);
@@ -550,31 +965,177 @@ export class ActorAnimator {
     });
   }
 
+  _tickIdleAction(safeDt) {
+    const busy = this.twirlTimer > 0 || this.eatTimer > 0 || this.danceTimer > 0;
+    if (this.activeIdleAction) {
+      this.idleActionTimer = Math.max(0, this.idleActionTimer - safeDt);
+      if (this.idleActionTimer <= 0) {
+        this.activeIdleAction = null;
+        this.idleCooldown =
+          this.meta.kind === 'princess' ? 1.4 + Math.random() * 2.4 : 1.2 + Math.random() * 2.2;
+      }
+      return;
+    }
+    if (busy) return;
+    this.idleCooldown -= safeDt;
+    if (this.idleCooldown <= 0) {
+      const pool = this.meta.kind === 'princess' ? PRINCESS_IDLE_ACTIONS : ANIMAL_IDLE_ACTIONS;
+      const pick = pickWeightedAction(pool, this.lastIdleAction);
+      this.triggerIdleAction(pick.id, pick.dur);
+    }
+  }
+
+  _getIdleState() {
+    const act = this.activeIdleAction;
+    if (!act || this.idleActionDur <= 0) return { act: null, p: 0, env: 0, side: 1 };
+    const p = 1 - this.idleActionTimer / this.idleActionDur;
+    const env = actionEnvelope(p, 0.18, 0.2);
+    return { act, p, env, side: this.idleActionSide };
+  }
+
   update(dt, elapsed) {
     const safeDt = Math.min(0.05, Math.max(0.001, dt || 0.016));
-    const t = elapsed + this.phase;
+    const t = (elapsed + this.phase) * this.idleTempo;
     const hasActiveClip = Boolean(this.mixer && this.activeAction);
     if (this.mixer) {
       this.mixer.update(safeDt);
     }
 
-    // Damped squash-and-stretch recovery
-    this.squash *= Math.max(0, 1 - safeDt * 9);
+    this._tickIdleAction(safeDt);
+    const idle = this._getIdleState();
+
+    this.squash *= Math.max(0, 1 - safeDt * 8.5);
 
     const seated = this.pose === 'seated';
+    const isPrincess = this.meta.kind === 'princess';
+    const isStaticActor = !hasActiveClip && !this.headBone && !this.hasUpperArms;
+
     let yOffset = this.floating && !seated ? Math.sin(t * 2.4) * 0.085 : 0;
     if (seated) yOffset -= this.seatDropY;
 
     let rotY = this.baseRotY;
-    let rotZ = Math.sin(t * 1.45) * (this.meta.isLoadingPlaceholder ? 0.07 : seated ? 0.012 : 0.018);
+    let rotZ = Math.sin(t * 1.38) * (this.meta.isLoadingPlaceholder ? 0.07 : isStaticActor ? (seated ? 0.025 : 0.04) : (seated ? 0.016 : 0.024));
     let rotX = 0;
 
-    // Gentle idle breathing scale
-    let sx = 1 + Math.sin(t * 2.1) * 0.018 + this.squash * 0.7;
-    let sy = 1 - Math.sin(t * 2.1) * 0.015 - this.squash;
+    // Gentle warm breathing scale
+    const breathAmp = isStaticActor ? 0.026 : 0.02;
+    let sx = 1 + Math.sin(t * 2.15) * breathAmp + this.squash * 0.7;
+    let sy = 1 - Math.sin(t * 2.15) * (breathAmp * 0.82) - this.squash;
     let sz = sx;
 
-    // Twirl (Dress-Up spin)
+    // Whole-body choreography for idle actions (gives life to static meshes AND adds body follow-through to rigged ones!)
+    if (isPrincess) {
+      if (idle.act === 'look_around') {
+        const scan = Math.sin(idle.p * Math.PI * 2) * idle.env;
+        rotY += scan * (isStaticActor ? 0.28 : 0.09);
+        rotZ += scan * 0.02;
+      } else if (idle.act === 'smile') {
+        rotZ += idle.side * idle.env * (isStaticActor ? 0.055 : 0.028);
+        if (!seated) yOffset += idle.env * 0.02;
+        sy += idle.env * 0.015;
+      } else if (idle.act === 'laugh') {
+        const giggle = Math.abs(Math.sin(idle.p * Math.PI * 7)) * idle.env;
+        yOffset += giggle * (seated ? 0.028 : 0.048);
+        rotX -= idle.env * (isStaticActor ? 0.08 : 0.045) + giggle * 0.03;
+        sx += giggle * 0.018;
+        sy -= giggle * 0.014;
+        sz = sx;
+      } else if (idle.act === 'hair_twirl') {
+        rotZ += idle.env * 0.055;
+        rotY += idle.env * 0.06;
+      } else if (idle.act === 'wave') {
+        rotZ += Math.sin(idle.p * Math.PI * 6) * idle.env * (isStaticActor ? 0.06 : 0.032);
+        if (!seated) yOffset += idle.env * 0.018;
+      } else if (idle.act === 'point') {
+        rotY += idle.side * idle.env * (isStaticActor ? 0.16 : 0.08);
+        rotX += idle.env * 0.03;
+      } else if (idle.act === 'hip_rest') {
+        rotZ -= idle.env * 0.045;
+        rotY += idle.env * 0.07;
+      } else if (idle.act === 'curtsy_bow') {
+        if (!seated) yOffset -= idle.env * 0.085;
+        rotX += idle.env * (isStaticActor ? 0.14 : 0.09);
+        rotZ += idle.side * idle.env * 0.035;
+        sy -= idle.env * 0.045;
+        sx += idle.env * 0.035;
+        sz = sx;
+      } else if (idle.act === 'heart_hands') {
+        const pulse = Math.abs(Math.sin(idle.p * Math.PI * 4)) * idle.env;
+        yOffset += pulse * (seated ? 0.022 : 0.042);
+        rotZ += Math.sin(idle.p * Math.PI * 3) * idle.env * 0.03;
+      } else if (idle.act === 'dress_sway') {
+        const sway = Math.sin(idle.p * Math.PI * 4) * idle.env;
+        rotZ += sway * (seated ? 0.04 : 0.072);
+        rotY += sway * 0.14;
+        if (!seated) yOffset += Math.abs(sway) * 0.035;
+      } else if (isStaticActor && !seated) {
+        rotY += Math.sin(t * 0.78) * 0.06;
+        yOffset += Math.max(0, Math.sin(t * 2.15)) * 0.016;
+      }
+    } else {
+      // Cute Animal & Pokemon Idle Actions
+      if (idle.act === 'stretch') {
+        // Playful cat/dog forward stretch dip & elongation
+        rotX += idle.env * (seated ? 0.14 : 0.28);
+        sy -= idle.env * 0.09;
+        sz += idle.env * 0.13;
+        sx += idle.env * 0.04;
+        if (!seated) yOffset -= idle.env * 0.025;
+      } else if (idle.act === 'meow') {
+        // Chin lifted upward calling out warmly + 2 cute happy chest bobs
+        const call = Math.sin(idle.p * Math.PI * 2);
+        rotX -= idle.env * (seated ? 0.16 : 0.24) + Math.max(0, call) * 0.06 * idle.env;
+        yOffset += Math.max(0, Math.sin(idle.p * Math.PI * 3)) * idle.env * (seated ? 0.024 : 0.052);
+        sy += idle.env * 0.05;
+        sx += idle.env * 0.03;
+        sz = sx;
+      } else if (idle.act === 'dig') {
+        // Forward crouch + brisk rhythmic paw-digging bounce
+        const digCycle = Math.sin(idle.p * Math.PI * 10) * idle.env;
+        rotX += idle.env * (seated ? 0.14 : 0.22) + digCycle * 0.045;
+        rotZ += Math.cos(idle.p * Math.PI * 10) * idle.env * 0.05;
+        if (!seated) yOffset += Math.abs(digCycle) * 0.028 - idle.env * 0.02;
+      } else if (idle.act === 'sniff') {
+        // Nose down + rapid cute side-to-side sniff sweeps
+        rotX += idle.env * (seated ? 0.12 : 0.22);
+        rotY += Math.sin(idle.p * Math.PI * 9) * idle.env * 0.16;
+        rotZ += Math.sin(idle.p * Math.PI * 9) * idle.env * 0.04;
+      } else if (idle.act === 'groom') {
+        rotZ += idle.side * idle.env * 0.1;
+        rotX += idle.env * 0.12 + Math.sin(idle.p * Math.PI * 7) * idle.env * 0.04;
+      } else if (idle.act === 'tail_chase') {
+        if (!seated) {
+          rotY += Math.sin(idle.p * Math.PI * 2) * 1.1 * idle.env + Math.sin(idle.p * Math.PI * 6) * 0.18 * idle.env;
+          yOffset += Math.abs(Math.sin(idle.p * Math.PI * 8)) * 0.04 * idle.env;
+        } else {
+          rotZ += Math.sin(idle.p * Math.PI * 8) * 0.08 * idle.env;
+        }
+      } else if (idle.act === 'head_tilt') {
+        rotZ += idle.side * idle.env * (seated ? 0.12 : 0.19);
+        rotY += idle.side * idle.env * 0.12;
+      } else if (idle.act === 'shake_off') {
+        const shake = Math.sin(idle.p * Math.PI * 14) * idle.env;
+        rotZ += shake * 0.16;
+        rotY += shake * 0.08;
+        sx += Math.abs(shake) * 0.06;
+        sy -= Math.abs(shake) * 0.03;
+        sz = sx;
+      } else if (idle.act === 'play_bow') {
+        const bounce = Math.abs(Math.sin(idle.p * Math.PI * 3));
+        rotX += idle.env * 0.24;
+        if (!seated) yOffset += (idle.p > 0.72 ? Math.sin(((idle.p - 0.72) / 0.28) * Math.PI) * 0.12 : bounce * 0.025);
+        sy -= idle.env * 0.05;
+        sz += idle.env * 0.07;
+      } else if (idle.act === 'happy_hop') {
+        const hops = Math.abs(Math.sin(idle.p * Math.PI * 2));
+        yOffset += hops * (seated ? 0.05 : 0.12) * idle.env;
+        sy += (hops - 0.3) * 0.08 * idle.env;
+        sx -= (hops - 0.3) * 0.05 * idle.env;
+        sz = sx;
+      }
+    }
+
+    // Explicit interactive celebration overrides
     if (this.twirlTimer > 0) {
       this.twirlTimer = Math.max(0, this.twirlTimer - safeDt);
       const p = 1 - this.twirlTimer / 0.85;
@@ -582,95 +1143,102 @@ export class ActorAnimator {
       rotY = this.baseRotY + eased * Math.PI * 2;
       yOffset += Math.sin(Math.min(1, p) * Math.PI) * 0.16;
     }
-
-    // Happy bounce (smaller hop while seated so character stays grounded on cushion)
     if (this.bounceTimer > 0) {
       this.bounceTimer = Math.max(0, this.bounceTimer - safeDt);
       const bp = this.bounceTimer * 6.5;
       yOffset += Math.abs(Math.sin(bp)) * (seated ? 0.055 : 0.18) * Math.min(1, this.bounceTimer * 2);
     }
-
-    // Tea-party eating/sipping nod
     if (this.eatTimer > 0) {
       this.eatTimer = Math.max(0, this.eatTimer - safeDt);
-      rotX = Math.sin(this.eatTimer * 18) * (seated ? 0.1 : 0.14);
+      rotX += Math.sin(this.eatTimer * 18) * (seated ? 0.1 : 0.14);
       yOffset += Math.abs(Math.sin(this.eatTimer * 12)) * (seated ? 0.035 : 0.08);
     }
-
-    // Happy group dance wiggle
     if (this.danceTimer > 0) {
       this.danceTimer = Math.max(0, this.danceTimer - safeDt);
       const fade = Math.min(1, this.danceTimer * 1.4);
       rotZ += Math.sin(t * 10.5) * (seated ? 0.075 : 0.12) * fade;
       yOffset += Math.abs(Math.sin(t * 9.0)) * (seated ? 0.045 : 0.14) * fade;
     }
-
-    // Wave sway
     if (this.waveTimer > 0) {
       this.waveTimer = Math.max(0, this.waveTimer - safeDt);
-      rotZ += Math.sin(t * 9.5) * (seated ? 0.045 : 0.08);
+      rotZ += Math.sin(t * 9.5) * (seated ? 0.04 : 0.068);
     }
 
-    // Apply transform BEFORE world-space bone solvers (arms, hair gravity, seated legs)
     this.root.position.y = this.baseY + (seated ? 0 : this.floatHeight) + yOffset;
     this.root.rotation.set(rotX, rotY, rotZ);
     this.root.scale.set(this.baseScale.x * sx, this.baseScale.y * sy, this.baseScale.z * sz);
     this.root.updateMatrixWorld(true);
 
-    // Lower T-pose / wide arms gracefully in world space (works identically on A-pose & T-pose rigs!)
-    if (this.armBones.length > 0 && !hasActiveClip) {
-      this._applyWorldArmPose(t, seated);
+    // 1. Always eliminate T-pose & drive rich arm/elbow/hand choreography on rigged actors!
+    if (this.hasUpperArms && !hasActiveClip) {
+      this._applyNaturalArmsAndGestures(t, seated, idle);
     }
 
-    // True seated pose solver (hips/thighs forward, knees straight down)
+    // 2. True seated leg pose solver (hips/thighs forward, knees straight down)
     if (seated) {
-      this._applySeatedLegPose(hasActiveClip);
+      this._applySeatedLegPose();
     }
 
-    // Procedural secondary bone motion (ALWAYS restored from restQuats first — ZERO drift!)
-    const energy = this.danceTimer > 0 || this.bounceTimer > 0 ? 1.5 : 1.0;
+    const energy =
+      this.danceTimer > 0 || this.bounceTimer > 0 || idle.act === 'tail_chase' || idle.act === 'dig'
+        ? 1.65
+        : idle.act === 'happy_hop' || idle.act === 'play_bow'
+          ? 1.35
+          : 1.0;
 
-    // 1. Hair chains: damped gravity-pull solver + tiny bounded sway (±0.03–0.05 rad)
+    // 3. Spine / neck / head / jaw warm acting
+    this._applyUpperBodyWarmth(t, seated, hasActiveClip, idle, energy);
+
+    // 4. Gravity-pulled hair chains with gentle sway
     this._applyHairGravity(safeDt, t, energy);
 
-    // 2. Ears: bounded tilt around restQuats
+    // 5. Ears: lively sway + perk/flick on meow, head_tilt, sniff
+    const earTwitch =
+      idle.act === 'head_tilt' || idle.act === 'sniff' || idle.act === 'shake_off'
+        ? Math.sin(t * 24) * 0.18 * idle.env
+        : idle.act === 'meow'
+          ? -0.14 * idle.env
+          : 0;
     this.earBones.forEach((bone, idx) => {
       const rest = this.restQuats.get(bone);
       if (!rest) return;
-      if (!hasActiveClip) bone.quaternion.copy(rest);
-      const sway = Math.sin(t * 3.1 - idx * 0.5) * 0.065 * energy;
+      if (!(hasActiveClip && this.clipAnimatedNames.has(bone.name))) bone.quaternion.copy(rest);
+      const sway = Math.sin(t * 3.1 - idx * 0.5) * 0.08 * energy + earTwitch * (idx % 2 === 0 ? 1 : -0.85);
       this._eulerScratch.set(0, 0, sway);
       this._tmpQ4.setFromEuler(this._eulerScratch);
       bone.quaternion.multiply(this._tmpQ4);
     });
 
-    // 3. Tails / ribbons / skirt panels: bounded sway around restQuats (never accumulates!)
+    // 6. Tails / ribbons / skirt panels (never drifts!)
+    const tailLift = idle.act === 'stretch' || idle.act === 'play_bow' ? -0.35 * idle.env : 0;
     this.tailBones.forEach((bone, idx) => {
       const rest = this.restQuats.get(bone);
       if (!rest) return;
-      if (!hasActiveClip) bone.quaternion.copy(rest);
+      if (!(hasActiveClip && this.clipAnimatedNames.has(bone.name))) bone.quaternion.copy(rest);
       const isDressPanel = /elsa_rig:tail|tail\d_joint/i.test(bone.name || '');
-      const amp = isDressPanel ? 0.015 : 0.14;
-      const sway = Math.sin(t * (isDressPanel ? 1.6 : 4.2) * energy - idx * 0.6) * amp * energy;
-      this._eulerScratch.set(0, sway, 0);
+      const amp = isDressPanel ? 0.024 : 0.22;
+      const freq = isDressPanel ? 1.65 : idle.act === 'tail_chase' ? 11.5 : 5.2;
+      const sway = Math.sin(t * freq * energy - idx * 0.55) * amp * energy;
+      this._eulerScratch.set(isDressPanel ? 0 : tailLift, sway, 0);
       this._tmpQ4.setFromEuler(this._eulerScratch);
       bone.quaternion.multiply(this._tmpQ4);
     });
 
-    // 4. Wings / fins: bounded flap around restQuats
+    // 7. Wings / fins
     this.wingBones.forEach((bone, idx) => {
       const rest = this.restQuats.get(bone);
       if (!rest) return;
-      if (!hasActiveClip) bone.quaternion.copy(rest);
-      const flap = Math.sin(t * 6.8 * energy - idx * 0.4) * 0.14;
+      if (!(hasActiveClip && this.clipAnimatedNames.has(bone.name))) bone.quaternion.copy(rest);
+      const shimmer = 1 + Math.max(0, Math.sin(t * 0.9)) * 0.35;
+      const flap = Math.sin(t * 6.8 * energy - idx * 0.4) * 0.16 * shimmer;
       this._eulerScratch.set(0, 0, flap);
       this._tmpQ4.setFromEuler(this._eulerScratch);
       bone.quaternion.multiply(this._tmpQ4);
     });
 
-    // 5. Equipped fairy-wing accessory pivots: gentle iridescent flutter around rest angle
+    // 8. Equipped fairy-wing accessory pivots
     if (Array.isArray(this.meta._wingPivots) && this.meta._wingPivots.length > 0) {
-      const wingFlap = Math.sin(t * 5.0 * energy) * 0.14 * energy;
+      const wingFlap = Math.sin(t * 5.2 * energy) * 0.16 * energy;
       this.meta._wingPivots.forEach((wp) => {
         if (wp?.node) {
           wp.node.rotation.y = wp.restY + wp.side * wingFlap;
@@ -679,85 +1247,274 @@ export class ActorAnimator {
     }
   }
 
-  _applyWorldArmPose(t, seated) {
+  _applyUpperBodyWarmth(t, seated, hasActiveClip, idle, energy) {
+    if (!this.THREE) return;
+    const isPrincess = this.meta.kind === 'princess';
+
+    let spX = Math.sin(t * 2.05) * (seated ? 0.022 : 0.03);
+    let spY = Math.sin(t * 0.8) * 0.022;
+    let spZ = Math.sin(t * 1.15 + 0.6) * (seated ? 0.016 : 0.024);
+
+    let hdX = Math.sin(t * 1.9 + 0.2) * 0.028;
+    let hdY = Math.sin(t * 0.78 + 0.9) * 0.07;
+    let hdZ = Math.sin(t * 1.1 + 1.5) * 0.045;
+    let jawOpen = 0;
+
+    if (isPrincess) {
+      if (idle.act === 'look_around') {
+        hdY += Math.sin(idle.p * Math.PI * 2) * 0.36 * idle.env;
+        spY += Math.sin(idle.p * Math.PI * 2) * 0.11 * idle.env;
+        hdZ += Math.sin(idle.p * Math.PI * 2) * 0.06 * idle.env;
+      } else if (idle.act === 'smile') {
+        hdZ += idle.side * 0.14 * idle.env;
+        hdX -= 0.04 * idle.env;
+        spX -= 0.035 * idle.env;
+        jawOpen = 0.06 * idle.env;
+      } else if (idle.act === 'laugh') {
+        const g = Math.abs(Math.sin(idle.p * Math.PI * 7)) * idle.env;
+        hdX -= 0.14 * idle.env + g * 0.08;
+        spX -= 0.05 * idle.env + g * 0.04;
+        hdZ += Math.sin(idle.p * Math.PI * 5) * 0.08 * idle.env;
+        jawOpen = 0.18 * g;
+      } else if (idle.act === 'hair_twirl') {
+        hdZ -= 0.18 * idle.env; // lean head sweetly toward right hand twirling hair
+        hdY -= 0.12 * idle.env;
+        hdX += 0.05 * idle.env;
+      } else if (idle.act === 'wave') {
+        hdZ += 0.11 * idle.env;
+        hdX -= 0.04 * idle.env;
+        jawOpen = 0.07 * idle.env;
+      } else if (idle.act === 'point') {
+        hdY -= 0.24 * idle.env; // look toward pointing right arm!
+        spY -= 0.1 * idle.env;
+        hdX -= 0.06 * idle.env;
+      } else if (idle.act === 'hip_rest') {
+        spZ -= 0.06 * idle.env;
+        hdZ += 0.12 * idle.env;
+        hdY += 0.12 * idle.env;
+      } else if (idle.act === 'curtsy_bow') {
+        spX += 0.12 * idle.env;
+        hdX += 0.1 * idle.env;
+      } else if (idle.act === 'heart_hands') {
+        hdZ += Math.sin(idle.p * Math.PI * 3) * 0.1 * idle.env;
+        jawOpen = 0.06 * idle.env;
+      } else if (idle.act === 'dress_sway') {
+        spZ += Math.sin(idle.p * Math.PI * 4) * 0.06 * idle.env;
+        hdZ -= Math.sin(idle.p * Math.PI * 4) * 0.08 * idle.env;
+      }
+    } else {
+      // Animal head/jaw cues
+      if (idle.act === 'meow') {
+        hdX -= 0.28 * idle.env;
+        jawOpen = Math.max(0, Math.sin(idle.p * Math.PI * 2.5)) * 0.24 * idle.env;
+      } else if (idle.act === 'stretch') {
+        spX += 0.22 * idle.env;
+        hdX -= 0.12 * idle.env;
+      } else if (idle.act === 'sniff') {
+        hdX += 0.22 * idle.env;
+        hdY += Math.sin(idle.p * Math.PI * 10) * 0.22 * idle.env;
+      } else if (idle.act === 'head_tilt') {
+        hdZ += idle.side * 0.28 * idle.env;
+      } else if (idle.act === 'dig') {
+        hdX += 0.18 * idle.env;
+        spX += 0.12 * idle.env;
+      }
+    }
+
+    if (this.eatTimer > 0) {
+      hdX += Math.sin(t * 14) * 0.08;
+      jawOpen = Math.max(jawOpen, Math.abs(Math.sin(t * 12)) * 0.16);
+    }
+
+    if (this.spineBone) {
+      const driven = hasActiveClip && this.clipAnimatedNames.has(this.spineBone.name);
+      const rest = this.restQuats.get(this.spineBone);
+      if (rest && !driven) this.spineBone.quaternion.copy(rest);
+      const sc = driven ? 0.5 : 1.0;
+      this._eulerScratch.set(spX * sc, spY * sc, spZ * sc);
+      this._tmpQ4.setFromEuler(this._eulerScratch);
+      this.spineBone.quaternion.multiply(this._tmpQ4);
+    }
+    if (this.neckBone) {
+      const driven = hasActiveClip && this.clipAnimatedNames.has(this.neckBone.name);
+      const rest = this.restQuats.get(this.neckBone);
+      if (rest && !driven) this.neckBone.quaternion.copy(rest);
+      const sc = driven ? 0.45 : 0.42;
+      this._eulerScratch.set(hdX * sc, hdY * sc, hdZ * sc);
+      this._tmpQ4.setFromEuler(this._eulerScratch);
+      this.neckBone.quaternion.multiply(this._tmpQ4);
+    }
+    if (this.headBone) {
+      const driven = hasActiveClip && this.clipAnimatedNames.has(this.headBone.name);
+      const rest = this.restQuats.get(this.headBone);
+      if (rest && !driven) this.headBone.quaternion.copy(rest);
+      const sc = driven ? 0.55 : 0.88;
+      this._eulerScratch.set(hdX * sc, hdY * sc * Math.min(1.2, energy), hdZ * sc);
+      this._tmpQ4.setFromEuler(this._eulerScratch);
+      this.headBone.quaternion.multiply(this._tmpQ4);
+    }
+    if (this.jawBone && jawOpen > 0.001) {
+      const driven = hasActiveClip && this.clipAnimatedNames.has(this.jawBone.name);
+      const rest = this.restQuats.get(this.jawBone);
+      if (rest && !driven) this.jawBone.quaternion.copy(rest);
+      this._eulerScratch.set(jawOpen, 0, 0);
+      this._tmpQ4.setFromEuler(this._eulerScratch);
+      this.jawBone.quaternion.multiply(this._tmpQ4);
+    }
+  }
+
+  /* World-space arm + forearm pose engine: guarantees natural arms near sides (NO T-pose!) and lifelike gestures. */
+  _applyNaturalArmsAndGestures(t, seated, idle) {
     const THREE = this.THREE;
     if (!THREE) return;
-    const pRoot = this._tmpV1;
-    const pBone = this._tmpV2;
-    const pChild = this._tmpV3;
-    const curDir = this._tmpV4;
-    this.root.getWorldPosition(pRoot);
+    this.root.updateMatrixWorld(true);
 
-    this.armBones.forEach((bone) => {
-      const rest = this.restQuats.get(bone);
-      if (!rest) return;
-      // Always reset from rest pose first (zero accumulation!)
-      bone.quaternion.copy(rest);
-      const n = bone.name.toLowerCase();
-      const isUpper =
-        /upperarm|arm(?!.*fore|.*lower)/.test(n) &&
-        !/forearm|lower|hand|finger|wrist|clavic|collar|shoulder/.test(n);
-      if (!isUpper) return;
+    const rootWQ = this._tmpQ4;
+    this.root.getWorldQuaternion(rootWQ);
+    const actorFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(rootWQ);
+    actorFwd.y = 0;
+    if (actorFwd.lengthSq() < 1e-5) actorFwd.set(0, 0, 1);
+    actorFwd.normalize();
+    const charLeft = new THREE.Vector3().crossVectors(this._worldUp, actorFwd).normalize();
 
-      bone.updateMatrixWorld(true);
-      const child =
-        bone.children.find((c) => /forearm|lowerarm|elbow/i.test(c.name || '')) ||
-        bone.children.find((c) => c.isBone && !/twist/i.test(c.name || '')) ||
-        null;
-      if (!child) return;
+    const breathZ = Math.sin(t * 1.95) * 0.025;
+    const breathFwd = Math.sin(t * 1.45) * 0.02;
+    const sideBaseOut = this.isWideGown ? (seated ? 0.24 : 0.21) : (seated ? 0.19 : 0.14);
 
-      bone.getWorldPosition(pBone);
-      child.getWorldPosition(pChild);
-      curDir.subVectors(pChild, pBone);
-      if (curDir.lengthSq() < 1e-6) return;
-      curDir.normalize();
+    const composeDir = (sideSign, outAmt, upAmt, fwdAmt) =>
+      this._tmpV6
+        .set(0, 0, 0)
+        .addScaledVector(charLeft, sideSign * outAmt)
+        .addScaledVector(this._worldUp, upAmt)
+        .addScaledVector(actorFwd, fwdAmt)
+        .normalize()
+        .clone();
 
-      // Outward radial direction from character centerline so left & right arms always drift OUTWARD, never inward!
-      const outX = pBone.x - pRoot.x;
-      const outZ = pBone.z - pRoot.z;
-      const outVec = new THREE.Vector3(outX, 0, outZ);
-      if (outVec.lengthSq() < 1e-5) outVec.set(1, 0, 0);
-      outVec.normalize();
-
-      const isRight = /right|_r\b|\.r\b|^rarm/.test(n);
-      const waving = isRight && this.waveTimer > 0;
-      const holdingRightWand = isRight && this.holdingWand && !waving;
-      const actorFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(
-        this.root.getWorldQuaternion(this._tmpQ4)
-      );
-      actorFwd.y = 0;
-      if (actorFwd.lengthSq() < 1e-5) actorFwd.set(0, 0, 1);
-      actorFwd.normalize();
-
-      const targetDir = waving
-        ? new THREE.Vector3(outVec.x * 0.72, 0.58 + Math.sin(t * 13) * 0.22, outVec.z * 0.72).normalize()
-        : holdingRightWand
-          ? new THREE.Vector3(
-              outVec.x * 0.58 + actorFwd.x * 0.52,
-              -0.38,
-              outVec.z * 0.58 + actorFwd.z * 0.52
-            ).normalize()
-          : new THREE.Vector3(outVec.x * (seated ? 0.34 : 0.38), -0.92, outVec.z * (seated ? 0.34 : 0.38)).normalize();
-
-      const dot = Math.max(-1, Math.min(1, curDir.dot(targetDir)));
-      // Only adjust arms that are lifted out (T-pose / wide A-pose), waving, or holding the wand
-      if (waving || holdingRightWand || dot < 0.96) {
-        const deltaWQ = this._tmpQ3.setFromUnitVectors(curDir, targetDir);
-        const parentWQ = this._tmpQ1;
-        const boneWQ = this._tmpQ2;
-        bone.parent.getWorldQuaternion(parentWQ);
-        bone.getWorldQuaternion(boneWQ);
-        parentWQ.invert().multiply(deltaWQ).multiply(boneWQ);
-        bone.quaternion.copy(parentWQ);
-
-        // Gentle breathing sway
-        const breathZ = Math.sin(t * 1.9 + (isRight ? 0.4 : 0)) * 0.03;
-        this._eulerScratch.set(0, 0, breathZ);
-        this._tmpQ4.setFromEuler(this._eulerScratch);
-        bone.quaternion.multiply(this._tmpQ4);
-        bone.updateMatrixWorld(true);
+    const poseArm = (upper, forearm, sideSign) => {
+      if (!upper) return;
+      const uRest = this.restQuats.get(upper);
+      if (uRest) upper.quaternion.copy(uRest);
+      if (forearm && this.restQuats.has(forearm)) {
+        forearm.quaternion.copy(this.restQuats.get(forearm));
       }
-    });
+
+      const upperChild =
+        forearm ||
+        upper.children.find((c) => FOREARM_RE.test(c.name || '')) ||
+        upper.children.find((c) => c.isBone && !/twist/i.test(c.name || '')) ||
+        null;
+      if (!upperChild) return;
+
+      const isRight = sideSign < 0;
+      const isLeft = sideSign > 0;
+      const isPrincess = this.meta.kind === 'princess';
+
+      // Default natural relaxed posture: arms closely near sides with soft curved elbow forward!
+      let uDir = composeDir(
+        sideSign,
+        sideBaseOut + (isRight ? breathZ : -breathZ),
+        -0.96,
+        (seated ? 0.14 : 0.08) + breathFwd * sideSign
+      );
+      let fDir = composeDir(
+        sideSign,
+        (this.isWideGown ? 0.11 : 0.05) + (isRight ? breathZ * 0.5 : -breathZ * 0.5),
+        seated ? -0.66 : -0.88,
+        seated ? 0.72 : 0.36
+      );
+
+      // Blend choreographed princess idle gestures smoothly with cosine envelope!
+      const env = idle.env;
+      if (this.waveTimer > 0 && isRight) {
+        uDir = composeDir(sideSign, 0.78, 0.42, 0.25);
+        fDir = composeDir(sideSign, 0.28 + Math.sin(t * 12) * 0.28, 0.92, 0.28);
+      } else if (this.holdingWand && isRight) {
+        uDir = composeDir(sideSign, 0.42, -0.52, 0.58);
+        fDir = composeDir(sideSign, 0.16, 0.28, 0.92);
+      } else if (isPrincess && idle.act && env > 0.01) {
+        if (idle.act === 'wave' && isRight) {
+          const wU = composeDir(sideSign, 0.76, 0.46, 0.24);
+          const wF = composeDir(sideSign, 0.25 + Math.sin(idle.p * Math.PI * 10) * 0.34, 0.92, 0.26);
+          uDir.lerp(wU, env).normalize();
+          fDir.lerp(wF, env).normalize();
+        } else if (idle.act === 'hair_twirl' && isRight) {
+          // Right hand tucked beside right ear/cheek/hair strand (never crossing in front of face!)
+          const twirlX = Math.cos(idle.p * Math.PI * 8) * 0.09;
+          const twirlZ = Math.sin(idle.p * Math.PI * 8) * 0.09;
+          const hU = composeDir(sideSign, 0.58, 0.16, 0.42);
+          const hF = composeDir(sideSign, -0.44 + twirlX, 0.72 + twirlZ * 0.25, 0.08 + twirlZ);
+          uDir.lerp(hU, env).normalize();
+          fDir.lerp(hF, env).normalize();
+        } else if (idle.act === 'point' && isRight) {
+          // Point cheerfully forward & slightly outward/up
+          const pU = composeDir(sideSign, 0.38, 0.18, 0.88);
+          const pF = composeDir(sideSign, 0.26, 0.32, 0.92);
+          uDir.lerp(pU, env).normalize();
+          fDir.lerp(pF, env).normalize();
+        } else if (idle.act === 'laugh') {
+          const g = Math.abs(Math.sin(idle.p * Math.PI * 7));
+          const lU = composeDir(sideSign, 0.36, -0.78, 0.46);
+          const lF = composeDir(sideSign, -0.52, 0.48 + g * 0.18, 0.68);
+          uDir.lerp(lU, env).normalize();
+          fDir.lerp(lF, env).normalize();
+        } else if (idle.act === 'heart_hands') {
+          const cU = composeDir(sideSign, 0.34, -0.55, 0.66);
+          const cF = composeDir(sideSign, -0.68, 0.52, 0.52);
+          uDir.lerp(cU, env).normalize();
+          fDir.lerp(cF, env).normalize();
+        } else if (idle.act === 'hip_rest' && isLeft) {
+          const rU = composeDir(sideSign, 0.68, -0.66, 0.1);
+          const rF = composeDir(sideSign, -0.72, -0.38, 0.52);
+          uDir.lerp(rU, env).normalize();
+          fDir.lerp(rF, env).normalize();
+        } else if (idle.act === 'curtsy_bow') {
+          const dU = composeDir(sideSign, 0.58, -0.72, 0.18);
+          const dF = composeDir(sideSign, 0.28, -0.62, 0.62);
+          uDir.lerp(dU, env).normalize();
+          fDir.lerp(dF, env).normalize();
+        } else if (idle.act === 'dress_sway') {
+          const sw = Math.sin(idle.p * Math.PI * 4);
+          const sU = composeDir(sideSign, 0.44 + sw * sideSign * 0.08, -0.82, 0.18);
+          const sF = composeDir(sideSign, 0.28, -0.55, 0.68);
+          uDir.lerp(sU, env).normalize();
+          fDir.lerp(sF, env).normalize();
+        }
+      } else if (!isPrincess && idle.act && env > 0.01) {
+        // Cute animal/Pokemon front-paw gestures (digging, grooming, stretching!)
+        if (idle.act === 'dig') {
+          const phase = idle.p * Math.PI * 10 + (isRight ? Math.PI : 0);
+          const dU = composeDir(sideSign, 0.28, -0.62 + Math.sin(phase) * 0.28, 0.65);
+          const dF = composeDir(sideSign, 0.12, -0.82 + Math.cos(phase) * 0.25, 0.52);
+          uDir.lerp(dU, env).normalize();
+          fDir.lerp(dF, env).normalize();
+        } else if (idle.act === 'groom' && isRight) {
+          const swipe = Math.sin(idle.p * Math.PI * 6) * 0.2;
+          const gU = composeDir(sideSign, 0.48, 0.12, 0.72);
+          const gF = composeDir(sideSign, -0.45, 0.76 + swipe, 0.4);
+          uDir.lerp(gU, env).normalize();
+          fDir.lerp(gF, env).normalize();
+        } else if (idle.act === 'stretch') {
+          const sU = composeDir(sideSign, 0.22, -0.34, 0.9);
+          uDir.lerp(sU, env).normalize();
+        }
+      }
+
+      this._aimBoneToward(upper, upperChild, uDir, 1);
+
+      if (forearm) {
+        const handChild =
+          (isLeft ? this.leftHand : this.rightHand) ||
+          forearm.children.find((c) => HAND_RE.test(c.name || '')) ||
+          forearm.children.find((c) => c.isBone && !/twist/i.test(c.name || '')) ||
+          null;
+        if (handChild) {
+          this._aimBoneToward(forearm, handChild, fDir, 1);
+        }
+      }
+    };
+
+    poseArm(this.leftUpperArm, this.leftForearm, 1);
+    poseArm(this.rightUpperArm, this.rightForearm, -1);
   }
 
   dispose() {
@@ -768,5 +1525,7 @@ export class ActorAnimator {
     this.restQuats.clear();
     this.restPositions.clear();
     this.hairSettledQuats.clear();
+    this.clipAnimatedNames.clear();
+    this.boneSideMap.clear();
   }
 }

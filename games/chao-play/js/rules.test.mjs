@@ -2759,6 +2759,27 @@ test('v26: storage bin deposits, >20 helper affinity, adult descriptor, spoiler-
   assert.equal(/buildEmotionBall\(data\.alignment \|\| 'neutral', Boolean\(data\.evolved\), data\.helperInfluenceId \|\| null\)/.test(loaderText), true);
 });
 
+test('all Chao Play job images exist as valid PNGs, use ?v=27, and have inline SVG onerror fallbacks', () => {
+  const gameDir = path.dirname(__dirname);
+  const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
+  const uiText = fs.readFileSync(path.join(gameDir, 'js/ui/uiOverlays.js'), 'utf8');
+  const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  assert.equal(Catalog.JOBS.length, 4);
+  for (const job of Catalog.JOBS) {
+    assert.ok(job.imageUrl.startsWith('./public/jobs/'), `${job.id} imageUrl must live under ./public/jobs/`);
+    assert.ok(job.imageUrl.endsWith('.png?v=27'), `${job.id} imageUrl must carry ?v=27 cache buster`);
+    const cleanRel = job.imageUrl.replace(/^\.\//, '').split('?')[0];
+    const absPath = path.join(gameDir, cleanRel);
+    assert.equal(fs.existsSync(absPath), true, `missing job image ${cleanRel}`);
+    const buf = fs.readFileSync(absPath);
+    assert.ok(buf.length > 1000 && buf.subarray(0, 8).equals(PNG_MAGIC), `${cleanRel} must be a valid non-empty PNG`);
+    assert.equal(swText.includes(cleanRel), true, `sw.js must precache ${cleanRel}`);
+  }
+  assert.match(uiText, /cp-job-img[\s\S]{0,160}data-fallback=/, 'cp-job-img must include data-fallback');
+  assert.match(uiText, /cp-job-img[\s\S]{0,220}onerror=/, 'cp-job-img must include onerror fallback');
+});
+
 
 
 

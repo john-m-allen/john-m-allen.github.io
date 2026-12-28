@@ -462,8 +462,9 @@
       var stLv = (activeChao.stats[j.stat] && activeChao.stats[j.stat].level) || 1;
       var stGrade = (activeChao.grades && activeChao.grades[j.stat]) || 'C';
       var gold = Economy.computeJobGold(stLv, stGrade);
+      var jobFb = (Icons.svgToDataUrl && Icons.stat) ? Icons.svgToDataUrl(Icons.stat(j.stat, 64)) : '';
       var artHtml = j.imageUrl
-        ? '<div class="cp-job-img-wrap"><img class="cp-job-img" src="' + j.imageUrl + '" alt="' + j.name + '" draggable="false" /></div>'
+        ? '<div class="cp-job-img-wrap"><img class="cp-job-img" src="' + j.imageUrl + '" data-fallback="' + jobFb + '" onerror="this.onerror=null;if(this.dataset.fallback)this.src=this.dataset.fallback;" alt="' + j.name + '" width="240" height="150" draggable="false" /></div>'
         : Icons.stat(j.stat, 48);
       return '<button type="button" class="cp-job-card" data-job="' + j.id + '" style="border-color:' + j.color + '">' +
         artHtml +

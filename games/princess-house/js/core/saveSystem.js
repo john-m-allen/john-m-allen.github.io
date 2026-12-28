@@ -47,17 +47,28 @@ export const PRINCESS_ROOM_IDS = Object.freeze([
   'art_room',
 ]);
 
+export const DEFAULT_ROOM_PRINCESSES = {
+  bedroom: 'elsa',
+  dining: 'anna',
+  kitchen: 'rapunzel',
+  classroom: 'sofia',
+  living: 'aurora',
+  greenhouse: 'mulan',
+  pet_patio: 'alice',
+  art_room: 'jasmine',
+};
+
 export function createDefaultSave(nowMs = Date.now()) {
   const roomPrincesses = {};
   PRINCESS_ROOM_IDS.forEach((rid) => {
-    roomPrincesses[rid] = 'cinderella';
+    roomPrincesses[rid] = DEFAULT_ROOM_PRINCESSES[rid] || 'elsa';
   });
   return {
     version: 1,
     updatedAt: nowMs,
     activeRoom: 'overview',
-    favoritePrincess: 'cinderella',
-    activePrincess: 'cinderella',
+    favoritePrincess: 'elsa',
+    activePrincess: 'elsa',
     roomPrincesses,
     activeBuddy: { kind: 'pokemon', id: '25' }, // Pikachu starter buddy
     unlockedPrincesses: PRINCESSES.map((p) => p.id),
