@@ -173,6 +173,36 @@ export class SoundEngine {
     shimmer.forEach((f, i) => this._tone(f, i * 0.06, 0.45, 0.052, 'sine'));
   }
 
+  playWaterDrop() {
+    this._tone(420, 0, 0.08, 0.055, 'sine', 780);
+    this._tone(540, 0.06, 0.09, 0.05, 'sine', 960);
+    this._tone(680, 0.13, 0.1, 0.045, 'triangle', 1080);
+  }
+
+  playBloomChime() {
+    const chord = [587.33, 739.99, 880.0, 1174.66];
+    chord.forEach((f, i) => this._tone(f, i * 0.055, 0.4, 0.055, 'sine'));
+  }
+
+  playBallBounce() {
+    this._tone(240, 0, 0.12, 0.068, 'sine', 380);
+    this._tone(310, 0.14, 0.09, 0.042, 'sine', 420);
+  }
+
+  playBubblePop() {
+    this._tone(680, 0, 0.055, 0.06, 'sine', 1240);
+    this._tone(980, 0.025, 0.045, 0.04, 'triangle', 1480);
+  }
+
+  playBrushStroke() {
+    this._tone(523.25 + Math.random() * 140, 0, 0.06, 0.028, 'sine', 660);
+  }
+
+  playHangArt() {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((f, i) => this._tone(f, i * 0.065, 0.36, 0.06, 'triangle'));
+  }
+
   startChannelMusic(channelId) {
     this._channelId = channelId;
     this.stopAmbient();

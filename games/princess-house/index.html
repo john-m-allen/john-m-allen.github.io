@@ -43,15 +43,8 @@
       </div>
 
       <div class="hud-right">
-        <button id="btn-hud-mute" class="icon-btn round-btn hidden" type="button" tabindex="-1" aria-label="Toggle TV Sound">
-          <span class="btn-svg small-svg" id="icon-hud-mute"></span>
-        </button>
-        <button id="btn-parent-gate" class="icon-btn round-btn parent-hold-btn" type="button" tabindex="-1" aria-label="Hold 3 seconds for Parent Settings">
-          <svg class="hold-ring" viewBox="0 0 56 56" aria-hidden="true">
-            <circle class="hold-ring-bg" cx="28" cy="28" r="24" />
-            <circle class="hold-ring-fill" id="parent-ring-fill" cx="28" cy="28" r="24" />
-          </svg>
-          <span class="btn-svg small-svg" id="icon-parent-lock"></span>
+        <button id="btn-sound-toggle" class="icon-btn round-btn sound-toggle-btn" type="button" tabindex="-1" aria-label="Mute Sound" aria-pressed="false">
+          <span class="btn-svg small-svg" id="icon-sound-toggle"></span>
         </button>
       </div>
     </header>
@@ -89,6 +82,18 @@
       <span id="tv-shiny-badge" class="shiny-badge hidden" aria-label="Rare Shiny Cameo"></span>
     </div>
 
+    <!-- Greenhouse Status Pill -->
+    <div id="greenhouse-pill" class="room-mini-pill hidden" aria-live="polite">
+      <span class="tiny-svg" id="icon-gh-bloom"></span>
+      <span id="greenhouse-count-label">0 Grown</span>
+    </div>
+
+    <!-- Art Room Easel Focus Toggle Pill -->
+    <button id="btn-easel-focus" class="easel-focus-btn hidden" type="button" tabindex="-1" aria-label="Toggle Easel Zoom">
+      <span class="tiny-svg" id="icon-easel-focus"></span>
+      <span id="label-easel-focus">Zoom In</span>
+    </button>
+
     <!-- Guest / Buddy Picker Drawer -->
     <div id="picker-overlay" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Choose a Friend">
       <div class="modal-card picker-card">
@@ -111,35 +116,6 @@
         <span class="btn-svg tiny-svg" id="icon-stub-home"></span>
         <span>House</span>
       </button>
-    </div>
-
-    <!-- Parent Settings Drawer (behind 3-second hold gate) -->
-    <div id="parent-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Parent Settings">
-      <div class="modal-card parent-card">
-        <div class="modal-header">
-          <h2>Parent Menu</h2>
-          <button id="btn-close-parent" class="icon-btn round-btn" type="button" tabindex="-1" aria-label="Close Parent Menu">
-            <span class="btn-svg" id="icon-close-parent"></span>
-          </button>
-        </div>
-        <div class="parent-actions">
-          <button id="btn-toggle-sound" class="parent-row-btn" type="button" tabindex="-1" aria-label="Toggle Sound">
-            <span class="btn-svg" id="icon-sound-state"></span>
-            <span id="label-sound-state">Sound On</span>
-          </button>
-          <button id="btn-install-app" class="parent-row-btn hidden" type="button" tabindex="-1" aria-label="Install Princess House">
-            <span class="btn-svg" id="icon-install-app"></span>
-            <span>Install App</span>
-          </button>
-          <div class="sync-info-box">
-            <span class="btn-svg" id="icon-cloud-sync"></span>
-            <span id="sync-status-text">Saved on device</span>
-          </div>
-          <button id="btn-reset-save" class="parent-row-btn danger-btn" type="button" tabindex="-1" aria-label="Reset Room Progress">
-            <span>Reset Progress</span>
-          </button>
-        </div>
-      </div>
     </div>
 
     <!-- Celebratory Love Milestone Banner -->

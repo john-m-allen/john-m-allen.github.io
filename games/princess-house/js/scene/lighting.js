@@ -13,7 +13,7 @@ export function detectSoftwareWebGL(renderer) {
 }
 
 export function createSkyDome(THREE) {
-  const geo = new THREE.SphereGeometry(52, 24, 16);
+  const geo = new THREE.SphereGeometry(180, 24, 16);
   const canvas = document.createElement('canvas');
   canvas.width = 4;
   canvas.height = 256;
@@ -53,7 +53,7 @@ export function setupLighting(scene, renderer, THREE, { isSoftwareGl = false } =
   }
 
   scene.background = new THREE.Color('#ffeef6');
-  scene.fog = new THREE.Fog('#ffeef6', 44, 96);
+  scene.fog = null;
 
   // 1. Hemisphere bounce (sky blush-blue / warm meadow cream)
   const hemi = new THREE.HemisphereLight('#fff5fa', '#e5d4c8', 1.15);

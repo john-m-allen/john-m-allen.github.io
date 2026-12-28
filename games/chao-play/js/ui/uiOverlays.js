@@ -513,11 +513,14 @@
       flowStep = 'level';
     }
 
+    var pendingSet = new Set(Array.isArray(save.pendingEvolutionIds) ? save.pendingEvolutionIds : []);
     var racer = save.chao.find(function (c) { return c.id === chosenChaoId; }) || activeChao;
+    if (racer && pendingSet.has(racer.id)) {
+      racer = save.chao.find(function (c) { return !pendingSet.has(c.id); }) || null;
+    }
 
     // Step 1 — Select Chao FIRST (zero mention or hints of unearned hidden cups or trophies!)
     if (flowStep === 'chao') {
-      var pendingSet = new Set(Array.isArray(save.pendingEvolutionIds) ? save.pendingEvolutionIds : []);
       var chaoCardsHtml = save.chao.map(function (c) {
         var isCocooned = pendingSet.has(c.id);
         var trophies = c.trophies || {};
@@ -528,7 +531,7 @@
             (trophies.belt ? '<span class="cp-cup-trophy-mini" title="Championship Belt">' + Icons.ui('belt', 22) + '</span>' : '') +
             '</div>';
         }
-        return '<button type="button" class="cp-cup-chao-card ' + (c.id === racer.id && !isCocooned ? 'is-selected' : '') + '" data-race-chao="' + c.id + '" data-testid="race-chao-' + c.id + '"' + (isCocooned ? ' disabled aria-disabled="true"' : '') + '>' +
+        return '<button type="button" class="cp-cup-chao-card ' + (racer && c.id === racer.id && !isCocooned ? 'is-selected' : '') + '" data-race-chao="' + c.id + '" data-testid="race-chao-' + c.id + '"' + (isCocooned ? ' disabled aria-disabled="true"' : '') + '>' +
           '<div class="cp-cup-chao-top">' +
           chaoThumbHtml(c, 128) +
           badgeRow +
@@ -558,6 +561,11 @@
           renderCompetitionsModal(body, ctx, null, { step: 'cup', chaoId: cid });
         });
       });
+      return;
+    }
+
+    if (!racer) {
+      renderCompetitionsModal(body, ctx, null, { step: 'chao', chaoId: null });
       return;
     }
 
@@ -680,6 +688,11 @@
 
     body.querySelectorAll('[data-cup]').forEach(function (btn) {
       btn.addEventListener('click', function () {
+        if (!racer || pendingSet.has(racer.id)) {
+          Audio.playGentleTry();
+          if (ctx.onToast) ctx.onToast('Tap the glowing cocoon first!', '#80deea');
+          return;
+        }
         var cupId = btn.getAttribute('data-cup');
         if (ctx.onFlushPendingAnimals) ctx.onFlushPendingAnimals();
         var match = Competitions.createMatch(racer, cupId, { save: save });
@@ -1298,7 +1311,13 @@
       });
       body.querySelectorAll('[data-bin-chao]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-          targetChaoId = btn.getAttribute('data-bin-chao');
+          var cid = btn.getAttribute('data-bin-chao');
+          if (pendingBinSet.has(cid)) {
+            Audio.playGentleTry();
+            if (ctx.onToast) ctx.onToast('Tap the glowing cocoon first!', '#80deea');
+            return;
+          }
+          targetChaoId = cid;
           Audio.playTap();
           paint();
         });
@@ -1334,12 +1353,15 @@
   function renderCareModal(body, ctx) {
     var save = ctx.save;
     var chao = getActiveChao(save);
+    var pendingCareSet = new Set(Array.isArray(save.pendingEvolutionIds) ? save.pendingEvolutionIds : []);
+    var isCocooned = pendingCareSet.has(chao.id);
     var daycareCount = Array.isArray(save.daycare) ? save.daycare.length : 0;
     var maxDaycare = Catalog.MAX_DAYCARE_CHAO || 20;
 
     var chaoSwitcher = save.chao.map(function (c) {
+      var cCoc = pendingCareSet.has(c.id);
       return '<button type="button" class="cp-chao-chip ' + (c.id === chao.id ? 'is-active' : '') + '" data-chao="' + c.id + '">' +
-        chaoThumbHtml(c, 28) + '<span>' + c.name + '</span></button>';
+        chaoThumbHtml(c, 28) + '<span>' + (cCoc ? c.name + ' (Cocoon)' : c.name) + '</span></button>';
     }).join('');
 
     var statsHtml = Catalog.STATS.map(function (k) {
@@ -1386,9 +1408,10 @@
       '<div class="cp-care-portrait">' + chaoThumbHtml(chao, 48) + '</div>' +
       '<div><strong>' + chao.name + '</strong><div class="cp-care-align">Garden ' + save.chao.length + '/' + (Catalog.MAX_ACTIVE_CHAO || 5) + '</div></div>' +
       '<div class="cp-care-btns">' +
-      '<button type="button" class="cp-mini-act is-pet" id="cp-act-pet" aria-label="Pet Chao">' + Icons.ui('heart', 24) + '<span>Pet</span></button>' +
-      '<button type="button" class="cp-mini-act is-bonk" id="cp-act-bonk" aria-label="Bonk Chao">' + Icons.ui('bonk', 24) + '<span>Bonk</span></button>' +
+      '<button type="button" class="cp-mini-act is-pet" id="cp-act-pet" aria-label="Pet Chao"' + (isCocooned ? ' aria-disabled="true"' : '') + '>' + Icons.ui('heart', 24) + '<span>Pet</span></button>' +
+      '<button type="button" class="cp-mini-act is-bonk" id="cp-act-bonk" aria-label="Bonk Chao"' + (isCocooned ? ' aria-disabled="true"' : '') + '>' + Icons.ui('bonk', 24) + '<span>Bonk</span></button>' +
       '</div></div>' +
+      (isCocooned ? '<div class="cp-empty-note" data-testid="care-cocooned-note">Tap the glowing cocoon first!</div>' : '') +
       trophiesSectionHtml +
       '<div class="cp-stats-list">' + statsHtml + '</div>' +
       '<div class="cp-action-row" style="margin-top:4px">' +
@@ -1428,6 +1451,11 @@
       });
     });
     body.querySelector('#cp-act-pet').addEventListener('click', function () {
+      if (isCocooned) {
+        Audio.playGentleTry();
+        if (ctx.onToast) ctx.onToast('Tap the glowing cocoon first!', '#80deea');
+        return;
+      }
       Economy.adjustAlignment(chao, 2);
       chao.mood = Math.min(100, chao.mood + 4);
       Audio.playPet();
@@ -1437,6 +1465,11 @@
       renderCareModal(body, ctx);
     });
     body.querySelector('#cp-act-bonk').addEventListener('click', function () {
+      if (isCocooned) {
+        Audio.playGentleTry();
+        if (ctx.onToast) ctx.onToast('Tap the glowing cocoon first!', '#80deea');
+        return;
+      }
       Economy.adjustAlignment(chao, -2);
       Audio.playBonk();
       ctx.onPersist();
@@ -1549,11 +1582,14 @@
   function renderDoctorModal(body, ctx) {
     var save = ctx.save;
     var chao = getActiveChao(save);
+    var pendingDocSet = new Set(Array.isArray(save.pendingEvolutionIds) ? save.pendingEvolutionIds : []);
+    var isDocCocooned = pendingDocSet.has(chao.id);
     var alignPct = Math.round(((chao.alignmentScore || 0) + 100) / 2);
 
     var chaoSwitcher = save.chao.map(function (c) {
+      var cCoc = pendingDocSet.has(c.id);
       return '<button type="button" class="cp-chao-chip ' + (c.id === chao.id ? 'is-active' : '') + '" data-doc-chao="' + c.id + '">' +
-        chaoThumbHtml(c, 30) + '<span>' + c.name + '</span></button>';
+        chaoThumbHtml(c, 30) + '<span>' + (cCoc ? c.name + ' (Cocoon)' : c.name) + '</span></button>';
     }).join('');
 
     // Hidden grade boost mechanic: show ONLY the letter grade (E..S) — ZERO % numbers!
@@ -1574,7 +1610,9 @@
     var eligibleMates = Economy.getEligibleBreedPartners ? Economy.getEligibleBreedPartners(save, chao.id) : [];
     var nestFull = save.eggs.length >= 6;
     var breedHtml = '';
-    if (chao.evolved === true && nestFull) {
+    if (isDocCocooned) {
+      breedHtml = '<div class="cp-empty-note" data-testid="doctor-cocooned-note">Tap the glowing cocoon first!</div>';
+    } else if (chao.evolved === true && nestFull) {
       breedHtml = '<div class="cp-empty-note" data-testid="breed-locked-note">Egg nest is full (6/6).</div>';
     } else if (hasOtherEvolved) {
       var heartBtnHtml = !chao.heartReady
@@ -1585,10 +1623,11 @@
             '</button>' +
           '</div>'
         : '<div class="cp-empty-note" data-testid="heart-ready-note">Heart ready! Choose a partner.</div>';
-      var partnersHtml = eligibleMates.length > 0
+      var filteredMates = eligibleMates.filter(function (m) { return !pendingDocSet.has(m.id); });
+      var partnersHtml = filteredMates.length > 0
         ? '<div class="cp-sec-title">Breed With</div>' +
           '<div class="cp-inv-row">' +
-          eligibleMates.map(function (m) {
+          filteredMates.map(function (m) {
             return '<button type="button" class="cp-btn cp-btn-soft" data-breed="' + m.id + '">' +
               chaoThumbHtml(m, 28) + '<span>' + chao.name + ' + ' + m.name + '</span></button>';
           }).join('') +
@@ -1655,6 +1694,11 @@
     body.querySelectorAll('[data-heart-fruit]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var cid = btn.getAttribute('data-heart-fruit');
+        if (pendingDocSet.has(cid)) {
+          Audio.playGentleTry();
+          if (ctx.onToast) ctx.onToast('Tap the glowing cocoon first!', '#80deea');
+          return;
+        }
         var res = Economy.applyHeartFruit ? Economy.applyHeartFruit(save, cid) : { ok: false };
         if (res.ok) {
           Audio.playLevelUp();
@@ -1671,6 +1715,11 @@
     body.querySelectorAll('[data-breed]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var mateId = btn.getAttribute('data-breed');
+        if (pendingDocSet.has(chao.id) || pendingDocSet.has(mateId)) {
+          Audio.playGentleTry();
+          if (ctx.onToast) ctx.onToast('Tap the glowing cocoon first!', '#80deea');
+          return;
+        }
         var res = Economy.breedChao(save, chao.id, mateId);
         if (res.ok) {
           Audio.playLevelUp();

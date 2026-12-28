@@ -12,24 +12,26 @@ import {
   TV_CHANNELS,
   getPrincessById,
   getPokemonByDex,
+  getCharacterByRef,
 } from './core/assetManifest.js';
 import { defaultRoomRegistry } from './core/roomRegistry.js';
 import {
-  createDefaultSave,
   loadSave,
   persistSave,
   addLove,
   getLoveProgressPercent,
   getOutfitForPrincess,
-  getCloudSyncInfo,
+  getPrincessForRoom,
+  setPrincessForRoom,
+  GREENHOUSE_SEEDS,
 } from './core/saveSystem.js';
 import { SoundEngine } from './core/audio.js';
 import {
   installLockdown,
   enterFullscreenAndLock,
-  attachParentHold,
 } from './core/lockdown.js';
 import { getIconSvg, getPrincessBadgeSvg, getBuddyBadgeSvg } from './core/icons.js';
+import { PortraitService } from './core/portraits.js';
 import { setupLighting, detectSoftwareWebGL } from './scene/lighting.js';
 import { ParticleSystem } from './scene/particles.js';
 import { ModelLoaderService } from './scene/modelNormalizer.js';
@@ -39,6 +41,9 @@ import { DiningRoomController } from './rooms/diningRoom.js';
 import { KitchenRoomController } from './rooms/kitchenRoom.js';
 import { ClassroomRoomController } from './rooms/classroomRoom.js';
 import { LivingRoomController } from './rooms/livingRoom.js';
+import { GreenhouseRoomController } from './rooms/greenhouseRoom.js';
+import { PetPatioRoomController } from './rooms/petPatioRoom.js';
+import { ArtRoomController, ART_SWATCHES, ART_BRUSHES } from './rooms/artRoom.js';
 import { registerUpcomingRooms } from './rooms/stubRooms.js';
 
 const THREE = window.THREE;
@@ -53,10 +58,9 @@ class PrincessHouseApp {
 
     this.activeRoomId = 'overview';
     this.started = false;
-    this.pickerMode = null; // { target: 'princess' | 'buddy' | 'seat', seatIndex?: number }
+    this.pickerMode = null; // { target: 'princess' | 'buddy' | 'seat' | 'kitchen_buddy' | 'patio_visitor', roomId?: string, seatIndex?: number }
     this.pickerTab = 'princess';
     this.selectedTeaSeat = -1; // -1 serves all 4 friends
-    this.deferredInstallPrompt = null;
     this.rafId = 0;
     this.lastTime = performance.now();
     this.elapsed = 0;
@@ -81,15 +85,13 @@ class PrincessHouseApp {
     document.getElementById('icon-play-crown').innerHTML = getIconSvg('crown');
     document.getElementById('icon-home').innerHTML = getIconSvg('back');
     document.getElementById('icon-love-heart').innerHTML = getIconSvg('heart');
-    document.getElementById('icon-parent-lock').innerHTML = getIconSvg('lock');
     document.getElementById('icon-close-picker').innerHTML = getIconSvg('close');
-    document.getElementById('icon-close-parent').innerHTML = getIconSvg('close');
     document.getElementById('icon-stub-home').innerHTML = getIconSvg('house');
-    document.getElementById('icon-install-app').innerHTML = getIconSvg('download');
-    document.getElementById('icon-cloud-sync').innerHTML = getIconSvg('cloud');
     document.getElementById('icon-celeb-crown').innerHTML = getIconSvg('crown');
     document.getElementById('icon-sticker-star').innerHTML = getIconSvg('sticker_star');
     document.getElementById('tv-shiny-badge').innerHTML = getIconSvg('sparkle');
+    document.getElementById('icon-gh-bloom').innerHTML = getIconSvg('greenhouse');
+    document.getElementById('icon-easel-focus').innerHTML = getIconSvg('easel_focus');
     this._refreshSoundUI();
     this._refreshLoveUI();
   }
@@ -106,13 +108,18 @@ class PrincessHouseApp {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.2, 140);
+    this.camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.2, 360);
     this.camera.position.copy(this.camPosGoal);
     this.camera.lookAt(this.camTargetCurrent);
 
     this.lighting = setupLighting(this.scene, this.renderer, THREE, { isSoftwareGl: this.isSoftwareGl });
     this.particles = new ParticleSystem(this.scene, THREE, 72);
     this.loader = new ModelLoaderService(THREE);
+    this.portraits = new PortraitService({
+      renderer: this.renderer,
+      loader: this.loader,
+      THREE,
+    });
     this.dollhouse = buildDollhouse(this.scene, THREE);
 
     const commonDeps = {
@@ -149,37 +156,84 @@ class PrincessHouseApp {
       ...commonDeps,
       onChannelChange: (info) => this._onTvChannelChange(info),
     });
+    this.greenhouse = new GreenhouseRoomController({
+      ...commonDeps,
+      onStateChange: () => {
+        if (this.activeRoomId === 'greenhouse') {
+          this._refreshGreenhousePill();
+          this._renderDock();
+        }
+      },
+    });
+    this.petPatio = new PetPatioRoomController({
+      ...commonDeps,
+      onStateChange: () => {
+        if (this.activeRoomId === 'pet_patio') {
+          this._renderDock();
+        }
+      },
+    });
+    this.artRoom = new ArtRoomController({
+      ...commonDeps,
+      onStateChange: () => {
+        if (this.activeRoomId === 'art_room') {
+          this._refreshArtRoomUI();
+          this._applyCameraFramingForRoom('art_room');
+          this._renderDock();
+        }
+      },
+    });
 
     this.raycaster = new THREE.Raycaster();
     this.pointerNdc = new THREE.Vector2();
+    this._paintingPointerId = null;
   }
 
   async _boot() {
     const fill = document.getElementById('loading-bar-fill');
-    if (fill) fill.style.width = '38%';
+    if (fill) fill.style.width = '30%';
 
-    // Eagerly mount active princess, buddy, and starter tea-party guests (Puppy eager; Kitten/Bunny lazy + bouncing silhouette)
+    // Eagerly mount active princess, buddy, and rooms (Puppy eager; Kitten/Bunny lazy + bouncing silhouette)
     await Promise.all([
       this.bedroom.syncFromSave().then(() => {
-        if (fill) fill.style.width = '64%';
+        if (fill) fill.style.width = '48%';
       }),
       this.dining.syncFromSave().then(() => {
-        if (fill) fill.style.width = '78%';
+        if (fill) fill.style.width = '60%';
       }),
       this.kitchen.syncFromSave().then(() => {
-        if (fill) fill.style.width = '88%';
+        if (fill) fill.style.width = '70%';
       }),
       this.classroom.syncFromSave().then(() => {
-        if (fill) fill.style.width = '88%';
+        if (fill) fill.style.width = '76%';
       }),
       this.living.syncFromSave().then(() => {
-        if (fill) fill.style.width = '96%';
+        if (fill) fill.style.width = '82%';
+      }),
+      this.greenhouse.syncFromSave().then(() => {
+        if (fill) fill.style.width = '88%';
+      }),
+      this.petPatio.syncFromSave().then(() => {
+        if (fill) fill.style.width = '94%';
+      }),
+      this.artRoom.syncFromSave().then(() => {
+        if (fill) fill.style.width = '98%';
       }),
     ]);
 
     if (fill) fill.style.width = '100%';
     document.getElementById('loading-bar-wrap').classList.add('hidden');
     document.getElementById('btn-play').classList.remove('hidden');
+
+    // Warm up priority portraits for initial room princess & active Buddy (respects strict_lazy for Bunny)
+    const warmPrincessIds = new Set(
+      ['bedroom', 'dining', 'kitchen', 'classroom', 'living', 'greenhouse', 'pet_patio', 'art_room']
+        .map((rid) => getPrincessForRoom(this.save, rid))
+    );
+    warmPrincessIds.forEach((pid) => {
+      this.portraits.requestPortrait({ kind: 'princess', id: pid }, { priority: true });
+    });
+    this.portraits.requestPortrait(this.save.activeBuddy, { priority: true });
 
     this._renderDock();
     this._startLoop();
@@ -203,16 +257,13 @@ class PrincessHouseApp {
     document.getElementById('start-overlay').classList.add('hidden');
     document.body.dataset.state = 'playing';
     this.goToRoom('overview', { silent: true });
-    this._refreshSyncInfo();
   }
 
   _bindEvents() {
     installLockdown({
       onBackPress: () => {
         if (this.pickerMode) this._closePicker();
-        else if (!document.getElementById('parent-modal').classList.contains('hidden')) {
-          this._closeParentModal();
-        } else if (this.activeRoomId !== 'overview') {
+        else if (this.activeRoomId !== 'overview') {
           this.goToRoom('overview');
         }
       },
@@ -234,26 +285,8 @@ class PrincessHouseApp {
     });
 
     document.getElementById('btn-close-picker').addEventListener('click', () => this._closePicker());
-    document.getElementById('btn-close-parent').addEventListener('click', () => this._closeParentModal());
 
-    // Parent Gate (3s press-and-hold radial SVG ring)
-    attachParentHold(document.getElementById('btn-parent-gate'), {
-      holdMs: 3000,
-      ringCircleEl: document.getElementById('parent-ring-fill'),
-      onUnlock: () => {
-        this.sound.unlock();
-        this.sound.playTap();
-        this._openParentModal();
-      },
-    });
-
-    document.getElementById('btn-toggle-sound').addEventListener('click', () => {
-      this.sound.unlock();
-      this.sound.toggleMuted();
-      this._refreshSoundUI();
-    });
-
-    document.getElementById('btn-hud-mute').addEventListener('click', () => {
+    document.getElementById('btn-sound-toggle').addEventListener('click', () => {
       this.sound.unlock();
       this.sound.toggleMuted();
       this._refreshSoundUI();
@@ -267,43 +300,22 @@ class PrincessHouseApp {
       }
     });
 
-    document.getElementById('btn-install-app').addEventListener('click', async () => {
-      if (!this.deferredInstallPrompt) return;
-      this.deferredInstallPrompt.prompt();
-      await this.deferredInstallPrompt.userChoice.catch(() => {});
-      this.deferredInstallPrompt = null;
-      document.getElementById('btn-install-app').classList.add('hidden');
-    });
+    const easelFocusBtn = document.getElementById('btn-easel-focus');
+    if (easelFocusBtn) {
+      easelFocusBtn.addEventListener('click', () => {
+        this.sound.unlock();
+        this.artRoom.toggleEaselFocus();
+      });
+    }
 
-    document.getElementById('btn-reset-save').addEventListener('click', () => {
-      this.save = persistSave(createDefaultSave());
-      this.bedroom.syncFromSave();
-      this.dining.syncFromSave();
-      this.kitchen.syncFromSave();
-      this.classroom.syncFromSave();
-      this.living.syncFromSave();
-      this._refreshLoveUI();
-      this._refreshKitchenPill();
-      const stickerEl = document.getElementById('classroom-sticker-count');
-      if (stickerEl) stickerEl.textContent = String(this.save.classroom?.stickers || 0);
-      this._renderDock();
-      this._closeParentModal();
-      this.sound.playTap();
+    // 3D canvas pointer handlers (supports UV finger-painting in Art Room + taps in all rooms)
+    this.canvas.addEventListener('pointerdown', (e) => this._onCanvasPointerDown(e));
+    this.canvas.addEventListener('pointermove', (e) => this._onCanvasPointerMove(e));
+    this.canvas.addEventListener('pointerup', (e) => this._onCanvasPointerUp(e));
+    this.canvas.addEventListener('pointercancel', () => {
+      this._paintingPointerId = null;
+      this.artRoom.endStroke();
     });
-
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      const standalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        window.matchMedia('(display-mode: fullscreen)').matches;
-      if (!standalone) {
-        this.deferredInstallPrompt = e;
-        document.getElementById('btn-install-app').classList.remove('hidden');
-      }
-    });
-
-    // 3D canvas tap raycasting (single pointer)
-    this.canvas.addEventListener('pointerup', (e) => this._onCanvasTap(e));
   }
 
   _handleResize() {
@@ -317,20 +329,24 @@ class PrincessHouseApp {
 
   _applyCameraFramingForRoom(roomId) {
     const room = this.roomRegistry.getRoom(roomId) || this.roomRegistry.getRoom('overview');
-    const [px, py, pz] = room.camera.pos;
-    const [tx, ty, tz] = room.camera.target;
+    const useEaselCam = roomId === 'art_room' && this.artRoom?.easelFocused && room.easelCamera;
+    const camCfg = useEaselCam ? room.easelCamera : room.camera;
+    const [px, py, pz] = camCfg.pos;
+    const [tx, ty, tz] = camCfg.target;
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    // Pull back on tall portrait phones so full dollhouse / TV room fits comfortably
-    const maxZoom = roomId === 'living' ? 2.65 : 2.15;
-    const zoomFactor = aspect < 1 ? Math.min(maxZoom, (roomId === 'living' ? 1.24 : 1.15) / aspect) : 1.0;
+    // Pull back on tall portrait phones so full 8-room dollhouse / focused rooms fit comfortably
+    const maxZoom = roomId === 'living' ? 2.65 : roomId === 'overview' ? 3.55 : 2.15;
+    const baseFactor = roomId === 'living' ? 1.24 : roomId === 'overview' ? 1.56 : 1.15;
+    const zoomFactor = aspect < 1 ? Math.min(maxZoom, baseFactor / aspect) : 1.0;
     const dz = (pz - tz) * zoomFactor;
-    this.camPosGoal.set(px, py + (aspect < 1 ? 0.35 : 0), tz + dz);
+    this.camPosGoal.set(px, py + (aspect < 1 && !useEaselCam ? 0.35 : 0), tz + dz);
     this.camTargetGoal.set(tx, ty, tz);
   }
 
   goToRoom(roomId, { silent = false } = {}) {
     const room = this.roomRegistry.getRoom(roomId);
     if (!room) return;
+    this._closePicker();
     this.activeRoomId = roomId;
     document.body.dataset.room = roomId;
     this.save.activeRoom = roomId;
@@ -343,12 +359,14 @@ class PrincessHouseApp {
     const pipWrap = document.getElementById('classroom-pip-wrap');
     const bowlPill = document.getElementById('kitchen-bowl-pill');
     const tvPill = document.getElementById('tv-now-playing');
-    const hudMuteBtn = document.getElementById('btn-hud-mute');
+    const ghPill = document.getElementById('greenhouse-pill');
+    const easelBtn = document.getElementById('btn-easel-focus');
 
     if (pipWrap) pipWrap.classList.toggle('hidden', roomId !== 'classroom');
     if (bowlPill) bowlPill.classList.toggle('hidden', roomId !== 'kitchen');
     if (tvPill) tvPill.classList.toggle('hidden', roomId !== 'living');
-    if (hudMuteBtn) hudMuteBtn.classList.toggle('hidden', roomId !== 'living');
+    if (ghPill) ghPill.classList.toggle('hidden', roomId !== 'greenhouse');
+    if (easelBtn) easelBtn.classList.toggle('hidden', roomId !== 'art_room');
 
     if (roomId === 'living') {
       if (this.started) this.sound.startChannelMusic(this.living.activeChannelId);
@@ -369,17 +387,18 @@ class PrincessHouseApp {
       homeBtn.classList.remove('hidden');
       titleBadge.textContent = room.name;
       titleBadge.classList.remove('hidden');
-      if (room.status === 'stub') {
-        document.getElementById('stub-icon').innerHTML = getIconSvg(room.icon);
-        document.getElementById('stub-title').textContent = `${room.name} (${room.plannedIn || 'Soon'})`;
-        stubCard.classList.remove('hidden');
-      } else {
-        stubCard.classList.add('hidden');
-      }
+      stubCard.classList.add('hidden');
     }
 
-    if (roomId === 'kitchen') {
+    if (roomId === 'dining') {
+      // Automatically present any baked treat transferred from the Kitchen!
+      this.dining.presentPendingTeaTreat();
+    } else if (roomId === 'kitchen') {
       this._refreshKitchenPill();
+    } else if (roomId === 'greenhouse') {
+      this._refreshGreenhousePill();
+    } else if (roomId === 'art_room') {
+      this._refreshArtRoomUI();
     } else if (roomId === 'classroom') {
       const stickerEl = document.getElementById('classroom-sticker-count');
       if (stickerEl) stickerEl.textContent = String(this.save.classroom?.stickers || 0);
@@ -395,15 +414,51 @@ class PrincessHouseApp {
     this._renderDock();
   }
 
+  _updatePointerRay(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+  }
+
+  _onCanvasPointerDown(e) {
+    if (!this.started || this.pickerMode) return;
+    if (!document.getElementById('parent-modal').classList.contains('hidden')) return;
+    if (this.activeRoomId !== 'art_room') return;
+
+    this.sound.unlock();
+    this._updatePointerRay(e);
+    const hits = this.raycaster.intersectObject(this.artRoom.getEaselObject(), false);
+    if (hits.length > 0 && hits[0].uv) {
+      this._paintingPointerId = e.pointerId;
+      this.artRoom.paintAtUv(hits[0].uv, { isDown: true });
+    }
+  }
+
+  _onCanvasPointerMove(e) {
+    if (this.activeRoomId !== 'art_room' || this._paintingPointerId !== e.pointerId) return;
+    this._updatePointerRay(e);
+    const hits = this.raycaster.intersectObject(this.artRoom.getEaselObject(), false);
+    if (hits.length > 0 && hits[0].uv) {
+      this.artRoom.paintAtUv(hits[0].uv, { isDown: false });
+    }
+  }
+
+  _onCanvasPointerUp(e) {
+    if (this._paintingPointerId === e.pointerId) {
+      this._paintingPointerId = null;
+      this.artRoom.endStroke();
+      return;
+    }
+    this._onCanvasTap(e);
+  }
+
   _onCanvasTap(e) {
     if (!this.started || this.pickerMode) return;
     if (!document.getElementById('parent-modal').classList.contains('hidden')) return;
 
     this.sound.unlock();
-    const rect = this.canvas.getBoundingClientRect();
-    this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+    this._updatePointerRay(e);
 
     if (this.activeRoomId === 'overview') {
       const hits = this.raycaster.intersectObjects(this.dollhouse.roomHitboxes, false);
@@ -471,6 +526,64 @@ class PrincessHouseApp {
         if (kind === 'living_princess') this.living.tapPrincess();
         else if (kind === 'living_buddy') this.living.tapBuddy();
         else if (kind === 'tv_screen') this.living.nextVignette();
+      }
+      return;
+    }
+
+    if (this.activeRoomId === 'greenhouse') {
+      const hits = this.raycaster.intersectObjects(this.greenhouse.getInteractiveObjects(), true);
+      if (hits.length > 0) {
+        let obj = hits[0].object;
+        while (obj && !obj.userData?.interactKind) obj = obj.parent;
+        const kind = obj?.userData?.interactKind;
+        if (kind === 'greenhouse_pot' && typeof obj.userData.potIndex === 'number') {
+          this.greenhouse.interactPot(obj.userData.potIndex);
+        } else if (kind === 'greenhouse_can') {
+          this.greenhouse.waterAll();
+        } else if (kind === 'greenhouse_princess' && this.greenhouse.princessAnimator) {
+          this.greenhouse.princessAnimator.triggerWave(1.0);
+          this.sound.playWave();
+        } else if (kind === 'greenhouse_buddy' && this.greenhouse.buddyAnimator) {
+          this.greenhouse.buddyAnimator.triggerBounce(0.7);
+          this.sound.playLoveHeart();
+        }
+      }
+      return;
+    }
+
+    if (this.activeRoomId === 'pet_patio') {
+      const hits = this.raycaster.intersectObjects(this.petPatio.getInteractiveObjects(), true);
+      if (hits.length > 0) {
+        let obj = hits[0].object;
+        while (obj && !obj.userData?.interactKind) obj = obj.parent;
+        const kind = obj?.userData?.interactKind;
+        if (kind === 'patio_bubble') {
+          this.petPatio.popBubble(obj);
+        } else if (kind === 'patio_ball') {
+          this.petPatio.tossBall();
+        } else if (kind === 'patio_buddy' || kind === 'patio_visitor') {
+          this.petPatio.brushFriends();
+        } else if (kind === 'patio_princess' && this.petPatio.princessAnimator) {
+          this.petPatio.princessAnimator.triggerWave(1.0);
+          this.sound.playWave();
+        }
+      }
+      return;
+    }
+
+    if (this.activeRoomId === 'art_room') {
+      const hits = this.raycaster.intersectObjects(this.artRoom.getInteractiveObjects(), true);
+      if (hits.length > 0) {
+        let obj = hits[0].object;
+        while (obj && !obj.userData?.interactKind) obj = obj.parent;
+        const kind = obj?.userData?.interactKind;
+        if (kind === 'art_princess' && this.artRoom.princessAnimator) {
+          this.artRoom.princessAnimator.triggerWave(1.0);
+          this.sound.playWave();
+        } else if (kind === 'art_buddy' && this.artRoom.buddyAnimator) {
+          this.artRoom.buddyAnimator.triggerBounce(0.7);
+          this.sound.playLoveHeart();
+        }
       }
     }
   }
@@ -542,29 +655,29 @@ class PrincessHouseApp {
     }
 
     if (this.activeRoomId === 'bedroom') {
-      const outfit = getOutfitForPrincess(this.save, this.save.activePrincess);
+      const bedroomPid = getPrincessForRoom(this.save, 'bedroom');
+      const outfit = getOutfitForPrincess(this.save, bedroomPid);
 
       // Row 1: Princess Switcher + Buddy Switcher + Accessories
       const row = document.createElement('div');
       row.className = 'dock-row';
       row.dataset.scrollStrip = 'true';
 
-      const activePrincess = getPrincessById(this.save.activePrincess);
-      const pBtn = document.createElement('button');
-      pBtn.type = 'button';
-      pBtn.tabIndex = -1;
-      pBtn.className = 'dock-btn';
-      pBtn.setAttribute('aria-label', 'Switch Princess');
-      pBtn.innerHTML = `<span class="btn-svg">${getPrincessBadgeSvg(activePrincess)}</span><span class="dock-label">Princess</span>`;
-      pBtn.addEventListener('click', () => this._openPicker({ target: 'princess' }, 'princess'));
-      row.appendChild(pBtn);
+      row.appendChild(this._createPrincessSwitchButton('bedroom'));
 
+      const buddyData = getCharacterByRef(this.save.activeBuddy);
       const bBtn = document.createElement('button');
       bBtn.type = 'button';
       bBtn.tabIndex = -1;
       bBtn.className = 'dock-btn';
       bBtn.setAttribute('aria-label', 'Choose Buddy');
-      bBtn.innerHTML = `<span class="btn-svg">${getIconSvg('friends')}</span><span class="dock-label">Buddy</span>`;
+      bBtn.innerHTML = `<span class="btn-svg"></span><span class="dock-label">Buddy</span>`;
+      this.portraits.applyPortraitToContainer(
+        bBtn.querySelector('.btn-svg'),
+        this.save.activeBuddy,
+        buddyData ? getBuddyBadgeSvg(buddyData) : getIconSvg('friends'),
+        { priority: true, alt: buddyData?.name || 'Buddy' }
+      );
       bBtn.addEventListener('click', () => this._openPicker({ target: 'buddy' }, 'animals'));
       row.appendChild(bBtn);
 
@@ -579,13 +692,14 @@ class PrincessHouseApp {
         btn.addEventListener('click', () => {
           this.sound.unlock();
           this.bedroom.onToggleAccessory(acc.id);
+          this._refreshAllOutfits();
           this._renderDock();
         });
         row.appendChild(btn);
       });
       dock.appendChild(row);
 
-      // Row 2: Pastel Dress Accent Swatches
+      // Row 2: Real Dress Color Swatches
       const swatchRow = document.createElement('div');
       swatchRow.className = 'dock-row';
       swatchRow.dataset.scrollStrip = 'true';
@@ -596,11 +710,15 @@ class PrincessHouseApp {
         btn.className = `dock-btn ${outfit.dressAccent === sw.id ? 'is-active' : ''}`;
         btn.style.minWidth = '64px';
         btn.style.minHeight = '64px';
-        btn.setAttribute('aria-label', `${sw.name} Dress Accent`);
-        btn.innerHTML = `<span class="swatch-dot" style="background:${sw.color}"></span><span class="dock-label">${sw.name}</span>`;
+        btn.setAttribute('aria-label', `${sw.name} Dress Color`);
+        const dotStyle = sw.isOriginal
+          ? 'background:linear-gradient(135deg,#ffffff 0%,#f5e9f3 50%,#e2f2ff 100%);border:2px solid #c9a7c7'
+          : `background:${sw.color}`;
+        btn.innerHTML = `<span class="swatch-dot" style="${dotStyle}"></span><span class="dock-label">${sw.name}</span>`;
         btn.addEventListener('click', () => {
           this.sound.unlock();
           this.bedroom.onSelectDressAccent(sw.id);
+          this._refreshAllOutfits();
           this._renderDock();
         });
         swatchRow.appendChild(btn);
@@ -660,6 +778,7 @@ class PrincessHouseApp {
         });
         seatRow.appendChild(btn);
       }
+      seatRow.appendChild(this._createPrincessSwitchButton('dining'));
       dock.appendChild(seatRow);
       return;
     }
@@ -714,6 +833,19 @@ class PrincessHouseApp {
           this.kitchen.serveTreat();
         });
         actRow.appendChild(serveBtn);
+
+        const teaBtn = document.createElement('button');
+        teaBtn.type = 'button';
+        teaBtn.tabIndex = -1;
+        teaBtn.className = 'dock-btn tea-transfer-glow';
+        teaBtn.setAttribute('aria-label', `Bring ${this.kitchen.readyTreat.name} to Tea Party`);
+        teaBtn.innerHTML = `<span class="btn-svg">${getIconSvg('tea_transfer')}</span><span class="dock-label">Tea Party!</span>`;
+        teaBtn.addEventListener('click', () => {
+          this.sound.unlock();
+          const moved = this.kitchen.transferToTeaParty();
+          if (moved) this.goToRoom('dining');
+        });
+        actRow.appendChild(teaBtn);
       }
 
       const buddyBtn = document.createElement('button');
@@ -728,6 +860,7 @@ class PrincessHouseApp {
       });
       actRow.appendChild(buddyBtn);
 
+      actRow.appendChild(this._createPrincessSwitchButton('kitchen'));
       dock.appendChild(actRow);
       return;
     }
@@ -749,7 +882,17 @@ class PrincessHouseApp {
             const pData = getPokemonByDex(choice.dex);
             btn.className = 'dock-btn';
             btn.style.minWidth = '84px';
-            btn.innerHTML = `<span class="btn-svg">${pData ? getBuddyBadgeSvg({ ...pData, kind: 'pokemon' }) : getIconSvg('friends')}</span><span class="dock-label">${choice.label}</span>`;
+            btn.innerHTML = `<span class="btn-svg"></span><span class="dock-label">${choice.label}</span>`;
+            if (pData) {
+              this.portraits.applyPortraitToContainer(
+                btn.querySelector('.btn-svg'),
+                { kind: 'pokemon', id: String(pData.dex) },
+                getBuddyBadgeSvg({ ...pData, kind: 'pokemon' }),
+                { priority: true, alt: pData.name }
+              );
+            } else {
+              btn.querySelector('.btn-svg').innerHTML = getIconSvg('friends');
+            }
           } else if (puzzle.type === 'how_many') {
             btn.className = 'dock-btn number-btn';
             btn.textContent = String(choice.label);
@@ -801,6 +944,7 @@ class PrincessHouseApp {
         });
         modeRow.appendChild(btn);
       });
+      modeRow.appendChild(this._createPrincessSwitchButton('classroom'));
       dock.appendChild(modeRow);
       return;
     }
@@ -867,8 +1011,215 @@ class PrincessHouseApp {
       });
       ctrlRow.appendChild(buddyBtn);
 
+      ctrlRow.appendChild(this._createPrincessSwitchButton('living'));
       dock.appendChild(ctrlRow);
+      return;
     }
+
+    if (this.activeRoomId === 'greenhouse') {
+      // Row 1: 5 seed chips
+      const seedRow = document.createElement('div');
+      seedRow.className = 'dock-row';
+      seedRow.dataset.scrollStrip = 'true';
+      GREENHOUSE_SEEDS.forEach((seed) => {
+        const active = this.greenhouse.selectedSeedId === seed.id;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.tabIndex = -1;
+        btn.className = `dock-btn ${active ? 'is-active' : ''}`;
+        btn.setAttribute('aria-label', `Select ${seed.name} Seed`);
+        btn.innerHTML = `<span class="btn-svg">${getIconSvg(seed.icon)}</span><span class="dock-label">${seed.name}</span>`;
+        btn.addEventListener('click', () => {
+          this.sound.unlock();
+          this.greenhouse.selectSeed(seed.id);
+        });
+        seedRow.appendChild(btn);
+      });
+      dock.appendChild(seedRow);
+
+      // Row 2: Water All + Harvest + Buddy
+      const actRow = document.createElement('div');
+      actRow.className = 'dock-row';
+      actRow.dataset.scrollStrip = 'true';
+
+      const waterBtn = document.createElement('button');
+      waterBtn.type = 'button';
+      waterBtn.tabIndex = -1;
+      waterBtn.className = 'dock-btn water-btn-glow';
+      waterBtn.setAttribute('aria-label', 'Water Plants');
+      waterBtn.innerHTML = `<span class="btn-svg">${getIconSvg('watering_can')}</span><span class="dock-label">Water!</span>`;
+      waterBtn.addEventListener('click', () => {
+        this.sound.unlock();
+        this.greenhouse.waterAll();
+      });
+      actRow.appendChild(waterBtn);
+
+      const harvBtn = document.createElement('button');
+      harvBtn.type = 'button';
+      harvBtn.tabIndex = -1;
+      harvBtn.className = 'dock-btn bake-btn-glow';
+      harvBtn.setAttribute('aria-label', 'Harvest Blooms');
+      harvBtn.innerHTML = `<span class="btn-svg">${getIconSvg('harvest_basket')}</span><span class="dock-label">Pick!</span>`;
+      harvBtn.addEventListener('click', () => {
+        this.sound.unlock();
+        this.greenhouse.harvestAll();
+      });
+      actRow.appendChild(harvBtn);
+
+      actRow.appendChild(this._createPrincessSwitchButton('greenhouse'));
+      dock.appendChild(actRow);
+      return;
+    }
+
+    if (this.activeRoomId === 'pet_patio') {
+      const row = document.createElement('div');
+      row.className = 'dock-row';
+      row.dataset.scrollStrip = 'true';
+
+      [
+        { label: 'Ball', icon: 'fetch_ball', fn: () => this.petPatio.tossBall() },
+        { label: 'Bubbles', icon: 'bubble_wand', fn: () => this.petPatio.blowBubbles() },
+        { label: 'Brush', icon: 'brush_pet', fn: () => this.petPatio.brushFriends() },
+        { label: 'Rest', icon: 'rest_bed', fn: () => this.petPatio.cozyRest() },
+      ].forEach((act) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.tabIndex = -1;
+        btn.className = 'dock-btn';
+        btn.setAttribute('aria-label', act.label);
+        btn.innerHTML = `<span class="btn-svg">${getIconSvg(act.icon)}</span><span class="dock-label">${act.label}</span>`;
+        btn.addEventListener('click', () => {
+          this.sound.unlock();
+          act.fn();
+        });
+        row.appendChild(btn);
+      });
+
+      const visitorRef = this.save.petPatio?.visitingFriend || { kind: 'pokemon', id: '133' };
+      const visitorData = getCharacterByRef(visitorRef);
+      const visBtn = document.createElement('button');
+      visBtn.type = 'button';
+      visBtn.tabIndex = -1;
+      visBtn.className = 'dock-btn';
+      visBtn.setAttribute('aria-label', 'Choose Visiting Friend');
+      visBtn.innerHTML = `<span class="btn-svg"></span><span class="dock-label">Friend</span>`;
+      this.portraits.applyPortraitToContainer(
+        visBtn.querySelector('.btn-svg'),
+        visitorRef,
+        visitorData ? getBuddyBadgeSvg(visitorData) : getIconSvg('friends'),
+        { priority: true, alt: visitorData?.name || 'Friend' }
+      );
+      visBtn.addEventListener('click', () => {
+        this.sound.unlock();
+        this._openPicker({ target: 'patio_visitor' }, 'animals');
+      });
+      row.appendChild(visBtn);
+
+      row.appendChild(this._createPrincessSwitchButton('pet_patio'));
+      dock.appendChild(row);
+      return;
+    }
+
+    if (this.activeRoomId === 'art_room') {
+      // Row 1: 6 pastel color swatches
+      const swRow = document.createElement('div');
+      swRow.className = 'dock-row';
+      swRow.dataset.scrollStrip = 'true';
+      ART_SWATCHES.forEach((sw) => {
+        const active = this.artRoom.brushColor === sw.color && this.artRoom.brushMode !== 'rainbow';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.tabIndex = -1;
+        btn.className = `dock-btn ${active ? 'is-active' : ''}`;
+        btn.style.minWidth = '58px';
+        btn.style.minHeight = '58px';
+        btn.setAttribute('aria-label', `${sw.name} Paint`);
+        btn.innerHTML = `<span class="art-swatch-dot" style="background:${sw.color}"></span><span class="dock-label">${sw.name}</span>`;
+        btn.addEventListener('click', () => {
+          this.sound.unlock();
+          this.artRoom.setBrushColor(sw.color);
+        });
+        swRow.appendChild(btn);
+      });
+      dock.appendChild(swRow);
+
+      // Row 2: Brush / Rainbow / 3 Stamps + Hang! + Clear
+      const toolRow = document.createElement('div');
+      toolRow.className = 'dock-row';
+      toolRow.dataset.scrollStrip = 'true';
+      ART_BRUSHES.forEach((br) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.tabIndex = -1;
+        btn.className = `dock-btn ${this.artRoom.brushMode === br.id ? 'is-active' : ''}`;
+        btn.setAttribute('aria-label', br.name);
+        btn.innerHTML = `<span class="btn-svg">${getIconSvg(br.icon)}</span><span class="dock-label">${br.name}</span>`;
+        btn.addEventListener('click', () => {
+          this.sound.unlock();
+          this.artRoom.setBrushMode(br.id);
+        });
+        toolRow.appendChild(btn);
+      });
+
+      const hangBtn = document.createElement('button');
+      hangBtn.type = 'button';
+      hangBtn.tabIndex = -1;
+      hangBtn.className = 'dock-btn hang-btn-glow';
+      hangBtn.setAttribute('aria-label', 'Hang Painting on Wall');
+      hangBtn.innerHTML = `<span class="btn-svg">${getIconSvg('hang_art')}</span><span class="dock-label">Hang!</span>`;
+      hangBtn.addEventListener('click', () => {
+        this.sound.unlock();
+        this.artRoom.hangArt();
+      });
+      toolRow.appendChild(hangBtn);
+
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.tabIndex = -1;
+      clearBtn.className = 'dock-btn';
+      clearBtn.setAttribute('aria-label', 'Clear Easel');
+      clearBtn.innerHTML = `<span class="btn-svg">${getIconSvg('clear_canvas')}</span><span class="dock-label">Clear</span>`;
+      clearBtn.addEventListener('click', () => {
+        this.sound.unlock();
+        this.artRoom.clearCanvas();
+      });
+      toolRow.appendChild(clearBtn);
+
+      toolRow.appendChild(this._createPrincessSwitchButton('art_room'));
+      dock.appendChild(toolRow);
+    }
+  }
+
+  _createPrincessSwitchButton(roomId) {
+    const pid = getPrincessForRoom(this.save, roomId);
+    const princessData = getPrincessById(pid);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.tabIndex = -1;
+    btn.className = 'dock-btn';
+    btn.setAttribute('aria-label', `Switch Princess in ${roomId}`);
+    btn.innerHTML = `<span class="btn-svg"></span><span class="dock-label">Princess</span>`;
+    this.portraits.applyPortraitToContainer(
+      btn.querySelector('.btn-svg'),
+      { kind: 'princess', id: princessData.id },
+      getPrincessBadgeSvg(princessData),
+      { priority: true, alt: princessData.name }
+    );
+    btn.addEventListener('click', () => {
+      this.sound.unlock();
+      this._openPicker({ target: 'princess', roomId }, 'princess');
+    });
+    return btn;
+  }
+
+  _refreshAllOutfits() {
+    this.dining.refreshOutfitVisuals();
+    this.kitchen.refreshOutfitVisuals();
+    this.classroom.refreshOutfitVisuals();
+    this.living.refreshOutfitVisuals();
+    this.greenhouse.refreshOutfitVisuals();
+    this.petPatio.refreshOutfitVisuals();
+    this.artRoom.refreshOutfitVisuals();
   }
 
   _openPicker(mode, initialTab) {
@@ -881,7 +1232,9 @@ class PrincessHouseApp {
           ? `Seat ${(mode.seatIndex ?? 0) + 1} Guest`
           : mode.target === 'kitchen_buddy'
             ? 'Kitchen Buddy'
-            : 'Choose Buddy';
+            : mode.target === 'patio_visitor'
+              ? 'Visiting Friend'
+              : 'Choose Buddy';
     document.getElementById('picker-title').textContent = title;
     document.getElementById('picker-overlay').classList.remove('hidden');
     this._renderPicker();
@@ -973,24 +1326,32 @@ class PrincessHouseApp {
       btn.tabIndex = -1;
       btn.className = 'picker-item';
       btn.setAttribute('aria-label', item.name);
-      btn.innerHTML = `<span class="picker-item-svg">${item.svg}</span><span class="picker-item-name">${item.name}</span>`;
+      btn.innerHTML = `<span class="picker-item-svg"></span><span class="picker-item-name">${item.name}</span>`;
+      this.portraits.applyPortraitToContainer(
+        btn.querySelector('.picker-item-svg'),
+        item.ref,
+        item.svg,
+        { allowStrictLazy: false, alt: item.name }
+      );
       btn.addEventListener('click', () => {
         this.sound.unlock();
         if (this.pickerMode?.target === 'princess') {
-          this.save.activePrincess = item.ref.id;
-          this.save.favoritePrincess = item.ref.id;
+          const targetRoom = this.pickerMode.roomId || this.activeRoomId;
+          setPrincessForRoom(this.save, targetRoom, item.ref.id);
           this.save = persistSave(this.save);
-          this.bedroom.setPrincess(item.ref.id);
-          this.kitchen.setPrincess(item.ref.id);
-          this.classroom.setPrincess(item.ref.id);
-          this.living.setPrincess(item.ref.id);
+          this._setRoomPrincess(targetRoom, item.ref.id);
         } else if (this.pickerMode?.target === 'buddy') {
           this.save.activeBuddy = item.ref;
           this.save = persistSave(this.save);
           this.bedroom.setBuddy(item.ref);
           this.living.setBuddy(item.ref);
+          this.greenhouse.setBuddy(item.ref);
+          this.petPatio.setBuddy(item.ref);
+          this.artRoom.setBuddy(item.ref);
         } else if (this.pickerMode?.target === 'kitchen_buddy') {
           this.kitchen.setBuddy(item.ref);
+        } else if (this.pickerMode?.target === 'patio_visitor') {
+          this.petPatio.setVisitor(item.ref);
         } else if (this.pickerMode?.target === 'seat') {
           this.dining.setSeatGuest(this.pickerMode.seatIndex ?? 0, item.ref);
         }
@@ -1001,29 +1362,28 @@ class PrincessHouseApp {
     });
   }
 
-  _openParentModal() {
-    this._refreshSoundUI();
-    this._refreshSyncInfo();
-    document.getElementById('parent-modal').classList.remove('hidden');
-  }
-
-  _closeParentModal() {
-    document.getElementById('parent-modal').classList.add('hidden');
+  _setRoomPrincess(roomId, princessId) {
+    if (roomId === 'bedroom') this.bedroom.setPrincess(princessId);
+    else if (roomId === 'dining') this.dining.setSeatGuest(0, { kind: 'princess', id: princessId });
+    else if (roomId === 'kitchen') this.kitchen.setPrincess(princessId);
+    else if (roomId === 'classroom') this.classroom.setPrincess(princessId);
+    else if (roomId === 'living') this.living.setPrincess(princessId);
+    else if (roomId === 'greenhouse') this.greenhouse.setPrincess(princessId);
+    else if (roomId === 'pet_patio') this.petPatio.setPrincess(princessId);
+    else if (roomId === 'art_room') this.artRoom.setPrincess(princessId);
   }
 
   _refreshSoundUI() {
     const muted = this.sound.muted;
     const svg = getIconSvg(muted ? 'sound_off' : 'sound_on');
-    document.getElementById('icon-sound-state').innerHTML = svg;
-    const hudMute = document.getElementById('icon-hud-mute');
-    if (hudMute) hudMute.innerHTML = svg;
-    document.getElementById('label-sound-state').textContent = muted ? 'Sound Off' : 'Sound On';
-  }
-
-  _refreshSyncInfo() {
-    const info = getCloudSyncInfo();
-    const el = document.getElementById('sync-status-text');
-    el.textContent = info.trackerReady ? 'Ready for Cloud Backup' : 'Saved on device';
+    const btn = document.getElementById('btn-sound-toggle');
+    const icon = document.getElementById('icon-sound-toggle');
+    if (icon) icon.innerHTML = svg;
+    if (btn) {
+      btn.setAttribute('aria-label', muted ? 'Unmute Sound' : 'Mute Sound');
+      btn.setAttribute('aria-pressed', String(muted));
+      btn.classList.toggle('is-muted', muted);
+    }
   }
 
   _refreshKitchenPill() {
@@ -1070,6 +1430,22 @@ class PrincessHouseApp {
     if (shEl) shEl.classList.toggle('hidden', !hasShiny);
   }
 
+  _refreshGreenhousePill() {
+    const labelEl = document.getElementById('greenhouse-count-label');
+    if (!labelEl) return;
+    const total = this.save.greenhouse?.harvestCount || 0;
+    labelEl.textContent = total > 0 ? `${total} Grown` : 'Tap a Pot!';
+  }
+
+  _refreshArtRoomUI() {
+    const btn = document.getElementById('btn-easel-focus');
+    const lbl = document.getElementById('label-easel-focus');
+    if (!btn || !lbl) return;
+    const focused = Boolean(this.artRoom?.easelFocused);
+    btn.classList.toggle('is-active', focused);
+    lbl.textContent = focused ? 'Step Back' : 'Zoom In';
+  }
+
   _registerServiceWorker() {
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
@@ -1098,7 +1474,13 @@ class PrincessHouseApp {
       this.kitchen.update(dt, this.elapsed);
       this.classroom.update(dt, this.elapsed);
       this.living.update(dt, this.elapsed, this.activeRoomId);
+      this.greenhouse.update(dt, this.elapsed);
+      this.petPatio.update(dt, this.elapsed);
+      this.artRoom.update(dt, this.elapsed);
       this.particles.update(dt);
+
+      // Process up to 2 background real GLB face portraits per frame (shared WebGLRenderer)
+      this.portraits.pumpQueue(2);
 
       // Update offscreen WebGLRenderTarget TV screen (~30 fps, paused outside Living Room / background)
       this.living.renderTV(this.renderer, this.activeRoomId, dt);

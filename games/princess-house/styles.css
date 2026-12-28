@@ -973,3 +973,144 @@ img, svg {
     font-size: 14px;
   }
 }
+
+/* ---- Real GLB Face-Portrait Thumbnails ---- */
+.portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(145, 72, 106, 0.22);
+  display: block;
+}
+
+.portrait-img.is-portrait-ready {
+  animation: portraitFadeIn 0.24s ease-out;
+}
+
+@keyframes portraitFadeIn {
+  from { opacity: 0.25; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.picker-item-svg .portrait-img {
+  border-radius: 16px;
+}
+
+/* ---- Kitchen -> Dining Tea Party Transfer Glow Button ---- */
+.tea-transfer-glow {
+  background: linear-gradient(180deg, #b8e8ff, #6ec4f2);
+  border-color: #ffffff;
+  box-shadow: 0 5px 0 rgba(53, 95, 135, 0.28), 0 0 16px rgba(110, 196, 242, 0.48);
+}
+
+.tea-transfer-glow .dock-label {
+  color: #1f4b70;
+}
+
+/* ---- Greenhouse Mini Status Pill ---- */
+.room-mini-pill {
+  position: fixed;
+  top: max(76px, calc(env(safe-area-inset-top) + 66px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 11;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface);
+  border: 3px solid #ffffff;
+  border-radius: 999px;
+  padding: 5px 16px;
+  box-shadow: var(--shadow-soft);
+  font-family: 'Fredoka', sans-serif;
+  font-size: 17px;
+  font-weight: 700;
+  color: #3c7a49;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* ---- Art Room Easel Focus Button & Swatches ---- */
+.easel-focus-btn {
+  position: fixed;
+  top: max(76px, calc(env(safe-area-inset-top) + 66px));
+  right: max(var(--edge-pad), calc(env(safe-area-inset-right) + 20px));
+  z-index: 12;
+  min-height: 48px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 3px solid #ffffff;
+  background: #fff9f2;
+  color: #4578a8;
+  font-family: 'Fredoka', sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: var(--shadow-btn);
+}
+
+.easel-focus-btn.is-active {
+  background: #e3f2fd;
+  border-color: #6faee8;
+}
+
+.hang-btn-glow {
+  background: linear-gradient(180deg, #ffe58c, #ffca28);
+  border-color: #ffffff;
+  box-shadow: 0 5px 0 rgba(179, 120, 0, 0.28), 0 0 16px rgba(255, 202, 40, 0.45);
+}
+
+.water-btn-glow {
+  background: linear-gradient(180deg, #c4f0ff, #7cc7f8);
+  border-color: #ffffff;
+  box-shadow: 0 5px 0 rgba(53, 95, 135, 0.26);
+}
+
+.art-swatch-dot {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 3px solid #ffffff;
+  box-shadow: 0 3px 8px rgba(74, 43, 58, 0.22);
+}
+
+.sound-toggle-btn.is-muted {
+  background: #f5ebf0;
+  color: #a4798d;
+  opacity: 0.92;
+}
+
+@media (max-width: 560px) {
+  body[data-room='overview'] .dock-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(60px, 1fr));
+    gap: 6px;
+    padding: 6px 8px;
+    justify-items: stretch;
+    overflow-x: hidden;
+  }
+  body[data-room='overview'] .dock-btn {
+    min-width: 0;
+    min-height: 60px;
+    padding: 4px 2px;
+  }
+  body[data-room='overview'] .dock-label {
+    font-size: 11px;
+  }
+  .room-mini-pill {
+    top: max(132px, calc(env(safe-area-inset-top) + 122px));
+    font-size: 15px;
+    padding: 4px 12px;
+  }
+  .easel-focus-btn {
+    top: max(128px, calc(env(safe-area-inset-top) + 118px));
+    right: max(18px, calc(env(safe-area-inset-right) + 12px));
+    padding: 5px 12px;
+    font-size: 14px;
+  }
+}

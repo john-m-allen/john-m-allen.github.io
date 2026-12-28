@@ -18,6 +18,7 @@ import {
   getPokemonModelUrl,
   getCharacterModelUrl,
   ACCESSORIES,
+  DRESS_ACCENTS,
   TEA_PARTY_ITEMS,
   KITCHEN_INGREDIENTS,
   KITCHEN_TREATS,
@@ -32,6 +33,7 @@ import { createRoomRegistry } from './core/roomRegistry.js';
 import {
   createDefaultSave,
   sanitizeSave,
+  getOutfitForPrincess,
   toggleAccessory,
   setDressAccent,
   addLove,
@@ -42,8 +44,29 @@ import {
   recordTvChannel,
   recordTvVignette,
   recordTvApplause,
+  setPendingTeaTreat,
+  saveArtToGallery,
+  GREENHOUSE_SEEDS,
+  PET_PATIO_BALL_COLORS,
+  MAX_ART_GALLERY_SLOTS,
+  MAX_ART_THUMBNAIL_LEN,
+  PRINCESS_ROOM_IDS,
+  getPrincessForRoom,
+  setPrincessForRoom,
 } from './core/saveSystem.js';
+import {
+  PORTRAIT_CACHE_PREFIX,
+  PORTRAIT_SIZE,
+  getPortraitCacheKey,
+  isStrictLazyAnimal,
+} from './core/portraits.js';
+import {
+  isDressMaterialName,
+  findAttachmentBone,
+  computeAccessoryInverseScale,
+} from './scene/modelNormalizer.js';
 import { registerUpcomingRooms } from './rooms/stubRooms.js';
+import { computeFacingYaw, selectIdleClip } from './scene/animator.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, '..');
@@ -99,20 +122,25 @@ test('shiny URL allowlist strictly permits only 10 verified dex IDs', () => {
   assert.equal(getCharacterModelUrl({ kind: 'pokemon', id: '25' }), 'https://raw.githubusercontent.com/Pokemon-3D-api/assets/main/models/opt/regular/25.glb');
 });
 
-test('room registry supports playable, stub, and reserved future rooms', () => {
+test('room registry exposes all 8 active playable dollhouse rooms', () => {
   const reg = createRoomRegistry();
   registerUpcomingRooms(reg);
-  assert.equal(reg.isPlayable('bedroom'), true);
-  assert.equal(reg.isPlayable('dining'), true);
-  assert.equal(reg.isPlayable('kitchen'), true);
-  assert.equal(reg.isPlayable('classroom'), true);
-  assert.equal(reg.isPlayable('living'), true);
-  assert.equal(reg.getRoom('greenhouse').status, 'reserved');
-  assert.equal(reg.getRoom('pet_patio').status, 'reserved');
-
-  // Plug in a future room cleanly without rewriting core
-  reg.registerRoom({ id: 'greenhouse', status: 'playable', name: 'Greenhouse' });
-  assert.equal(reg.isPlayable('greenhouse'), true);
+  const expectedRooms = [
+    'bedroom',
+    'dining',
+    'kitchen',
+    'classroom',
+    'living',
+    'greenhouse',
+    'pet_patio',
+    'art_room',
+  ];
+  for (const id of expectedRooms) {
+    assert.equal(reg.getRoom(id)?.status, 'active', `${id} must have status active`);
+    assert.equal(reg.isPlayable(id), true, `${id} must be playable`);
+  }
+  assert.equal(reg.getRoom('overview')?.status, 'active');
+  assert.ok(Array.isArray(reg.getRoom('art_room')?.easelCamera?.pos), 'art_room must define easelCamera');
 });
 
 test('Kitchen ingredients, treats, recipe mapping, and sweet Easter egg set', () => {
@@ -263,7 +291,7 @@ test('save system sanitizes, persists outfits, seats, and Love Meter milestones'
       { kind: 'animal', id: 'bunny' },
     ],
   });
-  assert.equal(clean.outfits.cinderella.dressAccent, null);
+  assert.equal(clean.outfits.cinderella.dressAccent, 'original');
   assert.deepEqual(clean.outfits.cinderella.accessories, ['tiara']);
   assert.equal(clean.teaPartySeats[0].id, '25');
 });
@@ -297,4 +325,254 @@ test('zero Unicode emojis exist anywhere in Princess House source files', () => 
     }
   }
   walk(APP_ROOT);
+});
+
+test('computeFacingYaw turns toward target with shortest-arc camera blend', () => {
+  const yawStraight = computeFacingYaw({ x: 0, z: 0 }, { x: 0, z: 2 });
+  assert.ok(Math.abs(yawStraight) < 1e-6, 'target along +Z should be 0 rad');
+
+  const yawLeft = computeFacingYaw({ x: 1, z: 0 }, { x: 0, z: 0 });
+  assert.ok(Math.abs(yawLeft + Math.PI / 2) < 1e-6, 'target along -X should be -PI/2');
+
+  const yawBlended = computeFacingYaw(
+    { x: 1, z: 0 },
+    { x: 0, z: 0 },
+    { x: 1, z: 5 },
+    { camBlend: 0.35 }
+  );
+  assert.ok(yawBlended > -Math.PI / 2 && yawBlended < 0, 'camBlend should turn slightly toward camera (+Z)');
+
+  // Wrap-around across +/- PI (e.g. target behind-left, cam behind-right)
+  const yawWrap = computeFacingYaw(
+    { x: 0, z: 0 },
+    { x: -0.2, z: -2 },
+    { x: 0.2, z: -2 },
+    { camBlend: 0.5 }
+  );
+  assert.ok(Math.abs(Math.abs(yawWrap) - Math.PI) < 0.05, 'shortest-arc blend across +/- PI should stay near PI');
+});
+
+test('selectIdleClip prefers standing idle clips and rejects battle/crawl/sleep clips', () => {
+  assert.equal(selectIdleClip([{ name: 'Impactrueno' }], ['idle', 'stand']), null);
+  assert.equal(selectIdleClip([{ name: 'sleep_loop' }, { name: 'crawl' }], ['idle']), null);
+  const picked = selectIdleClip(
+    [{ name: 'attack_01' }, { name: 'walk' }, { name: 'happy_idle' }],
+    ['idle', 'stand']
+  );
+  assert.equal(picked?.name, 'happy_idle');
+});
+
+test('calibrated forwardYaw and Pikachu uprightPitchCorrection are configured cleanly', () => {
+  const elsa = PRINCESSES.find((p) => p.id === 'elsa');
+  const kitten = ANIMALS.find((a) => a.id === 'kitten');
+  const pikachu = POKEMON_CUTE_MANIFEST.find((p) => p.dex === 25);
+  assert.equal(elsa.forwardYaw, Math.PI);
+  assert.equal(kitten.forwardYaw, -Math.PI / 2);
+  assert.ok(Array.isArray(pikachu.preferredClips) && pikachu.preferredClips.includes('idle'));
+  assert.ok(typeof pikachu.uprightPitchCorrection === 'number' && pikachu.uprightPitchCorrection < -0.9);
+  for (const offId of ['cali', 'barkingburg', 'monkey', 'turbot']) {
+    const entry = PAW_PATROL.find((p) => p.id === offId);
+    assert.equal(entry.forwardYaw, -Math.PI / 2, `${offId} must face +Z after forwardYaw`);
+  }
+});
+
+test('DRESS_ACCENTS includes original swatch and saveSystem validates it cleanly', () => {
+  const orig = DRESS_ACCENTS.find((d) => d.id === 'original');
+  assert.ok(orig, 'DRESS_ACCENTS must include original');
+  assert.equal(orig.isOriginal, true);
+  assert.ok(DRESS_ACCENTS.some((d) => d.id === 'rose'));
+  assert.ok(DRESS_ACCENTS.some((d) => d.id === 'lavender'));
+
+  const save = createDefaultSave();
+  setDressAccent(save, 'tiana', 'lavender');
+  assert.equal(getOutfitForPrincess(save, 'tiana').dressAccent, 'lavender');
+  setDressAccent(save, 'tiana', 'original');
+  assert.equal(getOutfitForPrincess(save, 'tiana').dressAccent, 'original');
+  setDressAccent(save, 'tiana', 'not_a_color');
+  assert.equal(getOutfitForPrincess(save, 'tiana').dressAccent, 'original');
+  const clean = sanitizeSave({ outfits: { sofia: { dressAccent: 'bogus', accessories: ['bow'] } } });
+  assert.equal(clean.outfits.sofia.dressAccent, 'original');
+  assert.deepEqual(clean.outfits.sofia.accessories, ['bow']);
+});
+
+test('isDressMaterialName includes dress keywords and strictly excludes skin/hair/face/metal/shoes/wings', () => {
+  for (const inc of ['ballgown_skirt', 'princess_dress', 'bodice_mat', 'satin_robe', 'leaf_tunic', 'petal_apron']) {
+    assert.equal(isDressMaterialName(inc), true, `expected dress match for ${inc}`);
+  }
+  for (const exc of [
+    'face_skin',
+    'head_mesh',
+    'eye_lash',
+    'brow_left',
+    'lip_gloss',
+    'hair_braid',
+    'golden_crown',
+    'tiara_gem',
+    'silver_shoe',
+    'leather_boot',
+    'fairy_wing',
+    'white_glove',
+    'Sofia_Rig_Amulet1',
+  ]) {
+    assert.equal(isDressMaterialName(exc), false, `expected exclusion for ${exc}`);
+  }
+  assert.equal(isDressMaterialName('material_5'), null);
+  assert.equal(isDressMaterialName('texture001.png'), null);
+});
+
+test('findAttachmentBone and computeAccessoryInverseScale handle varied GLB rigs and cm/mm scales', () => {
+  const makeFakeRoot = (names) => ({
+    traverse(fn) {
+      names.forEach((name) => fn({ isBone: true, name }));
+    },
+  });
+
+  const sofiaRoot = makeFakeRoot([
+    'Sofia_Rig:head1_neck_029_38',
+    'Sofia_Rig:head1_head_030_39',
+    'Sofia_Rig:spine1_hiResSpine1_04_13',
+    'Sofia_Rig:spine1_hiResSpine3_026_35',
+    'Sofia_Rig:rightArm1_HiResHand_062',
+    'Sofia_Rig:rightArm1_HiResHandThumb1_063',
+  ]);
+  assert.equal(findAttachmentBone(sofiaRoot, 'head')?.name, 'Sofia_Rig:head1_head_030_39');
+  assert.equal(findAttachmentBone(sofiaRoot, 'chest')?.name, 'Sofia_Rig:spine1_hiResSpine3_026_35');
+  assert.equal(findAttachmentBone(sofiaRoot, 'hand')?.name, 'Sofia_Rig:rightArm1_HiResHand_062');
+
+  const bipRoot = makeFakeRoot([
+    'Bip001_Head_027_32',
+    'Bip001_Spine1_012_17',
+    'Bip001_Spine2_013_18',
+    'Bip001_L_Hand_062_69',
+  ]);
+  assert.equal(findAttachmentBone(bipRoot, 'head')?.name, 'Bip001_Head_027_32');
+  assert.equal(findAttachmentBone(bipRoot, 'chest')?.name, 'Bip001_Spine2_013_18');
+  assert.equal(findAttachmentBone(bipRoot, 'hand')?.name, 'Bip001_L_Hand_062_69');
+
+  const invCm = computeAccessoryInverseScale(1, { x: 0.01, y: 0.01, z: 0.01 });
+  assert.ok(Math.abs(invCm.x - 100) < 1e-4 && Math.abs(invCm.scalar - 100) < 1e-4);
+
+  const invHuge = computeAccessoryInverseScale(0.5, { x: 100, y: 100, z: 100 });
+  assert.ok(Math.abs(invHuge.x - 0.005) < 1e-6);
+
+  const invZeroSafe = computeAccessoryInverseScale(1, { x: 0, y: 0, z: 0 });
+  assert.ok(Number.isFinite(invZeroSafe.x) && invZeroSafe.x > 0);
+});
+
+test('kitchen pendingTeaTreat transfer validates against KITCHEN_TREATS', () => {
+  const s = createDefaultSave(4000);
+  assert.equal(s.kitchen.pendingTeaTreat, null);
+
+  assert.equal(setPendingTeaTreat(s, 'berry_cupcake'), 'berry_cupcake');
+  assert.equal(sanitizeSave(s).kitchen.pendingTeaTreat, 'berry_cupcake');
+
+  // Invalid treat ID must be dropped cleanly
+  assert.equal(setPendingTeaTreat(s, 'poison_apple'), null);
+  assert.equal(sanitizeSave({ ...s, kitchen: { ...s.kitchen, pendingTeaTreat: 'not_real' } }).kitchen.pendingTeaTreat, null);
+});
+
+test('portrait cache keys and strict_lazy animal policy are enforced', () => {
+  assert.equal(PORTRAIT_CACHE_PREFIX, 'ph_portrait_v1:');
+  assert.equal(PORTRAIT_SIZE, 128);
+  assert.equal(getPortraitCacheKey({ kind: 'princess', id: 'elsa' }), 'princess:elsa:v1');
+  assert.equal(getPortraitCacheKey({ kind: 'pokemon', id: '025' }), 'pokemon:25:v1');
+  assert.equal(getPortraitCacheKey({ kind: 'animal', id: 'kitten' }), 'animal:kitten:v1');
+  assert.equal(isStrictLazyAnimal({ kind: 'animal', id: 'bunny' }), true);
+  assert.equal(isStrictLazyAnimal({ kind: 'animal', id: 'puppy' }), false);
+  assert.equal(isStrictLazyAnimal({ kind: 'animal', id: 'kitten' }), false);
+  assert.equal(isStrictLazyAnimal({ kind: 'pokemon', id: '25' }), false);
+});
+
+test('greenhouse, petPatio, and artRoom save slices sanitize strictly', () => {
+  const s = createDefaultSave(5000);
+  assert.equal(s.greenhouse.pots.length, 4);
+  assert.equal(GREENHOUSE_SEEDS.length, 5);
+  assert.equal(PET_PATIO_BALL_COLORS.length, 5);
+  assert.equal(MAX_ART_GALLERY_SLOTS, 3);
+
+  const dirty = sanitizeSave({
+    greenhouse: {
+      harvestCount: -3,
+      pots: [
+        { seedId: 'rose', stage: 99, harvestCount: 2 },
+        { seedId: 'bogus_weed', stage: 2, harvestCount: -1 },
+        { seedId: 'tulip', stage: -4, harvestCount: 1 },
+        null,
+      ],
+    },
+    petPatio: {
+      visitingFriend: { kind: 'pokemon', id: '183' }, // blocked Marill -> falls back to Eevee 133
+      ballColor: '#123456',
+      treatCount: -7,
+    },
+  });
+  assert.equal(dirty.greenhouse.harvestCount, 0);
+  assert.deepEqual(dirty.greenhouse.pots[0], { seedId: 'rose', stage: 3, harvestCount: 2 });
+  assert.deepEqual(dirty.greenhouse.pots[1], { seedId: null, stage: 0, harvestCount: 0 });
+  assert.deepEqual(dirty.greenhouse.pots[2], { seedId: 'tulip', stage: 0, harvestCount: 1 });
+  assert.deepEqual(dirty.greenhouse.pots[3], { seedId: null, stage: 0, harvestCount: 0 });
+  assert.deepEqual(dirty.petPatio.visitingFriend, { kind: 'pokemon', id: '133' });
+  assert.equal(dirty.petPatio.ballColor, '#ff9ec4');
+  assert.equal(dirty.petPatio.treatCount, 0);
+
+  // Art Room gallery caps at 3 slots, enforces data:image/ prefix, and caps length
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgo=';
+  saveArtToGallery(s, 'javascript:alert(1)', 1);
+  saveArtToGallery(s, 'data:image/png;base64,' + 'A'.repeat(MAX_ART_THUMBNAIL_LEN + 10), 2);
+  assert.equal(s.artRoom.gallery.length, 0);
+
+  saveArtToGallery(s, tinyPng, 10);
+  saveArtToGallery(s, tinyPng, 20);
+  saveArtToGallery(s, tinyPng, 30);
+  saveArtToGallery(s, tinyPng, 40);
+  assert.equal(s.artRoom.gallery.length, 3);
+  assert.equal(s.artRoom.gallery[0].savedAt, 40);
+});
+
+test('service worker is at princess-house-shell-v7 and precaches all new room & portrait modules', () => {
+  const sw = fs.readFileSync(path.join(APP_ROOT, 'sw.js'), 'utf8');
+  assert.match(sw, /SHELL_CACHE\s*=\s*'princess-house-shell-v7'/);
+  for (const mod of [
+    './js/core/portraits.js',
+    './js/rooms/greenhouseRoom.js',
+    './js/rooms/petPatioRoom.js',
+    './js/rooms/artRoom.js',
+  ]) {
+    assert.ok(sw.includes(mod), `sw.js must precache ${mod}`);
+  }
+});
+
+test('room-specific princess selection isolates changes per room across all 8 rooms', () => {
+  const s = createDefaultSave(6000);
+  assert.equal(PRINCESS_ROOM_IDS.length, 8);
+  for (const rid of PRINCESS_ROOM_IDS) {
+    assert.equal(getPrincessForRoom(s, rid), 'cinderella');
+  }
+
+  setPrincessForRoom(s, 'kitchen', 'elsa');
+  setPrincessForRoom(s, 'art_room', 'aurora');
+  const clean = sanitizeSave(s);
+  assert.equal(getPrincessForRoom(clean, 'kitchen'), 'elsa');
+  assert.equal(getPrincessForRoom(clean, 'art_room'), 'aurora');
+  assert.equal(getPrincessForRoom(clean, 'bedroom'), 'cinderella');
+  assert.equal(getPrincessForRoom(clean, 'greenhouse'), 'cinderella');
+  assert.equal(getPrincessForRoom(clean, 'living'), 'cinderella');
+  assert.equal(getPrincessForRoom(clean, 'pet_patio'), 'cinderella');
+  assert.equal(getPrincessForRoom(clean, 'classroom'), 'cinderella');
+  assert.equal(getPrincessForRoom(clean, 'dining'), 'cinderella');
+
+  // Invalid princess ID safely falls back to activePrincess
+  const dirty = sanitizeSave({ activePrincess: 'tiana', roomPrincesses: { kitchen: 'not_a_princess' } });
+  assert.equal(getPrincessForRoom(dirty, 'kitchen'), 'tiana');
+});
+
+test('parent menu is removed, top-right sound button exists, and overview has no haze fog', () => {
+  const html = fs.readFileSync(path.join(APP_ROOT, 'index.html'), 'utf8');
+  assert.equal(html.includes('btn-parent-gate'), false, 'parent gate button must be removed');
+  assert.equal(html.includes('parent-modal'), false, 'parent modal must be removed');
+  assert.equal(html.includes('btn-sound-toggle'), true, 'top-right sound toggle button must exist');
+
+  const lighting = fs.readFileSync(path.join(APP_ROOT, 'js/scene/lighting.js'), 'utf8');
+  assert.match(lighting, /scene\.fog\s*=\s*null/);
+  assert.match(lighting, /SphereGeometry\(180,/);
 });

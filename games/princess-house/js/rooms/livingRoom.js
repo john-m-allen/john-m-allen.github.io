@@ -11,9 +11,16 @@ import {
   recordTvChannel,
   recordTvVignette,
   recordTvApplause,
+  getOutfitForPrincess,
+  getPrincessForRoom,
 } from '../core/saveSystem.js';
-import { buildFallbackCreature } from '../scene/modelNormalizer.js';
-import { ActorAnimator } from '../scene/animator.js';
+import {
+  attachOutfitAndAccessories,
+  buildFallbackCreature,
+  disposeObjectTree,
+} from '../scene/modelNormalizer.js';
+import { defaultRoomRegistry } from '../core/roomRegistry.js';
+import { ActorAnimator, computeFacingYaw } from '../scene/animator.js';
 
 const RT_WIDTH = 512;
 const RT_HEIGHT = 288;
@@ -256,6 +263,7 @@ export class LivingRoomController {
     scene.add(this.group);
 
     this.princessRoot = null;
+    this.princessMeta = null;
     this.princessAnimator = null;
     this.princessToken = 0;
 
@@ -312,10 +320,23 @@ export class LivingRoomController {
     const save = this.getSave();
     this.activeChannelId = getTvChannelById(save.living?.lastChannel || 'pokemon').id;
     await Promise.all([
-      this.setPrincess(save.activePrincess, { silent: true }),
+      this.setPrincess(getPrincessForRoom(save, 'living'), { silent: true }),
       this.setBuddy(save.activeBuddy, { silent: true }),
       this.loadVignette(this.activeChannelId, 0, { persist: false }),
     ]);
+  }
+
+  _computeLivingViewerYaw(pos, otherPos) {
+    const tvPos = { x: 0.0, y: 6.5, z: -1.56 };
+    const camArr = defaultRoomRegistry.getRoom('living')?.camera?.pos || [0.0, 6.45, 5.55];
+    const camPos = { x: camArr[0], y: camArr[1], z: camArr[2] };
+    // Look toward the TV screen, softly blended toward the buddy & camera for a cozy 3/4 profile
+    const tvAndBuddyTarget = {
+      x: tvPos.x * 0.68 + otherPos.x * 0.32,
+      y: tvPos.y,
+      z: tvPos.z * 0.68 + otherPos.z * 0.32,
+    };
+    return computeFacingYaw(pos, tvAndBuddyTarget, camPos, { camBlend: 0.42 });
   }
 
   async setPrincess(princessId, { silent = false } = {}) {
@@ -323,34 +344,60 @@ export class LivingRoomController {
     const loaded = await this.loader.loadCharacter({ kind: 'princess', id: princessId });
     if (token !== this.princessToken) return;
     if (this.princessAnimator) this.princessAnimator.dispose();
+    if (this.princessMeta) {
+      attachOutfitAndAccessories(this.princessMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
+    }
     if (this.princessRoot) this.group.remove(this.princessRoot);
 
+    this.princessMeta = loaded;
     this.princessRoot = loaded.group;
-    this.princessRoot.scale.multiplyScalar(0.8);
+    this.princessRoot.scale.multiplyScalar(0.76);
     this.princessRoot.userData = { interactKind: 'living_princess', princessId };
     this.princessRoot.position.set(
       this.anchors.livingPrincess.x,
       this.anchors.livingPrincess.y,
       this.anchors.livingPrincess.z
     );
-    this.princessRoot.rotation.y = 0.62;
+    this.princessRoot.rotation.y = this._computeLivingViewerYaw(
+      this.anchors.livingPrincess,
+      this.anchors.livingBuddy
+    );
     this.group.add(this.princessRoot);
     this.princessAnimator = new ActorAnimator(this.princessRoot, loaded, this.THREE);
+    this.refreshOutfitVisuals();
+    this.princessAnimator.setPose('seated');
     if (!silent) {
       this.princessAnimator.triggerWave(0.8);
+    }
+  }
+
+  refreshOutfitVisuals() {
+    if (!this.princessMeta) return;
+    const pid = this.princessRoot?.userData?.princessId || getPrincessForRoom(this.getSave(), 'living');
+    const outfit = getOutfitForPrincess(this.getSave(), pid);
+    attachOutfitAndAccessories(this.princessMeta, outfit, this.THREE);
+    if (this.princessAnimator) {
+      this.princessAnimator.setHoldingWand(outfit.accessories.includes('sparkly_wand'));
     }
   }
 
   async setBuddy(buddyRef, { silent = false } = {}) {
     const token = ++this.buddyToken;
     const charData = getCharacterByRef(buddyRef);
+    const buddyYaw = this._computeLivingViewerYaw(
+      this.anchors.livingBuddy,
+      this.anchors.livingPrincess
+    );
     if (buddyRef?.kind === 'animal' && buddyRef?.id === 'bunny') {
       if (this.buddyAnimator) this.buddyAnimator.dispose();
-      if (this.buddyRoot) this.group.remove(this.buddyRoot);
+      if (this.buddyRoot) {
+        if (this.buddyRoot.userData?.isPlaceholder) disposeObjectTree(this.buddyRoot);
+        this.group.remove(this.buddyRoot);
+      }
       const ph = buildFallbackCreature(charData, this.THREE, { isLoadingBunny: true });
       ph.position.set(this.anchors.livingBuddy.x, this.anchors.livingBuddy.y, this.anchors.livingBuddy.z);
-      ph.rotation.y = -0.58;
-      ph.userData = { interactKind: 'living_buddy', buddyRef };
+      ph.rotation.y = buddyYaw;
+      ph.userData = { interactKind: 'living_buddy', buddyRef, isPlaceholder: true };
       this.buddyRoot = ph;
       this.group.add(ph);
       this.buddyAnimator = new ActorAnimator(ph, { isLoadingPlaceholder: true }, this.THREE);
@@ -359,7 +406,10 @@ export class LivingRoomController {
     const loaded = await this.loader.loadCharacter(buddyRef);
     if (token !== this.buddyToken) return;
     if (this.buddyAnimator) this.buddyAnimator.dispose();
-    if (this.buddyRoot) this.group.remove(this.buddyRoot);
+    if (this.buddyRoot) {
+      if (this.buddyRoot.userData?.isPlaceholder) disposeObjectTree(this.buddyRoot);
+      this.group.remove(this.buddyRoot);
+    }
 
     this.buddyRoot = loaded.group;
     this.buddyRoot.userData = { interactKind: 'living_buddy', buddyRef };
@@ -371,7 +421,7 @@ export class LivingRoomController {
       this.anchors.livingBuddy.y,
       this.anchors.livingBuddy.z
     );
-    this.buddyRoot.rotation.y = -0.58;
+    this.buddyRoot.rotation.y = buddyYaw;
     this.group.add(this.buddyRoot);
     this.buddyAnimator = new ActorAnimator(this.buddyRoot, loaded, this.THREE);
     if (!silent) {
@@ -621,7 +671,7 @@ export class LivingRoomController {
       { count: 14, kind: 'confetti', spread: 1.2, lift: 2.1 }
     );
 
-    this.onLove(getCharacterKey({ kind: 'princess', id: save.activePrincess }), 5);
+    this.onLove(getCharacterKey({ kind: 'princess', id: getPrincessForRoom(save, 'living') }), 5);
     this.onLove(getCharacterKey(save.activeBuddy), 4);
     return count;
   }
@@ -778,6 +828,9 @@ export class LivingRoomController {
   dispose() {
     this._clearStageAndActors();
     if (this.princessAnimator) this.princessAnimator.dispose();
+    if (this.princessMeta) {
+      attachOutfitAndAccessories(this.princessMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
+    }
     if (this.buddyAnimator) this.buddyAnimator.dispose();
     if (this.renderTarget) this.renderTarget.dispose();
     if (this.tvScreenMesh?.material && typeof this.tvScreenMesh.material.dispose === 'function') {

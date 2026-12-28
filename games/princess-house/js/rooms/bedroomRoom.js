@@ -1,19 +1,21 @@
 /* Bedroom (Dress-Up Mode) controller: active princess, pastel dress accents, 5 toggleable accessories, cute buddy. */
 import {
-  DRESS_ACCENTS,
   getCharacterByRef,
   getCharacterKey,
 } from '../core/assetManifest.js';
 import {
   getOutfitForPrincess,
+  getPrincessForRoom,
   toggleAccessory,
   setDressAccent,
 } from '../core/saveSystem.js';
 import {
-  buildAccessoryMesh,
+  attachOutfitAndAccessories,
   buildFallbackCreature,
+  disposeObjectTree,
 } from '../scene/modelNormalizer.js';
-import { ActorAnimator } from '../scene/animator.js';
+import { defaultRoomRegistry } from '../core/roomRegistry.js';
+import { ActorAnimator, computeFacingYaw } from '../scene/animator.js';
 
 export class BedroomRoomController {
   constructor({ scene, THREE, loader, anchors, particles, sound, getSave, persist, onLove }) {
@@ -32,9 +34,8 @@ export class BedroomRoomController {
     scene.add(this.group);
 
     this.princessRoot = null;
+    this.princessMeta = null;
     this.princessAnimator = null;
-    this.accessoryGroup = new THREE.Group();
-    this.accessoryGroup.name = 'princess_accessories';
     this.princessLoadToken = 0;
 
     this.buddyRoot = null;
@@ -45,7 +46,7 @@ export class BedroomRoomController {
   async syncFromSave() {
     const save = this.getSave();
     await Promise.all([
-      this.setPrincess(save.activePrincess, { silent: true }),
+      this.setPrincess(getPrincessForRoom(save, 'bedroom'), { silent: true }),
       this.setBuddy(save.activeBuddy, { silent: true }),
     ]);
   }
@@ -56,8 +57,10 @@ export class BedroomRoomController {
     if (token !== this.princessLoadToken) return;
 
     if (this.princessAnimator) this.princessAnimator.dispose();
+    if (this.princessMeta) attachOutfitAndAccessories(this.princessMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
     if (this.princessRoot) this.group.remove(this.princessRoot);
 
+    this.princessMeta = loaded;
     this.princessRoot = loaded.group;
     this.princessRoot.userData = { interactKind: 'bedroom_princess', princessId };
     this.princessRoot.position.set(
@@ -65,9 +68,16 @@ export class BedroomRoomController {
       this.anchors.bedroomPrincess.y,
       this.anchors.bedroomPrincess.z
     );
-    this.princessRoot.add(this.accessoryGroup);
     this.group.add(this.princessRoot);
 
+    const bedCam = defaultRoomRegistry.getRoom('bedroom')?.camera?.pos || [-2.4, 3.85, 5.4];
+    const pFacing = computeFacingYaw(
+      this.anchors.bedroomPrincess,
+      this.anchors.bedroomBuddy,
+      { x: bedCam[0], y: bedCam[1], z: bedCam[2] },
+      { camBlend: 0.72 }
+    );
+    this.princessRoot.rotation.y = pFacing;
     this.princessAnimator = new ActorAnimator(this.princessRoot, loaded, this.THREE);
     this.applyOutfitVisuals(princessId);
 
@@ -87,54 +97,19 @@ export class BedroomRoomController {
   }
 
   applyOutfitVisuals(princessId) {
-    // Clear existing accessory meshes
-    while (this.accessoryGroup.children.length > 0) {
-      this.accessoryGroup.remove(this.accessoryGroup.children[0]);
-    }
+    if (!this.princessMeta) return;
     const outfit = getOutfitForPrincess(this.getSave(), princessId);
-    outfit.accessories.forEach((accId) => {
-      const mesh = buildAccessoryMesh(accId, this.THREE);
-      this.accessoryGroup.add(mesh);
-    });
-
-    // Apply soft pastel dress accent as a glowing scalloped ring on the vanity rug (never clips waist!)
-    if (outfit.dressAccent) {
-      const accentMeta = DRESS_ACCENTS.find((d) => d.id === outfit.dressAccent);
-      if (accentMeta) {
-        const aura = new this.THREE.Mesh(
-          new this.THREE.RingGeometry(0.48, 0.72, 32),
-          new this.THREE.MeshBasicMaterial({
-            color: accentMeta.color,
-            transparent: true,
-            opacity: 0.72,
-            side: this.THREE.DoubleSide,
-          })
-        );
-        aura.rotation.x = -Math.PI / 2;
-        aura.position.y = 0.025;
-        this.accessoryGroup.add(aura);
-
-        const outerGlow = new this.THREE.Mesh(
-          new this.THREE.RingGeometry(0.76, 0.84, 32),
-          new this.THREE.MeshBasicMaterial({
-            color: '#ffffff',
-            transparent: true,
-            opacity: 0.7,
-            side: this.THREE.DoubleSide,
-          })
-        );
-        outerGlow.rotation.x = -Math.PI / 2;
-        outerGlow.position.y = 0.026;
-        this.accessoryGroup.add(outerGlow);
-      }
+    attachOutfitAndAccessories(this.princessMeta, outfit, this.THREE);
+    if (this.princessAnimator) {
+      this.princessAnimator.setHoldingWand(outfit.accessories.includes('sparkly_wand'));
     }
   }
 
   onToggleAccessory(accessoryId) {
     const save = this.getSave();
-    const { equipped } = toggleAccessory(save, save.activePrincess, accessoryId);
+    const { equipped } = toggleAccessory(save, getPrincessForRoom(save, 'bedroom'), accessoryId);
     this.persist();
-    this.applyOutfitVisuals(save.activePrincess);
+    this.applyOutfitVisuals(getPrincessForRoom(save, 'bedroom'));
     if (this.princessAnimator) this.princessAnimator.triggerTwirl();
     this.sound.playAccessoryPop(equipped);
     this.particles.burst(
@@ -146,16 +121,16 @@ export class BedroomRoomController {
       { count: equipped ? 18 : 8, kind: equipped ? 'sparkle' : 'heart', spread: 0.9, lift: 1.8 }
     );
     if (equipped) {
-      this.onLove(getCharacterKey({ kind: 'princess', id: save.activePrincess }), 6);
+      this.onLove(getCharacterKey({ kind: 'princess', id: getPrincessForRoom(save, 'bedroom') }), 6);
     }
     return equipped;
   }
 
   onSelectDressAccent(accentId) {
     const save = this.getSave();
-    setDressAccent(save, save.activePrincess, accentId);
+    setDressAccent(save, getPrincessForRoom(save, 'bedroom'), accentId);
     this.persist();
-    this.applyOutfitVisuals(save.activePrincess);
+    this.applyOutfitVisuals(getPrincessForRoom(save, 'bedroom'));
     if (this.princessAnimator) this.princessAnimator.triggerTwirl();
     this.sound.playSparkleTwirl();
     this.particles.burst(
@@ -166,7 +141,7 @@ export class BedroomRoomController {
       },
       { count: 16, kind: 'sparkle', spread: 1.05, lift: 1.6 }
     );
-    this.onLove(getCharacterKey({ kind: 'princess', id: save.activePrincess }), 5);
+    this.onLove(getCharacterKey({ kind: 'princess', id: getPrincessForRoom(save, 'bedroom') }), 5);
   }
 
   async setBuddy(buddyRef, { silent = false } = {}) {
@@ -191,7 +166,14 @@ export class BedroomRoomController {
       this.anchors.bedroomBuddy.y,
       this.anchors.bedroomBuddy.z
     );
-    this.buddyRoot.rotation.y = -0.35;
+    const bedCam = defaultRoomRegistry.getRoom('bedroom')?.camera?.pos || [-2.4, 3.85, 5.4];
+    const buddyYaw = computeFacingYaw(
+      this.anchors.bedroomBuddy,
+      this.anchors.bedroomPrincess,
+      { x: bedCam[0], y: bedCam[1], z: bedCam[2] },
+      { camBlend: 0.35 }
+    );
+    this.buddyRoot.rotation.y = buddyYaw;
     this.group.add(this.buddyRoot);
 
     this.buddyAnimator = new ActorAnimator(this.buddyRoot, loaded, this.THREE);
@@ -212,14 +194,24 @@ export class BedroomRoomController {
 
   _mountBuddyPlaceholder(charData, isLoadingBunny) {
     if (this.buddyAnimator) this.buddyAnimator.dispose();
-    if (this.buddyRoot) this.group.remove(this.buddyRoot);
+    if (this.buddyRoot) {
+      if (this.buddyRoot.userData?.isPlaceholder) disposeObjectTree(this.buddyRoot);
+      this.group.remove(this.buddyRoot);
+    }
     const placeholder = buildFallbackCreature(charData, this.THREE, { isLoadingBunny });
+    placeholder.userData = { isPlaceholder: true };
     placeholder.position.set(
       this.anchors.bedroomBuddy.x,
       this.anchors.bedroomBuddy.y,
       this.anchors.bedroomBuddy.z
     );
-    placeholder.rotation.y = -0.35;
+    const bedCam = defaultRoomRegistry.getRoom('bedroom')?.camera?.pos || [-2.4, 3.85, 5.4];
+    placeholder.rotation.y = computeFacingYaw(
+      this.anchors.bedroomBuddy,
+      this.anchors.bedroomPrincess,
+      { x: bedCam[0], y: bedCam[1], z: bedCam[2] },
+      { camBlend: 0.35 }
+    );
     this.buddyRoot = placeholder;
     this.group.add(placeholder);
     this.buddyAnimator = new ActorAnimator(placeholder, { isLoadingPlaceholder: true }, this.THREE);
@@ -238,7 +230,7 @@ export class BedroomRoomController {
       },
       { count: 14, kind: 'heart', spread: 0.8, lift: 1.8 }
     );
-    this.onLove(getCharacterKey({ kind: 'princess', id: save.activePrincess }), 5);
+    this.onLove(getCharacterKey({ kind: 'princess', id: getPrincessForRoom(save, 'bedroom') }), 5);
   }
 
   tapBuddy() {
@@ -270,6 +262,7 @@ export class BedroomRoomController {
 
   dispose() {
     if (this.princessAnimator) this.princessAnimator.dispose();
+    if (this.princessMeta) attachOutfitAndAccessories(this.princessMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
     if (this.buddyAnimator) this.buddyAnimator.dispose();
     this.scene.remove(this.group);
   }

@@ -632,7 +632,7 @@ test('all 22 animal photos, all 17 classroom photos, 5 face-covering hats, 4-bit
   assert.equal(/MIN_ZOOM\s*=\s*8/.test(gardenText) && /MAX_ZOOM\s*=\s*26/.test(gardenText), true, 'Zoom must clamp between 8 and 26');
   assert.equal(/baseR:\s*1\.38/.test(gardenText) && /r:\s*ROCK_CFG\.baseR/.test(gardenText), true, 'Rock collider must match actual ground radius 1.38');
   const swText = fs.readFileSync(path.join(gameDir, 'sw.js'), 'utf8');
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v27'"), true);
   assert.equal(swText.includes("RACE_BGM_ASSET_URL = new URL('../../audio/chaorace.mp3'"), true, 'sw.js must configure non-atomic ../../audio/chaorace.mp3 precache');
   assert.equal(swText.includes("OVERWORLD_BGM_ASSET_URL = new URL('../../audio/chao_garden_overworld.mp3'"), true, 'sw.js must configure non-atomic ../../audio/chao_garden_overworld.mp3 precache');
   assert.equal(/buildRangeResponse/.test(swText) && /206/.test(swText) && /416/.test(swText), true, 'sw.js must support HTTP Range 206/416 for MP3');
@@ -1111,8 +1111,8 @@ test('v17 polish: Step 1 UI, feeding guards, neutral rainbow texture, secPhase, 
   assert.equal(/\?v=20/.test(swText), false, 'sw.js must not have stale ?v=20 tags');
   assert.equal(/\?v=21/.test(idxText), false, 'index.html must not have stale ?v=21 tags');
   assert.equal(/\?v=21/.test(swText), false, 'sw.js must not have stale ?v=21 tags');
-  assert.equal(/\?v=26/.test(idxText), true, 'index.html must use ?v=26 tags');
-  assert.equal(/\?v=26/.test(swText), true, 'sw.js must use ?v=26 tags');
+  assert.equal(/\?v=27/.test(idxText), true, 'index.html must use ?v=27 tags');
+  assert.equal(/\?v=27/.test(swText), true, 'sw.js must use ?v=27 tags');
 });
 
 test('v18 regression (a): fruit reservation release on direct-feed false, helper onAbort, Daycare sweep, 12s TTL, double-release guard', () => {
@@ -1582,8 +1582,8 @@ test('additive face pool: legacy intact, 5 eyes x 8 mouths, 14 presets, egg/hatc
   vm.runInContext(loaderText, loaderCtx, { filename: 'chao-model/loader.js' });
   const ModelLoader = loaderCtx.ChaoPlayModelLoader;
 
-  // 1. Versioning check: v26 and zero leftover ?v=20..25 tags
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
+  // 1. Versioning check: v27 and zero leftover ?v=20..26 tags
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v27'"), true);
   assert.equal(swText.includes('?v=20'), false, 'sw.js must have zero leftover ?v=20 tags');
   assert.equal(htmlText.includes('?v=20'), false, 'index.html must have zero leftover ?v=20 tags');
   assert.equal(swText.includes('?v=21'), false, 'sw.js must have zero leftover ?v=21 tags');
@@ -1736,8 +1736,8 @@ test('v20: all 35 Chao idle animations, 1/2-1/4-1/4 roll distribution, tendency 
   const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
   const gardenText = fs.readFileSync(path.join(gameDir, 'js/scene/garden.js'), 'utf8');
 
-  // 1. Versioning: chao-garden-v26 and zero leftover ?v=20..25 tags
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
+  // 1. Versioning: chao-garden-v27 and zero leftover ?v=20..26 tags
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v27'"), true);
   assert.equal(/\?v=20/.test(swText), false, 'sw.js must have zero leftover ?v=20 tags');
   assert.equal(/\?v=20/.test(htmlText), false, 'index.html must have zero leftover ?v=20 tags');
   assert.equal(/\?v=21/.test(swText), false, 'sw.js must have zero leftover ?v=21 tags');
@@ -1895,7 +1895,7 @@ test('v21: animation freeze hardening, 2x bush berries, and school palm tree wit
   const loaderText = fs.readFileSync(path.join(gameDir, 'js/chao-model/loader.js'), 'utf8');
 
   // 1. Cache/versioning check
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v27'"), true);
   assert.equal(/\?v=20/.test(swText), false);
   assert.equal(/\?v=20/.test(htmlText), false);
   assert.equal(/\?v=21/.test(swText), false);
@@ -1968,11 +1968,11 @@ test('v23: lockstep, hybrids, heart_fruit 300g & special tab, 7% XP curve, real 
   vm.runInContext(gardenText, gCtx, { filename: 'scene/garden.js' });
   const Garden = gCtx.ChaoPlayGarden;
 
-  // 1. v26 / ?v=26 lockstep (zero leftover ?v=20..25) + 6 hybrid PNGs precached (fruit_peach.png excluded)
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
-  assert.equal(/\?v=2[012345]\b/.test(swText), false, 'zero ?v=20..25 in sw.js');
-  assert.equal(/\?v=2[012345]\b/.test(htmlText), false, 'zero ?v=20..25 in index.html');
-  assert.equal(/\?v=26/.test(swText) && /\?v=26/.test(htmlText), true);
+  // 1. v27 / ?v=27 lockstep (zero leftover ?v=20..26) + 6 hybrid PNGs precached (fruit_peach.png excluded)
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v27'"), true);
+  assert.equal(/\?v=2[0123456]\b/.test(swText), false, 'zero ?v=20..26 in sw.js');
+  assert.equal(/\?v=2[0123456]\b/.test(htmlText), false, 'zero ?v=20..26 in index.html');
+  assert.equal(/\?v=27/.test(swText) && /\?v=27/.test(htmlText), true);
   for (const hId of ['penguin', 'seal', 'bear', 'bunny', 'peacock', 'boar']) {
     const rel = 'public/items/animal_' + hId + '.png';
     assert.equal(fs.existsSync(path.join(gameDir, rel)), true, 'missing ' + rel);
@@ -2414,11 +2414,11 @@ test('v25: 1.0s post-arrival delay + sparkle pop-out across all 4 spot types, fa
   const uiText = fs.readFileSync(path.join(gameDir, 'js/ui/uiOverlays.js'), 'utf8');
   const appText = fs.readFileSync(path.join(gameDir, 'js/app.js'), 'utf8');
 
-  // 1. Lockstep v26 + zero leftover ?v=20..25
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
-  assert.equal(/\?v=2[012345]\b/.test(swText), false, 'no stale ?v=20..25 in sw.js');
-  assert.equal(/\?v=2[012345]\b/.test(htmlText), false, 'no stale ?v=20..25 in index.html');
-  assert.equal(/\?v=26/.test(swText) && /\?v=26/.test(htmlText), true);
+  // 1. Lockstep v27 + zero leftover ?v=20..26
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v27'"), true);
+  assert.equal(/\?v=2[0123456]\b/.test(swText), false, 'no stale ?v=20..26 in sw.js');
+  assert.equal(/\?v=2[0123456]\b/.test(htmlText), false, 'no stale ?v=20..26 in index.html');
+  assert.equal(/\?v=27/.test(swText) && /\?v=27/.test(htmlText), true);
 
   // 2. BALLOON_CONFIG synced (45-90s) & zero Stamina XP popups/toasts + Shop inline heart SVG
   assert.equal(Catalog.BALLOON_CONFIG.minSpawnSec, 45);
@@ -2641,10 +2641,10 @@ test('v26: storage bin deposits, >20 helper affinity, adult descriptor, spoiler-
   const attachText = fs.readFileSync(path.join(gameDir, 'js/chao-model/attachments.js'), 'utf8');
   const threeCode = fs.readFileSync(path.join(gameDir, 'vendor/three.global.js'), 'utf8');
 
-  // 1. Strict lockstep v26 versioning
-  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v26'"), true);
-  assert.equal(/\?v=2[012345]\b/.test(swText), false, 'no stale ?v=20..25 in sw.js');
-  assert.equal(/\?v=2[012345]\b/.test(htmlText), false, 'no stale ?v=20..25 in index.html');
+  // 1. Strict lockstep v27 versioning
+  assert.equal(swText.includes("CACHE_NAME = 'chao-garden-v27'"), true);
+  assert.equal(/\?v=2[0123456]\b/.test(swText), false, 'no stale ?v=20..26 in sw.js');
+  assert.equal(/\?v=2[0123456]\b/.test(htmlText), false, 'no stale ?v=20..26 in index.html');
 
   // 2. addAnimalToInventory safe init, validation & increment; app.js uses it instead of direct Chao mutation
   const invSave = Storage.createDefaultSave();
@@ -2659,6 +2659,11 @@ test('v26: storage bin deposits, >20 helper affinity, adult descriptor, spoiler-
   assert.equal(invSave.inventory.animals.dolphin, 3);
   assert.equal(/onAnimalDeposited:[\s\S]{0,400}Economy\.addAnimalToInventory/.test(appText), true);
   assert.equal(/onAnimalDeposited:[\s\S]{0,400}applyBonusAnimalToChao/.test(appText), false);
+  assert.equal(/onBalloonAnimalDelivered:[\s\S]{0,400}Economy\.addAnimalToInventory/.test(appText), true);
+  assert.equal(/onBalloonAnimalDelivered:[\s\S]{0,400}applyBonusAnimalToChao/.test(appText), false);
+  assert.equal(/onTriggerEvolution:\s*triggerEvolution\b/.test(appText), false);
+  assert.equal(/onTriggerEvolution:\s*revealPendingEvolution\b/.test(appText), true);
+  assert.equal(/renderModalErrorFallback/.test(appText), true);
   assert.equal(/Stored a /.test(appText), true);
 
   // 3. getAdultDescriptor

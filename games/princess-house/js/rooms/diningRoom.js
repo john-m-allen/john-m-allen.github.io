@@ -1,11 +1,18 @@
 /* Dining Room (Tea Party Mode) controller: 4 cozy guest seats, serving food/drink (teacup clears after sipping), happy dance, and wave. */
 import {
   TEA_PARTY_ITEMS,
+  KITCHEN_TREATS,
   getCharacterByRef,
   getCharacterKey,
 } from '../core/assetManifest.js';
-import { buildFallbackCreature } from '../scene/modelNormalizer.js';
+import { getOutfitForPrincess, setPendingTeaTreat } from '../core/saveSystem.js';
+import {
+  attachOutfitAndAccessories,
+  buildFallbackCreature,
+  disposeObjectTree,
+} from '../scene/modelNormalizer.js';
 import { ActorAnimator } from '../scene/animator.js';
+import { build3DTreatMesh } from './kitchenRoom.js';
 
 function buildFoodMesh(itemId, THREE) {
   const g = new THREE.Group();
@@ -118,12 +125,16 @@ export class DiningRoomController {
     this.seats = anchors.teaSeats.map((seatCfg) => ({
       ...seatCfg,
       root: null,
+      loadedMeta: null,
       animator: null,
       foodMesh: null,
       foodTimer: 0,
       loadToken: 0,
       guestRef: null,
     }));
+
+    this.centerTreatMesh = null;
+    this.centerTreatTimer = 0;
   }
 
   async syncFromSave() {
@@ -151,8 +162,15 @@ export class DiningRoomController {
     if (token !== seat.loadToken) return;
 
     if (seat.animator) seat.animator.dispose();
-    if (seat.root) this.group.remove(seat.root);
+    if (seat.loadedMeta && seat.loadedMeta.kind === 'princess') {
+      attachOutfitAndAccessories(seat.loadedMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
+    }
+    if (seat.root) {
+      if (seat.root.userData?.isPlaceholder) disposeObjectTree(seat.root);
+      this.group.remove(seat.root);
+    }
 
+    seat.loadedMeta = loaded;
     seat.root = loaded.group;
     seat.root.userData = { interactKind: 'dining_guest', seatIndex, guestRef };
     // Slightly scale tall princesses down when seated so they feel cozy around the tea table
@@ -166,6 +184,12 @@ export class DiningRoomController {
     this.group.add(seat.root);
 
     seat.animator = new ActorAnimator(seat.root, loaded, this.THREE);
+    if (guestRef.kind === 'princess') {
+      const outfit = getOutfitForPrincess(this.getSave(), guestRef.id);
+      attachOutfitAndAccessories(seat.loadedMeta, outfit, this.THREE);
+      seat.animator.setHoldingWand(outfit.accessories.includes('sparkly_wand'));
+      seat.animator.setPose('seated');
+    }
     if (!silent) {
       const save = this.getSave();
       save.teaPartySeats[seatIndex] = guestRef;
@@ -179,14 +203,31 @@ export class DiningRoomController {
     }
   }
 
+  refreshOutfitVisuals() {
+    const save = this.getSave();
+    this.seats.forEach((seat) => {
+      if (seat.guestRef?.kind === 'princess' && seat.loadedMeta) {
+        const outfit = getOutfitForPrincess(save, seat.guestRef.id);
+        attachOutfitAndAccessories(seat.loadedMeta, outfit, this.THREE);
+        if (seat.animator) {
+          seat.animator.setHoldingWand(outfit.accessories.includes('sparkly_wand'));
+        }
+      }
+    });
+  }
+
   _mountSeatPlaceholder(seat, charData, isLoadingBunny) {
     if (seat.animator) seat.animator.dispose();
-    if (seat.root) this.group.remove(seat.root);
+    if (seat.root) {
+      if (seat.root.userData?.isPlaceholder) disposeObjectTree(seat.root);
+      this.group.remove(seat.root);
+    }
     const placeholder = buildFallbackCreature(charData, this.THREE, { isLoadingBunny });
     placeholder.position.set(seat.worldPos.x, seat.worldPos.y, seat.worldPos.z);
     placeholder.rotation.y = seat.rotY;
-    placeholder.userData = { interactKind: 'dining_guest', seatIndex: seat.index, guestRef: seat.guestRef };
+    placeholder.userData = { interactKind: 'dining_guest', seatIndex: seat.index, guestRef: seat.guestRef, isPlaceholder: true };
     seat.root = placeholder;
+    seat.loadedMeta = null;
     this.group.add(placeholder);
     seat.animator = new ActorAnimator(placeholder, { isLoadingPlaceholder: true }, this.THREE);
     seat.animator.triggerBounce(1.2);
@@ -226,6 +267,71 @@ export class DiningRoomController {
 
     if (item.isDrink) this.sound.playTeaSip();
     else this.sound.playMunch();
+  }
+
+  presentPendingTeaTreat() {
+    const save = this.getSave();
+    const treatId = save.kitchen?.pendingTeaTreat;
+    if (!treatId) return null;
+    const treat = KITCHEN_TREATS.find((t) => t.id === treatId);
+    if (!treat) {
+      setPendingTeaTreat(save, null);
+      this.persist();
+      return null;
+    }
+
+    // Clear previous centerpiece treat if any
+    if (this.centerTreatMesh) {
+      this.group.remove(this.centerTreatMesh);
+      disposeObjectTree(this.centerTreatMesh);
+      this.centerTreatMesh = null;
+    }
+
+    // Place baked 3D treat prominently on the Tea Party table!
+    const centerSpot = this.anchors.diningTableCenter || { x: -2.6, y: 0.89, z: 0.34 };
+    const mesh = build3DTreatMesh(treat.id, this.THREE);
+    mesh.position.set(centerSpot.x, centerSpot.y + 0.02, centerSpot.z + 0.24);
+    mesh.scale.setScalar(1.22);
+    this.group.add(mesh);
+    this.centerTreatMesh = mesh;
+    this.centerTreatTimer = 3.2;
+
+    // Also place tiny sharing plates for all 4 seated guests & trigger cheer bounce/hearts/love boost!
+    this.seats.forEach((seat) => {
+      if (seat.foodMesh) {
+        this.group.remove(seat.foodMesh);
+        seat.foodMesh = null;
+      }
+      const mini = build3DTreatMesh(treat.id, this.THREE);
+      mini.position.set(seat.platePos.x, seat.platePos.y, seat.platePos.z);
+      mini.scale.setScalar(0.54);
+      this.group.add(mini);
+      seat.foodMesh = mini;
+      seat.foodTimer = 2.9;
+
+      if (seat.animator) {
+        seat.animator.triggerEat(1.1);
+        seat.animator.triggerDance(2.2);
+      }
+      this.particles.burst(
+        { x: seat.worldPos.x, y: seat.worldPos.y + 0.72, z: seat.worldPos.z + 0.1 },
+        { count: 10, kind: 'heart', spread: 0.65, lift: 1.8 }
+      );
+      if (seat.guestRef) {
+        this.onLove(getCharacterKey(seat.guestRef), Math.max(4, Math.round((treat.loveBoost || 12) / 3)));
+      }
+    });
+
+    this.particles.burst(
+      { x: centerSpot.x, y: centerSpot.y + 0.45, z: centerSpot.z + 0.24 },
+      { count: 22, kind: 'confetti', spread: 1.1, lift: 2.3 }
+    );
+    this.sound.playCelebration();
+
+    // Re-read current save (onLove returns a fresh sanitized save object via persistSave)
+    setPendingTeaTreat(this.getSave(), null);
+    this.persist();
+    return treat;
   }
 
   tapSeat(seatIndex) {
@@ -272,13 +378,35 @@ export class DiningRoomController {
         }
       }
     });
+
+    if (this.centerTreatMesh && this.centerTreatTimer > 0) {
+      this.centerTreatTimer -= dt;
+      this.centerTreatMesh.rotation.y += dt * 1.4;
+      if (this.centerTreatTimer < 0.6) {
+        const s = Math.max(0.01, (this.centerTreatTimer / 0.6) * 1.22);
+        this.centerTreatMesh.scale.setScalar(s);
+      }
+      if (this.centerTreatTimer <= 0) {
+        this.group.remove(this.centerTreatMesh);
+        disposeObjectTree(this.centerTreatMesh);
+        this.centerTreatMesh = null;
+      }
+    }
   }
 
   dispose() {
     this.seats.forEach((seat) => {
       if (seat.animator) seat.animator.dispose();
+      if (seat.loadedMeta && seat.loadedMeta.kind === 'princess') {
+        attachOutfitAndAccessories(seat.loadedMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
+      }
       if (seat.foodMesh) this.group.remove(seat.foodMesh);
     });
+    if (this.centerTreatMesh) {
+      this.group.remove(this.centerTreatMesh);
+      disposeObjectTree(this.centerTreatMesh);
+      this.centerTreatMesh = null;
+    }
     this.scene.remove(this.group);
   }
 }

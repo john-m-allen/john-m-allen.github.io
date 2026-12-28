@@ -38,7 +38,7 @@ export const FLOATING_POKEMON_DEX_SET = new Set([
 
 export const PRINCESSES = Object.freeze([
   { id: 'cinderella', name: 'Cinderella', file: 'cinderella_3d_model.glb', color: '#7cc7f8', accent: '#fff4d6', dressColor: '#8fd3ff', hairColor: '#f5d061', category: 'princess', targetHeight: 1.6 },
-  { id: 'elsa', name: 'Elsa', file: 'elsa.glb', color: '#84e1f5', accent: '#e7faff', dressColor: '#9ceeff', hairColor: '#f7efd2', category: 'princess', targetHeight: 1.6 },
+  { id: 'elsa', name: 'Elsa', file: 'elsa.glb', forwardYaw: Math.PI, color: '#84e1f5', accent: '#e7faff', dressColor: '#9ceeff', hairColor: '#f7efd2', category: 'princess', targetHeight: 1.6 },
   { id: 'anna', name: 'Anna', file: 'anna_healed_no_white_hair_streaks_from_frozen.glb', color: '#6ec0a8', accent: '#f28bb2', dressColor: '#4c9e8d', hairColor: '#c26b42', category: 'princess', targetHeight: 1.56 },
   { id: 'aurora', name: 'Aurora', file: 'princess_aurora.glb', color: '#f7a1c4', accent: '#ffe184', dressColor: '#ff9ec7', hairColor: '#f3cf68', category: 'princess', targetHeight: 1.6 },
   { id: 'rapunzel', name: 'Rapunzel', file: 'rapunzel_3d_model.glb', color: '#c89cf5', accent: '#ffe375', dressColor: '#d6a8ff', hairColor: '#f5d45e', category: 'princess', targetHeight: 1.58 },
@@ -56,7 +56,7 @@ export const PRINCESSES = Object.freeze([
 
 export const ANIMALS = Object.freeze([
   { id: 'puppy', name: 'Puppy', file: 'labrador_retriever_puppy.glb', loadPolicy: 'eager', approxBytes: 221 * 1024, color: '#f1c78f', accent: '#c99762', category: 'animal', scaleClass: 'puppy', targetHeight: 0.62 },
-  { id: 'kitten', name: 'Kitten', file: 'cute_baby_kitten_3d_model.glb', loadPolicy: 'lazy', approxBytes: 3.5 * 1024 * 1024, color: '#f7dfd4', accent: '#f5a9c0', category: 'animal', scaleClass: 'kitten', targetHeight: 0.56 },
+  { id: 'kitten', name: 'Kitten', file: 'cute_baby_kitten_3d_model.glb', forwardYaw: -Math.PI / 2, loadPolicy: 'lazy', approxBytes: 3.5 * 1024 * 1024, color: '#f7dfd4', accent: '#f5a9c0', category: 'animal', scaleClass: 'kitten', targetHeight: 0.56 },
   { id: 'bunny', name: 'Mrs. Bunny', file: 'mrs_brown_bunny_in_an_outfit.glb', loadPolicy: 'strict_lazy', approxBytes: 12.0 * 1024 * 1024, color: '#d4b399', accent: '#f4a8c3', category: 'animal', scaleClass: 'bunny', targetHeight: 0.72 },
 ]);
 
@@ -67,13 +67,13 @@ export const PAW_PATROL = Object.freeze([
   { id: 'rubble', name: 'Rubble', file: 'rubble.glb', color: '#fbd873', accent: '#d8b489', category: 'paw_patrol', targetHeight: 0.82 },
   { id: 'rocky', name: 'Rocky', file: 'rocky.glb', color: '#8ad49a', accent: '#dfe7ed', category: 'paw_patrol', targetHeight: 0.82 },
   { id: 'zuma', name: 'Zuma', file: 'zuma.glb', color: '#f9ae7a', accent: '#a87c5d', category: 'paw_patrol', targetHeight: 0.82 },
-  { id: 'cali', name: 'Cali', file: 'cali_katies_kitty.glb', color: '#e6c5ea', accent: '#f5a9c2', category: 'paw_patrol', targetHeight: 0.62 },
+  { id: 'cali', name: 'Cali', file: 'cali_katies_kitty.glb', forwardYaw: -Math.PI / 2, color: '#e6c5ea', accent: '#f5a9c2', category: 'paw_patrol', targetHeight: 0.62 },
   { id: 'katie', name: 'Katie', file: 'katie.glb', color: '#a8d5fb', accent: '#f59dc4', category: 'paw_patrol', targetHeight: 1.32 },
   { id: 'ryder', name: 'Ryder', file: 'ryder_from_paw_patrol.glb', color: '#f28787', accent: '#80bfff', category: 'paw_patrol', targetHeight: 1.32 },
-  { id: 'barkingburg', name: 'Sweetie Princess', file: 'princess_of_barkingburg.glb', color: '#e3a8f5', accent: '#ffe184', category: 'paw_patrol', targetHeight: 1.28 },
+  { id: 'barkingburg', name: 'Sweetie Princess', file: 'princess_of_barkingburg.glb', forwardYaw: -Math.PI / 2, color: '#e3a8f5', accent: '#ffe184', category: 'paw_patrol', targetHeight: 1.28 },
   { id: 'robo_dog', name: 'Robo-Dog', file: 'robo_dog.glb', color: '#c8d6e5', accent: '#80d8ff', category: 'paw_patrol', targetHeight: 0.8 },
-  { id: 'monkey', name: 'Mandy', file: 'monkey.glb', color: '#cfa17d', accent: '#f5c79e', category: 'paw_patrol', targetHeight: 0.72 },
-  { id: 'turbot', name: 'Cap Turbot', file: 'captain_turbot.glb', color: '#f9dc7a', accent: '#84c5f4', category: 'paw_patrol', targetHeight: 1.48 },
+  { id: 'monkey', name: 'Mandy', file: 'monkey.glb', forwardYaw: -Math.PI / 2, color: '#cfa17d', accent: '#f5c79e', category: 'paw_patrol', targetHeight: 0.72 },
+  { id: 'turbot', name: 'Cap Turbot', file: 'captain_turbot.glb', forwardYaw: -Math.PI / 2, color: '#f9dc7a', accent: '#84c5f4', category: 'paw_patrol', targetHeight: 1.48 },
   { id: 'carlos', name: 'Carlos', file: 'carlos_paw_patrol.glb', color: '#9ed19c', accent: '#e5be91', category: 'paw_patrol', targetHeight: 1.26 },
   { id: 'mighty_skye', name: 'Mighty Skye', file: 'might_skye.glb', color: '#ff8cc2', accent: '#ffe074', category: 'paw_patrol', targetHeight: 0.82 },
   { id: 'mighty_chase', name: 'Mighty Chase', file: 'chase__mighty.glb', color: '#7fa8ff', accent: '#8ae8ff', category: 'paw_patrol', targetHeight: 0.86 },
@@ -86,7 +86,7 @@ export const PAW_PATROL = Object.freeze([
 /* Exactly 42 verified cute small Pokemon (Marill 183 omitted; Azurill 298 included). */
 export const POKEMON_CUTE_MANIFEST = Object.freeze([
   // 12 Headliners
-  { dex: 25, id: 'pk_25', name: 'Pikachu', color: '#ffe066', accent: '#f58ca0', headliner: true, floating: false, targetHeight: 0.5 },
+  { dex: 25, id: 'pk_25', name: 'Pikachu', color: '#ffe066', accent: '#f58ca0', headliner: true, floating: false, targetHeight: 0.5, preferredClips: ['idle', 'stand', 'breath', 'wait'], uprightPitchCorrection: -1.18 },
   { dex: 133, id: 'pk_133', name: 'Eevee', color: '#d9b38c', accent: '#fff4df', headliner: true, floating: false, targetHeight: 0.48 },
   { dex: 700, id: 'pk_700', name: 'Sylveon', color: '#ffb6d5', accent: '#9ce0ff', headliner: true, floating: false, targetHeight: 0.58 },
   { dex: 175, id: 'pk_175', name: 'Togepi', color: '#fff5e6', accent: '#f48fa4', headliner: true, floating: false, targetHeight: 0.42 },
@@ -145,6 +145,7 @@ export const ACCESSORIES = Object.freeze([
 ]);
 
 export const DRESS_ACCENTS = Object.freeze([
+  { id: 'original', name: 'Original', color: '#ffffff', isOriginal: true },
   { id: 'rose', name: 'Rose', color: '#ff9ec4' },
   { id: 'lavender', name: 'Lavender', color: '#cfa8ff' },
   { id: 'sky', name: 'Sky', color: '#8fd5ff' },

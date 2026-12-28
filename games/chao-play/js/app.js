@@ -448,12 +448,34 @@
     ensureGardenHealthy();
   }
 
+  function renderModalErrorFallback(container, err, onCloseFn) {
+    console.error('Chao Play modal render error:', err);
+    if (!container) return;
+    container.innerHTML =
+      '<div class="cp-center-col" style="padding:16px;text-align:center">' +
+      '<div class="cp-empty-note" data-testid="modal-error-fallback">Oops! Could not open this menu.</div>' +
+      '<div class="cp-action-row" style="margin-top:12px">' +
+      '<button type="button" class="cp-btn cp-btn-soft" id="cp-err-fallback-close">Close</button>' +
+      '</div></div>';
+    var btn = container.querySelector('#cp-err-fallback-close');
+    if (btn && typeof onCloseFn === 'function') {
+      btn.addEventListener('click', function () {
+        Audio.playTap();
+        onCloseFn();
+      });
+    }
+  }
+
   function openShopPanel(tab) {
     flushGardenAnimalDeposits();
     closeModal();
     if (!el.shopPanel) return;
     el.shopPanel.classList.remove('hidden');
-    Overlays.renderShopPanel(el.shopPanel, makeCtx(), tab || 'fruits', null);
+    try {
+      Overlays.renderShopPanel(el.shopPanel, makeCtx(), tab || 'fruits', null);
+    } catch (err) {
+      renderModalErrorFallback(el.shopPanel, err, closeShopPanel);
+    }
   }
 
   function closeModal() {
@@ -475,7 +497,11 @@
     el.modalTitle.textContent = title;
     el.modalCard.classList.toggle('is-wide', Boolean(wide));
     el.modal.classList.remove('hidden');
-    renderFn(el.modalBody);
+    try {
+      renderFn(el.modalBody);
+    } catch (err) {
+      renderModalErrorFallback(el.modalBody, err, closeModal);
+    }
   }
 
   function isDeliveryBusy() {
@@ -743,7 +769,7 @@
       onDeliverItem: deliverItemLive,
       onClose: closeModal,
       onCloseShopPanel: closeShopPanel,
-      onTriggerEvolution: triggerEvolution,
+      onTriggerEvolution: revealPendingEvolution,
       setCleanup: function (fn) { modalCleanup = fn; },
       onOpenLearn: function (jobId) { openLearnModal(jobId); },
       onStartJobGame: function (jobId) { openLearnModal(jobId); },
@@ -1079,24 +1105,19 @@
             Overlays.renderStorageModal(el.modalBody, makeCtx(), activeFilter);
           }
         },
-        onBalloonAnimalDelivered: function (chaoId, animalId) {
-          var target = save.chao.find(function (c) { return c.id === chaoId; }) || save.chao[0];
-          if (!target) return;
-          var bar = (Economy && Economy.applyBonusAnimalToChao)
-            ? Economy.applyBonusAnimalToChao(save, target.id, animalId)
+        onBalloonAnimalDelivered: function (_chaoId, animalId) {
+          var res = (Economy && Economy.addAnimalToInventory)
+            ? Economy.addAnimalToInventory(save, animalId, 1)
             : null;
-          if (bar && bar.ok) {
-            if (bar.levelUps > 0) Audio.playLevelUp();
-            else Audio.playChime();
-            var aName = (Catalog.ANIMALS && Catalog.ANIMALS[animalId] && Catalog.ANIMALS[animalId].name) || 'friend';
-            var slotMsg = bar.changedSlot ? (' (' + bar.changedSlot + '!)') : '';
-            showToast(target.name + ' met ' + aName + '!' + slotMsg, '#4fc3f7');
-            persist();
-            if (gardenScene) {
-              gardenScene.syncChao(save);
-              gardenScene.celebrateChao(target.id, '#ffd54f');
-            }
-            checkAutoEvolution();
+          if (!res || !res.ok) return;
+          persist();
+          Audio.playChime();
+          var aName = (Catalog.ANIMALS && Catalog.ANIMALS[animalId] && Catalog.ANIMALS[animalId].name) || 'friend';
+          showToast('Stored a ' + aName + '!', '#4fc3f7');
+          if (el.modal && !el.modal.classList.contains('hidden') && el.modalBody && el.modalBody.classList.contains('is-storage-bin')) {
+            var activeTabBtn = el.modalBody.querySelector('.cp-bin-tab.is-active');
+            var activeFilter = (activeTabBtn && activeTabBtn.getAttribute('data-bin-tab')) || 'all';
+            Overlays.renderStorageModal(el.modalBody, makeCtx(), activeFilter);
           }
         },
         onHelperPet: function (chaoId, helperDef) {

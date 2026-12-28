@@ -174,7 +174,7 @@ export function buildDollhouse(scene, THREE) {
 
   // --- Garden lawn base & soft stone path ---
   const lawn = new THREE.Mesh(
-    new THREE.CylinderGeometry(13.5, 14.2, 0.5, 36),
+    new THREE.CylinderGeometry(16.8, 17.5, 0.5, 42),
     new THREE.MeshStandardMaterial({ color: '#cbe9bd', roughness: 0.92, metalness: 0.0 })
   );
   lawn.position.set(0, -0.26, 0);
@@ -187,13 +187,13 @@ export function buildDollhouse(scene, THREE) {
   });
   foundation.receiveShadow = true;
 
-  // Cute garden hedges & pastel flowers outside sides
+  // Cute garden hedges & pastel flowers framing outer wings cleanly
   const hedgeMat = new THREE.MeshStandardMaterial({ color: '#8fd097', roughness: 0.88 });
   const flowerColors = ['#ff85b3', '#ffe066', '#d8b4fe', '#ffffff'];
-  [-6.8, -6.2, 6.2, 6.8].forEach((hx, i) => {
-    const bush = new THREE.Mesh(new THREE.SphereGeometry(i % 2 === 0 ? 0.78 : 0.62, 12, 10), hedgeMat);
-    bush.scale.set(1.15, 0.82, 1.0);
-    bush.position.set(hx, 0.42, i % 2 === 0 ? 0.9 : -0.4);
+  [-11.6, -11.0, 11.75, 12.25].forEach((hx, i) => {
+    const bush = new THREE.Mesh(new THREE.SphereGeometry(i % 2 === 0 ? 0.72 : 0.58, 12, 10), hedgeMat);
+    bush.scale.set(1.08, 0.78, 0.96);
+    bush.position.set(hx, 0.38, i % 2 === 0 ? 1.05 : -0.75);
     bush.castShadow = true;
     root.add(bush);
     for (let f = 0; f < 3; f++) {
@@ -201,7 +201,7 @@ export function buildDollhouse(scene, THREE) {
         new THREE.SphereGeometry(0.1, 8, 8),
         new THREE.MeshStandardMaterial({ color: flowerColors[(i + f) % flowerColors.length], roughness: 0.75 })
       );
-      fl.position.set(hx + (f - 1) * 0.28, 0.74 + (f % 2) * 0.14, (i % 2 === 0 ? 1.32 : 0.05));
+      fl.position.set(hx + (f - 1) * 0.28, 0.74 + (f % 2) * 0.14, (i % 2 === 0 ? 1.5 : -0.15));
       root.add(fl);
     }
   });
@@ -684,10 +684,10 @@ export function buildDollhouse(scene, THREE) {
   sofa.name = 'living_plush_sofa';
   sofa.position.set(-1.92, 0, 0.22);
   sofa.rotation.y = 0.62;
-  addMatteBox(sofa, THREE, 1.38, 0.28, 0.72, '#d7b5f7', 0, 0.14, 0);
+  addMatteBox(sofa, THREE, 1.38, 0.28, 0.52, '#d7b5f7', 0, 0.14, -0.07);
   addMatteBox(sofa, THREE, 1.38, 0.56, 0.18, '#c299f0', 0, 0.42, -0.28);
-  addMatteBox(sofa, THREE, 0.2, 0.42, 0.68, '#cba5f4', -0.62, 0.3, 0);
-  addMatteBox(sofa, THREE, 0.2, 0.42, 0.68, '#cba5f4', 0.62, 0.3, 0);
+  addMatteBox(sofa, THREE, 0.2, 0.42, 0.52, '#cba5f4', -0.62, 0.3, -0.07);
+  addMatteBox(sofa, THREE, 0.2, 0.42, 0.52, '#cba5f4', 0.62, 0.3, -0.07);
   // Throw pillow on sofa
   const pillow = new THREE.Mesh(
     new THREE.SphereGeometry(0.18, 12, 10),
@@ -724,7 +724,369 @@ export function buildDollhouse(scene, THREE) {
   butterCushion.receiveShadow = true;
   livingGroup.add(butterCushion);
 
-  // --- Invisible Raycast Hitboxes for Clicking Rooms in Overview ---
+  // =====================================================
+  // ROOM 6: GREENHOUSE — Lower Left Glass Conservatory Wing (floor y=0.16)
+  // =====================================================
+  const greenhouseGroup = new THREE.Group();
+  greenhouseGroup.name = 'room_greenhouse';
+  greenhouseGroup.position.set(-8.0, 0.16, 0.0);
+  root.add(greenhouseGroup);
+
+  const ghSlab = addMatteBox(greenhouseGroup, THREE, 4.9, 0.2, 3.85, '#e8f5ec', 0, -0.09, 0.05, { castShadow: false });
+  ghSlab.receiveShadow = true;
+  // Soft mint tiled conservatory floor
+  const ghFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(4.65, 0.04, 3.55),
+    new THREE.MeshStandardMaterial({ color: '#d7f0df', roughness: 0.82 })
+  );
+  ghFloor.position.set(0, 0.01, 0.05);
+  ghFloor.receiveShadow = true;
+  greenhouseGroup.add(ghFloor);
+
+  // Arched sunlit glass conservatory back & left walls + crisp white mullions
+  const ghGlassMat = new THREE.MeshStandardMaterial({
+    color: '#d9f5f0',
+    roughness: 0.2,
+    metalness: 0.08,
+    transparent: true,
+    opacity: 0.56,
+    emissive: '#c8f2e6',
+    emissiveIntensity: 0.22,
+  });
+  const ghBackGlass = new THREE.Mesh(new THREE.BoxGeometry(4.55, 2.38, 0.08), ghGlassMat);
+  ghBackGlass.position.set(0, 1.2, -1.68);
+  greenhouseGroup.add(ghBackGlass);
+  const ghLeftGlass = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.38, 3.4), ghGlassMat);
+  ghLeftGlass.position.set(-2.3, 1.2, 0.05);
+  greenhouseGroup.add(ghLeftGlass);
+
+  // Decorative conservatory mullions & projecting arched front cornice bay
+  const ghFrameMat = new THREE.MeshStandardMaterial({ color: '#fffaf8', roughness: 0.68 });
+  [-2.3, -1.15, 0, 1.15, 2.25].forEach((mx) => {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.42, 0.12), ghFrameMat);
+    bar.position.set(mx, 1.21, -1.65);
+    greenhouseGroup.add(bar);
+  });
+  [0.75, 1.55, 2.38].forEach((my) => {
+    const hbar = new THREE.Mesh(new THREE.BoxGeometry(4.62, 0.07, 0.12), ghFrameMat);
+    hbar.position.set(0, my, -1.65);
+    greenhouseGroup.add(hbar);
+  });
+  // Left corner arched glass front frame ribs
+  [-1.1, 0.1, 1.3].forEach((mz) => {
+    const sbar = new THREE.Mesh(new THREE.BoxGeometry(0.11, 2.42, 0.08), ghFrameMat);
+    sbar.position.set(-2.3, 1.21, mz);
+    greenhouseGroup.add(sbar);
+  });
+  // Front-left subtle arched glass conservatory awning
+  const ghAwning = new THREE.Mesh(
+    new THREE.BoxGeometry(4.78, 0.08, 0.55),
+    new THREE.MeshStandardMaterial({ color: '#c4efe4', transparent: true, opacity: 0.72, roughness: 0.25 })
+  );
+  ghAwning.position.set(0, 2.34, 1.88);
+  ghAwning.rotation.x = 0.28;
+  greenhouseGroup.add(ghAwning);
+
+  // Warm wooden potting bench along back wall
+  addMatteBox(greenhouseGroup, THREE, 3.65, 0.62, 0.76, '#e6c29d', 0.0, 0.31, -0.95);
+  addMatteBox(greenhouseGroup, THREE, 3.82, 0.08, 0.88, '#f5dec2', 0.0, 0.64, -0.95);
+
+  // Garden rug in front of bench
+  const ghRugTex = trackTex(makeRugTexture(THREE, '#c8edd2', '#fffdf8', '#ff9ec4'));
+  const ghRug = new THREE.Mesh(
+    new THREE.CircleGeometry(1.18, 24),
+    new THREE.MeshStandardMaterial({ map: ghRugTex, transparent: true, roughness: 0.94 })
+  );
+  ghRug.rotation.x = -Math.PI / 2;
+  ghRug.position.set(0.0, 0.036, 0.58);
+  ghRug.receiveShadow = true;
+  greenhouseGroup.add(ghRug);
+
+  // Arched trailing ivy vine garland anchored to both back corners
+  const vinePts = [];
+  for (let i = 0; i <= 12; i++) {
+    const u = (i / 12) * 2 - 1;
+    vinePts.push(new THREE.Vector3(u * 2.26, 2.38 - (1 - u * u) * 0.24, -1.52));
+  }
+  const vineCurve = new THREE.CatmullRomCurve3(vinePts);
+  const vineCord = new THREE.Mesh(
+    new THREE.TubeGeometry(vineCurve, 24, 0.022, 6, false),
+    new THREE.MeshStandardMaterial({ color: '#5eaa6e', roughness: 0.85 })
+  );
+  greenhouseGroup.add(vineCord);
+  for (let i = 1; i < 12; i++) {
+    const t = i / 12;
+    const pt = vineCurve.getPoint(t);
+    const leaf = new THREE.Mesh(
+      new THREE.SphereGeometry(0.085, 8, 8),
+      new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#7cd48c' : '#9ee6a8', roughness: 0.82 })
+    );
+    leaf.scale.set(1.25, 0.55, 0.45);
+    leaf.position.set(pt.x, pt.y - 0.05, pt.z + 0.02);
+    leaf.rotation.z = (i % 2 === 0 ? 0.45 : -0.45);
+    greenhouseGroup.add(leaf);
+    if (i % 3 === 0) {
+      const blossom = new THREE.Mesh(
+        new THREE.SphereGeometry(0.05, 8, 8),
+        new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? '#ffd6e7' : '#fff5a8', roughness: 0.7 })
+      );
+      blossom.position.set(pt.x, pt.y - 0.02, pt.z + 0.06);
+      greenhouseGroup.add(blossom);
+    }
+  }
+
+  // =====================================================
+  // ROOM 7: PET PATIO — Open Sunny Right Lawn Wing (floor y=0.16)
+  // =====================================================
+  const petPatioGroup = new THREE.Group();
+  petPatioGroup.name = 'room_pet_patio';
+  petPatioGroup.position.set(8.05, 0.16, 0.0);
+  root.add(petPatioGroup);
+
+  // Bright sunlit patio lawn border
+  const patioBase = new THREE.Mesh(
+    new THREE.BoxGeometry(5.15, 0.2, 4.1),
+    new THREE.MeshStandardMaterial({ color: '#b7e8a4', roughness: 0.9 })
+  );
+  patioBase.position.set(0, -0.09, 0.1);
+  patioBase.receiveShadow = true;
+  petPatioGroup.add(patioBase);
+
+  // White picket fence wrapping back, right, and front corners
+  const picketMat = new THREE.MeshStandardMaterial({ color: '#fff9fc', roughness: 0.74 });
+  const buildFenceRail = (len, x, z, rotY) => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.07, 0.06), picketMat);
+    rail.position.set(x, 0.42, z);
+    rail.rotation.y = rotY;
+    petPatioGroup.add(rail);
+    const railLow = rail.clone();
+    railLow.position.y = 0.2;
+    petPatioGroup.add(railLow);
+  };
+  buildFenceRail(4.85, 0, -1.78, 0);
+  for (let i = -9; i <= 9; i++) {
+    const picket = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.76, 0.06), picketMat);
+    picket.position.set(i * 0.255, 0.38, -1.78);
+    picket.castShadow = true;
+    petPatioGroup.add(picket);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.16, 4), picketMat);
+    tip.rotation.y = Math.PI / 4;
+    tip.position.set(i * 0.255, 0.84, -1.78);
+    petPatioGroup.add(tip);
+  }
+  buildFenceRail(3.7, 2.42, 0.08, Math.PI / 2);
+  for (let i = -7; i <= 7; i++) {
+    const picket = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.76, 0.14), picketMat);
+    picket.position.set(2.42, 0.38, i * 0.255 + 0.08);
+    picket.castShadow = true;
+    petPatioGroup.add(picket);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.16, 4), picketMat);
+    tip.rotation.y = Math.PI / 4;
+    tip.position.set(2.42, 0.84, i * 0.255 + 0.08);
+    petPatioGroup.add(tip);
+  }
+
+  // Cheerful checkered pastel picnic blanket
+  const blanketCanvas = document.createElement('canvas');
+  blanketCanvas.width = 128;
+  blanketCanvas.height = 128;
+  const bctx = blanketCanvas.getContext('2d');
+  bctx.fillStyle = '#fff5f8';
+  bctx.fillRect(0, 0, 128, 128);
+  bctx.fillStyle = '#ffb8d5';
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      if ((r + c) % 2 === 0) bctx.fillRect(c * 16, r * 16, 16, 16);
+    }
+  }
+  const blanketTex = trackTex(new THREE.CanvasTexture(blanketCanvas));
+  blanketTex.colorSpace = THREE.SRGBColorSpace;
+  const blanket = new THREE.Mesh(
+    new THREE.BoxGeometry(2.35, 0.03, 1.85),
+    new THREE.MeshStandardMaterial({ map: blanketTex, roughness: 0.92 })
+  );
+  blanket.position.set(-0.2, 0.025, 0.25);
+  blanket.receiveShadow = true;
+  petPatioGroup.add(blanket);
+
+  // Cute garden stepping stones toward main house
+  [-2.05, -1.52].forEach((sx, i) => {
+    const stone = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.04, 12), stoneMat);
+    stone.position.set(sx, 0.02, 1.25 - i * 0.22);
+    stone.receiveShadow = true;
+    petPatioGroup.add(stone);
+  });
+
+  // Cozy round pet bed cushion
+  const petBedGroup = new THREE.Group();
+  petBedGroup.name = 'pet_patio_bed';
+  petBedGroup.position.set(1.38, 0, -0.58);
+  const bedRim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.42, 0.12, 10, 22),
+    new THREE.MeshStandardMaterial({ color: '#ffd99c', roughness: 0.88 })
+  );
+  bedRim.rotation.x = Math.PI / 2;
+  bedRim.position.y = 0.12;
+  bedRim.castShadow = true;
+  petBedGroup.add(bedRim);
+  const bedInner = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20),
+    new THREE.MeshStandardMaterial({ color: '#fff7e6', roughness: 0.9 })
+  );
+  bedInner.position.y = 0.06;
+  bedInner.receiveShadow = true;
+  petBedGroup.add(bedInner);
+  petPatioGroup.add(petBedGroup);
+
+  // Cute pastel treat/water bowl
+  const bowlGroup = new THREE.Group();
+  bowlGroup.name = 'pet_patio_bowl';
+  bowlGroup.position.set(-1.35, 0, -0.78);
+  const bShell = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.22, 0.26, 0.14, 18),
+    new THREE.MeshStandardMaterial({ color: '#8fd5ff', roughness: 0.42 })
+  );
+  bShell.position.y = 0.07;
+  bShell.castShadow = true;
+  bowlGroup.add(bShell);
+  const bWater = new THREE.Mesh(
+    new THREE.CircleGeometry(0.18, 16),
+    new THREE.MeshStandardMaterial({ color: '#c4f0ff', roughness: 0.18, metalness: 0.08 })
+  );
+  bWater.rotation.x = -Math.PI / 2;
+  bWater.position.y = 0.142;
+  bowlGroup.add(bWater);
+  petPatioGroup.add(bowlGroup);
+
+  // Sunny pastel garden bushes inside back fence corner
+  [[-1.85, -1.35], [1.75, -1.32]].forEach(([bx, bz], idx) => {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), hedgeMat);
+    b.scale.set(1.15, 0.78, 0.9);
+    b.position.set(bx, 0.32, bz);
+    petPatioGroup.add(b);
+    const fl = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 8, 8),
+      new THREE.MeshStandardMaterial({ color: idx === 0 ? '#ffe066' : '#ff9ec4', roughness: 0.7 })
+    );
+    fl.position.set(bx + 0.1, 0.58, bz + 0.22);
+    petPatioGroup.add(fl);
+  });
+
+  // =====================================================
+  // ROOM 8: ART ROOM — Upper Left Skylight Studio (floor y=2.66)
+  // =====================================================
+  const artRoomGroup = new THREE.Group();
+  artRoomGroup.name = 'room_art_room';
+  artRoomGroup.position.set(-8.0, 2.66, 0.0);
+  root.add(artRoomGroup);
+
+  // Floor slab uniting seamlessly with house 2nd-floor trim
+  const artSlab = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.18, 3.65), floorMat1);
+  artSlab.position.set(0, -0.09, 0.0);
+  artSlab.castShadow = true;
+  artSlab.receiveShadow = true;
+  artRoomGroup.add(artSlab);
+
+  addMatteBox(artRoomGroup, THREE, 4.96, 0.15, 0.24, '#f8bbd0', 0, -0.09, 1.85);
+  addMatteBox(artRoomGroup, THREE, 0.22, 2.38, 3.4, trimColor, -2.36, 1.19, 0.0);
+
+  // Bright warm cream & polka-dot studio wallpaper
+  const artWallTex = trackTex(makeStripeWallpaperTexture(THREE, '#fff9ee', '#ffeed8'));
+  const artBackWall = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.65, 2.38),
+    new THREE.MeshStandardMaterial({ map: artWallTex, roughness: 0.9 })
+  );
+  artBackWall.position.set(0, 1.19, -1.66);
+  artBackWall.receiveShadow = true;
+  artRoomGroup.add(artBackWall);
+
+  // Slanted bright skylight roof window letting sunshine pour onto the easel!
+  const skyRoofMat = new THREE.MeshStandardMaterial({
+    color: '#dff4ff',
+    transparent: true,
+    opacity: 0.56,
+    roughness: 0.18,
+    emissive: '#cfefff',
+    emissiveIntensity: 0.28,
+  });
+  const skyRoof = new THREE.Mesh(new THREE.BoxGeometry(4.95, 0.1, 3.95), skyRoofMat);
+  skyRoof.position.set(0, 2.62, 0.05);
+  skyRoof.rotation.x = 0.22;
+  artRoomGroup.add(skyRoof);
+  // Crisp white skylight beams
+  [-2.36, -0.8, 0.8, 2.36].forEach((bx) => {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 4.02), ghFrameMat);
+    beam.position.set(bx, 2.62, 0.05);
+    beam.rotation.x = 0.22;
+    artRoomGroup.add(beam);
+  });
+
+  // Soft pastel paint-splatter studio rug
+  const artRugTex = trackTex(makeRugTexture(THREE, '#ffe3f1', '#fffaf2', '#ffe066'));
+  const artRug = new THREE.Mesh(
+    new THREE.CircleGeometry(1.18, 24),
+    new THREE.MeshStandardMaterial({ map: artRugTex, transparent: true, roughness: 0.94 })
+  );
+  artRug.rotation.x = -Math.PI / 2;
+  artRug.position.set(0, 0.015, 0.48);
+  artRug.receiveShadow = true;
+  artRoomGroup.add(artRug);
+
+  // Wooden tripod easel silhouette (painting CanvasTexture surface mounted by artRoom.js)
+  const easelWoodMat = new THREE.MeshStandardMaterial({ color: '#d7a97e', roughness: 0.78 });
+  const easelStand = new THREE.Group();
+  easelStand.name = 'art_easel_stand';
+  easelStand.position.set(0.0, 0.0, -0.45);
+  const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 1.98, 8), easelWoodMat);
+  legL.position.set(-0.56, 0.95, -0.09);
+  legL.rotation.z = -0.14;
+  easelStand.add(legL);
+  const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 1.98, 8), easelWoodMat);
+  legR.position.set(0.56, 0.95, -0.09);
+  legR.rotation.z = 0.14;
+  easelStand.add(legR);
+  const legBack = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 1.88, 8), easelWoodMat);
+  legBack.position.set(0, 0.88, -0.46);
+  legBack.rotation.x = 0.34;
+  easelStand.add(legBack);
+  // Tray ledge & pastel frame (legs cleanly behind canvas!)
+  addMatteBox(easelStand, THREE, 1.66, 0.08, 0.18, '#e8bf96', 0, 0.62, 0.04);
+  addMatteBox(easelStand, THREE, 1.64, 1.18, 0.06, '#fff4df', 0, 1.24, -0.02);
+  artRoomGroup.add(easelStand);
+
+  // Cute paint jar shelf on lower-left corner
+  addMatteBox(artRoomGroup, THREE, 0.72, 0.5, 0.36, '#fff2df', -1.68, 0.25, -1.15);
+  ['#ff8fb8', '#ffe066', '#8fd5ff', '#9de8bd'].forEach((jc, idx) => {
+    const jar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.055, 0.055, 0.14, 10),
+      new THREE.MeshStandardMaterial({ color: jc, roughness: 0.45 })
+    );
+    jar.position.set(-1.9 + idx * 0.15, 0.57, -1.15);
+    artRoomGroup.add(jar);
+  });
+
+  // 3 Wall Gallery Frames flanking behind/beside the easel
+  const artRoomGalleryFrames = [];
+  const framePositions = [
+    { x: -1.55, y: 1.56, z: -1.62 },
+    { x: 1.55, y: 1.56, z: -1.62 },
+    { x: 1.55, y: 0.66, z: -1.62 },
+  ];
+  const frameColors = ['#ffd6e7', '#d8c2ff', '#ffe599'];
+  framePositions.forEach((fp, idx) => {
+    const fGroup = new THREE.Group();
+    fGroup.name = `art_gallery_frame_${idx}`;
+    fGroup.position.set(fp.x, fp.y, fp.z);
+    addMatteBox(fGroup, THREE, 0.92, 0.72, 0.06, frameColors[idx], 0, 0, 0, { castShadow: false });
+    const innerMat = new THREE.MeshBasicMaterial({ color: '#fffdf9' });
+    const innerPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.56), innerMat);
+    innerPlane.position.set(0, 0, 0.036);
+    fGroup.add(innerPlane);
+    artRoomGroup.add(fGroup);
+    artRoomGalleryFrames.push({ group: fGroup, canvasMesh: innerPlane, material: innerMat });
+  });
+
+  // --- Invisible Raycast Hitboxes for Clicking All 8 Rooms in Overview ---
   const roomHitboxes = [];
   const hitboxSpecs = [
     { roomId: 'bedroom', x: -2.6, y: 3.9, z: 0.4, w: 5.2, h: 2.35 },
@@ -732,6 +1094,9 @@ export function buildDollhouse(scene, THREE) {
     { roomId: 'kitchen', x: 2.8, y: 1.35, z: 0.4, w: 4.8, h: 2.3 },
     { roomId: 'classroom', x: 2.8, y: 3.9, z: 0.4, w: 4.8, h: 2.35 },
     { roomId: 'living', x: 0.0, y: 6.25, z: 0.4, w: 6.1, h: 1.95 },
+    { roomId: 'greenhouse', x: -8.0, y: 1.35, z: 0.5, w: 4.8, h: 2.35 },
+    { roomId: 'pet_patio', x: 8.05, y: 1.05, z: 0.5, w: 5.0, h: 2.1 },
+    { roomId: 'art_room', x: -8.0, y: 3.9, z: 0.5, w: 4.8, h: 2.35 },
   ];
   const hitMat = new THREE.MeshBasicMaterial({
     transparent: true,
@@ -746,7 +1111,7 @@ export function buildDollhouse(scene, THREE) {
     roomHitboxes.push(plane);
   });
 
-  // Anchors for actors & interactive stations in rooms
+  // Anchors for actors & interactive stations in all 8 rooms
   const anchors = {
     bedroomPrincess: { x: -2.55, y: 2.66, z: 0.45 },
     bedroomBuddy: { x: -1.45, y: 2.66, z: 0.78 },
@@ -756,10 +1121,33 @@ export function buildDollhouse(scene, THREE) {
     kitchenBowl: { x: 2.24, y: 0.86, z: 0.68 },
     kitchenTreatSpot: { x: 2.96, y: 0.86, z: 0.68 },
     classroomPrincess: { x: 4.02, y: 2.66, z: 0.35 },
-    livingPrincess: { x: -1.9, y: 5.54, z: 0.24 },
+    livingPrincess: { x: -2.0, y: 5.54, z: 0.38 },
     livingBuddy: { x: 1.86, y: 5.5, z: 0.32 },
     livingSofaCenter: { x: 0.0, y: 6.15, z: 0.45 },
     tvScreenMesh,
+    diningTableCenter: { x: -2.6, y: 0.89, z: 0.34 },
+    // Greenhouse anchors
+    greenhousePrincess: { x: -9.55, y: 0.16, z: 0.62 },
+    greenhouseBuddy: { x: -6.48, y: 0.16, z: 0.72 },
+    greenhousePots: [
+      { x: -9.35, y: 0.84, z: -0.95 },
+      { x: -8.45, y: 0.84, z: -0.95 },
+      { x: -7.55, y: 0.84, z: -0.95 },
+      { x: -6.65, y: 0.84, z: -0.95 },
+    ],
+    greenhouseCan: { x: -8.0, y: 0.2, z: 0.72 },
+    // Pet Patio anchors
+    petPatioPrincess: { x: 6.65, y: 0.16, z: 0.22 },
+    petPatioBuddy: { x: 7.75, y: 0.16, z: 0.42 },
+    petPatioVisitor: { x: 8.85, y: 0.16, z: 0.28 },
+    petPatioBed: { x: 9.43, y: 0.22, z: -0.58 },
+    petPatioBowl: { x: 6.7, y: 0.3, z: -0.78 },
+    petPatioBall: { x: 7.85, y: 0.34, z: 1.05 },
+    // Art Room anchors
+    artRoomPrincess: { x: -9.42, y: 2.66, z: 0.52 },
+    artRoomBuddy: { x: -6.65, y: 2.66, z: 0.65 },
+    artRoomEasel: { x: -8.0, y: 3.9, z: -0.44 },
+    artRoomGalleryFrames,
   };
 
   return {
@@ -772,12 +1160,19 @@ export function buildDollhouse(scene, THREE) {
       kitchen: kitchenGroup,
       classroom: classroomGroup,
       living: livingGroup,
+      greenhouse: greenhouseGroup,
+      pet_patio: petPatioGroup,
+      art_room: artRoomGroup,
     },
     dispose() {
       textures.forEach((t) => t.dispose());
       hitMat.dispose();
       tvScreenGeo.dispose();
       tvScreenMat.dispose();
+      artRoomGalleryFrames.forEach((f) => {
+        if (f.material.map) f.material.map.dispose();
+        f.material.dispose();
+      });
       scene.remove(root);
     },
   };

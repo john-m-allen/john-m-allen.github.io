@@ -384,6 +384,139 @@ export const SVG_ICONS = Object.freeze({
     <path d="M16 16l22 16-22 16z" fill="#d7b5f7" stroke="#6c39a3" stroke-width="3.2"/>
     <path d="M36 16l16 16-16 16z" fill="#ff9ec4" stroke="#ad3b67" stroke-width="3.2"/>
   </svg>`,
+
+  art_room: `<svg ${BASE_ATTRS}>
+    <path d="M22 54l10-36 10 36" stroke="#b37c52" stroke-width="4.5"/>
+    <rect x="14" y="16" width="36" height="28" rx="4" fill="#fffaf0" stroke="#b37c52" stroke-width="3.5"/>
+    <circle cx="25" cy="28" r="5" fill="#ff9ec4"/>
+    <circle cx="38" cy="25" r="4.5" fill="#ffe066"/>
+    <path d="M20 38c6-5 12-5 22-2" stroke="#8fd5ff" stroke-width="3.5"/>
+  </svg>`,
+
+  seed_tulip: `<svg ${BASE_ATTRS}>
+    <path d="M32 54V32" stroke="#5eb86c" stroke-width="4"/>
+    <path d="M32 45c-8-1-12-5-12-10 6 0 10 3 12 10zM32 42c8-1 12-5 12-10-6 0-10 3-12 10z" fill="#7cd988" stroke="#3c7a49" stroke-width="2.2"/>
+    <path d="M20 26V14l6 6 6-8 6 8 6-6v12a12 12 0 0 1-24 0z" fill="#ff8fb8" stroke="#ad3b67" stroke-width="3"/>
+  </svg>`,
+
+  seed_daisy: `<svg ${BASE_ATTRS}>
+    <path d="M32 54V34" stroke="#5eb86c" stroke-width="4"/>
+    <circle cx="32" cy="14" r="6" fill="#fff9fc" stroke="#d49fb8" stroke-width="2.5"/>
+    <circle cx="44" cy="22" r="6" fill="#fff9fc" stroke="#d49fb8" stroke-width="2.5"/>
+    <circle cx="40" cy="34" r="6" fill="#fff9fc" stroke="#d49fb8" stroke-width="2.5"/>
+    <circle cx="24" cy="34" r="6" fill="#fff9fc" stroke="#d49fb8" stroke-width="2.5"/>
+    <circle cx="20" cy="22" r="6" fill="#fff9fc" stroke="#d49fb8" stroke-width="2.5"/>
+    <circle cx="32" cy="25" r="8" fill="#ffe066" stroke="#b37800" stroke-width="2.8"/>
+  </svg>`,
+
+  seed_rose: `<svg ${BASE_ATTRS}>
+    <path d="M32 54V34" stroke="#5eb86c" stroke-width="4"/>
+    <path d="M32 45c-7-1-11-4-11-9 5 0 9 3 11 9z" fill="#7cd988" stroke="#3c7a49" stroke-width="2.2"/>
+    <circle cx="32" cy="24" r="14" fill="#ff6b98" stroke="#a62c4e" stroke-width="3"/>
+    <path d="M25 24c0-5 7-7 10-2 2 4-2 8-6 7-3-1-4-4-2-6" stroke="#ffd6e7" stroke-width="2.8"/>
+  </svg>`,
+
+  seed_sunflower: `<svg ${BASE_ATTRS}>
+    <path d="M32 54V36" stroke="#5eb86c" stroke-width="4"/>
+    <circle cx="32" cy="24" r="16" fill="#ffe066" stroke="#b87e00" stroke-width="3"/>
+    <circle cx="32" cy="24" r="8.5" fill="#9c6340" stroke="#5e3a20" stroke-width="2.6"/>
+  </svg>`,
+
+  seed_strawberry: `<svg ${BASE_ATTRS}>
+    <path d="M32 54C16 44 14 28 20 20c4-5 20-5 24 0 6 8 4 24-12 34z" fill="#ff6685" stroke="#a82c48" stroke-width="3.2"/>
+    <path d="M22 18c4 4 10 2 10 2s6 2 10-2c-4-6-16-6-20 0z" fill="#77cf7e" stroke="#3c7a42" stroke-width="2.4"/>
+    <circle cx="27" cy="32" r="2" fill="#ffe184"/>
+    <circle cx="38" cy="32" r="2" fill="#ffe184"/>
+  </svg>`,
+
+  watering_can: `<svg ${BASE_ATTRS}>
+    <rect x="18" y="28" width="24" height="20" rx="6" fill="#8fd5ff" stroke="#355f87" stroke-width="3.2"/>
+    <path d="M18 32h-5a6 6 0 0 0 0 12h5" stroke="#355f87" stroke-width="3.2"/>
+    <path d="M42 36l12-10" stroke="#355f87" stroke-width="4"/>
+    <circle cx="55" cy="25" r="4" fill="#b8ebff" stroke="#355f87" stroke-width="2.5"/>
+    <path d="M23 28v-5a7 7 0 0 1 14 0v5" stroke="#355f87" stroke-width="3.2"/>
+  </svg>`,
+
+  harvest_basket: `<svg ${BASE_ATTRS}>
+    <path d="M12 32h40l-5 19H17z" fill="#f3c997" stroke="#996432" stroke-width="3.2"/>
+    <path d="M20 32c0-14 24-14 24 0" stroke="#996432" stroke-width="3.5"/>
+    <circle cx="25" cy="29" r="5" fill="#ff8fb8"/>
+    <circle cx="35" cy="27" r="5" fill="#ffe066"/>
+    <circle cx="42" cy="30" r="4.5" fill="#9de8bd"/>
+  </svg>`,
+
+  fetch_ball: `<svg ${BASE_ATTRS}>
+    <circle cx="32" cy="32" r="21" fill="#ff9ec4" stroke="#ad3b67" stroke-width="3.5"/>
+    <path d="M15 22c10 6 24 6 34 0M15 42c10-6 24-6 34 0" stroke="#ffe066" stroke-width="4"/>
+    <circle cx="24" cy="20" r="3" fill="#ffffff" opacity="0.7"/>
+  </svg>`,
+
+  bubble_wand: `<svg ${BASE_ATTRS}>
+    <path d="M18 52l18-22" stroke="#b482e0" stroke-width="5"/>
+    <circle cx="41" cy="23" r="10" fill="#d7f3ff" stroke="#b482e0" stroke-width="3.5"/>
+    <circle cx="18" cy="22" r="6" fill="#d7f3ff" stroke="#7cc7f8" stroke-width="2.5"/>
+    <circle cx="26" cy="12" r="4" fill="#ffe6f6" stroke="#ff9ec4" stroke-width="2"/>
+  </svg>`,
+
+  brush_pet: `<svg ${BASE_ATTRS}>
+    <rect x="24" y="34" width="16" height="20" rx="8" fill="#ffb8d5" stroke="#ad3b67" stroke-width="3"/>
+    <ellipse cx="32" cy="22" rx="14" ry="11" fill="#ffd6e7" stroke="#ad3b67" stroke-width="3"/>
+    <path d="M24 18h16M22 23h20M25 27h14" stroke="#ad3b67" stroke-width="2.2"/>
+  </svg>`,
+
+  rest_bed: `<svg ${BASE_ATTRS}>
+    <ellipse cx="32" cy="38" rx="24" ry="14" fill="#ffe0a3" stroke="#b37800" stroke-width="3.5"/>
+    <ellipse cx="32" cy="36" rx="16" ry="8" fill="#fff7e6" stroke="#e0b868" stroke-width="2.5"/>
+    <path d="M44 12h8l-8 8h8" stroke="#9c6ade" stroke-width="2.8"/>
+  </svg>`,
+
+  easel_focus: `<svg ${BASE_ATTRS}>
+    <circle cx="29" cy="29" r="16" fill="#e3f2fd" stroke="#4578a8" stroke-width="3.8"/>
+    <path d="M41 41l12 12" stroke="#4578a8" stroke-width="5"/>
+    <circle cx="24" cy="24" r="4" fill="#ffffff"/>
+  </svg>`,
+
+  stamp_heart: `<svg ${BASE_ATTRS}>
+    <path d="M32 52C15 40 10 29 10 22c0-7 5-11 11-11 5 0 9 3 11 7 2-4 6-7 11-7 6 0 11 4 11 11 0 7-5 18-22 30z" fill="#ff7aa8" stroke="#ad3b67" stroke-width="3"/>
+  </svg>`,
+
+  stamp_star: `<svg ${BASE_ATTRS}>
+    <path d="M32 9l6.5 15.5 16.5 2-12.5 11.5 3.5 16.5L32 46l-14 8.5 3.5-16.5L9 26.5l16.5-2z" fill="#ffe066" stroke="#b37800" stroke-width="3"/>
+  </svg>`,
+
+  stamp_flower: `<svg ${BASE_ATTRS}>
+    <circle cx="32" cy="18" r="8" fill="#ff9ec4" stroke="#b83b6a" stroke-width="2.5"/>
+    <circle cx="45" cy="28" r="8" fill="#d7b5f7" stroke="#7c52a8" stroke-width="2.5"/>
+    <circle cx="40" cy="43" r="8" fill="#8fd5ff" stroke="#3c78a8" stroke-width="2.5"/>
+    <circle cx="24" cy="43" r="8" fill="#9de8bd" stroke="#3d8a4b" stroke-width="2.5"/>
+    <circle cx="19" cy="28" r="8" fill="#ffba94" stroke="#b36224" stroke-width="2.5"/>
+    <circle cx="32" cy="32" r="7.5" fill="#ffe066" stroke="#b37800" stroke-width="2.6"/>
+  </svg>`,
+
+  rainbow_brush: `<svg ${BASE_ATTRS}>
+    <path d="M12 44c0-13 9-22 20-22s20 9 20 22" stroke="#ff7aa8" stroke-width="6"/>
+    <path d="M18 44c0-9 6-16 14-16s14 7 14 16" stroke="#ffe066" stroke-width="5"/>
+    <path d="M25 44c0-5 3-9 7-9s7 4 7 9" stroke="#8fd5ff" stroke-width="5"/>
+  </svg>`,
+
+  hang_art: `<svg ${BASE_ATTRS}>
+    <rect x="12" y="18" width="40" height="32" rx="5" fill="#fffaf0" stroke="#b37c52" stroke-width="3.5"/>
+    <path d="M24 18l8-8 8 8" stroke="#b37c52" stroke-width="3"/>
+    <circle cx="32" cy="10" r="3" fill="#ffd966" stroke="#b37800" stroke-width="2"/>
+    <path d="M22 40l8-10 7 8 5-6 6 8" stroke="#ff8fb8" stroke-width="3"/>
+  </svg>`,
+
+  clear_canvas: `<svg ${BASE_ATTRS}>
+    <rect x="12" y="16" width="40" height="32" rx="6" fill="#fff8fc" stroke="#b84b76" stroke-width="3.2"/>
+    <path d="M24 26l16 16M40 26L24 42" stroke="#ec407a" stroke-width="4"/>
+  </svg>`,
+
+  tea_transfer: `<svg ${BASE_ATTRS}>
+    <path d="M12 30h24v8a12 12 0 0 1-24 0z" fill="#ffe6f0" stroke="#b84b76" stroke-width="3.2"/>
+    <path d="M36 31h4a5 5 0 0 1 0 10h-5" stroke="#b84b76" stroke-width="3"/>
+    <path d="M38 18h14l-5-5M52 18l-5 5" stroke="#ec407a" stroke-width="3.5"/>
+    <ellipse cx="24" cy="49" rx="14" ry="3.5" fill="#f9d8e7" stroke="#b84b76" stroke-width="2.5"/>
+  </svg>`,
 });
 
 export function getIconSvg(name, extraClass = '') {

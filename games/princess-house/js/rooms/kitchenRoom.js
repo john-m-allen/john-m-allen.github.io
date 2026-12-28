@@ -6,11 +6,16 @@ import {
   getCharacterByRef,
   getCharacterKey,
 } from '../core/assetManifest.js';
-import { recordRecipeBaked, recordBuddyFed } from '../core/saveSystem.js';
-import { buildFallbackCreature } from '../scene/modelNormalizer.js';
-import { ActorAnimator } from '../scene/animator.js';
+import { recordRecipeBaked, recordBuddyFed, getOutfitForPrincess, getPrincessForRoom, setPendingTeaTreat } from '../core/saveSystem.js';
+import {
+  attachOutfitAndAccessories,
+  buildFallbackCreature,
+  disposeObjectTree,
+} from '../scene/modelNormalizer.js';
+import { defaultRoomRegistry } from '../core/roomRegistry.js';
+import { ActorAnimator, computeFacingYaw } from '../scene/animator.js';
 
-function build3DTreatMesh(treatId, THREE) {
+export function build3DTreatMesh(treatId, THREE) {
   const g = new THREE.Group();
   g.name = `treat_${treatId}`;
 
@@ -157,6 +162,7 @@ export class KitchenRoomController {
     this.ingPuffs = [];
 
     this.princessRoot = null;
+    this.princessMeta = null;
     this.princessAnimator = null;
     this.princessToken = 0;
 
@@ -207,7 +213,7 @@ export class KitchenRoomController {
     const save = this.getSave();
     const buddyRef = save.kitchen?.buddy || { kind: 'pokemon', id: '869' };
     await Promise.all([
-      this.setPrincess(save.activePrincess, { silent: true }),
+      this.setPrincess(getPrincessForRoom(save, 'kitchen'), { silent: true }),
       this.setBuddy(buddyRef, { silent: true }),
     ]);
   }
@@ -217,8 +223,12 @@ export class KitchenRoomController {
     const loaded = await this.loader.loadCharacter({ kind: 'princess', id: princessId });
     if (token !== this.princessToken) return;
     if (this.princessAnimator) this.princessAnimator.dispose();
+    if (this.princessMeta) {
+      attachOutfitAndAccessories(this.princessMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
+    }
     if (this.princessRoot) this.group.remove(this.princessRoot);
 
+    this.princessMeta = loaded;
     this.princessRoot = loaded.group;
     this.princessRoot.userData = { interactKind: 'kitchen_princess', princessId };
     this.princessRoot.position.set(
@@ -229,22 +239,43 @@ export class KitchenRoomController {
     this.princessRoot.rotation.y = 0.35;
     this.group.add(this.princessRoot);
     this.princessAnimator = new ActorAnimator(this.princessRoot, loaded, this.THREE);
+    this.refreshOutfitVisuals();
     if (!silent) {
       this.princessAnimator.triggerWave(0.9);
       this.sound.playTap();
     }
   }
 
+  refreshOutfitVisuals() {
+    if (!this.princessMeta) return;
+    const pid = this.princessRoot?.userData?.princessId || getPrincessForRoom(this.getSave(), 'kitchen');
+    const outfit = getOutfitForPrincess(this.getSave(), pid);
+    attachOutfitAndAccessories(this.princessMeta, outfit, this.THREE);
+    if (this.princessAnimator) {
+      this.princessAnimator.setHoldingWand(outfit.accessories.includes('sparkly_wand'));
+    }
+  }
+
   async setBuddy(buddyRef, { silent = false } = {}) {
     const token = ++this.buddyToken;
     const charData = getCharacterByRef(buddyRef);
+    const kitCam = defaultRoomRegistry.getRoom('kitchen')?.camera?.pos || [2.8, 2.15, 5.7];
+    const buddyYaw = computeFacingYaw(
+      this.anchors.kitchenBuddy,
+      this.anchors.kitchenPrincess,
+      { x: kitCam[0], y: kitCam[1], z: kitCam[2] },
+      { camBlend: 0.35 }
+    );
     if (buddyRef?.kind === 'animal' && buddyRef?.id === 'bunny') {
       if (this.buddyAnimator) this.buddyAnimator.dispose();
-      if (this.buddyRoot) this.group.remove(this.buddyRoot);
+      if (this.buddyRoot) {
+        if (this.buddyRoot.userData?.isPlaceholder) disposeObjectTree(this.buddyRoot);
+        this.group.remove(this.buddyRoot);
+      }
       const ph = buildFallbackCreature(charData, this.THREE, { isLoadingBunny: true });
       ph.position.set(this.anchors.kitchenBuddy.x, this.anchors.kitchenBuddy.y, this.anchors.kitchenBuddy.z);
-      ph.rotation.y = -0.35;
-      ph.userData = { interactKind: 'kitchen_buddy', buddyRef };
+      ph.rotation.y = buddyYaw;
+      ph.userData = { interactKind: 'kitchen_buddy', buddyRef, isPlaceholder: true };
       this.buddyRoot = ph;
       this.group.add(ph);
       this.buddyAnimator = new ActorAnimator(ph, { isLoadingPlaceholder: true }, this.THREE);
@@ -253,7 +284,10 @@ export class KitchenRoomController {
     const loaded = await this.loader.loadCharacter(buddyRef);
     if (token !== this.buddyToken) return;
     if (this.buddyAnimator) this.buddyAnimator.dispose();
-    if (this.buddyRoot) this.group.remove(this.buddyRoot);
+    if (this.buddyRoot) {
+      if (this.buddyRoot.userData?.isPlaceholder) disposeObjectTree(this.buddyRoot);
+      this.group.remove(this.buddyRoot);
+    }
 
     this.buddyRoot = loaded.group;
     this.buddyRoot.userData = { interactKind: 'kitchen_buddy', buddyRef };
@@ -265,7 +299,7 @@ export class KitchenRoomController {
       this.anchors.kitchenBuddy.y,
       this.anchors.kitchenBuddy.z
     );
-    this.buddyRoot.rotation.y = -0.35;
+    this.buddyRoot.rotation.y = buddyYaw;
     this.group.add(this.buddyRoot);
     this.buddyAnimator = new ActorAnimator(this.buddyRoot, loaded, this.THREE);
 
@@ -411,7 +445,7 @@ export class KitchenRoomController {
 
     // Award Love Meter XP to both princess & buddy
     const boost = treat?.loveBoost || 12;
-    this.onLove(getCharacterKey({ kind: 'princess', id: save.activePrincess }), Math.round(boost / 2));
+    this.onLove(getCharacterKey({ kind: 'princess', id: getPrincessForRoom(save, 'kitchen') }), Math.round(boost / 2));
     this.onLove(getCharacterKey(buddyRef), Math.round(boost / 2) + (isSweetEasterEgg ? 4 : 0));
 
     // Clear treat cleanly after serving
@@ -422,6 +456,23 @@ export class KitchenRoomController {
     this.readyTreat = null;
     this.onStateChange();
     return { treat, isSweetEasterEgg };
+  }
+
+  transferToTeaParty() {
+    if (!this.readyTreat) return null;
+    const treat = this.readyTreat;
+    const save = this.getSave();
+    setPendingTeaTreat(save, treat.id);
+    this.persist();
+
+    if (this.treatMesh) {
+      this.group.remove(this.treatMesh);
+      this.treatMesh = null;
+    }
+    this.readyTreat = null;
+    this.sound.playRoomChime();
+    this.onStateChange();
+    return treat;
   }
 
   getInteractiveObjects() {
@@ -457,6 +508,9 @@ export class KitchenRoomController {
 
   dispose() {
     if (this.princessAnimator) this.princessAnimator.dispose();
+    if (this.princessMeta) {
+      attachOutfitAndAccessories(this.princessMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
+    }
     if (this.buddyAnimator) this.buddyAnimator.dispose();
     if (this.treatMesh) this.group.remove(this.treatMesh);
     this.scene.remove(this.group);

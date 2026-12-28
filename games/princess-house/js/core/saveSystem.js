@@ -8,9 +8,26 @@ import {
   getPokemonByDex,
   getPawPatrolById,
   TV_CHANNELS,
+  KITCHEN_TREATS,
 } from './assetManifest.js';
 
 const VALID_TV_CHANNELS = new Set(TV_CHANNELS.map((c) => c.id));
+const VALID_KITCHEN_TREAT_IDS = new Set(KITCHEN_TREATS.map((t) => t.id));
+
+export const GREENHOUSE_SEEDS = Object.freeze([
+  { id: 'tulip', name: 'Tulip', icon: 'seed_tulip', color: '#ff8fb8', accent: '#ffd6e7' },
+  { id: 'daisy', name: 'Daisy', icon: 'seed_daisy', color: '#fff9fc', accent: '#ffe066' },
+  { id: 'rose', name: 'Rose', icon: 'seed_rose', color: '#ff6b98', accent: '#ffb8d0' },
+  { id: 'sunflower', name: 'Sun', icon: 'seed_sunflower', color: '#ffe066', accent: '#9c6340' },
+  { id: 'strawberry', name: 'Berry', icon: 'seed_strawberry', color: '#ff6685', accent: '#77cf7e' },
+]);
+const VALID_SEED_IDS = new Set(GREENHOUSE_SEEDS.map((s) => s.id));
+
+export const PET_PATIO_BALL_COLORS = Object.freeze(['#ff9ec4', '#8fd5ff', '#ffe066', '#9de8bd', '#d7b5f7']);
+const VALID_BALL_COLORS = new Set(PET_PATIO_BALL_COLORS);
+
+export const MAX_ART_GALLERY_SLOTS = 3;
+export const MAX_ART_THUMBNAIL_LEN = 48000;
 
 export const SAVE_KEY = 'princess_house_save_v1';
 export const MUTE_KEY = 'princess_house_muted';
@@ -19,13 +36,29 @@ export const LOVE_MILESTONES = Object.freeze([25, 50, 100, 150, 200]);
 const VALID_ACCESSORY_IDS = new Set(ACCESSORIES.map((a) => a.id));
 const VALID_DRESS_ACCENTS = new Set(DRESS_ACCENTS.map((d) => d.id));
 
+export const PRINCESS_ROOM_IDS = Object.freeze([
+  'bedroom',
+  'dining',
+  'kitchen',
+  'classroom',
+  'living',
+  'greenhouse',
+  'pet_patio',
+  'art_room',
+]);
+
 export function createDefaultSave(nowMs = Date.now()) {
+  const roomPrincesses = {};
+  PRINCESS_ROOM_IDS.forEach((rid) => {
+    roomPrincesses[rid] = 'cinderella';
+  });
   return {
     version: 1,
     updatedAt: nowMs,
     activeRoom: 'overview',
     favoritePrincess: 'cinderella',
     activePrincess: 'cinderella',
+    roomPrincesses,
     activeBuddy: { kind: 'pokemon', id: '25' }, // Pikachu starter buddy
     unlockedPrincesses: PRINCESSES.map((p) => p.id),
     outfits: {
@@ -42,6 +75,7 @@ export function createDefaultSave(nowMs = Date.now()) {
       living: { theme: 'lavender' },
       greenhouse: { theme: 'bloom' },
       pet_patio: { theme: 'sunny' },
+      art_room: { theme: 'studio' },
     },
     teaPartySeats: [
       { kind: 'pokemon', id: '25' },   // Pikachu
@@ -61,6 +95,7 @@ export function createDefaultSave(nowMs = Date.now()) {
       totalBaked: 0,
       buddyFeedCounts: {},
       buddy: { kind: 'pokemon', id: '869' }, // Default Alcremie sweet buddy
+      pendingTeaTreat: null,
     },
     classroom: {
       stickers: 0,
@@ -75,6 +110,23 @@ export function createDefaultSave(nowMs = Date.now()) {
       favoriteVignettes: {},
       applauseCount: 0,
       totalWatched: 0,
+    },
+    greenhouse: {
+      pots: [
+        { seedId: 'tulip', stage: 2, harvestCount: 0 },
+        { seedId: 'daisy', stage: 1, harvestCount: 0 },
+        { seedId: 'sunflower', stage: 3, harvestCount: 0 },
+        { seedId: null, stage: 0, harvestCount: 0 },
+      ],
+      harvestCount: 0,
+    },
+    petPatio: {
+      visitingFriend: { kind: 'pokemon', id: '133' }, // Eevee visits Puppy/buddy!
+      ballColor: '#ff9ec4',
+      treatCount: 0,
+    },
+    artRoom: {
+      gallery: [],
     },
   };
 }
@@ -98,6 +150,11 @@ export function sanitizeSave(raw, nowMs = Date.now()) {
   if (typeof raw.activeRoom === 'string') base.activeRoom = raw.activeRoom;
   base.favoritePrincess = getPrincessById(raw.favoritePrincess).id;
   base.activePrincess = getPrincessById(raw.activePrincess).id;
+  base.roomPrincesses = {};
+  PRINCESS_ROOM_IDS.forEach((rid) => {
+    const rawPid = raw.roomPrincesses && typeof raw.roomPrincesses === 'object' ? raw.roomPrincesses[rid] : null;
+    base.roomPrincesses[rid] = PRINCESSES.some((p) => p.id === rawPid) ? rawPid : base.activePrincess;
+  });
   base.activeBuddy = sanitizeGuestRef(raw.activeBuddy, base.activeBuddy);
 
   if (Array.isArray(raw.unlockedPrincesses)) {
@@ -113,7 +170,7 @@ export function sanitizeSave(raw, nowMs = Date.now()) {
       const acc = Array.isArray(entry.accessories)
         ? Array.from(new Set(entry.accessories.filter((a) => VALID_ACCESSORY_IDS.has(a))))
         : [];
-      const dressAccent = VALID_DRESS_ACCENTS.has(entry.dressAccent) ? entry.dressAccent : null;
+      const dressAccent = VALID_DRESS_ACCENTS.has(entry.dressAccent) ? entry.dressAccent : 'original';
       base.outfits[pid] = { dressAccent, accessories: acc };
     });
   }
@@ -153,6 +210,10 @@ export function sanitizeSave(raw, nowMs = Date.now()) {
     const rk = raw.kitchen;
     base.kitchen.totalBaked = Math.max(0, Math.floor(Number(rk.totalBaked) || 0));
     base.kitchen.buddy = sanitizeGuestRef(rk.buddy, base.kitchen.buddy);
+    base.kitchen.pendingTeaTreat =
+      typeof rk.pendingTeaTreat === 'string' && VALID_KITCHEN_TREAT_IDS.has(rk.pendingTeaTreat)
+        ? rk.pendingTeaTreat
+        : null;
     if (rk.favoriteRecipes && typeof rk.favoriteRecipes === 'object') {
       Object.keys(rk.favoriteRecipes).forEach((id) => {
         const count = Math.max(0, Math.floor(Number(rk.favoriteRecipes[id]) || 0));
@@ -188,6 +249,47 @@ export function sanitizeSave(raw, nowMs = Date.now()) {
         if (count > 0) base.living.favoriteVignettes[vid] = count;
       });
     }
+  }
+
+  if (raw.greenhouse && typeof raw.greenhouse === 'object') {
+    const rg = raw.greenhouse;
+    base.greenhouse.harvestCount = Math.max(0, Math.floor(Number(rg.harvestCount) || 0));
+    if (Array.isArray(rg.pots)) {
+      base.greenhouse.pots = [0, 1, 2, 3].map((idx) => {
+        const p = rg.pots[idx];
+        const seedId = p && typeof p.seedId === 'string' && VALID_SEED_IDS.has(p.seedId) ? p.seedId : null;
+        const stage = seedId ? Math.max(0, Math.min(3, Math.floor(Number(p.stage) || 0))) : 0;
+        const harvestCount = Math.max(0, Math.floor(Number(p?.harvestCount) || 0));
+        return { seedId, stage, harvestCount };
+      });
+    }
+  }
+
+  if (raw.petPatio && typeof raw.petPatio === 'object') {
+    const rp = raw.petPatio;
+    const rawVisitor = rp.visitingFriend || rp.visitingFriendId;
+    base.petPatio.visitingFriend = sanitizeGuestRef(rawVisitor, base.petPatio.visitingFriend);
+    base.petPatio.ballColor = VALID_BALL_COLORS.has(rp.ballColor) ? rp.ballColor : '#ff9ec4';
+    base.petPatio.treatCount = Math.max(0, Math.floor(Number(rp.treatCount) || 0));
+  }
+
+  if (raw.artRoom && typeof raw.artRoom === 'object' && Array.isArray(raw.artRoom.gallery)) {
+    const cleanGallery = [];
+    for (const entry of raw.artRoom.gallery) {
+      if (cleanGallery.length >= MAX_ART_GALLERY_SLOTS) break;
+      const dataUrl = typeof entry === 'string' ? entry : entry?.dataUrl;
+      if (
+        typeof dataUrl === 'string' &&
+        dataUrl.startsWith('data:image/') &&
+        dataUrl.length <= MAX_ART_THUMBNAIL_LEN
+      ) {
+        cleanGallery.push({
+          dataUrl,
+          savedAt: typeof entry?.savedAt === 'number' && Number.isFinite(entry.savedAt) ? entry.savedAt : nowMs,
+        });
+      }
+    }
+    base.artRoom.gallery = cleanGallery;
   }
 
   return base;
@@ -254,10 +356,55 @@ export function recordTvApplause(save) {
   return save.living.applauseCount;
 }
 
+export function setPendingTeaTreat(save, treatId) {
+  if (!save.kitchen) {
+    save.kitchen = { favoriteRecipes: {}, totalBaked: 0, buddyFeedCounts: {}, buddy: { kind: 'pokemon', id: '869' }, pendingTeaTreat: null };
+  }
+  save.kitchen.pendingTeaTreat =
+    typeof treatId === 'string' && VALID_KITCHEN_TREAT_IDS.has(treatId) ? treatId : null;
+  save.updatedAt = Date.now();
+  return save.kitchen.pendingTeaTreat;
+}
+
+export function saveArtToGallery(save, dataUrl, nowMs = Date.now()) {
+  if (!save.artRoom) save.artRoom = { gallery: [] };
+  if (
+    typeof dataUrl !== 'string' ||
+    !dataUrl.startsWith('data:image/') ||
+    dataUrl.length > MAX_ART_THUMBNAIL_LEN
+  ) {
+    return save.artRoom.gallery;
+  }
+  const next = [{ dataUrl, savedAt: nowMs }, ...save.artRoom.gallery].slice(0, MAX_ART_GALLERY_SLOTS);
+  save.artRoom.gallery = next;
+  save.updatedAt = nowMs;
+  return next;
+}
+
+export function getPrincessForRoom(save, roomId) {
+  const fallback = save?.activePrincess && PRINCESSES.some((p) => p.id === save.activePrincess)
+    ? save.activePrincess
+    : 'cinderella';
+  const pid = roomId && save?.roomPrincesses ? save.roomPrincesses[roomId] : null;
+  return PRINCESSES.some((p) => p.id === pid) ? pid : fallback;
+}
+
+export function setPrincessForRoom(save, roomId, princessId) {
+  const validId = getPrincessById(princessId).id;
+  if (!save.roomPrincesses || typeof save.roomPrincesses !== 'object') {
+    save.roomPrincesses = {};
+  }
+  const targetRoom = PRINCESS_ROOM_IDS.includes(roomId) ? roomId : 'bedroom';
+  save.roomPrincesses[targetRoom] = validId;
+  save.updatedAt = Date.now();
+  return validId;
+}
+
 export function getOutfitForPrincess(save, princessId) {
   const entry = save?.outfits?.[princessId];
+  const rawAccent = entry?.dressAccent;
   return {
-    dressAccent: entry?.dressAccent || null,
+    dressAccent: VALID_DRESS_ACCENTS.has(rawAccent) ? rawAccent : 'original',
     accessories: Array.isArray(entry?.accessories) ? [...entry.accessories] : [],
   };
 }
@@ -280,7 +427,7 @@ export function toggleAccessory(save, princessId, accessoryId) {
 
 export function setDressAccent(save, princessId, accentId) {
   const current = getOutfitForPrincess(save, princessId);
-  current.dressAccent = VALID_DRESS_ACCENTS.has(accentId) ? accentId : null;
+  current.dressAccent = VALID_DRESS_ACCENTS.has(accentId) ? accentId : 'original';
   save.outfits[princessId] = current;
   save.updatedAt = Date.now();
   return save;

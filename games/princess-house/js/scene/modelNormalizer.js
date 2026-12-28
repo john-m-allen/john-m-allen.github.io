@@ -1,5 +1,6 @@
 /* CORS-safe GLTFLoader + DRACOLoader + CacheStorage normalizer & handcrafted pastel fallbacks. */
 import {
+  DRESS_ACCENTS,
   getCharacterByRef,
   getCharacterModelUrl,
   getCharacterKey,
@@ -9,6 +10,130 @@ import {
 } from '../core/assetManifest.js';
 
 const MODEL_CACHE_NAME = 'princess-house-models-v1';
+
+export const DRESS_INCLUDE_RE = /dress|gown|skirt|bodice|robe|tunic|outfit|cloth|fabric|petal|apron|bod/i;
+export const DRESS_EXCLUDE_RE =
+  /skin|face|head|eye|lash|brow|lip|mouth|tooth|teeth|hair|bang|braid|crown|tiara|metal|gold|silver|gem|jewel|shoe|boot|heel|wing|glov|amulet/i;
+
+/* Pure material-name classifier: false = strictly excluded, true = explicitly dress, null = fallback needed. */
+export function isDressMaterialName(name = '') {
+  const s = String(name || '');
+  if (!s) return null;
+  if (DRESS_EXCLUDE_RE.test(s)) return false;
+  if (DRESS_INCLUDE_RE.test(s)) return true;
+  return null;
+}
+
+/* Pure inverse-scale compensation so GLBs with 0.01/100 armature scales get exact life-sized accessories. */
+export function computeAccessoryInverseScale(desiredWorldSize, boneWorldScale = 1) {
+  const want = Math.max(0.001, Number(desiredWorldSize) || 1);
+  let sx = 1;
+  let sy = 1;
+  let sz = 1;
+  if (typeof boneWorldScale === 'number') {
+    sx = sy = sz = Math.max(1e-5, Math.abs(boneWorldScale) || 1);
+  } else if (boneWorldScale && typeof boneWorldScale === 'object') {
+    sx = Math.max(1e-5, Math.abs(boneWorldScale.x) || 1);
+    sy = Math.max(1e-5, Math.abs(boneWorldScale.y) || 1);
+    sz = Math.max(1e-5, Math.abs(boneWorldScale.z) || 1);
+  }
+  const avg = (sx + sy + sz) / 3;
+  return {
+    scalar: want / avg,
+    x: want / sx,
+    y: want / sy,
+    z: want / sz,
+  };
+}
+
+/* Find canonical rig attachment bone ('head' | 'chest' | 'hand') on any GLB skeleton. */
+export function findAttachmentBone(root, targetType) {
+  if (!root || typeof root.traverse !== 'function') return null;
+  const candidates = [];
+  root.traverse((node) => {
+    if (!node || !node.isBone || !node.name) return;
+    candidates.push(node);
+  });
+  if (candidates.length === 0) return null;
+
+  if (targetType === 'head') {
+    const valid = candidates.filter(
+      (b) =>
+        /head/i.test(b.name) &&
+        !/hair|face|eye|jaw|neck|lid|brow|lip|tooth|tongue|ear|end|nub|top/i.test(b.name)
+    );
+    return (
+      valid.find((b) => /head1_head|bip001_head|mixamorig.*head$/i.test(b.name)) ||
+      valid[0] ||
+      null
+    );
+  }
+
+  if (targetType === 'chest') {
+    const order = [
+      /upperchest/i,
+      /spine2/i,
+      /hiresspine3|loresspine3|spine3/i,
+      /chest/i,
+      /spine1/i,
+      /torso/i,
+      /spine/i,
+    ];
+    for (const re of order) {
+      const hit = candidates.find((b) => re.test(b.name) && !/twist|end|nub|collar|clavic/i.test(b.name));
+      if (hit) return hit;
+    }
+    return null;
+  }
+
+  if (targetType === 'hand') {
+    const skipHand = /thumb|index|middle|ring|pinky|finger|twist|end|nub|tip|toe/i;
+    const rightHit = candidates.find(
+      (b) =>
+        /righthand|hand_r|hand\.r|r_hand|mixamorigrighthand|rightarm.*(?:lo|hi)reshand|right.*hand/i.test(
+          b.name
+        ) && !skipHand.test(b.name)
+    );
+    if (rightHit) return rightHit;
+    const leftHit = candidates.find(
+      (b) =>
+        /lefthand|hand_l|hand\.l|l_hand|mixamoriglefthand|leftarm.*(?:lo|hi)reshand|left.*hand/i.test(
+          b.name
+        ) && !skipHand.test(b.name)
+    );
+    return leftHit || null;
+  }
+
+  return null;
+}
+
+/* Safely dispose geometries and materials owned by dynamically created accessory/placeholder trees. */
+export function disposeObjectTree(obj, { disposeTextures = false } = {}) {
+  if (!obj || typeof obj.traverse !== 'function') return;
+  const seenGeo = new Set();
+  const seenMat = new Set();
+  obj.traverse((child) => {
+    if (child.geometry && !seenGeo.has(child.geometry)) {
+      seenGeo.add(child.geometry);
+      if (typeof child.geometry.dispose === 'function') child.geometry.dispose();
+    }
+    const mats = child.material
+      ? Array.isArray(child.material)
+        ? child.material
+        : [child.material]
+      : [];
+    mats.forEach((m) => {
+      if (!m || seenMat.has(m)) return;
+      seenMat.add(m);
+      if (disposeTextures) {
+        ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap'].forEach((k) => {
+          if (m[k] && typeof m[k].dispose === 'function') m[k].dispose();
+        });
+      }
+      if (typeof m.dispose === 'function') m.dispose();
+    });
+  });
+}
 
 export function buildFallbackCreature(charData, THREE, { isLoadingBunny = false } = {}) {
   const group = new THREE.Group();
@@ -47,18 +172,21 @@ export function buildFallbackCreature(charData, THREE, { isLoadingBunny = false 
     ];
     const dressGeo = new THREE.LatheGeometry(pts, 20);
     const dress = new THREE.Mesh(dressGeo, matBody);
+    dress.name = 'princess_dress';
     dress.castShadow = true;
     dress.receiveShadow = true;
     group.add(dress);
 
     // Sash / bow
     const sash = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.032, 8, 20), matAccent);
+    sash.name = 'dress_sash';
     sash.rotation.x = Math.PI / 2;
     sash.position.y = 0.84;
     group.add(sash);
 
     // Shoulders & head
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 18, 16), matSkin);
+    head.name = 'princess_head_skin';
     head.position.y = 1.32;
     head.castShadow = true;
     group.add(head);
@@ -66,14 +194,17 @@ export function buildFallbackCreature(charData, THREE, { isLoadingBunny = false 
     // Hair cap + flowing back
     const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.72, metalness: 0.04 });
     const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.228, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+    hairCap.name = 'princess_hair_cap';
     hairCap.position.set(0, 1.34, -0.02);
     group.add(hairCap);
     const hairBack = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.34, 14), hairMat);
+    hairBack.name = 'princess_hair_back';
     hairBack.position.set(0, 1.18, -0.09);
     group.add(hairBack);
 
     // Small golden crown
     const crown = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.11, 5), matGold);
+    crown.name = 'princess_default_crown';
     crown.position.set(0, 1.56, 0.03);
     group.add(crown);
 
@@ -81,9 +212,11 @@ export function buildFallbackCreature(charData, THREE, { isLoadingBunny = false 
     const eyeGeo = new THREE.SphereGeometry(0.026, 10, 10);
     [-0.072, 0.072].forEach((x) => {
       const eye = new THREE.Mesh(eyeGeo, matEye);
+      eye.name = 'princess_eye';
       eye.position.set(x, 1.33, 0.188);
       group.add(eye);
       const blush = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), matBlush);
+      blush.name = 'princess_face_blush';
       blush.scale.set(1.2, 0.65, 0.4);
       blush.position.set(x * 1.6, 1.27, 0.175);
       group.add(blush);
@@ -93,7 +226,7 @@ export function buildFallbackCreature(charData, THREE, { isLoadingBunny = false 
     const armGeo = new THREE.CapsuleGeometry(0.042, 0.22, 6, 10);
     [-0.22, 0.22].forEach((x, idx) => {
       const arm = new THREE.Mesh(armGeo, matSkin);
-      arm.name = idx === 0 ? 'left_arm' : 'right_arm';
+      arm.name = idx === 0 ? 'left_arm_skin' : 'right_arm_skin';
       arm.position.set(x, 0.94, 0.03);
       arm.rotation.z = idx === 0 ? 0.38 : -0.38;
       group.add(arm);
@@ -193,111 +326,676 @@ export function buildFallbackCreature(charData, THREE, { isLoadingBunny = false 
   return group;
 }
 
-export function buildAccessoryMesh(accessoryId, THREE) {
+/* Measure life-sized head, shoulder, torso, and hand landmarks in normalized actorMeta.group space. */
+export function measurePrincessLandmarks(actorMeta, THREE) {
+  if (actorMeta?.landmarks) return actorMeta.landmarks;
+  const holder = actorMeta?.group;
+  const H = Math.max(0.4, Number(actorMeta?.measuredHeight) || 1.55);
+
+  const fallback = {
+    height: H,
+    headWidth: H * 0.18,
+    headDepth: H * 0.18,
+    headRadius: H * 0.09,
+    headCenterZ: 0,
+    headTopY: H,
+    headCenterY: H * 0.89,
+    shoulderWidth: H * 0.28,
+    chestY: H * 0.69,
+    chestBackZ: -H * 0.08,
+    handPos: { x: H * 0.2, y: H * 0.48, z: H * 0.08 },
+  };
+  if (!holder || !THREE) return fallback;
+
+  holder.updateMatrixWorld(true);
+  const invHolder = new THREE.Matrix4().copy(holder.matrixWorld).invert();
+  const tempV = new THREE.Vector3();
+
+  let hMinX = Infinity, hMaxX = -Infinity, hMinZ = Infinity, hMaxZ = -Infinity, hMaxY = -Infinity;
+  let headPts = 0;
+  let sMinX = Infinity, sMaxX = -Infinity, cMinZ = Infinity;
+  let chestPts = 0;
+  let bestHandX = -Infinity;
+  let handSum = { x: 0, y: 0, z: 0, n: 0 };
+
+  holder.traverse((child) => {
+    if (!child.isMesh || !child.geometry?.attributes?.position) return;
+    if (child.userData?.isAccessoryPart) return;
+    const pos = child.geometry.attributes.position;
+    const step = Math.max(1, Math.floor(pos.count / 700));
+    const canBone = Boolean(
+      child.isSkinnedMesh && child.skeleton && typeof child.applyBoneTransform === 'function'
+    );
+    const localToHolder = new THREE.Matrix4().multiplyMatrices(invHolder, child.matrixWorld);
+    for (let i = 0; i < pos.count; i += step) {
+      tempV.fromBufferAttribute(pos, i);
+      if (canBone) {
+        try {
+          child.applyBoneTransform(i, tempV);
+        } catch (_e) {
+          // keep rest vertex
+        }
+      }
+      tempV.applyMatrix4(localToHolder);
+      if (!Number.isFinite(tempV.y)) continue;
+      const yn = tempV.y / H;
+
+      if (yn >= 0.8 && yn <= 1.02) {
+        if (Math.abs(tempV.x) < H * 0.24 && Math.abs(tempV.z) < H * 0.24) {
+          hMinX = Math.min(hMinX, tempV.x);
+          hMaxX = Math.max(hMaxX, tempV.x);
+          hMinZ = Math.min(hMinZ, tempV.z);
+          hMaxZ = Math.max(hMaxZ, tempV.z);
+          hMaxY = Math.max(hMaxY, tempV.y);
+          headPts += 1;
+        }
+      }
+      if (yn >= 0.56 && yn <= 0.76) {
+        if (Math.abs(tempV.x) < H * 0.28) {
+          sMinX = Math.min(sMinX, tempV.x);
+          sMaxX = Math.max(sMaxX, tempV.x);
+        }
+        if (Math.abs(tempV.x) < H * 0.14 && tempV.z > -H * 0.22 && tempV.z < H * 0.22) {
+          cMinZ = Math.min(cMinZ, tempV.z);
+          chestPts += 1;
+        }
+      }
+      if (yn >= 0.36 && yn <= 0.82 && tempV.x > H * 0.12) {
+        if (tempV.x > bestHandX - H * 0.035) {
+          if (tempV.x > bestHandX + H * 0.035) {
+            bestHandX = tempV.x;
+            handSum = { x: tempV.x, y: tempV.y, z: tempV.z, n: 1 };
+          } else {
+            bestHandX = Math.max(bestHandX, tempV.x);
+            handSum.x += tempV.x;
+            handSum.y += tempV.y;
+            handSum.z += tempV.z;
+            handSum.n += 1;
+          }
+        }
+      }
+    }
+  });
+
+  const headWidth = headPts > 8
+    ? Math.max(H * 0.13, Math.min(H * 0.21, hMaxX - hMinX))
+    : fallback.headWidth;
+  const headDepth = headPts > 8
+    ? Math.max(H * 0.12, Math.min(H * 0.2, hMaxZ - hMinZ))
+    : fallback.headDepth;
+  const headTopY = headPts > 8 && Number.isFinite(hMaxY) ? hMaxY : H;
+  const headCenterZ = headPts > 8 ? (hMinZ + hMaxZ) * 0.5 : 0;
+  const shoulderWidth = Number.isFinite(sMaxX - sMinX)
+    ? Math.max(H * 0.22, Math.min(H * 0.36, sMaxX - sMinX))
+    : fallback.shoulderWidth;
+  const chestBackZ = chestPts > 4 && Number.isFinite(cMinZ)
+    ? Math.max(-H * 0.14, Math.min(-H * 0.04, cMinZ))
+    : fallback.chestBackZ;
+  const handPos = handSum.n > 0
+    ? { x: handSum.x / handSum.n, y: handSum.y / handSum.n, z: handSum.z / handSum.n + H * 0.015 }
+    : fallback.handPos;
+
+  const landmarks = {
+    height: H,
+    headWidth,
+    headDepth,
+    headRadius: Math.min(headWidth, headDepth) * 0.5,
+    headCenterZ,
+    headTopY,
+    headCenterY: headTopY - H * 0.09,
+    shoulderWidth,
+    chestY: H * 0.68,
+    chestBackZ,
+    handPos,
+  };
+  actorMeta.landmarks = landmarks;
+  return landmarks;
+}
+
+function createStarShape(THREE, outerR, innerR, points = 5) {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < points * 2; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const a = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2;
+    const x = Math.cos(a) * r;
+    const y = -Math.sin(a) * r;
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  shape.closePath();
+  return shape;
+}
+
+function createFairyWingShape(THREE, width, height, upper = true) {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  if (upper) {
+    s.bezierCurveTo(width * 0.35, height * 0.55, width * 0.95, height * 0.85, width * 1.0, height * 0.48);
+    s.bezierCurveTo(width * 1.05, height * 0.12, width * 0.55, -height * 0.05, 0, 0);
+  } else {
+    s.bezierCurveTo(width * 0.45, -height * 0.05, width * 0.78, -height * 0.38, width * 0.52, -height * 0.68);
+    s.bezierCurveTo(width * 0.25, -height * 0.85, width * 0.08, -height * 0.45, 0, 0);
+  }
+  return s;
+}
+
+/* Sculpted life-sized accessories sized in normalized actor units (1.0 = 1m). */
+export function buildAccessoryMesh(accessoryId, THREE, landmarks = null) {
   const g = new THREE.Group();
   g.name = `accessory_${accessoryId}`;
+  const H = landmarks?.height || 1.56;
+  const headW = landmarks?.headWidth || H * 0.18;
+  const headR = landmarks?.headRadius || H * 0.09;
+  const shoulderW = landmarks?.shoulderWidth || H * 0.28;
 
   if (accessoryId === 'tiara') {
-    const gold = new THREE.MeshStandardMaterial({ color: '#ffd966', roughness: 0.32, metalness: 0.48 });
-    const gem = new THREE.MeshStandardMaterial({ color: '#ff6ba0', roughness: 0.25, metalness: 0.2, emissive: '#ff80ab', emissiveIntensity: 0.22 });
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.022, 8, 22, Math.PI * 1.25), gold);
+    const gold = new THREE.MeshStandardMaterial({ color: '#ffd966', roughness: 0.28, metalness: 0.58 });
+    const pearl = new THREE.MeshStandardMaterial({ color: '#fff8fb', roughness: 0.25, metalness: 0.12 });
+    const gem = new THREE.MeshStandardMaterial({
+      color: '#ff6ba0',
+      roughness: 0.2,
+      metalness: 0.15,
+      emissive: '#ff80ab',
+      emissiveIntensity: 0.28,
+    });
+    const bandR = headW * 0.36;
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(bandR, bandR * 0.072, 8, 28, Math.PI * 1.05),
+      gold
+    );
     band.rotation.x = Math.PI / 2;
-    band.rotation.z = Math.PI * 0.875;
+    band.rotation.z = -Math.PI * 0.025;
+    band.rotation.y = 0;
     g.add(band);
-    [-0.08, 0, 0.08].forEach((x, idx) => {
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(idx === 1 ? 0.048 : 0.034, idx === 1 ? 0.14 : 0.095, 5), gold);
-      spike.position.set(x, idx === 1 ? 0.075 : 0.05, 0.13);
+
+    const spikes = [
+      { a: Math.PI * 0.5, h: bandR * 0.62, r: bandR * 0.12 },
+      { a: Math.PI * 0.34, h: bandR * 0.42, r: bandR * 0.09 },
+      { a: Math.PI * 0.66, h: bandR * 0.42, r: bandR * 0.09 },
+      { a: Math.PI * 0.2, h: bandR * 0.26, r: bandR * 0.07 },
+      { a: Math.PI * 0.8, h: bandR * 0.26, r: bandR * 0.07 },
+    ];
+    spikes.forEach((sp, idx) => {
+      const px = Math.cos(sp.a) * bandR;
+      const pz = Math.sin(sp.a) * bandR;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(sp.r, sp.h, 6), gold);
+      spike.position.set(px, sp.h * 0.5, pz);
+      spike.rotation.z = -(px / bandR) * 0.22;
       g.add(spike);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(sp.r * 0.48, 8, 8), pearl);
+      tip.position.set(px * 1.02, sp.h * 0.98, pz);
+      g.add(tip);
+      if (idx === 0) {
+        const jewel = new THREE.Mesh(new THREE.OctahedronGeometry(sp.r * 1.05, 0), gem);
+        jewel.position.set(px, sp.h * 0.45, pz + sp.r * 0.55);
+        g.add(jewel);
+      }
     });
-    const jewel = new THREE.Mesh(new THREE.OctahedronGeometry(0.038, 0), gem);
-    jewel.position.set(0, 0.08, 0.155);
-    g.add(jewel);
-    g.scale.setScalar(0.72);
-    g.position.set(0, 1.49, 0.02);
+    g.rotation.x = -0.14;
   } else if (accessoryId === 'bow') {
-    const pink = new THREE.MeshStandardMaterial({ color: '#ff85b3', roughness: 0.65, metalness: 0.04 });
-    const knotMat = new THREE.MeshStandardMaterial({ color: '#ffd6e7', roughness: 0.65, metalness: 0.04 });
-    [-0.095, 0.095].forEach((x, i) => {
-      const loop = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), pink);
-      loop.scale.set(1.25, 0.72, 0.45);
-      loop.position.set(x, 0, 0);
-      loop.rotation.z = i === 0 ? 0.25 : -0.25;
-      g.add(loop);
+    const pink = new THREE.MeshStandardMaterial({ color: '#ff7fb2', roughness: 0.52, metalness: 0.04 });
+    const innerPink = new THREE.MeshStandardMaterial({ color: '#ff9ec4', roughness: 0.48, metalness: 0.04 });
+    const trim = new THREE.MeshStandardMaterial({ color: '#ffd1e5', roughness: 0.48, metalness: 0.06 });
+    const w = headW * 0.52;
+
+    const lobeShape = new THREE.Shape();
+    lobeShape.moveTo(0, 0);
+    lobeShape.bezierCurveTo(w * 0.16, w * 0.24, w * 0.48, w * 0.30, w * 0.50, w * 0.04);
+    lobeShape.bezierCurveTo(w * 0.50, -w * 0.18, w * 0.20, -w * 0.24, 0, -w * 0.02);
+    const lobeGeo = new THREE.ExtrudeGeometry(lobeShape, {
+      depth: w * 0.11,
+      bevelEnabled: true,
+      bevelSize: w * 0.032,
+      bevelThickness: w * 0.038,
+      bevelSegments: 3,
+      curveSegments: 14,
     });
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 10), knotMat);
+    lobeGeo.translate(0, 0, -w * 0.055);
+
+    const tailShape = new THREE.Shape();
+    tailShape.moveTo(-w * 0.05, 0);
+    tailShape.lineTo(w * 0.06, 0);
+    tailShape.lineTo(w * 0.14, -w * 0.34);
+    tailShape.lineTo(w * 0.02, -w * 0.26);
+    tailShape.lineTo(-w * 0.08, -w * 0.36);
+    tailShape.closePath();
+    const tailGeo = new THREE.ExtrudeGeometry(tailShape, {
+      depth: w * 0.035,
+      bevelEnabled: true,
+      bevelSize: w * 0.012,
+      bevelThickness: w * 0.012,
+      bevelSegments: 2,
+    });
+
+    [-1, 1].forEach((dir) => {
+      const lobe = new THREE.Mesh(lobeGeo, pink);
+      lobe.scale.x = dir;
+      lobe.position.set(dir * w * 0.03, 0, 0);
+      lobe.rotation.y = dir * -0.22;
+      lobe.rotation.z = dir * 0.08;
+      g.add(lobe);
+
+      // Soft satin fold puff on front of each lobe
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(w * 0.105, 10, 8), innerPink);
+      puff.scale.set(1.45, 0.72, 0.55);
+      puff.position.set(dir * w * 0.24, w * 0.02, w * 0.085);
+      puff.rotation.z = dir * 0.12;
+      g.add(puff);
+
+      // Draping notched satin tail tucked beneath
+      const tail = new THREE.Mesh(tailGeo, pink);
+      tail.position.set(dir * w * 0.06, -w * 0.06, -w * 0.02);
+      tail.rotation.z = dir * 0.36;
+      tail.rotation.x = 0.12;
+      g.add(tail);
+    });
+
+    // Cute rounded center ribbon knot
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(w * 0.125, 12, 10), trim);
+    knot.scale.set(0.95, 1.05, 0.92);
+    knot.position.set(0, 0, w * 0.03);
     g.add(knot);
-    g.position.set(0, 1.62, -0.04);
   } else if (accessoryId === 'fairy_wings') {
+    const span = shoulderW * 1.48; // ~1.3–1.6x shoulder width total
+    const wingW = span * 0.48;
+    const wingH = span * 0.56;
     const wingMatL = new THREE.MeshStandardMaterial({
-      color: '#c9f5ff',
-      roughness: 0.35,
-      metalness: 0.1,
+      color: '#c4f3ff',
+      roughness: 0.26,
+      metalness: 0.14,
       transparent: true,
-      opacity: 0.82,
-      emissive: '#a0e7ff',
-      emissiveIntensity: 0.18,
+      opacity: 0.78,
+      emissive: '#9be4ff',
+      emissiveIntensity: 0.22,
       side: THREE.DoubleSide,
     });
     const wingMatR = wingMatL.clone();
-    wingMatR.color.set('#f8d6ff');
-    wingMatR.emissive.set('#f2b8ff');
-    [-1, 1].forEach((dir) => {
-      const top = new THREE.Mesh(new THREE.CircleGeometry(0.28, 16), dir < 0 ? wingMatL : wingMatR);
-      top.name = dir < 0 ? 'wing_left_top' : 'wing_right_top';
-      top.scale.set(1.2, 1.45, 1);
-      top.position.set(dir * 0.26, 0.16, -0.06);
-      top.rotation.y = dir * -0.45;
-      top.rotation.z = dir * -0.35;
-      g.add(top);
-      const low = new THREE.Mesh(new THREE.CircleGeometry(0.18, 14), dir < 0 ? wingMatL : wingMatR);
-      low.name = dir < 0 ? 'wing_left_low' : 'wing_right_low';
-      low.scale.set(1.0, 1.25, 1);
-      low.position.set(dir * 0.2, -0.1, -0.08);
-      low.rotation.y = dir * -0.4;
-      low.rotation.z = dir * 0.28;
-      g.add(low);
+    wingMatR.color.set('#f9d4ff');
+    wingMatR.emissive.set('#f0b6ff');
+    const veinMat = new THREE.MeshStandardMaterial({
+      color: '#fff8fe',
+      roughness: 0.3,
+      metalness: 0.22,
+      transparent: true,
+      opacity: 0.82,
     });
-    g.position.set(0, 1.05, -0.16);
+
+    const upGeo = new THREE.ShapeGeometry(createFairyWingShape(THREE, wingW, wingH, true), 16);
+    const lowGeo = new THREE.ShapeGeometry(createFairyWingShape(THREE, wingW * 0.82, wingH * 0.82, false), 14);
+
+    [-1, 1].forEach((dir) => {
+      const pivot = new THREE.Group();
+      pivot.name = dir < 0 ? 'acc_wing_left' : 'acc_wing_right';
+      const mat = dir < 0 ? wingMatL : wingMatR;
+      const top = new THREE.Mesh(upGeo, mat);
+      top.position.set(dir * wingW * 0.04, 0, 0);
+      top.scale.x = dir;
+      pivot.add(top);
+
+      const low = new THREE.Mesh(lowGeo, mat);
+      low.position.set(dir * wingW * 0.03, -wingH * 0.03, -0.008);
+      low.scale.x = dir;
+      pivot.add(low);
+
+      // Subtle glowing filigree center vein
+      const vein = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, wingW * 0.68, 6), veinMat);
+      vein.rotation.z = dir * -1.08;
+      vein.position.set(dir * wingW * 0.28, wingH * 0.19, 0.004);
+      pivot.add(vein);
+
+      pivot.rotation.y = dir * -0.46;
+      g.add(pivot);
+    });
   } else if (accessoryId === 'flower_crown') {
-    const stemMat = new THREE.MeshStandardMaterial({ color: '#78cf88', roughness: 0.82 });
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.02, 8, 22), stemMat);
+    const stemMat = new THREE.MeshStandardMaterial({ color: '#70c982', roughness: 0.8 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#8ad892', roughness: 0.78 });
+    const r = Math.min(headR * 1.05, H * 0.125); // snug ~1.05x head radius
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.095, 8, 28), stemMat);
     ring.rotation.x = Math.PI / 2;
     g.add(ring);
-    const flowerColors = ['#ff8fb8', '#ffe066', '#d7b5f7', '#9ce0ff', '#ffab91'];
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const fl = new THREE.Mesh(
-        new THREE.SphereGeometry(0.044, 10, 8),
-        new THREE.MeshStandardMaterial({ color: flowerColors[i % flowerColors.length], roughness: 0.72 })
-      );
-      fl.position.set(Math.cos(a) * 0.18, 0.022, Math.sin(a) * 0.18);
-      g.add(fl);
+
+    const flowerColors = ['#ff8fb8', '#ffe066', '#d7b5f7', '#9ce0ff', '#ffab91', '#ffb8d5'];
+    const centerMat = new THREE.MeshStandardMaterial({ color: '#ffe57f', roughness: 0.55 });
+    const count = 9;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      const fx = Math.cos(a) * r;
+      const fz = Math.sin(a) * r;
+      const flGroup = new THREE.Group();
+      flGroup.position.set(fx, r * 0.06, fz);
+      flGroup.lookAt(fx * 2, r * 0.22, fz * 2);
+
+      const petMat = new THREE.MeshStandardMaterial({
+        color: flowerColors[i % flowerColors.length],
+        roughness: 0.68,
+      });
+      const petR = r * (i % 2 === 0 ? 0.18 : 0.15);
+      for (let p = 0; p < 5; p++) {
+        const pa = (p / 5) * Math.PI * 2;
+        const pet = new THREE.Mesh(new THREE.SphereGeometry(petR, 7, 6), petMat);
+        pet.scale.set(1.1, 1.0, 0.45);
+        pet.position.set(Math.cos(pa) * petR * 0.85, Math.sin(pa) * petR * 0.85, 0);
+        flGroup.add(pet);
+      }
+      const mid = new THREE.Mesh(new THREE.SphereGeometry(petR * 0.65, 7, 6), centerMat);
+      mid.position.z = petR * 0.22;
+      flGroup.add(mid);
+      g.add(flGroup);
+
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(r * 0.14, 6, 5), leafMat);
+      leaf.scale.set(1.5, 0.3, 0.7);
+      const la = a + Math.PI / count;
+      leaf.position.set(Math.cos(la) * r * 1.04, 0, Math.sin(la) * r * 1.04);
+      leaf.rotation.y = -la;
+      g.add(leaf);
     }
-    g.position.set(0, 1.54, 0.0);
+    g.rotation.x = -0.14;
   } else if (accessoryId === 'sparkly_wand') {
+    const len = H * 0.45; // life-sized ~0.42–0.50x character height
+    const shaftMat = new THREE.MeshStandardMaterial({ color: '#fff5fa', roughness: 0.38, metalness: 0.12 });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: '#ffd966',
+      roughness: 0.26,
+      metalness: 0.56,
+      emissive: '#ffcf40',
+      emissiveIntensity: 0.28,
+    });
+    const gemMat = new THREE.MeshStandardMaterial({
+      color: '#ff96c5',
+      roughness: 0.2,
+      metalness: 0.18,
+      emissive: '#ff80b5',
+      emissiveIntensity: 0.35,
+    });
+
+    const gripCap = new THREE.Mesh(new THREE.SphereGeometry(len * 0.04, 10, 8), goldMat);
+    gripCap.position.y = -len * 0.14;
+    g.add(gripCap);
+
     const stick = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.016, 0.018, 0.62, 8),
-      new THREE.MeshStandardMaterial({ color: '#fff3f8', roughness: 0.45 })
+      new THREE.CylinderGeometry(len * 0.018, len * 0.024, len * 0.96, 10),
+      shaftMat
     );
-    stick.position.y = 0.26;
+    stick.position.y = len * 0.34;
     g.add(stick);
-    const star = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.085, 0),
-      new THREE.MeshStandardMaterial({
-        color: '#ffe066',
-        roughness: 0.28,
-        metalness: 0.35,
-        emissive: '#ffcf40',
-        emissiveIntensity: 0.35,
-      })
-    );
-    star.position.y = 0.6;
+
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(len * 0.036, len * 0.011, 8, 16), goldMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = len * 0.78;
+    g.add(collar);
+
+    const starShape = createStarShape(THREE, len * 0.13, len * 0.056, 5);
+    const starGeo = new THREE.ExtrudeGeometry(starShape, {
+      depth: len * 0.028,
+      bevelEnabled: true,
+      bevelSize: len * 0.008,
+      bevelThickness: len * 0.008,
+      bevelSegments: 2,
+    });
+    starGeo.center();
+    const star = new THREE.Mesh(starGeo, goldMat);
+    star.position.y = len * 0.88;
     g.add(star);
-    g.position.set(0.32, 0.8, 0.14);
-    g.rotation.z = -0.35;
+
+    const jewel = new THREE.Mesh(new THREE.OctahedronGeometry(len * 0.042, 0), gemMat);
+    jewel.position.set(0, len * 0.88, len * 0.022);
+    g.add(jewel);
   }
 
+  g.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.userData.isAccessoryPart = true;
+      obj.castShadow = false;
+    }
+  });
   return g;
+}
+
+/* Inject height-masked luminance-preserving dress tint shader into any cloned map-bearing material. */
+function installDressTintShader(mat, heightRow, fullMesh, THREE) {
+  const isTintableMat =
+    mat &&
+    (mat.isMeshStandardMaterial ||
+      mat.isMeshBasicMaterial ||
+      mat.isMeshPhongMaterial ||
+      mat.isMeshLambertMaterial);
+  if (!isTintableMat || mat.userData.phShaderInstalled) return;
+  const uniforms = {
+    uPHDressColor: { value: new THREE.Color('#ffffff') },
+    uPHDressStrength: { value: 0.0 },
+    uPHHeightRow: { value: heightRow ? heightRow.clone() : new THREE.Vector4(0, 1, 0, 0) },
+    uPHFullMesh: { value: fullMesh ? 1.0 : 0.0 },
+    uPHBandMin: { value: 0.05 },
+    uPHBandMax: { value: 0.78 },
+  };
+  mat.userData.phDressUniforms = uniforms;
+  mat.userData.phShaderInstalled = true;
+  const matTypeKey = mat.type || 'mat';
+  mat.customProgramCacheKey = () => `ph-dress-tint-v2-${matTypeKey}`;
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uPHDressColor = uniforms.uPHDressColor;
+    shader.uniforms.uPHDressStrength = uniforms.uPHDressStrength;
+    shader.uniforms.uPHHeightRow = uniforms.uPHHeightRow;
+    shader.uniforms.uPHFullMesh = uniforms.uPHFullMesh;
+    shader.uniforms.uPHBandMin = uniforms.uPHBandMin;
+    shader.uniforms.uPHBandMax = uniforms.uPHBandMax;
+
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      `#include <common>
+      uniform vec4 uPHHeightRow;
+      varying float vPHHeightNorm;`
+    );
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      vPHHeightNorm = dot(vec4(transformed, 1.0), uPHHeightRow);`
+    );
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      `#include <common>
+      uniform vec3 uPHDressColor;
+      uniform float uPHDressStrength;
+      uniform float uPHFullMesh;
+      uniform float uPHBandMin;
+      uniform float uPHBandMax;
+      varying float vPHHeightNorm;`
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      if (uPHDressStrength > 0.001) {
+        float phBand = mix(
+          smoothstep(uPHBandMin, uPHBandMin + 0.05, vPHHeightNorm) *
+            (1.0 - smoothstep(uPHBandMax - 0.028, uPHBandMax + 0.015, vPHHeightNorm)),
+          1.0,
+          uPHFullMesh
+        );
+        vec3 srgb = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
+        float maxC = max(srgb.r, max(srgb.g, srgb.b));
+        float minC = min(srgb.r, min(srgb.g, srgb.b));
+        float sat = (maxC > 0.001) ? (maxC - minC) / maxC : 0.0;
+        float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
+        // Protect fair, peach, tan & rich brown skin tones + auburn hair (keep yellow/green/blue/purple dresses tintable!)
+        float isSkin = smoothstep(0.04, 0.095, srgb.r - srgb.g)
+                     * smoothstep(0.07, 0.16, srgb.r - srgb.b)
+                     * smoothstep(0.11, 0.24, luma)
+                     * (1.0 - smoothstep(0.68, 0.85, sat));
+        float isDarkNeutral = 1.0 - smoothstep(0.05, 0.15, luma);
+        float phMask = phBand * (1.0 - isSkin) * (1.0 - isDarkNeutral) * uPHDressStrength;
+        float shade = mix(0.28, 1.32, clamp(luma * 1.18, 0.0, 1.0));
+        vec3 tinted = uPHDressColor * shade;
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(tinted, diffuseColor.rgb, 0.08), phMask);
+      }`
+    );
+  };
+}
+
+/* Recolor princess dress materials in HSL/luminance-preserving manner; 'original' restores verbatim. */
+export function applyDressColor(actorMeta, accentId, THREE) {
+  if (!actorMeta?.group || !THREE) return;
+  const accentMeta = DRESS_ACCENTS.find((d) => d.id === accentId) || DRESS_ACCENTS[0];
+  const isOriginal = !accentMeta || Boolean(accentMeta.isOriginal) || accentMeta.id === 'original';
+  const swatchColor = new THREE.Color(isOriginal ? '#ffffff' : accentMeta.color);
+  const swatchHSL = { h: 0, s: 0, l: 0 };
+  swatchColor.getHSL(swatchHSL);
+
+  actorMeta.group.traverse((child) => {
+    if (!child.isMesh || child.userData?.isAccessoryPart || !child.material) return;
+    const mats = Array.isArray(child.material) ? child.material : [child.material];
+    mats.forEach((mat) => {
+      if (!mat) return;
+      if (mat.userData?.origColor && mat.color) {
+        mat.color.copy(mat.userData.origColor);
+      }
+      if (mat.userData?.phDressUniforms) {
+        mat.userData.phDressUniforms.uPHDressColor.value.copy(swatchColor);
+        mat.userData.phDressUniforms.uPHDressStrength.value = isOriginal ? 0.0 : 0.9;
+        return;
+      }
+      // Untextured explicit dress mesh fallback (e.g., handcrafted fallback princess)
+      if (!isOriginal && mat.userData?.phDressEligible && mat.color) {
+        const orig = mat.userData.origColor || mat.color;
+        const origHSL = { h: 0, s: 0, l: 0 };
+        orig.getHSL(origHSL);
+        mat.color.setHSL(
+          swatchHSL.h,
+          Math.max(0.42, swatchHSL.s * 0.95),
+          Math.max(0.38, Math.min(0.84, origHSL.l * 0.45 + swatchHSL.l * 0.55))
+        );
+      }
+    });
+  });
+}
+
+function detachExistingAccessories(actorMeta) {
+  if (!actorMeta) return;
+  if (Array.isArray(actorMeta._accessoryAnchors)) {
+    actorMeta._accessoryAnchors.forEach((anchor) => {
+      if (anchor.parent) anchor.parent.remove(anchor);
+      disposeObjectTree(anchor, { disposeTextures: false });
+    });
+  }
+  actorMeta._accessoryAnchors = [];
+  actorMeta._wingPivots = [];
+}
+
+function createAlignedBoneAnchor(bone, holder, worldPos, THREE) {
+  holder.updateMatrixWorld(true);
+  const actorWQ = new THREE.Quaternion();
+  const actorWS = new THREE.Vector3();
+  holder.getWorldQuaternion(actorWQ);
+  holder.getWorldScale(actorWS);
+
+  const anchor = new THREE.Group();
+  anchor.name = 'ph_accessory_anchor';
+  anchor.userData.isAccessoryAnchor = true;
+
+  if (bone) {
+    bone.updateMatrixWorld(true);
+    const boneWQ = new THREE.Quaternion();
+    const boneWS = new THREE.Vector3();
+    bone.getWorldQuaternion(boneWQ);
+    bone.getWorldScale(boneWS);
+
+    const invScale = computeAccessoryInverseScale(1, boneWS);
+    anchor.quaternion.copy(boneWQ).invert().multiply(actorWQ);
+    anchor.scale.set(
+      invScale.x * Math.max(0.001, actorWS.x),
+      invScale.y * Math.max(0.001, actorWS.y),
+      invScale.z * Math.max(0.001, actorWS.z)
+    );
+    const localPos = bone.worldToLocal(worldPos.clone());
+    anchor.position.copy(localPos);
+    bone.add(anchor);
+  } else {
+    const localPos = holder.worldToLocal(worldPos.clone());
+    anchor.position.copy(localPos);
+    holder.add(anchor);
+  }
+  return anchor;
+}
+
+/* Attach bone-locked, scale-compensated life-sized accessories and apply dress color for any princess actor. */
+export function attachOutfitAndAccessories(actorMeta, outfit, THREE) {
+  if (!actorMeta?.group || !THREE) return;
+  const holder = actorMeta.group;
+  const modelRoot = actorMeta.modelRoot || holder;
+
+  detachExistingAccessories(actorMeta);
+  applyDressColor(actorMeta, outfit?.dressAccent || 'original', THREE);
+
+  const accessories = Array.isArray(outfit?.accessories) ? outfit.accessories : [];
+  if (accessories.length === 0) return;
+
+  const landmarks = measurePrincessLandmarks(actorMeta, THREE);
+  const H = landmarks.height;
+  holder.updateMatrixWorld(true);
+
+  const headBone = findAttachmentBone(modelRoot, 'head');
+  const chestBone = findAttachmentBone(modelRoot, 'chest');
+  const handBone = findAttachmentBone(modelRoot, 'hand');
+
+  const toWorld = (lx, ly, lz) => holder.localToWorld(new THREE.Vector3(lx, ly, lz));
+  const anchors = [];
+  const wingPivots = [];
+
+  accessories.forEach((accId) => {
+    const mesh = buildAccessoryMesh(accId, THREE, landmarks);
+    let anchor = null;
+
+    if (accId === 'tiara') {
+      const wp = toWorld(0, landmarks.headTopY - H * 0.074, landmarks.headCenterZ + landmarks.headDepth * 0.18);
+      anchor = createAlignedBoneAnchor(headBone, holder, wp, THREE);
+      anchor.add(mesh);
+    } else if (accId === 'bow') {
+      // Nestled snugly as a side-crown ribbon bow flush against upper hair — never floating or blocking tiara!
+      const wp = toWorld(
+        landmarks.headWidth * 0.26,
+        landmarks.headTopY - H * 0.055,
+        landmarks.headCenterZ + landmarks.headDepth * 0.08
+      );
+      anchor = createAlignedBoneAnchor(headBone, holder, wp, THREE);
+      mesh.rotation.set(-0.14, 0.34, -0.34);
+      anchor.add(mesh);
+    } else if (accId === 'flower_crown') {
+      const wp = toWorld(0, landmarks.headTopY - H * 0.074, landmarks.headCenterZ + landmarks.headDepth * 0.04);
+      anchor = createAlignedBoneAnchor(headBone, holder, wp, THREE);
+      anchor.add(mesh);
+    } else if (accId === 'fairy_wings') {
+      const wp = toWorld(0, landmarks.chestY, landmarks.chestBackZ - H * 0.008);
+      anchor = createAlignedBoneAnchor(chestBone, holder, wp, THREE);
+      anchor.add(mesh);
+      mesh.traverse((child) => {
+        if (child.name === 'acc_wing_left' || child.name === 'acc_wing_right') {
+          wingPivots.push({ node: child, restY: child.rotation.y, side: child.name.includes('left') ? -1 : 1 });
+        }
+      });
+    } else if (accId === 'sparkly_wand') {
+      let wp;
+      if (handBone) {
+        handBone.updateMatrixWorld(true);
+        wp = new THREE.Vector3();
+        handBone.getWorldPosition(wp);
+        anchor = createAlignedBoneAnchor(handBone, holder, wp, THREE);
+        mesh.rotation.set(0.46, 0.0, -0.26);
+      } else {
+        wp = toWorld(landmarks.handPos.x, landmarks.handPos.y, landmarks.handPos.z);
+        anchor = createAlignedBoneAnchor(null, holder, wp, THREE);
+        // Lean wand upward, forward, and outward away from skirt on static T-pose outstretched hand
+        const outDir = landmarks.handPos.x >= 0 ? -0.32 : 0.32;
+        mesh.rotation.set(0.28, 0.0, outDir);
+      }
+      anchor.add(mesh);
+    }
+
+    if (anchor) anchors.push(anchor);
+  });
+
+  actorMeta._accessoryAnchors = anchors;
+  actorMeta._wingPivots = wingPivots;
 }
 
 export class ModelLoaderService {
@@ -353,13 +1051,56 @@ export class ModelLoaderService {
     return await res.arrayBuffer();
   }
 
+  _measureVisibleBounds(root) {
+    const THREE = this.THREE;
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    let meshCount = 0;
+    const tempV = new THREE.Vector3();
+
+    root.traverse((child) => {
+      if (!child.isMesh || !child.geometry || !child.geometry.attributes || !child.geometry.attributes.position) {
+        return;
+      }
+      meshCount += 1;
+      const pos = child.geometry.attributes.position;
+      const step = Math.max(1, Math.floor(pos.count / 600));
+      const canBoneTransform = Boolean(
+        child.isSkinnedMesh && child.skeleton && typeof child.applyBoneTransform === 'function'
+      );
+      for (let i = 0; i < pos.count; i += step) {
+        tempV.fromBufferAttribute(pos, i);
+        if (canBoneTransform) {
+          try {
+            child.applyBoneTransform(i, tempV);
+          } catch (_e) {
+            // Leave raw vertex position if skeleton bone index is missing
+          }
+        }
+        tempV.applyMatrix4(child.matrixWorld);
+        if (Number.isFinite(tempV.x) && Number.isFinite(tempV.y) && Number.isFinite(tempV.z)) {
+          box.expandByPoint(tempV);
+        }
+      }
+    });
+
+    if (meshCount === 0 || box.isEmpty()) {
+      box.setFromObject(root);
+    }
+    return box;
+  }
+
   _auditAndNormalize(gltfScene, gltfAnimations, charData) {
     const THREE = this.THREE;
     const isRigged = { hasSkinned: false, bones: 0, limbNodes: [] };
     gltfScene.traverse((child) => {
-      if (child.isSkinnedMesh) isRigged.hasSkinned = true;
+      if (child.isSkinnedMesh) {
+        isRigged.hasSkinned = true;
+        // Prevent frustum-culling flicker after procedural upright pitch / seated poses
+        child.frustumCulled = false;
+      }
       if (child.isBone) isRigged.bones += 1;
-      if (child.name && /arm|hand|leg|foot|tail|wing|ear|head|neck|spine/i.test(child.name)) {
+      if (child.name && /arm|hand|leg|foot|tail|wing|ear|head|neck|spine|hair/i.test(child.name)) {
         isRigged.limbNodes.push(child.name);
       }
       if (child.isMesh) {
@@ -377,77 +1118,138 @@ export class ModelLoaderService {
 
     const holder = new THREE.Group();
     holder.name = `actor_${charData.kind}_${charData.id}`;
-    holder.add(gltfScene);
 
-    // Measure true visible geometry bounds after updating world matrices
-    gltfScene.updateMatrixWorld(true);
-    const box = new THREE.Box3();
-    let meshCount = 0;
-    const tempV = new THREE.Vector3();
-    gltfScene.traverse((child) => {
-      if (!child.isMesh || !child.geometry || !child.geometry.attributes.position) return;
-      meshCount += 1;
-      const pos = child.geometry.attributes.position;
-      const step = Math.max(1, Math.floor(pos.count / 600));
-      for (let i = 0; i < pos.count; i += step) {
-        tempV.fromBufferAttribute(pos, i);
-        // Apply world matrix (including any bone/armature container scale)
-        tempV.applyMatrix4(child.matrixWorld);
-        if (Number.isFinite(tempV.x) && Number.isFinite(tempV.y) && Number.isFinite(tempV.z)) {
-          box.expandByPoint(tempV);
-        }
-      }
-    });
-    if (meshCount === 0 || box.isEmpty()) {
-      box.setFromObject(gltfScene);
+    // Dedicated orientation wrapper so uprightPitchCorrection pitches raw local X first,
+    // then forwardYaw turns the character so its face/chest faces local +Z cleanly.
+    const orientGroup = new THREE.Group();
+    orientGroup.name = 'model_orient';
+    const uprightPitch = Number(charData.uprightPitchCorrection) || 0;
+    const forwardYaw = Number(charData.forwardYaw) || 0;
+    if (uprightPitch !== 0) {
+      gltfScene.rotation.x += uprightPitch;
     }
+    if (forwardYaw !== 0) {
+      orientGroup.rotation.y = forwardYaw;
+    }
+    orientGroup.add(gltfScene);
+    holder.add(orientGroup);
 
+    // First clean measurement pass (post uprightPitch + forwardYaw, SkinnedMesh bone-aware)
+    const box = this._measureVisibleBounds(orientGroup);
     const size = new THREE.Vector3();
     box.getSize(size);
     const targetHeight = charData.targetHeight || (charData.kind === 'princess' ? 1.6 : 0.5);
     const maxDim = Math.max(size.y, size.x * 0.72, size.z * 0.72, 0.001);
     const scale = targetHeight / maxDim;
-    gltfScene.scale.setScalar(scale);
+    orientGroup.scale.setScalar(scale);
 
-    // Recompute exact bottom/center after scaling
-    gltfScene.updateMatrixWorld(true);
-    const box2 = new THREE.Box3();
-    gltfScene.traverse((child) => {
-      if (!child.isMesh || !child.geometry || !child.geometry.attributes.position) return;
-      const pos = child.geometry.attributes.position;
-      const step = Math.max(1, Math.floor(pos.count / 400));
-      for (let i = 0; i < pos.count; i += step) {
-        tempV.fromBufferAttribute(pos, i).applyMatrix4(child.matrixWorld);
-        if (Number.isFinite(tempV.x) && Number.isFinite(tempV.y) && Number.isFinite(tempV.z)) {
-          box2.expandByPoint(tempV);
-        }
-      }
-    });
-    if (box2.isEmpty()) box2.setFromObject(gltfScene);
+    // Second exact centering & grounding pass on orientGroup inside holder
+    const box2 = this._measureVisibleBounds(orientGroup);
     const c2 = new THREE.Vector3();
+    const s2 = new THREE.Vector3();
     box2.getCenter(c2);
-    gltfScene.position.x -= c2.x;
-    gltfScene.position.z -= c2.z;
-    gltfScene.position.y -= box2.min.y;
+    box2.getSize(s2);
+    orientGroup.position.x -= c2.x;
+    orientGroup.position.z -= c2.z;
+    orientGroup.position.y -= box2.min.y;
+    const measuredHeight = Number.isFinite(s2.y) && s2.y > 0.01 ? s2.y : targetHeight;
 
-    // Second corrective pass using rendered Three.js Box3 so SkinnedMesh models (e.g. Pikachu 25)
-    // never shrink to specks or float above their chair/rug.
-    holder.updateMatrixWorld(true);
-    const finalBox = new THREE.Box3().setFromObject(holder);
-    const finalSize = new THREE.Vector3();
-    finalBox.getSize(finalSize);
-    if (finalSize.y > 0.005 && (finalSize.y < targetHeight * 0.55 || finalSize.y > targetHeight * 1.65)) {
-      const fix = targetHeight / finalSize.y;
-      gltfScene.scale.multiplyScalar(fix);
+    // For princess actors: clone materials per instance (never mutate shared cache!),
+    // store userData.origColor, and install height-masked luminance-preserving dress tint shader.
+    if (charData.kind === 'princess') {
       holder.updateMatrixWorld(true);
-      const fixBox = new THREE.Box3().setFromObject(holder);
-      const fixCenter = new THREE.Vector3();
-      fixBox.getCenter(fixCenter);
-      gltfScene.position.x -= fixCenter.x;
-      gltfScene.position.z -= fixCenter.z;
-      gltfScene.position.y -= fixBox.min.y;
-    } else if (finalBox.min.y > 0.05 || finalBox.min.y < -0.05) {
-      gltfScene.position.y -= finalBox.min.y;
+      const invHolder = new THREE.Matrix4().copy(holder.matrixWorld).invert();
+      const meshToHolder = new THREE.Matrix4();
+      const matCloneMap = new Map();
+
+      gltfScene.traverse((child) => {
+        if (!child.isMesh || !child.material) return;
+        const isArray = Array.isArray(child.material);
+        const origMats = isArray ? child.material : [child.material];
+        meshToHolder.multiplyMatrices(invHolder, child.matrixWorld);
+        const te = meshToHolder.elements;
+        // Row 1 (Y component) of meshToHolder divided by measuredHeight maps rest-pose vertex Y -> [0..1]
+        const heightRow = new THREE.Vector4(
+          te[1] / measuredHeight,
+          te[5] / measuredHeight,
+          te[9] / measuredHeight,
+          te[13] / measuredHeight
+        );
+
+        // Calibrate heightRow for SkinnedMeshes whose bind/skeleton scale differs from child.matrixWorld
+        // (e.g., cm/mm rigged GLBs like Sofia where raw vertices span 0..210 while skinned height is 1.38m)
+        if (child.isSkinnedMesh && child.skeleton && typeof child.applyBoneTransform === 'function' && child.geometry?.attributes?.position) {
+          const pos = child.geometry.attributes.position;
+          const step = Math.max(1, Math.floor(pos.count / 400));
+          const rawV = new THREE.Vector3();
+          const skV = new THREE.Vector3();
+          const rawLen = Math.hypot(te[1], te[5], te[9]) || 1;
+          const dx = te[1] / rawLen;
+          const dy = te[5] / rawLen;
+          const dz = te[9] / rawLen;
+          let rMin = Infinity, rMax = -Infinity;
+          let sMin = Infinity, sMax = -Infinity;
+          for (let i = 0; i < pos.count; i += step) {
+            rawV.fromBufferAttribute(pos, i);
+            const rProj = rawV.x * dx + rawV.y * dy + rawV.z * dz;
+            skV.copy(rawV);
+            try {
+              child.applyBoneTransform(i, skV);
+            } catch (_e) {
+              // ignore missing bone weight
+            }
+            skV.applyMatrix4(meshToHolder);
+            if (Number.isFinite(rProj) && Number.isFinite(skV.y)) {
+              if (rProj < rMin) rMin = rProj;
+              if (rProj > rMax) rMax = rProj;
+              if (skV.y < sMin) sMin = skV.y;
+              if (skV.y > sMax) sMax = skV.y;
+            }
+          }
+          if (rMax - rMin > 1e-4 && sMax - sMin > 1e-4) {
+            const k = (sMax - sMin) / (rMax - rMin);
+            heightRow.set(
+              (dx * k) / measuredHeight,
+              (dy * k) / measuredHeight,
+              (dz * k) / measuredHeight,
+              (sMin - rMin * k) / measuredHeight
+            );
+          }
+        }
+
+        const nextMats = origMats.map((srcMat, mIdx) => {
+          if (!srcMat) return srcMat;
+          const key = `${child.uuid || child.id || 'm'}:${mIdx}:${srcMat.uuid || mIdx}`;
+          let cloned = matCloneMap.get(key);
+          if (!cloned) {
+            cloned = typeof srcMat.clone === 'function' ? srcMat.clone() : srcMat;
+            cloned.userData = { ...(srcMat.userData || {}) };
+            if (cloned.color && typeof cloned.color.clone === 'function') {
+              cloned.userData.origColor = cloned.color.clone();
+            }
+            const nameCheck = isDressMaterialName(`${child.name || ''} ${cloned.name || ''}`);
+            const isTransparentWing = Boolean(cloned.transparent && (cloned.opacity ?? 1) < 0.92);
+            if (nameCheck !== false && !isTransparentWing) {
+              cloned.userData.phDressEligible = true;
+              const supportsShader = Boolean(
+                cloned.isMeshStandardMaterial ||
+                  cloned.isMeshBasicMaterial ||
+                  cloned.isMeshPhongMaterial ||
+                  cloned.isMeshLambertMaterial
+              );
+              if (cloned.map && supportsShader) {
+                installDressTintShader(cloned, heightRow, nameCheck === true, THREE);
+              }
+            } else {
+              cloned.userData.phDressEligible = false;
+            }
+            matCloneMap.set(key, cloned);
+          }
+          return cloned;
+        });
+
+        child.material = isArray ? nextMats : nextMats[0];
+      });
     }
 
     const anims = gltfAnimations || [];
@@ -457,12 +1259,23 @@ export class ModelLoaderService {
     return {
       group: holder,
       modelRoot: gltfScene,
+      orientGroup,
+      kind: charData.kind,
       animations: anims,
+      preferredClips: charData.preferredClips || [],
+      forwardYaw,
+      uprightPitchCorrection: uprightPitch,
+      measuredHeight,
+      hasSkinned: isRigged.hasSkinned,
+      _accessoryAnchors: [],
+      _wingPivots: [],
       audit: {
         clips: anims.map((c) => c.name),
         hasSkinned: isRigged.hasSkinned,
         bones: isRigged.bones,
         limbSample: isRigged.limbNodes.slice(0, 8),
+        rawSize: [+size.x.toFixed(3), +size.y.toFixed(3), +size.z.toFixed(3)],
+        finalSize: [+s2.x.toFixed(3), +s2.y.toFixed(3), +s2.z.toFixed(3)],
       },
       floating,
       isFallback: false,

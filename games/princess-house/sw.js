@@ -1,5 +1,5 @@
 /* Offline-first Service Worker for Princess House (relative ./ paths). */
-const SHELL_CACHE = 'princess-house-shell-v3';
+const SHELL_CACHE = 'princess-house-shell-v7';
 const MODEL_CACHE = 'princess-house-models-v1';
 
 const SHELL_ASSETS = [
@@ -24,6 +24,7 @@ const SHELL_ASSETS = [
   './js/core/audio.js',
   './js/core/lockdown.js',
   './js/core/icons.js',
+  './js/core/portraits.js',
   './js/scene/lighting.js',
   './js/scene/particles.js',
   './js/scene/animator.js',
@@ -34,6 +35,9 @@ const SHELL_ASSETS = [
   './js/rooms/kitchenRoom.js',
   './js/rooms/classroomRoom.js',
   './js/rooms/livingRoom.js',
+  './js/rooms/greenhouseRoom.js',
+  './js/rooms/petPatioRoom.js',
+  './js/rooms/artRoom.js',
   './js/rooms/stubRooms.js',
 ];
 

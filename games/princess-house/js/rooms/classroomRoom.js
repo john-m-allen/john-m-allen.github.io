@@ -5,7 +5,8 @@ import {
   getPokemonByDex,
   getCharacterKey,
 } from '../core/assetManifest.js';
-import { recordClassroomSticker } from '../core/saveSystem.js';
+import { recordClassroomSticker, getOutfitForPrincess, getPrincessForRoom } from '../core/saveSystem.js';
+import { attachOutfitAndAccessories } from '../scene/modelNormalizer.js';
 import { ActorAnimator } from '../scene/animator.js';
 
 function pickRandom(arr) {
@@ -39,6 +40,7 @@ export class ClassroomRoomController {
     scene.add(this.group);
 
     this.princessRoot = null;
+    this.princessMeta = null;
     this.princessAnimator = null;
     this.princessToken = 0;
 
@@ -82,7 +84,7 @@ export class ClassroomRoomController {
 
   async syncFromSave() {
     const save = this.getSave();
-    await this.setPrincess(save.activePrincess, { silent: true });
+    await this.setPrincess(getPrincessForRoom(save, 'classroom'), { silent: true });
     if (!this.puzzle) {
       await this.startPuzzle(this.puzzleType);
     }
@@ -93,8 +95,12 @@ export class ClassroomRoomController {
     const loaded = await this.loader.loadCharacter({ kind: 'princess', id: princessId });
     if (token !== this.princessToken) return;
     if (this.princessAnimator) this.princessAnimator.dispose();
+    if (this.princessMeta) {
+      attachOutfitAndAccessories(this.princessMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
+    }
     if (this.princessRoot) this.group.remove(this.princessRoot);
 
+    this.princessMeta = loaded;
     this.princessRoot = loaded.group;
     this.princessRoot.userData = { interactKind: 'classroom_princess', princessId };
     this.princessRoot.position.set(
@@ -105,15 +111,37 @@ export class ClassroomRoomController {
     this.princessRoot.rotation.y = -0.3;
     this.group.add(this.princessRoot);
     this.princessAnimator = new ActorAnimator(this.princessRoot, loaded, this.THREE);
+    this.refreshOutfitVisuals();
     if (!silent) {
       this.princessAnimator.triggerWave(0.8);
     }
   }
 
+  refreshOutfitVisuals() {
+    if (!this.princessMeta) return;
+    const pid = this.princessRoot?.userData?.princessId || getPrincessForRoom(this.getSave(), 'classroom');
+    const outfit = getOutfitForPrincess(this.getSave(), pid);
+    attachOutfitAndAccessories(this.princessMeta, outfit, this.THREE);
+    if (this.princessAnimator) {
+      this.princessAnimator.setHoldingWand(outfit.accessories.includes('sparkly_wand'));
+    }
+  }
+
+  _disposeSavedSilhouetteMats() {
+    const seen = new Set();
+    this.pipSavedMats.forEach(({ silMat }) => {
+      if (silMat && !seen.has(silMat)) {
+        seen.add(silMat);
+        if (typeof silMat.dispose === 'function') silMat.dispose();
+      }
+    });
+    this.pipSavedMats = [];
+  }
+
   _clearPipActors() {
     this.pipAnimators.forEach((a) => a.dispose());
     this.pipAnimators = [];
-    this.pipSavedMats = [];
+    this._disposeSavedSilhouetteMats();
     while (this.pipActorsGroup.children.length > 0) {
       this.pipActorsGroup.remove(this.pipActorsGroup.children[0]);
     }
@@ -122,17 +150,18 @@ export class ClassroomRoomController {
   _applySilhouette(root, enabled) {
     if (!root) return;
     if (enabled) {
-      this.pipSavedMats = [];
+      this._disposeSavedSilhouetteMats();
+      const silMat = new this.THREE.MeshBasicMaterial({ color: '#6b4d78' });
       root.traverse((obj) => {
         if (!obj.isMesh || !obj.material) return;
-        this.pipSavedMats.push({ mesh: obj, mat: obj.material });
-        obj.material = new this.THREE.MeshBasicMaterial({ color: '#6b4d78' });
+        this.pipSavedMats.push({ mesh: obj, mat: obj.material, silMat });
+        obj.material = silMat;
       });
     } else if (this.pipSavedMats.length > 0) {
       this.pipSavedMats.forEach(({ mesh, mat }) => {
         mesh.material = mat;
       });
-      this.pipSavedMats = [];
+      this._disposeSavedSilhouetteMats();
     }
   }
 
@@ -272,7 +301,7 @@ export class ClassroomRoomController {
     const save = this.getSave();
     const stickers = recordClassroomSticker(save, this.puzzle.type);
     this.persist();
-    this.onLove(getCharacterKey({ kind: 'princess', id: save.activePrincess }), 8);
+    this.onLove(getCharacterKey({ kind: 'princess', id: getPrincessForRoom(save, 'classroom') }), 8);
     if (this.puzzle.dex || this.puzzle.targetDex) {
       this.onLove(getCharacterKey({ kind: 'pokemon', id: String(this.puzzle.targetDex || this.puzzle.dex) }), 4);
     }
@@ -331,6 +360,9 @@ export class ClassroomRoomController {
   dispose() {
     window.clearTimeout(this._nextTimer);
     if (this.princessAnimator) this.princessAnimator.dispose();
+    if (this.princessMeta) {
+      attachOutfitAndAccessories(this.princessMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
+    }
     this._clearPipActors();
     this.scene.remove(this.group);
   }
