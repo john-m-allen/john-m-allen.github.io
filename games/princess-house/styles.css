@@ -122,38 +122,6 @@ img, svg {
   border-radius: 999px;
 }
 
-.parent-hold-btn {
-  position: relative;
-  width: 64px;
-  height: 64px;
-}
-
-.parent-hold-btn.is-holding {
-  transform: scale(0.94);
-  background: #f5eaff;
-}
-
-.hold-ring {
-  position: absolute;
-  inset: -4px;
-  width: calc(100% + 8px);
-  height: calc(100% + 8px);
-  transform: rotate(-90deg);
-}
-
-.hold-ring-bg {
-  fill: none;
-  stroke: rgba(180, 130, 224, 0.22);
-  stroke-width: 5;
-}
-
-.hold-ring-fill {
-  fill: none;
-  stroke: #9c6ade;
-  stroke-width: 5;
-  stroke-linecap: round;
-}
-
 /* Love Meter Bar */
 .love-pill {
   display: flex;
@@ -238,6 +206,12 @@ img, svg {
   pointer-events: none;
 }
 
+.bottom-dock:empty {
+  display: none;
+  padding: 0;
+  margin: 0;
+}
+
 .dock-row {
   display: flex;
   align-items: center;
@@ -311,6 +285,35 @@ img, svg {
   box-shadow: 0 3px 8px rgba(74, 43, 58, 0.2);
 }
 
+.seat-portrait-row {
+  gap: 12px;
+  padding: 8px 14px;
+}
+
+.seat-portrait-btn {
+  min-width: 68px;
+  min-height: 68px;
+  padding: 6px;
+  border-width: 4px;
+  position: relative;
+}
+
+.seat-portrait-avatar {
+  width: 48px;
+  height: 48px;
+}
+
+.seat-color-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  box-shadow: 0 2px 4px rgba(74, 43, 58, 0.22);
+}
+
 /* ---- Modals (Friend Picker & Parent Menu) ---- */
 .modal-backdrop {
   position: fixed;
@@ -334,10 +337,6 @@ img, svg {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.parent-card {
-  width: min(440px, 100%);
 }
 
 .modal-header {
@@ -434,39 +433,6 @@ img, svg {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* Parent drawer rows */
-.parent-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.parent-row-btn, .sync-info-box {
-  min-height: 64px;
-  border-radius: 20px;
-  border: 3px solid #f4dae7;
-  background: #fff3f8;
-  color: var(--ink);
-  font-family: 'Fredoka', sans-serif;
-  font-size: 18px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 10px 18px;
-}
-
-.parent-row-btn {
-  cursor: pointer;
-}
-
-.danger-btn {
-  background: #fff0f0;
-  border-color: #f5b7c2;
-  color: #a62b48;
 }
 
 /* Stub Room Banner */
@@ -654,7 +620,7 @@ img, svg {
   .hud-left, .hud-right {
     gap: 8px;
   }
-  .round-btn, .parent-hold-btn {
+  .round-btn {
     width: 48px;
     height: 48px;
   }
@@ -699,13 +665,13 @@ img, svg {
 /* ---- Classroom Scissor-Viewport PiP Card ---- */
 .pip-wrap {
   position: fixed;
-  top: max(84px, calc(env(safe-area-inset-top) + 74px));
-  left: max(36px, calc(env(safe-area-inset-left) + 28px));
+  top: max(76px, calc(env(safe-area-inset-top) + 66px));
+  left: max(28px, calc(env(safe-area-inset-left) + 22px));
   z-index: 11;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   pointer-events: none;
 }
 
@@ -713,19 +679,19 @@ img, svg {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
 }
 
 .pip-prompt {
   font-family: 'Fredoka', sans-serif;
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 700;
   color: #355f87;
   background: var(--surface);
   border: 3px solid #ffffff;
   border-radius: 999px;
-  padding: 5px 16px;
+  padding: 4px 12px;
   box-shadow: var(--shadow-soft);
   white-space: nowrap;
 }
@@ -733,13 +699,13 @@ img, svg {
 .sticker-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   background: #fff9df;
   border: 3px solid #ffe066;
   border-radius: 999px;
-  padding: 4px 12px 4px 8px;
+  padding: 3px 10px 3px 7px;
   font-family: 'Fredoka', sans-serif;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
   color: #8c5a00;
   box-shadow: var(--shadow-soft);
@@ -747,11 +713,11 @@ img, svg {
 
 .pip-frame {
   position: relative;
-  width: min(320px, 44vw);
-  height: min(255px, 40dvh);
-  border-radius: 28px;
-  border: 6px solid #ffffff;
-  box-shadow: 0 12px 30px rgba(72, 102, 148, 0.24), inset 0 0 0 3px #f8bbd0;
+  width: min(230px, 28vw);
+  height: min(176px, 24dvh);
+  border-radius: 24px;
+  border: 5px solid #ffffff;
+  box-shadow: 0 10px 24px rgba(72, 102, 148, 0.22), inset 0 0 0 3px #f8bbd0;
   overflow: hidden;
   background: transparent;
 }
@@ -760,8 +726,8 @@ img, svg {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 22px;
-  box-shadow: 0 0 0 14px #ffffff, inset 0 0 0 3px #f8bbd0;
+  border-radius: 19px;
+  box-shadow: 0 0 0 10px #ffffff, inset 0 0 0 3px #f8bbd0;
   pointer-events: none;
 }
 
@@ -771,24 +737,56 @@ img, svg {
   background: transparent;
 }
 
+@media (max-height: 620px) {
+  .pip-wrap {
+    top: max(68px, calc(env(safe-area-inset-top) + 60px));
+    left: max(22px, calc(env(safe-area-inset-left) + 18px));
+  }
+  .pip-frame {
+    width: min(184px, 24vw);
+    height: min(132px, 31dvh);
+  }
+  .bottom-dock {
+    bottom: max(6px, env(safe-area-inset-bottom));
+    align-items: flex-end;
+  }
+  .dock-row {
+    padding: 4px 8px;
+    border-radius: 20px;
+  }
+  .dock-btn {
+    min-width: 52px;
+    min-height: 52px;
+    padding: 3px 6px;
+    border-radius: 16px;
+  }
+  .dock-btn .btn-svg {
+    width: 30px;
+    height: 30px;
+  }
+  .dock-btn .dock-label {
+    font-size: 10px;
+  }
+}
+
 @media (max-width: 560px) {
   .pip-wrap {
     left: 50%;
     transform: translateX(-50%);
-    top: max(132px, calc(env(safe-area-inset-top) + 122px));
-    width: min(268px, calc(100vw - 48px));
+    top: max(126px, calc(env(safe-area-inset-top) + 116px));
+    width: min(230px, calc(100vw - 64px));
   }
   .pip-prompt {
-    font-size: 16px;
-    padding: 4px 12px;
+    font-size: 14px;
+    padding: 3px 10px;
   }
   .sticker-pill {
-    font-size: 16px;
-    padding: 3px 10px 3px 7px;
+    font-size: 14px;
+    padding: 2px 8px 2px 6px;
   }
   .pip-frame {
     width: 100%;
-    height: min(206px, 28dvh);
+    height: min(162px, 20dvh);
   }
 }
 
@@ -850,40 +848,6 @@ img, svg {
   font-weight: 700;
   color: var(--rose-deep);
   white-space: nowrap;
-}
-
-.bake-btn-glow {
-  background: linear-gradient(180deg, #ffe58c, #ffca28);
-  border-color: #ffffff;
-  box-shadow: 0 5px 0 rgba(179, 120, 0, 0.3), 0 0 18px rgba(255, 202, 40, 0.55);
-}
-
-.serve-btn-glow {
-  background: linear-gradient(180deg, #ff96c0, #ec407a);
-  border-color: #ffffff;
-  color: #ffffff;
-  box-shadow: 0 5px 0 rgba(173, 50, 93, 0.3), 0 0 18px rgba(236, 64, 122, 0.45);
-}
-
-.serve-btn-glow .dock-label {
-  color: #ffffff;
-}
-
-.number-btn {
-  min-width: 78px;
-  min-height: 70px;
-  font-family: 'Fredoka', sans-serif;
-  font-size: 32px;
-  font-weight: 700;
-  color: #355f87;
-}
-
-.paint-splat-dot {
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  border: 4px solid #ffffff;
-  box-shadow: 0 4px 10px rgba(74, 43, 58, 0.22);
 }
 
 .wiggle-soft {
@@ -949,17 +913,6 @@ img, svg {
   height: 100%;
 }
 
-.applause-btn-glow {
-  background: linear-gradient(180deg, #ff9ec4, #ec407a);
-  border-color: #ffffff;
-  color: #ffffff;
-  box-shadow: 0 5px 0 rgba(173, 50, 93, 0.3), 0 0 18px rgba(236, 64, 122, 0.45);
-}
-
-.applause-btn-glow .dock-label {
-  color: #ffffff;
-}
-
 @media (max-width: 560px) {
   .tv-now-playing {
     top: max(132px, calc(env(safe-area-inset-top) + 122px));
@@ -998,17 +951,6 @@ img, svg {
   border-radius: 16px;
 }
 
-/* ---- Kitchen -> Dining Tea Party Transfer Glow Button ---- */
-.tea-transfer-glow {
-  background: linear-gradient(180deg, #b8e8ff, #6ec4f2);
-  border-color: #ffffff;
-  box-shadow: 0 5px 0 rgba(53, 95, 135, 0.28), 0 0 16px rgba(110, 196, 242, 0.48);
-}
-
-.tea-transfer-glow .dock-label {
-  color: #1f4b70;
-}
-
 /* ---- Greenhouse Mini Status Pill ---- */
 .room-mini-pill {
   position: fixed;
@@ -1032,53 +974,6 @@ img, svg {
   white-space: nowrap;
 }
 
-/* ---- Art Room Easel Focus Button & Swatches ---- */
-.easel-focus-btn {
-  position: fixed;
-  top: max(76px, calc(env(safe-area-inset-top) + 66px));
-  right: max(var(--edge-pad), calc(env(safe-area-inset-right) + 20px));
-  z-index: 12;
-  min-height: 48px;
-  padding: 6px 16px;
-  border-radius: 999px;
-  border: 3px solid #ffffff;
-  background: #fff9f2;
-  color: #4578a8;
-  font-family: 'Fredoka', sans-serif;
-  font-size: 16px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  box-shadow: var(--shadow-btn);
-}
-
-.easel-focus-btn.is-active {
-  background: #e3f2fd;
-  border-color: #6faee8;
-}
-
-.hang-btn-glow {
-  background: linear-gradient(180deg, #ffe58c, #ffca28);
-  border-color: #ffffff;
-  box-shadow: 0 5px 0 rgba(179, 120, 0, 0.28), 0 0 16px rgba(255, 202, 40, 0.45);
-}
-
-.water-btn-glow {
-  background: linear-gradient(180deg, #c4f0ff, #7cc7f8);
-  border-color: #ffffff;
-  box-shadow: 0 5px 0 rgba(53, 95, 135, 0.26);
-}
-
-.art-swatch-dot {
-  width: 32px;
-  height: 32px;
-  border-radius: 999px;
-  border: 3px solid #ffffff;
-  box-shadow: 0 3px 8px rgba(74, 43, 58, 0.22);
-}
-
 .sound-toggle-btn.is-muted {
   background: #f5ebf0;
   color: #a4798d;
@@ -1086,31 +981,9 @@ img, svg {
 }
 
 @media (max-width: 560px) {
-  body[data-room='overview'] .dock-row {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(60px, 1fr));
-    gap: 6px;
-    padding: 6px 8px;
-    justify-items: stretch;
-    overflow-x: hidden;
-  }
-  body[data-room='overview'] .dock-btn {
-    min-width: 0;
-    min-height: 60px;
-    padding: 4px 2px;
-  }
-  body[data-room='overview'] .dock-label {
-    font-size: 11px;
-  }
   .room-mini-pill {
     top: max(132px, calc(env(safe-area-inset-top) + 122px));
     font-size: 15px;
     padding: 4px 12px;
-  }
-  .easel-focus-btn {
-    top: max(128px, calc(env(safe-area-inset-top) + 118px));
-    right: max(18px, calc(env(safe-area-inset-right) + 12px));
-    padding: 5px 12px;
-    font-size: 14px;
   }
 }

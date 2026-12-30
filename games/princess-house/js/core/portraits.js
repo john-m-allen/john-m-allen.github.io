@@ -10,7 +10,9 @@ export function getPortraitCacheKey(ref) {
   if (!ref || typeof ref !== 'object') return 'princess:cinderella:v1';
   const kind = String(ref.kind || 'princess');
   const id = String(ref.kind === 'pokemon' ? Number(ref.id) : ref.id || 'cinderella');
-  return `${kind}:${id}:v1`;
+  const charData = getCharacterByRef({ kind, id });
+  const ver = Number(charData?.portraitVersion) || 1;
+  return `${kind}:${id}:v${ver}`;
 }
 
 export function isStrictLazyAnimal(ref) {

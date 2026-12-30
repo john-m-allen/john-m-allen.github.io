@@ -51,6 +51,39 @@ function makeStarMesh(THREE, color, size = 0.16) {
   return g;
 }
 
+function makeHitCollider(THREE, w, h, d, mat, userData, y = h * 0.5) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(0, y, 0);
+  m.visible = true; // Must stay visible for THREE.Raycaster
+  m.userData = { ...userData, isHitCollider: true };
+  return m;
+}
+
+function makeBadgeTexture(THREE, text, bg, fg, border = '#ffffff') {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 48;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.roundRect(4, 4, 120, 40, 20);
+  ctx.fill();
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.fillStyle = fg;
+  ctx.font = '700 20px Fredoka, Nunito, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 64, 25);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function buildStageBackdrop(THREE, backdropId) {
   const stage = new THREE.Group();
   stage.name = `tv_stage_${backdropId}`;
@@ -283,7 +316,25 @@ export class LivingRoomController {
         map: this.renderTarget.texture,
         toneMapped: false,
       });
+      this.tvScreenMesh.userData = { interactKind: 'tv_screen', action: 'living_next_vignette' };
     }
+
+    // Shared disposable resource pools for Living Room 3D interactive props
+    this._sharedGeos = [];
+    this._sharedMats = [];
+    this._sharedTextures = [];
+    this._hitMat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this._sharedMats.push(this._hitMat);
+
+    this.channelButtons = [];
+    this.applauseProp = null;
+    this.sofaSwapFrame = null;
+    this.cushionSwapSpot = null;
+    this.propColliders = [];
 
     this.tvScene = new THREE.Scene();
     this.tvScene.background = new THREE.Color('#ffe8f3');
@@ -314,6 +365,236 @@ export class LivingRoomController {
     this._rtAccum = 0;
     this._needsInitialFrame = true;
     this._forceShinyNext = false; // Optional debug/test hook
+
+    this._buildChannelButtons();
+    this._buildApplauseButton();
+    this._buildViewerSwapProps();
+    this._syncChannelHighlights();
+  }
+
+  _trackGeo(g) {
+    this._sharedGeos.push(g);
+    return g;
+  }
+
+  _trackMat(m) {
+    this._sharedMats.push(m);
+    return m;
+  }
+
+  _trackTex(t) {
+    if (t) this._sharedTextures.push(t);
+    return t;
+  }
+
+  _buildChannelButtons() {
+    const THREE = this.THREE;
+    // 4 chunky colored buttons resting cleanly on the TV console front edge (livingGroup y=5.26 + console top 0.475 -> 5.735)
+    const btnGeo = this._trackGeo(new THREE.BoxGeometry(0.42, 0.14, 0.24));
+    const ringGeo = this._trackGeo(new THREE.TorusGeometry(0.18, 0.016, 6, 18));
+
+    TV_CHANNELS.forEach((ch, idx) => {
+      const grp = new THREE.Group();
+      grp.name = `living_channel_btn_${ch.id}`;
+      const bx = -0.84 + idx * 0.56;
+      const by = 5.735;
+      const bz = -1.24;
+      grp.position.set(bx, by, bz);
+
+      const meta = {
+        interactKind: 'living_channel_button',
+        action: 'living_select_channel',
+        channelId: ch.id,
+      };
+      grp.userData = { ...meta, baseY: by };
+
+      const capMat = this._trackMat(new THREE.MeshStandardMaterial({
+        color: ch.color,
+        emissive: ch.color,
+        emissiveIntensity: 0.18,
+        roughness: 0.35,
+      }));
+      const cap = new THREE.Mesh(btnGeo, capMat);
+      cap.position.y = 0.07;
+      cap.castShadow = true;
+      grp.add(cap);
+
+      const ringMat = this._trackMat(new THREE.MeshStandardMaterial({
+        color: '#ffe066',
+        emissive: '#ffcf40',
+        emissiveIntensity: 0.9,
+        transparent: true,
+        opacity: 0,
+      }));
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.scale.set(1.22, 0.85, 1);
+      ring.position.y = 0.145;
+      grp.add(ring);
+
+      const lblTex = this._trackTex(makeBadgeTexture(THREE, ch.shortName, '#ffffff', '#5e2e49', ch.color));
+      if (lblTex) {
+        const lbl = new THREE.Mesh(
+          this._trackGeo(new THREE.PlaneGeometry(0.38, 0.13)),
+          this._trackMat(new THREE.MeshBasicMaterial({ map: lblTex, transparent: true }))
+        );
+        lbl.position.set(0, 0.09, 0.145);
+        grp.add(lbl);
+      }
+
+      const col = makeHitCollider(THREE, 0.46, 0.28, 0.32, this._hitMat, meta, 0.12);
+      col.name = `living_channel_collider_${ch.id}`;
+      this._trackGeo(col.geometry);
+      grp.add(col);
+      this.propColliders.push(col);
+
+      grp.userData.capMat = capMat;
+      grp.userData.ringMat = ringMat;
+      this.channelButtons.push(grp);
+      this.group.add(grp);
+    });
+  }
+
+  _buildApplauseButton() {
+    const THREE = this.THREE;
+    // Chunky sparkle applause star resting on a low pastel remote coaster between floor cushions
+    const grp = new THREE.Group();
+    grp.name = 'living_applause_star';
+    grp.position.set(0.0, 5.28, 0.96);
+    const meta = { interactKind: 'living_applause_prop', action: 'living_applause' };
+    grp.userData = { ...meta, baseY: 5.28 };
+
+    const coaster = new THREE.Mesh(
+      this._trackGeo(new THREE.CylinderGeometry(0.24, 0.27, 0.08, 18)),
+      this._trackMat(new THREE.MeshStandardMaterial({ color: '#fff3f8', roughness: 0.55 }))
+    );
+    coaster.position.y = 0.04;
+    coaster.castShadow = true;
+    grp.add(coaster);
+
+    const star = new THREE.Mesh(
+      this._trackGeo(new THREE.OctahedronGeometry(0.14, 0)),
+      this._trackMat(new THREE.MeshStandardMaterial({
+        color: '#ffe066',
+        emissive: '#ffcf40',
+        emissiveIntensity: 0.45,
+        roughness: 0.28,
+      }))
+    );
+    star.position.y = 0.22;
+    grp.add(star);
+
+    const lblTex = this._trackTex(makeBadgeTexture(THREE, 'Cheer!', '#fff4c4', '#7a5200', '#ffd966'));
+    if (lblTex) {
+      const lbl = new THREE.Mesh(
+        this._trackGeo(new THREE.PlaneGeometry(0.46, 0.16)),
+        this._trackMat(new THREE.MeshBasicMaterial({ map: lblTex, transparent: true }))
+      );
+      lbl.position.set(0, 0.18, 0.26);
+      grp.add(lbl);
+    }
+
+    const col = makeHitCollider(THREE, 0.52, 0.42, 0.52, this._hitMat, meta, 0.18);
+    col.name = 'living_applause_collider';
+    this._trackGeo(col.geometry);
+    grp.add(col);
+    this.propColliders.push(col);
+
+    this.applauseProp = grp;
+    this.group.add(grp);
+  }
+
+  _buildViewerSwapProps() {
+    const THREE = this.THREE;
+    // 1. Sofa-arm portrait frame (swaps seated Living Room princess without disturbing sofa pose)
+    const pFrame = new THREE.Group();
+    pFrame.name = 'living_sofa_princess_frame';
+    pFrame.position.set(-2.18, 5.66, 0.78);
+    pFrame.rotation.y = 0.36;
+    const pMeta = { interactKind: 'living_sofa_frame', action: 'living_swap_princess' };
+    pFrame.userData = { ...pMeta, baseY: 5.66 };
+
+    const stand = new THREE.Mesh(
+      this._trackGeo(new THREE.BoxGeometry(0.36, 0.42, 0.08)),
+      this._trackMat(new THREE.MeshStandardMaterial({ color: '#ffb8d5', roughness: 0.5 }))
+    );
+    stand.castShadow = true;
+    pFrame.add(stand);
+
+    const inner = new THREE.Mesh(
+      this._trackGeo(new THREE.PlaneGeometry(0.26, 0.30)),
+      this._trackMat(new THREE.MeshBasicMaterial({ color: '#fff8fb' }))
+    );
+    inner.position.z = 0.045;
+    pFrame.add(inner);
+
+    const pLblTex = this._trackTex(makeBadgeTexture(THREE, 'Princess', '#ffeaf4', '#8f2c5b', '#ff9ec4'));
+    if (pLblTex) {
+      const pLbl = new THREE.Mesh(
+        this._trackGeo(new THREE.PlaneGeometry(0.46, 0.15)),
+        this._trackMat(new THREE.MeshBasicMaterial({ map: pLblTex, transparent: true }))
+      );
+      pLbl.position.set(0, -0.26, 0.08);
+      pFrame.add(pLbl);
+    }
+
+    const pCol = makeHitCollider(THREE, 0.50, 0.58, 0.36, this._hitMat, pMeta, 0.0);
+    pCol.name = 'living_sofa_frame_collider';
+    this._trackGeo(pCol.geometry);
+    pFrame.add(pCol);
+    this.propColliders.push(pCol);
+
+    this.sofaSwapFrame = pFrame;
+    this.group.add(pFrame);
+
+    // 2. Empty mint cushion spot (swaps Living Room buddy; tapping Buddy directly stays reaction-only)
+    const cSpot = new THREE.Group();
+    cSpot.name = 'living_cushion_buddy_swap';
+    cSpot.position.set(1.05, 5.40, 0.96);
+    const cMeta = { interactKind: 'living_buddy_cushion', action: 'living_swap_buddy' };
+    cSpot.userData = { ...cMeta, baseY: 5.40 };
+
+    const ring = new THREE.Mesh(
+      this._trackGeo(new THREE.TorusGeometry(0.32, 0.022, 8, 22)),
+      this._trackMat(new THREE.MeshStandardMaterial({
+        color: '#9ee8be',
+        emissive: '#64c995',
+        emissiveIntensity: 0.6,
+        transparent: true,
+        opacity: 0.78,
+      }))
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.015;
+    cSpot.add(ring);
+
+    const bLblTex = this._trackTex(makeBadgeTexture(THREE, 'Buddy', '#e7faf0', '#246b45', '#76c48c'));
+    if (bLblTex) {
+      const bLbl = new THREE.Mesh(
+        this._trackGeo(new THREE.PlaneGeometry(0.46, 0.15)),
+        this._trackMat(new THREE.MeshBasicMaterial({ map: bLblTex, transparent: true }))
+      );
+      bLbl.position.set(0, 0.14, 0.24);
+      cSpot.add(bLbl);
+    }
+
+    const cCol = makeHitCollider(THREE, 0.66, 0.34, 0.66, this._hitMat, cMeta, 0.12);
+    cCol.name = 'living_buddy_cushion_collider';
+    this._trackGeo(cCol.geometry);
+    cSpot.add(cCol);
+    this.propColliders.push(cCol);
+
+    this.cushionSwapSpot = cSpot;
+    this.group.add(cSpot);
+  }
+
+  _syncChannelHighlights() {
+    this.channelButtons.forEach((grp) => {
+      const active = grp.userData.channelId === this.activeChannelId;
+      if (grp.userData.ringMat) grp.userData.ringMat.opacity = active ? 0.95 : 0;
+      if (grp.userData.capMat) grp.userData.capMat.emissiveIntensity = active ? 0.58 : 0.18;
+      grp.position.y = grp.userData.baseY + (active ? 0.045 : 0);
+    });
   }
 
   async syncFromSave() {
@@ -352,7 +633,7 @@ export class LivingRoomController {
     this.princessMeta = loaded;
     this.princessRoot = loaded.group;
     this.princessRoot.scale.multiplyScalar(0.76);
-    this.princessRoot.userData = { interactKind: 'living_princess', princessId };
+    this.princessRoot.userData = { interactKind: 'living_princess', action: 'living_react_princess', princessId };
     this.princessRoot.position.set(
       this.anchors.livingPrincess.x,
       this.anchors.livingPrincess.y,
@@ -397,7 +678,7 @@ export class LivingRoomController {
       const ph = buildFallbackCreature(charData, this.THREE, { isLoadingBunny: true });
       ph.position.set(this.anchors.livingBuddy.x, this.anchors.livingBuddy.y, this.anchors.livingBuddy.z);
       ph.rotation.y = buddyYaw;
-      ph.userData = { interactKind: 'living_buddy', buddyRef, isPlaceholder: true };
+      ph.userData = { interactKind: 'living_buddy', action: 'living_react_buddy', buddyRef, isPlaceholder: true };
       this.buddyRoot = ph;
       this.group.add(ph);
       this.buddyAnimator = new ActorAnimator(ph, { isLoadingPlaceholder: true }, this.THREE);
@@ -412,7 +693,7 @@ export class LivingRoomController {
     }
 
     this.buddyRoot = loaded.group;
-    this.buddyRoot.userData = { interactKind: 'living_buddy', buddyRef };
+    this.buddyRoot.userData = { interactKind: 'living_buddy', action: 'living_react_buddy', buddyRef };
     if (buddyRef?.kind === 'pokemon') {
       this.buddyRoot.scale.multiplyScalar(1.18);
     }
@@ -453,6 +734,7 @@ export class LivingRoomController {
     const ch = getTvChannelById(channelId);
     this.activeChannelId = ch.id;
     this.vignetteIndex = 0;
+    this._syncChannelHighlights();
     const save = this.getSave();
     recordTvChannel(save, ch.id);
     this.persist();
@@ -709,7 +991,13 @@ export class LivingRoomController {
   }
 
   getInteractiveObjects() {
-    const arr = [];
+    const arr = [
+      ...this.propColliders,
+      ...this.channelButtons,
+    ];
+    if (this.applauseProp) arr.push(this.applauseProp);
+    if (this.sofaSwapFrame) arr.push(this.sofaSwapFrame);
+    if (this.cushionSwapSpot) arr.push(this.cushionSwapSpot);
     if (this.princessRoot) arr.push(this.princessRoot);
     if (this.buddyRoot) arr.push(this.buddyRoot);
     if (this.tvScreenMesh) arr.push(this.tvScreenMesh);
@@ -836,6 +1124,12 @@ export class LivingRoomController {
     if (this.tvScreenMesh?.material && typeof this.tvScreenMesh.material.dispose === 'function') {
       this.tvScreenMesh.material.dispose();
     }
+    this._sharedGeos.forEach((g) => g.dispose());
+    this._sharedMats.forEach((m) => m.dispose());
+    this._sharedTextures.forEach((t) => t.dispose());
+    this._sharedGeos = [];
+    this._sharedMats = [];
+    this._sharedTextures = [];
     this.scene.remove(this.group);
   }
 }

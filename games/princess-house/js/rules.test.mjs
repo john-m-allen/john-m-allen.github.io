@@ -73,13 +73,21 @@ import {
   PRINCESS_IDLE_ACTIONS,
   ANIMAL_IDLE_ACTIONS,
 } from './scene/animator.js';
+import { KitchenRoomController } from './rooms/kitchenRoom.js';
+import { DiningRoomController } from './rooms/diningRoom.js';
+import { ArtRoomController, ART_SWATCHES, ART_BRUSHES } from './rooms/artRoom.js';
+import { BedroomRoomController } from './rooms/bedroomRoom.js';
+import { LivingRoomController } from './rooms/livingRoom.js';
+import { ClassroomRoomController } from './rooms/classroomRoom.js';
+import { GreenhouseRoomController } from './rooms/greenhouseRoom.js';
+import { PetPatioRoomController } from './rooms/petPatioRoom.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, '..');
 
 test('manifest counts match exact Princess House spec', () => {
   assert.equal(PRINCESSES.length, 15, 'must have exactly 15 princesses');
-  assert.equal(ANIMALS.length, 3, 'must have exactly 3 cute animals');
+  assert.equal(ANIMALS.length, 8, 'must have exactly 8 cute animals');
   assert.equal(PAW_PATROL.length, 20, 'must have exactly 20 friendly PAW Patrol friends');
   assert.equal(POKEMON_CUTE_MANIFEST.length, 42, 'must have exactly 42 cute Pokemon');
   assert.equal(HEADLINER_POKEMON.length, 12, 'must have exactly 12 headliner Pokemon');
@@ -535,9 +543,11 @@ test('greenhouse, petPatio, and artRoom save slices sanitize strictly', () => {
   assert.equal(s.artRoom.gallery[0].savedAt, 40);
 });
 
-test('service worker is at princess-house-shell-v7 and precaches all new room & portrait modules', () => {
+test('service worker is at princess-house-shell-v16 and precaches all new room & portrait modules', () => {
   const sw = fs.readFileSync(path.join(APP_ROOT, 'sw.js'), 'utf8');
-  assert.match(sw, /SHELL_CACHE\s*=\s*'princess-house-shell-v7'/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*'princess-house-shell-v16'/);
+  assert.equal(sw.includes("fetch(req, { cache: 'no-store' })"), true);
+  assert.equal(sw.includes('ignoreSearch: true'), true);
   for (const mod of [
     './js/core/portraits.js',
     './js/rooms/greenhouseRoom.js',
@@ -548,9 +558,10 @@ test('service worker is at princess-house-shell-v7 and precaches all new room & 
   }
 });
 
-test('room-specific princess selection isolates changes per room across all 8 rooms', () => {
+test('room-specific princess selection isolates changes across 7 rooms and keeps legacy dining save', () => {
   const s = createDefaultSave(6000);
-  assert.equal(PRINCESS_ROOM_IDS.length, 8);
+  assert.equal(PRINCESS_ROOM_IDS.length, 7);
+  assert.equal(PRINCESS_ROOM_IDS.includes('dining'), false);
   for (const rid of PRINCESS_ROOM_IDS) {
     assert.equal(getPrincessForRoom(s, rid), DEFAULT_ROOM_PRINCESSES[rid]);
   }
@@ -565,7 +576,11 @@ test('room-specific princess selection isolates changes per room across all 8 ro
   assert.equal(getPrincessForRoom(clean, 'living'), DEFAULT_ROOM_PRINCESSES.living);
   assert.equal(getPrincessForRoom(clean, 'pet_patio'), DEFAULT_ROOM_PRINCESSES.pet_patio);
   assert.equal(getPrincessForRoom(clean, 'classroom'), DEFAULT_ROOM_PRINCESSES.classroom);
-  assert.equal(getPrincessForRoom(clean, 'dining'), DEFAULT_ROOM_PRINCESSES.dining);
+
+  // Backward compat: legacy save containing roomPrincesses.dining stays preserved
+  const legacy = sanitizeSave({ roomPrincesses: { dining: 'anna', kitchen: 'tiana' } });
+  assert.equal(legacy.roomPrincesses.dining, 'anna');
+  assert.equal(getPrincessForRoom(legacy, 'kitchen'), 'tiana');
 
   // Invalid princess ID safely falls back to activePrincess
   const dirty = sanitizeSave({ activePrincess: 'tiana', roomPrincesses: { kitchen: 'not_a_princess' } });
@@ -616,3 +631,873 @@ test('ActorAnimator supports non-T-pose auto-rigging, princess idle repertoire, 
     assert.ok(aIds.has(req), `ANIMAL_IDLE_ACTIONS missing ${req}`);
   }
 });
+
+function createMockTHREE() {
+  class Vec3 {
+    constructor(x = 0, y = 0, z = 0) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+    }
+    set(x, y, z) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+      return this;
+    }
+    setScalar(s) {
+      this.x = s;
+      this.y = s;
+      this.z = s;
+      return this;
+    }
+    copy(v) {
+      this.x = v.x;
+      this.y = v.y;
+      this.z = v.z;
+      return this;
+    }
+    clone() {
+      return new Vec3(this.x, this.y, this.z);
+    }
+    multiplyScalar(s) {
+      this.x *= s;
+      this.y *= s;
+      this.z *= s;
+      return this;
+    }
+  }
+  class Color {
+    constructor(v = '#ffffff') {
+      this.value = v;
+    }
+    set(v) {
+      this.value = v;
+      return this;
+    }
+    getHSL(target = {}) {
+      target.h = 0;
+      target.s = 0;
+      target.l = 0.5;
+      return target;
+    }
+    setHSL() { return this; }
+  }
+  class Obj3D {
+    constructor() {
+      this.children = [];
+      this.parent = null;
+      this.position = new Vec3();
+      this.rotation = new Vec3();
+      this.scale = new Vec3(1, 1, 1);
+      this.userData = {};
+      this.visible = true;
+      this.name = '';
+    }
+    add(...items) {
+      items.forEach((c) => {
+        if (!c) return;
+        c.parent = this;
+        this.children.push(c);
+      });
+      return this;
+    }
+    remove(c) {
+      const idx = this.children.indexOf(c);
+      if (idx >= 0) {
+        this.children.splice(idx, 1);
+        c.parent = null;
+      }
+      return this;
+    }
+    traverse(fn) {
+      fn(this);
+      this.children.forEach((c) => c.traverse?.(fn));
+    }
+    updateMatrixWorld() {}
+  }
+  class Group extends Obj3D {}
+  class Scene extends Obj3D {}
+  class Mesh extends Obj3D {
+    constructor(geometry, material) {
+      super();
+      this.isMesh = true;
+      this.geometry = geometry;
+      this.material = material;
+    }
+  }
+  class Disposable {
+    constructor(opts = {}) {
+      Object.assign(this, opts);
+      this.disposed = false;
+      this.color = new Color(opts.color || '#ffffff');
+    }
+    dispose() {
+      this.disposed = true;
+    }
+  }
+  class PerspectiveCamera extends Obj3D {
+    constructor(fov, aspect, near, far) {
+      super();
+      this.fov = fov;
+      this.aspect = aspect;
+      this.near = near;
+      this.far = far;
+    }
+    lookAt() {}
+  }
+  class WebGLRenderTarget {
+    constructor(w, h) {
+      this.width = w;
+      this.height = h;
+      this.texture = new Disposable();
+      this.disposed = false;
+    }
+    dispose() {
+      this.disposed = true;
+      this.texture.dispose();
+    }
+  }
+  class Quaternion {
+    constructor(x = 0, y = 0, z = 0, w = 1) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+      this.w = w;
+    }
+    copy(q) {
+      this.x = q.x;
+      this.y = q.y;
+      this.z = q.z;
+      this.w = q.w;
+      return this;
+    }
+    clone() {
+      return new Quaternion(this.x, this.y, this.z, this.w);
+    }
+    setFromEuler() { return this; }
+    setFromUnitVectors() { return this; }
+    multiply() { return this; }
+    premultiply() { return this; }
+    invert() { return this; }
+    identity() { this.x = 0; this.y = 0; this.z = 0; this.w = 1; return this; }
+  }
+  class Euler {
+    constructor(x = 0, y = 0, z = 0, order = 'XYZ') {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+      this.order = order;
+    }
+    set(x, y, z, order = this.order) {
+      this.x = x;
+      this.y = y;
+      this.z = z;
+      this.order = order;
+      return this;
+    }
+  }
+  class Light extends Obj3D {}
+  return {
+    Scene,
+    Group,
+    Mesh,
+    Vector3: Vec3,
+    Quaternion,
+    Euler,
+    Color,
+    PerspectiveCamera,
+    WebGLRenderTarget,
+    HemisphereLight: Light,
+    DirectionalLight: Light,
+    BoxGeometry: class extends Disposable {},
+    CylinderGeometry: class extends Disposable {},
+    SphereGeometry: class extends Disposable {},
+    TorusGeometry: class extends Disposable {},
+    CircleGeometry: class extends Disposable {},
+    ConeGeometry: class extends Disposable {},
+    PlaneGeometry: class extends Disposable {},
+    RingGeometry: class extends Disposable {},
+    OctahedronGeometry: class extends Disposable {},
+    IcosahedronGeometry: class extends Disposable {},
+    LatheGeometry: class extends Disposable {},
+    MeshBasicMaterial: class extends Disposable {},
+    MeshStandardMaterial: class extends Disposable {},
+    CanvasTexture: class extends Disposable {},
+    DoubleSide: 2,
+    LinearFilter: 1006,
+    RGBAFormat: 1023,
+    SRGBColorSpace: 'srgb',
+  };
+}
+
+function makeRoomTestDeps() {
+  const THREE = createMockTHREE();
+  const scene = new THREE.Scene();
+  let save = createDefaultSave(7000);
+  const loveEvents = [];
+  const soundCalls = [];
+  const anchors = {
+    kitchenPrincess: new THREE.Vector3(1.88, 0, 0.2),
+    kitchenBuddy: new THREE.Vector3(3.45, 0, 0.3),
+    kitchenBowl: new THREE.Vector3(2.96, 0.86, 0.12),
+    kitchenTreatSpot: new THREE.Vector3(2.96, 0.86, 0.68),
+    diningTableCenter: new THREE.Vector3(-2.6, 0.89, 0.34),
+    teaSeats: [
+      { index: 0, worldPos: new THREE.Vector3(-3.65, 0, 0.4), platePos: new THREE.Vector3(-3.15, 0.89, 0.28), facingYaw: 0 },
+      { index: 1, worldPos: new THREE.Vector3(-1.55, 0, 0.4), platePos: new THREE.Vector3(-2.05, 0.89, 0.28), facingYaw: 0 },
+      { index: 2, worldPos: new THREE.Vector3(-3.2, 0, -0.82), platePos: new THREE.Vector3(-2.95, 0.89, -0.25), facingYaw: 0 },
+      { index: 3, worldPos: new THREE.Vector3(-2.0, 0, -0.82), platePos: new THREE.Vector3(-2.25, 0.89, -0.25), facingYaw: 0 },
+    ],
+    artRoomEasel: new THREE.Vector3(-8.0, 3.9, -0.416),
+    artRoomPrincess: new THREE.Vector3(-8.9, 2.66, 0.6),
+    artRoomBuddy: new THREE.Vector3(-7.0, 2.66, 0.6),
+    artRoomGalleryFrames: [
+      { position: new THREE.Vector3(-9.55, 4.22, -1.62), material: new THREE.MeshBasicMaterial() },
+      { position: new THREE.Vector3(-6.45, 4.22, -1.62), material: new THREE.MeshBasicMaterial() },
+      { position: new THREE.Vector3(-6.45, 3.32, -1.62), material: new THREE.MeshBasicMaterial() },
+    ],
+    bedroomPrincess: new THREE.Vector3(-2.55, 2.66, 0.45),
+    bedroomBuddy: new THREE.Vector3(-1.45, 2.66, 0.78),
+    livingPrincess: new THREE.Vector3(-2.0, 5.54, 0.38),
+    livingBuddy: new THREE.Vector3(1.86, 5.5, 0.32),
+    livingSofaCenter: new THREE.Vector3(-1.92, 5.26, 0.22),
+    tvScreenMesh: new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial()),
+    classroomPrincess: new THREE.Vector3(4.02, 2.66, 0.35),
+    greenhousePrincess: new THREE.Vector3(-9.55, 0.16, 0.62),
+    greenhouseBuddy: new THREE.Vector3(-6.48, 0.16, 0.72),
+    greenhousePots: [
+      new THREE.Vector3(-9.35, 0.84, -0.95),
+      new THREE.Vector3(-8.45, 0.84, -0.95),
+      new THREE.Vector3(-7.55, 0.84, -0.95),
+      new THREE.Vector3(-6.65, 0.84, -0.95),
+    ],
+    greenhouseCan: new THREE.Vector3(-8.0, 0.2, 0.72),
+    petPatioPrincess: new THREE.Vector3(6.65, 0.16, 0.22),
+    petPatioBuddy: new THREE.Vector3(7.75, 0.16, 0.42),
+    petPatioVisitor: new THREE.Vector3(8.85, 0.16, 0.28),
+    petPatioBed: new THREE.Vector3(9.43, 0.22, -0.58),
+    petPatioBowl: new THREE.Vector3(6.7, 0.3, -0.78),
+    petPatioBall: new THREE.Vector3(7.85, 0.34, 1.05),
+  };
+  const sound = new Proxy({}, { get: (_, prop) => () => soundCalls.push(String(prop)) });
+  const particles = { burst: () => {} };
+  const deps = {
+    scene,
+    THREE,
+    loader: { loadCharacter: async () => ({ group: new THREE.Group(), kind: 'pokemon', animations: [] }) },
+    anchors,
+    particles,
+    sound,
+    getSave: () => save,
+    persist: () => {
+      save = sanitizeSave(save);
+      return save;
+    },
+    onLove: (charKey, amount) => {
+      loveEvents.push({ charKey, amount });
+      addLove(save, charKey, amount);
+      save = sanitizeSave(save);
+    },
+  };
+  return { THREE, deps, getSave: () => save, loveEvents, soundCalls };
+}
+
+test('Kitchen 3D props expose visible hit colliders, actions, and reaction-only character taps', () => {
+  const { deps } = makeRoomTestDeps();
+  const kitchen = new KitchenRoomController(deps);
+  const items = kitchen.getInteractiveObjects();
+
+  // All 7 ingredient jars have visible colliders with kitchen_add_ingredient
+  const jarCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'kitchen_add_ingredient');
+  assert.equal(jarCols.length, 7);
+  const jarIds = new Set(jarCols.map((o) => o.userData.ingredientId));
+  for (const ing of KITCHEN_INGREDIENTS) {
+    assert.ok(jarIds.has(ing.id), `missing 3D jar collider for ${ing.id}`);
+  }
+  jarCols.forEach((c) => assert.equal(c.visible, true));
+
+  // Bowl and buddy tasting plate have visible hit colliders; cake dome tray is only active once baked so it never blocks jars behind it
+  const bowlCol = items.find((o) => o.userData?.isHitCollider && o.userData?.action === 'kitchen_bake');
+  const plateCol = items.find((o) => o.userData?.isHitCollider && o.userData?.action === 'kitchen_serve_treat');
+  assert.equal(bowlCol?.visible, true);
+  assert.equal(plateCol?.visible, true);
+  assert.equal(items.some((o) => o.userData?.action === 'kitchen_tea_transfer'), false);
+
+  // Add ingredient -> bake -> treat mesh lands on cake dome tray -> tray collider activates -> transfer sets pendingTeaTreat
+  assert.equal(kitchen.addIngredient('berries'), true);
+  assert.equal(kitchen.addIngredient('cream'), true);
+  const treat = kitchen.bakeTreat();
+  assert.equal(treat.id, 'strawberry_shortcake');
+  assert.ok(kitchen.treatMesh, 'baked treat mesh must mount on cakeDomeTray');
+  assert.equal(kitchen.treatMesh.userData.action, 'kitchen_tea_transfer');
+  const bakedItems = kitchen.getInteractiveObjects();
+  const trayCol = bakedItems.find((o) => o.userData?.isHitCollider && o.userData?.action === 'kitchen_tea_transfer');
+  assert.equal(trayCol?.visible, true);
+
+  // Dispose cleans up shared pools cleanly
+  const geoCount = kitchen._sharedGeos.length;
+  assert.ok(geoCount > 0);
+  kitchen.dispose();
+  assert.equal(kitchen._sharedGeos.length, 0);
+  assert.equal(kitchen._sharedMats.length, 0);
+});
+
+test('Dining 3D props expose visible hit colliders and complete Kitchen -> Dining treat transfer', () => {
+  const { deps, getSave } = makeRoomTestDeps();
+  const kitchen = new KitchenRoomController(deps);
+  const dining = new DiningRoomController(deps);
+
+  const items = dining.getInteractiveObjects();
+  const foodCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'dining_serve_item');
+  assert.equal(foodCols.length, 5);
+  const foodIds = new Set(foodCols.map((o) => o.userData.itemId));
+  for (const item of TEA_PARTY_ITEMS) {
+    assert.ok(foodIds.has(item.id), `missing 3D dining prop collider for ${item.id}`);
+  }
+  foodCols.forEach((c) => assert.equal(c.visible, true));
+
+  const platterCol = items.find((o) => o.userData?.isHitCollider && o.userData?.action === 'dining_serve_kitchen_treat');
+  assert.equal(platterCol?.visible, true);
+
+  const placardCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'dining_swap_seat');
+  assert.equal(placardCols.length, 4);
+  assert.deepEqual(placardCols.map((c) => c.userData.seatIndex).sort((a, b) => a - b), [0, 1, 2, 3]);
+  placardCols.forEach((c) => assert.equal(c.visible, true));
+
+  // End-to-end Kitchen -> Dining protected treat transfer
+  kitchen.addIngredient('honey');
+  const baked = kitchen.bakeTreat();
+  assert.equal(baked.id, 'honey_pancake');
+  const moved = kitchen.transferToTeaParty();
+  assert.equal(moved?.id, 'honey_pancake');
+  assert.equal(getSave().kitchen.pendingTeaTreat, 'honey_pancake');
+
+  const presented = dining.presentPendingTeaTreat();
+  assert.equal(presented?.id, 'honey_pancake');
+  assert.equal(getSave().kitchen.pendingTeaTreat, null);
+  assert.ok(dining.centerTreatMesh, 'Dining centerpiece treat must appear after transfer');
+
+  // Platter cycles KITCHEN_TREATS directly
+  const platterTreat = dining.serveKitchenTreat();
+  assert.ok(platterTreat && KITCHEN_TREATS.some((t) => t.id === platterTreat.id));
+
+  // Dispose clears shared pools cleanly
+  dining.dispose();
+  kitchen.dispose();
+  assert.equal(dining._sharedGeos.length, 0);
+  assert.equal(dining._sharedMats.length, 0);
+});
+
+test('app.js removes redundant Dining princess switch & 2D Kitchen/Dining action buttons', () => {
+  const appSrc = fs.readFileSync(path.join(APP_ROOT, 'js/app.js'), 'utf8');
+  assert.equal(appSrc.includes("_createPrincessSwitchButton('dining')"), false);
+  const setRoomPrincessMatch = appSrc.match(/_setRoomPrincess\([^)]*\)\s*\{([\s\S]*?)\n  \}/);
+  assert.ok(setRoomPrincessMatch, '_setRoomPrincess method must exist');
+  assert.equal(setRoomPrincessMatch[1].includes("roomId === 'dining'"), false);
+  assert.equal(appSrc.includes("action === 'kitchen_add_ingredient'"), true);
+  assert.equal(appSrc.includes("action === 'kitchen_bake'"), true);
+  assert.equal(appSrc.includes("action === 'kitchen_tea_transfer'"), true);
+  assert.equal(appSrc.includes("action === 'kitchen_serve_treat'"), true);
+  assert.equal(appSrc.includes("action === 'dining_swap_seat'"), true);
+  assert.equal(appSrc.includes("action === 'dining_serve_item'"), true);
+  assert.equal(appSrc.includes("action === 'dining_serve_kitchen_treat'"), true);
+  assert.equal(appSrc.includes("this._createPrincessSwitchButton('kitchen')"), true);
+});
+
+test('Art Room 3D props expose visible colliders, isolate easel drag surface, and dispose cleanly', () => {
+  const { deps } = makeRoomTestDeps();
+  const art = new ArtRoomController(deps);
+
+  const nonEasel = art.getNonEaselInteractiveObjects();
+  const all = art.getInteractiveObjects();
+  const easel = art.getEaselObject();
+  assert.ok(easel, 'Art Room must expose easelMesh');
+  assert.equal(easel.userData.action, 'art_paint_canvas');
+  assert.equal(nonEasel.includes(easel), false, 'easelMesh must be excluded from getNonEaselInteractiveObjects()');
+  assert.equal(all.includes(easel), true, 'easelMesh must be included in getInteractiveObjects()');
+
+  const colorCols = nonEasel.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'art_select_color');
+  assert.equal(colorCols.length, ART_SWATCHES.length);
+  colorCols.forEach((c) => assert.equal(c.visible, true));
+
+  const brushCols = nonEasel.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'art_select_brush');
+  assert.equal(brushCols.length, ART_BRUSHES.length);
+  brushCols.forEach((c) => assert.equal(c.visible, true));
+
+  const eraserCols = nonEasel.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'art_clear_canvas');
+  assert.equal(eraserCols.length, 1);
+  assert.equal(eraserCols[0].visible, true);
+
+  const zoomCols = nonEasel.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'art_toggle_zoom');
+  assert.equal(zoomCols.length, 1);
+  assert.equal(zoomCols[0].visible, true);
+
+  const frameCols = nonEasel.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'art_hang_gallery');
+  assert.equal(frameCols.length, 3);
+  assert.deepEqual(frameCols.map((c) => c.userData.slotIndex).sort((a, b) => a - b), [0, 1, 2]);
+  frameCols.forEach((c) => assert.equal(c.visible, true));
+
+  const pSwapCols = nonEasel.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'art_swap_princess');
+  const bSwapCols = nonEasel.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'art_swap_buddy');
+  assert.equal(pSwapCols.length, 1);
+  assert.equal(bSwapCols.length, 1);
+  assert.equal(pSwapCols[0].visible, true);
+  assert.equal(bSwapCols[0].visible, true);
+
+  // Verify shared pools dispose cleanly
+  assert.ok(art._sharedGeos.length > 0);
+  art.dispose();
+  assert.equal(art._sharedGeos.length, 0);
+  assert.equal(art._sharedMats.length, 0);
+});
+
+test('Bedroom 3D props expose visible colliders for swatches, accessories, mirror, and cushion', () => {
+  const { deps } = makeRoomTestDeps();
+  const bedroom = new BedroomRoomController(deps);
+  const items = bedroom.getInteractiveObjects();
+
+  const ribbonCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'bedroom_select_dress_accent');
+  assert.equal(ribbonCols.length, DRESS_ACCENTS.length);
+  ribbonCols.forEach((c) => assert.equal(c.visible, true));
+
+  const accCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'bedroom_toggle_accessory');
+  assert.equal(accCols.length, ACCESSORIES.length);
+  accCols.forEach((c) => assert.equal(c.visible, true));
+
+  const mirrorCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'bedroom_swap_princess');
+  assert.equal(mirrorCols.length, 1);
+  assert.equal(mirrorCols[0].visible, true);
+
+  const cushionCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'bedroom_swap_buddy');
+  assert.equal(cushionCols.length, 1);
+  assert.equal(cushionCols[0].visible, true);
+
+  // Verify reaction-only character taps do not overlap swap actions
+  const swapCharCollisions = items.filter((o) => (o === bedroom.princessRoot || o === bedroom.buddyRoot) && o.userData?.action?.includes('_swap_'));
+  assert.equal(swapCharCollisions.length, 0);
+
+  assert.ok(bedroom._sharedGeos.length > 0);
+  bedroom.dispose();
+  assert.equal(bedroom._sharedGeos.length, 0);
+  assert.equal(bedroom._sharedMats.length, 0);
+});
+
+test('Living Room 3D props expose visible colliders for channels, applause, swaps, and TV screen', () => {
+  const { deps } = makeRoomTestDeps();
+  const living = new LivingRoomController(deps);
+  const items = living.getInteractiveObjects();
+
+  const channelCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'living_select_channel');
+  assert.equal(channelCols.length, TV_CHANNELS.length);
+  channelCols.forEach((c) => assert.equal(c.visible, true));
+
+  const applauseCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'living_applause');
+  assert.equal(applauseCols.length, 1);
+  assert.equal(applauseCols[0].visible, true);
+
+  const frameCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'living_swap_princess');
+  assert.equal(frameCols.length, 1);
+  assert.equal(frameCols[0].visible, true);
+
+  const buddyCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'living_swap_buddy');
+  assert.equal(buddyCols.length, 1);
+  assert.equal(buddyCols[0].visible, true);
+
+  assert.equal(living.tvScreenMesh.userData.action, 'living_next_vignette');
+  assert.ok(items.includes(living.tvScreenMesh));
+
+  assert.ok(living._sharedGeos.length > 0);
+  living.dispose();
+  assert.equal(living._sharedGeos.length, 0);
+  assert.equal(living._sharedMats.length, 0);
+});
+
+test('app.js & index.html remove easel-focus pill & Art/Bedroom/Living dock buttons and wire 3D actions', () => {
+  const html = fs.readFileSync(path.join(APP_ROOT, 'index.html'), 'utf8');
+  assert.equal(html.includes('btn-easel-focus'), false, '#btn-easel-focus must be removed');
+  assert.equal(html.includes('label-easel-focus'), false, '#label-easel-focus must be removed');
+  assert.equal(html.includes('./js/app.js?v=18'), true, 'index.html must bump app.js query string to ?v=18');
+
+  const appSrc = fs.readFileSync(path.join(APP_ROOT, 'js/app.js'), 'utf8');
+  assert.equal(appSrc.includes('btn-easel-focus'), false);
+  assert.equal(appSrc.includes('icon-easel-focus'), false);
+  assert.equal(appSrc.includes('label-easel-focus'), false);
+  assert.equal(appSrc.includes('getNonEaselInteractiveObjects'), true);
+  assert.equal(appSrc.includes("action === 'art_select_color'"), true);
+  assert.equal(appSrc.includes("action === 'art_select_brush'"), true);
+  assert.equal(appSrc.includes("action === 'art_clear_canvas'"), true);
+  assert.equal(appSrc.includes("action === 'art_hang_gallery'"), true);
+  assert.equal(appSrc.includes("action === 'art_toggle_zoom'"), true);
+  assert.equal(appSrc.includes("action === 'bedroom_swap_princess'"), true);
+  assert.equal(appSrc.includes("action === 'bedroom_swap_buddy'"), true);
+  assert.equal(appSrc.includes("action === 'bedroom_toggle_accessory'"), true);
+  assert.equal(appSrc.includes("action === 'bedroom_select_dress_accent'"), true);
+  assert.equal(appSrc.includes("action === 'living_select_channel'"), true);
+  assert.equal(appSrc.includes("action === 'living_next_vignette'"), true);
+  assert.equal(appSrc.includes("action === 'living_applause'"), true);
+  assert.equal(appSrc.includes("action === 'living_swap_princess'"), true);
+  assert.equal(appSrc.includes("action === 'living_swap_buddy'"), true);
+  assert.equal(appSrc.includes("_createPrincessSwitchButton('bedroom')"), false);
+  assert.equal(appSrc.includes("_createPrincessSwitchButton('living')"), false);
+  assert.equal(appSrc.includes("this._createPrincessSwitchButton('art_room')"), true);
+  assert.equal(appSrc.includes('ACCESSORIES.forEach'), false);
+  assert.equal(appSrc.includes('DRESS_ACCENTS.forEach'), false);
+  assert.equal(appSrc.includes('ART_SWATCHES.forEach'), false);
+  assert.equal(appSrc.includes('ART_BRUSHES.forEach'), false);
+  assert.equal(appSrc.includes('TV_CHANNELS.forEach'), false);
+});
+
+test('Classroom 3D props expose visible colliders for mode books, refresh star, answer tiles, and dispose cleanly', async () => {
+  const { deps } = makeRoomTestDeps();
+  const classroom = new ClassroomRoomController(deps);
+  await classroom.setPrincess('sofia', { silent: true });
+  await classroom.startPuzzle('find_friend');
+
+  const items = classroom.getInteractiveObjects();
+  const modeCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'classroom_select_puzzle');
+  assert.equal(modeCols.length, 3);
+  assert.deepEqual(
+    modeCols.map((c) => c.userData.puzzleType).sort(),
+    ['color_match', 'find_friend', 'how_many']
+  );
+  modeCols.forEach((c) => assert.equal(c.visible, true));
+
+  const starCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'classroom_refresh_puzzle');
+  assert.equal(starCols.length, 1);
+  assert.equal(starCols[0].visible, true);
+
+  const answerCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'classroom_answer');
+  assert.equal(answerCols.length, 3);
+  answerCols.forEach((c) => assert.equal(c.visible, true));
+
+  assert.equal(classroom.princessRoot?.userData?.action, 'classroom_react_princess');
+  const pSwapCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'classroom_swap_princess');
+  assert.equal(pSwapCols.length, 1);
+  assert.equal(pSwapCols[0].visible, true);
+
+  // Rebuilding puzzle must NOT dispose shared _hitMat
+  await classroom.startPuzzle('how_many');
+  assert.equal(classroom._hitMat.disposed, false);
+  const answerCols2 = classroom.getInteractiveObjects().filter((o) => o.userData?.isHitCollider && o.userData?.action === 'classroom_answer');
+  assert.equal(answerCols2.length, 3);
+
+  assert.ok(classroom._sharedGeos.length > 0);
+  classroom.dispose();
+  assert.equal(classroom._sharedGeos.length, 0);
+  assert.equal(classroom._sharedMats.length, 0);
+});
+
+test('Greenhouse 3D props expose visible colliders for seed bins, pots, watering can, mature glow ring, and dispose cleanly', async () => {
+  const { deps, getSave } = makeRoomTestDeps();
+  const gh = new GreenhouseRoomController(deps);
+  await gh.syncFromSave();
+
+  const items = gh.getInteractiveObjects();
+  const seedCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'greenhouse_select_seed');
+  assert.equal(seedCols.length, GREENHOUSE_SEEDS.length);
+  seedCols.forEach((c) => assert.equal(c.visible, true));
+
+  const potCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'greenhouse_interact_pot');
+  assert.equal(potCols.length, 4);
+  potCols.forEach((c) => assert.equal(c.visible, true));
+
+  const canCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'greenhouse_water_all');
+  assert.equal(canCols.length, 1);
+  assert.equal(canCols[0].visible, true);
+
+  assert.equal(gh.princessRoot?.userData?.action, 'greenhouse_react_princess');
+  assert.equal(gh.buddyRoot?.userData?.action, 'greenhouse_react_buddy');
+
+  // Default save has mature sunflower in pot[2] and empty pot[3]
+  assert.equal(gh.bloomRings[2].visible, true, 'default mature sunflower ring must be visible');
+  assert.equal(gh.bloomRings[3].visible, false, 'empty pot[3] ring must start hidden');
+
+  // Plant -> Water -> Water -> Mature Bloom ring activates on empty pot[3]!
+  gh.selectSeed('rose');
+  gh.interactPot(3);
+  assert.equal(getSave().greenhouse.pots[3].stage, 1);
+  assert.equal(gh.bloomRings[3].visible, false);
+  gh.interactPot(3);
+  assert.equal(getSave().greenhouse.pots[3].stage, 2);
+  gh.interactPot(3);
+  assert.equal(getSave().greenhouse.pots[3].stage, 3);
+  assert.equal(gh.bloomRings[3].visible, true, 'mature bloom ring must be visible at stage 3');
+
+  // Harvest clears pot & hides ring
+  gh.interactPot(3);
+  assert.equal(getSave().greenhouse.pots[3].stage, 0);
+  assert.equal(gh.bloomRings[3].visible, false);
+
+  assert.ok(gh._sharedGeos.length > 0);
+  gh.dispose();
+  assert.equal(gh._sharedGeos.length, 0);
+  assert.equal(gh._sharedMats.length, 0);
+});
+
+test('Pet Patio 3D props expose visible colliders for ball basket, fetch ball, bubbles, brush, rest bed, visitor cushion & reaction-only characters', async () => {
+  const { deps, getSave } = makeRoomTestDeps();
+  const patio = new PetPatioRoomController(deps);
+  await patio.syncFromSave();
+
+  const items = patio.getInteractiveObjects();
+  const colorCols = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === 'pet_patio_select_ball_color');
+  assert.equal(colorCols.length, PET_PATIO_BALL_COLORS.length);
+  colorCols.forEach((c) => assert.equal(c.visible, true));
+
+  const singleActions = [
+    'pet_patio_toss_ball',
+    'pet_patio_blow_bubbles',
+    'pet_patio_brush_friends',
+    'pet_patio_rest',
+    'pet_patio_swap_buddy',
+    'pet_patio_swap_visitor',
+  ];
+  for (const act of singleActions) {
+    const found = items.filter((o) => o.userData?.isHitCollider && o.userData?.action === act);
+    assert.equal(found.length, 1, `expected 1 visible collider for ${act}`);
+    assert.equal(found[0].visible, true);
+  }
+
+  assert.equal(patio.princessRoot?.userData?.action, 'pet_patio_react_princess');
+  assert.equal(patio.buddyRoot?.userData?.action, 'pet_patio_react_buddy');
+  assert.equal(patio.visitorRoot?.userData?.action, 'pet_patio_react_visitor');
+
+  patio.selectBallColor(PET_PATIO_BALL_COLORS[2]);
+  assert.equal(getSave().petPatio.ballColor, PET_PATIO_BALL_COLORS[2]);
+
+  patio.blowBubbles();
+  assert.ok(patio.bubbles.length >= 6);
+  assert.equal(patio.bubbles[0].userData.action, 'pet_patio_pop_bubble');
+
+  assert.ok(patio._sharedGeos.length > 0);
+  patio.dispose();
+  assert.equal(patio._sharedGeos.length, 0);
+  assert.equal(patio._sharedMats.length, 0);
+});
+
+test('Global HUD keeps home/sound/love, removes redundant nav & parent gate, hides empty dock, and wires Prompt 3 actions', () => {
+  const html = fs.readFileSync(path.join(APP_ROOT, 'index.html'), 'utf8');
+  assert.equal(html.includes('id="btn-home"'), true);
+  assert.equal(html.includes('id="btn-sound-toggle"'), true);
+  assert.equal(html.includes('love-pill'), true);
+  assert.equal(html.includes('id="bottom-dock" class="bottom-dock hidden"'), true);
+  assert.equal(html.includes('btn-parent-gate'), false);
+  assert.equal(html.includes('parent-modal'), false);
+
+  const css = fs.readFileSync(path.join(APP_ROOT, 'styles.css'), 'utf8');
+  assert.match(css, /\.bottom-dock:empty\s*\{[^}]*display:\s*none/);
+
+  const appSrc = fs.readFileSync(path.join(APP_ROOT, 'js/app.js'), 'utf8');
+  assert.equal(appSrc.includes('Open ${room.name}'), false, 'redundant overview room nav buttons must be removed');
+  assert.equal(appSrc.includes('GREENHOUSE_SEEDS.forEach'), false);
+  assert.equal(appSrc.includes('PET_PATIO_BALL_COLORS.forEach'), false);
+  for (const act of [
+    'classroom_select_puzzle',
+    'classroom_refresh_puzzle',
+    'classroom_answer',
+    'classroom_react_princess',
+    'greenhouse_select_seed',
+    'greenhouse_water_all',
+    'greenhouse_interact_pot',
+    'greenhouse_react_princess',
+    'greenhouse_react_buddy',
+    'pet_patio_pop_bubble',
+    'pet_patio_select_ball_color',
+    'pet_patio_toss_ball',
+    'pet_patio_blow_bubbles',
+    'pet_patio_brush_friends',
+    'pet_patio_rest',
+    'pet_patio_swap_visitor',
+    'pet_patio_react_princess',
+    'pet_patio_react_buddy',
+    'pet_patio_react_visitor',
+  ]) {
+    assert.equal(appSrc.includes(`action === '${act}'`), true, `app.js must route action ${act}`);
+  }
+  assert.equal(appSrc.includes("this._createPrincessSwitchButton('classroom')"), true);
+  assert.equal(appSrc.includes("this._createPrincessSwitchButton('greenhouse')"), true);
+  assert.equal(appSrc.includes("this._createPrincessSwitchButton('pet_patio')"), true);
+});
+
+test('Aurora uses aurora_bones_rigged.glb, old GLB is deleted, zero stale refs remain, and portrait cache invalidates', () => {
+  const aurora = PRINCESSES.find((p) => p.id === 'aurora');
+  assert.ok(aurora, 'Aurora must exist in PRINCESSES');
+  assert.equal(aurora.file, 'aurora_bones_rigged.glb');
+  assert.equal(aurora.portraitVersion, 2);
+  assert.equal(getPortraitCacheKey({ kind: 'princess', id: 'aurora' }), 'princess:aurora:v2');
+  assert.equal(getPortraitCacheKey({ kind: 'princess', id: 'elsa' }), 'princess:elsa:v1');
+
+  const repoRoot = path.resolve(APP_ROOT, '../..');
+  assert.equal(fs.existsSync(path.join(repoRoot, 'models/princesses/aurora_bones_rigged.glb')), true);
+  assert.equal(fs.existsSync(path.join(repoRoot, 'models/princesses/princess_aurora.glb')), false);
+
+  const exts = new Set(['.html', '.css', '.js', '.mjs', '.webmanifest', '.json']);
+  function walkCheck(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'vendor') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walkCheck(full);
+      else if (exts.has(path.extname(entry.name))) {
+        const text = fs.readFileSync(full, 'utf8');
+        if (full.endsWith('rules.test.mjs')) continue;
+        assert.equal(text.includes('princess_aurora.glb'), false, `stale princess_aurora.glb reference in ${full}`);
+      }
+    }
+  }
+  walkCheck(APP_ROOT);
+
+  const normalizerSrc = fs.readFileSync(path.join(APP_ROOT, 'js/scene/modelNormalizer.js'), 'utf8');
+  assert.equal(normalizerSrc.includes('actorMeta._resolvedBones'), true);
+  assert.equal(normalizerSrc.includes('srgb.g - srgb.b'), true);
+
+  const animSrc = fs.readFileSync(path.join(APP_ROOT, 'js/scene/animator.js'), 'utf8');
+  assert.equal(animSrc.includes('this.meta._resolvedBones'), true);
+  assert.equal(animSrc.includes('Horizontal side-hair lock chains'), true);
+});
+
+test('Playtest fixes: Mighty Skye scale, sleep/groom APIs, Pet Patio drag brush & Pet 1/2, Dining serving table, Classroom 3D model tiles & safe cleanup, and app.js picker guard & switchers', async () => {
+  // 1. Mighty Skye hides her giant tornado prop so normalization measures her body cleanly
+  const skye = PAW_PATROL.find((p) => p.id === 'mighty_skye');
+  assert.ok(skye, 'mighty_skye must exist in PAW_PATROL');
+  assert.equal(skye.hidePropPattern, 'PROP_SKYE_TWIST');
+  assert.equal(skye.targetHeight, 0.84);
+
+  // 2. Animator exposes distinct sleep/wake/groom triggers
+  const animSrc = fs.readFileSync(path.join(APP_ROOT, 'js/scene/animator.js'), 'utf8');
+  assert.equal(animSrc.includes('triggerGroom('), true);
+  assert.equal(animSrc.includes('setSleeping('), true);
+  assert.equal(animSrc.includes('wakeUp('), true);
+
+  // 3. Pet Patio drag brush & real sleep + Zzz + Pet 1 / Pet 2 cushions
+  const { deps } = makeRoomTestDeps();
+  const patio = new PetPatioRoomController(deps);
+  await patio.syncFromSave();
+  assert.ok(patio.getBrushObject(), 'Pet Patio must expose draggable brush object');
+  assert.ok(patio.buddyCushionGroup, 'Pet Patio must expose Pet 1 buddy cushion');
+  patio.cozyRest();
+  assert.equal(patio.buddyAnimator?.isSleeping, true);
+  assert.equal(patio.visitorAnimator?.isSleeping, true);
+  patio.tapBuddy();
+  assert.equal(patio.buddyAnimator?.isSleeping, false);
+  patio.dispose();
+
+  // 4. Dining Room has separate front serving table holding selectable foods & platter
+  const dining = new DiningRoomController(deps);
+  assert.ok(dining.servingTableGroup, 'Dining Room must build separate servingTableGroup');
+  const foodCols = dining.getInteractiveObjects().filter(
+    (o) => o.userData?.isHitCollider && (o.userData?.action === 'dining_serve_item' || o.userData?.action === 'dining_serve_kitchen_treat')
+  );
+  assert.equal(foodCols.length, 6);
+  foodCols.forEach((c) => {
+    assert.ok(Math.abs((c.parent?.position?.z ?? 0) - 1.56) < 0.01, 'selectable food must sit on front serving table');
+  });
+  dining.dispose();
+
+  // 5. Classroom find_friend mounts 3 cached GLB holders and safely detaches them before disposal
+  const cachedGeo = new deps.THREE.BoxGeometry();
+  const cachedMat = new deps.THREE.MeshStandardMaterial();
+  const cachedDeps = {
+    ...deps,
+    loader: {
+      loadCharacter: async () => {
+        const g = new deps.THREE.Group();
+        g.add(new deps.THREE.Mesh(cachedGeo, cachedMat));
+        return { group: g, kind: 'pokemon', animations: [] };
+      },
+    },
+  };
+  const classroom = new ClassroomRoomController(cachedDeps);
+  await classroom.startPuzzle('find_friend');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(classroom.answerModelHolders.length, 3);
+  await classroom.startPuzzle('color_match');
+  assert.equal(cachedGeo.disposed, false, 'switching puzzles must NOT dispose shared cached GLB geometry');
+  assert.equal(cachedMat.disposed, false, 'switching puzzles must NOT dispose shared cached GLB material');
+  assert.equal(classroom._hitMat.disposed, false);
+  classroom.dispose();
+
+  // 6. app.js global 1.2s picker guard, brush drag wiring, and switchers
+  const appSrc = fs.readFileSync(path.join(APP_ROOT, 'js/app.js'), 'utf8');
+  assert.equal(appSrc.includes('_pickerLockedUntil = performance.now() + 1200'), true);
+  assert.equal(appSrc.includes('_draggingBrushPointerId'), true);
+  assert.equal(appSrc.includes("action === 'pet_patio_swap_buddy'"), true);
+  assert.equal(appSrc.includes("this._createBuddySwitchButton('greenhouse')"), true);
+  assert.equal(appSrc.includes("this._createBuddySwitchButton('art_room')"), true);
+  assert.equal(appSrc.includes("this._createBuddySwitchButton('pet_patio', 'Pet 1')"), true);
+  assert.equal(appSrc.includes('this._createPatioVisitorSwitchButton()'), true);
+  assert.equal(appSrc.includes("action === 'art_swap_princess'"), true);
+  assert.equal(appSrc.includes("action === 'art_swap_buddy'"), true);
+  assert.equal(appSrc.includes("action === 'classroom_swap_princess'"), true);
+  assert.equal(appSrc.includes('seat-portrait-row'), true);
+});
+
+test('new rigged princess GLBs, 5 new animals, and Peach specular-glossiness plugin are wired', () => {
+  const expectedPrincessFiles = {
+    cinderella: 'cinderella.glb',
+    tiana: 'tiana.glb',
+    peach: 'princess_peach.glb',
+    tinkerbell: 'tinkerbell_disney_fairies.glb',
+  };
+  for (const [id, file] of Object.entries(expectedPrincessFiles)) {
+    const entry = PRINCESSES.find((p) => p.id === id);
+    assert.ok(entry, `missing princess ${id}`);
+    assert.equal(entry.file, file, `${id} must reference ${file}`);
+    const minVer = id === 'peach' || id === 'tiana' ? 3 : 2;
+    assert.equal(entry.portraitVersion, minVer, `${id} must bump portraitVersion to ${minVer}`);
+  }
+
+  const staleFiles = [
+    'cinderella_3d_model.glb',
+    'tiana_3d_model.glb',
+    'princess_peach_lm3.glb',
+    'tinkerbell.glb',
+  ];
+  const manifestSrc = fs.readFileSync(path.join(APP_ROOT, 'js/core/assetManifest.js'), 'utf8');
+  for (const stale of staleFiles) {
+    assert.equal(manifestSrc.includes(stale), false, `stale filename ${stale} must not remain in assetManifest.js`);
+  }
+
+  const expectedAnimals = {
+    baby_box: 'baby_box.glb',
+    cakey: 'cakey_rig_gabby_dollhouse.glb',
+    mama_box: 'mama_box.glb',
+    mercat: 'mercat.glb',
+    pandy_paws: 'pandy_paws.glb',
+  };
+  for (const [id, file] of Object.entries(expectedAnimals)) {
+    const entry = ANIMALS.find((a) => a.id === id);
+    assert.ok(entry, `missing animal ${id}`);
+    assert.equal(entry.file, file, `${id} must reference ${file}`);
+    assert.equal(entry.loadPolicy, 'lazy');
+  }
+
+  const appSrc = fs.readFileSync(path.join(APP_ROOT, 'js/app.js'), 'utf8');
+  assert.equal(appSrc.includes('Pets (3)'), false, 'picker Pets tab label must not be hardcoded to 3');
+  assert.equal(appSrc.includes('Pets (${ANIMALS.length})'), true, 'picker Pets tab label must use ANIMALS.length');
+
+  const normalizerSrc = fs.readFileSync(path.join(APP_ROOT, 'js/scene/modelNormalizer.js'), 'utf8');
+  assert.equal(
+    normalizerSrc.includes("name: 'KHR_materials_pbrSpecularGlossiness'"),
+    true,
+    'modelNormalizer must register KHR_materials_pbrSpecularGlossiness plugin for princess_peach.glb'
+  );
+  assert.equal(
+    normalizerSrc.includes('reattachPeachIrises'),
+    true,
+    'modelNormalizer must restore Peach blue iris decals onto her head bone'
+  );
+  const cinderella = PRINCESSES.find((p) => p.id === 'cinderella');
+  const peach = PRINCESSES.find((p) => p.id === 'peach');
+  assert.equal(cinderella.forwardYaw, Math.PI, 'Cinderella must face +Z (forwardYaw: Math.PI)');
+  assert.equal(peach.hidePropPattern, 'Object_164|Object_166', 'Peach must hide broken detached eye meshes during normalization');
+  assert.equal(normalizerSrc.includes('id: charData.id,'), true, 'modelNormalizer actorMeta must include id so wide-gown arm clearance activates');
+  assert.equal(normalizerSrc.includes('pch_hair') && normalizerSrc.includes('THREE.DoubleSide'), true, 'modelNormalizer must set DoubleSide on pch_hair to close behind-ear gap');
+
+  const animatorSrc = fs.readFileSync(path.join(APP_ROOT, 'js/scene/animator.js'), 'utf8');
+  assert.equal(animatorSrc.includes('_collectUpperArmHelpers()'), true, 'animator must sync co-located upper-arm helper skin bones');
+  assert.equal(animatorSrc.includes('_pruneArmBonesFromHair()'), true, 'animator must prune arm ancestors/clavicles and upper-arm helpers from hairBones');
+  assert.equal(animatorSrc.includes('if (pNode !== this.headBone) skipSet.add(pNode);'), true, 'walkHead must exclude arm ancestors (clavicles) from hairBones');
+});
+
+

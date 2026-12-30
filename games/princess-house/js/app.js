@@ -5,14 +5,8 @@ import {
   HEADLINER_POKEMON,
   POKEMON_CUTE_MANIFEST,
   PAW_PATROL,
-  ACCESSORIES,
-  DRESS_ACCENTS,
-  TEA_PARTY_ITEMS,
-  KITCHEN_INGREDIENTS,
   TV_CHANNELS,
   getPrincessById,
-  getPokemonByDex,
-  getCharacterByRef,
 } from './core/assetManifest.js';
 import { defaultRoomRegistry } from './core/roomRegistry.js';
 import {
@@ -23,7 +17,6 @@ import {
   getOutfitForPrincess,
   getPrincessForRoom,
   setPrincessForRoom,
-  GREENHOUSE_SEEDS,
 } from './core/saveSystem.js';
 import { SoundEngine } from './core/audio.js';
 import {
@@ -43,7 +36,8 @@ import { ClassroomRoomController } from './rooms/classroomRoom.js';
 import { LivingRoomController } from './rooms/livingRoom.js';
 import { GreenhouseRoomController } from './rooms/greenhouseRoom.js';
 import { PetPatioRoomController } from './rooms/petPatioRoom.js';
-import { ArtRoomController, ART_SWATCHES, ART_BRUSHES } from './rooms/artRoom.js';
+import { ArtRoomController } from './rooms/artRoom.js';
+import { BallroomRoomController } from './rooms/ballroomRoom.js';
 import { registerUpcomingRooms } from './rooms/stubRooms.js';
 
 const THREE = window.THREE;
@@ -66,6 +60,17 @@ class PrincessHouseApp {
     this.elapsed = 0;
     this.isSoftwareGl = false;
     this._celebTimer = 0;
+    this._tapDown = null;
+    this._pickerLockedUntil = 0;
+    this._pickerRevealTimer = 0;
+    this._draggingBrushPointerId = null;
+    this._brushDragStart = null;
+    this._brushGroomedThisDrag = false;
+    this._brushPlane =
+      typeof THREE.Plane === 'function'
+        ? new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.78)
+        : null;
+    this._brushHitPt = new THREE.Vector3();
 
     // Camera smooth damping targets
     const initCam = this.roomRegistry.getRoom('overview').camera;
@@ -91,7 +96,8 @@ class PrincessHouseApp {
     document.getElementById('icon-sticker-star').innerHTML = getIconSvg('sticker_star');
     document.getElementById('tv-shiny-badge').innerHTML = getIconSvg('sparkle');
     document.getElementById('icon-gh-bloom').innerHTML = getIconSvg('greenhouse');
-    document.getElementById('icon-easel-focus').innerHTML = getIconSvg('easel_focus');
+    const brIcon = document.getElementById('icon-ballroom-sparkle');
+    if (brIcon) brIcon.innerHTML = getIconSvg('sparkle');
     this._refreshSoundUI();
     this._refreshLoveUI();
   }
@@ -177,9 +183,16 @@ class PrincessHouseApp {
       ...commonDeps,
       onStateChange: () => {
         if (this.activeRoomId === 'art_room') {
-          this._refreshArtRoomUI();
           this._applyCameraFramingForRoom('art_room');
           this._renderDock();
+        }
+      },
+    });
+    this.ballroom = new BallroomRoomController({
+      ...commonDeps,
+      onStateChange: () => {
+        if (this.activeRoomId === 'ballroom') {
+          this._refreshBallroomPill();
         }
       },
     });
@@ -227,7 +240,7 @@ class PrincessHouseApp {
 
     // Warm up priority portraits for initial room princess & active Buddy (respects strict_lazy for Bunny)
     const warmPrincessIds = new Set(
-      ['bedroom', 'dining', 'kitchen', 'classroom', 'living', 'greenhouse', 'pet_patio', 'art_room']
+      ['bedroom', 'kitchen', 'classroom', 'living', 'greenhouse', 'pet_patio', 'art_room']
         .map((rid) => getPrincessForRoom(this.save, rid))
     );
     warmPrincessIds.forEach((pid) => {
@@ -284,7 +297,10 @@ class PrincessHouseApp {
       this.goToRoom('overview');
     });
 
-    document.getElementById('btn-close-picker').addEventListener('click', () => this._closePicker());
+    document.getElementById('btn-close-picker').addEventListener('click', () => {
+      if (performance.now() < this._pickerLockedUntil) return;
+      this._closePicker();
+    });
 
     document.getElementById('btn-sound-toggle').addEventListener('click', () => {
       this.sound.unlock();
@@ -300,21 +316,20 @@ class PrincessHouseApp {
       }
     });
 
-    const easelFocusBtn = document.getElementById('btn-easel-focus');
-    if (easelFocusBtn) {
-      easelFocusBtn.addEventListener('click', () => {
-        this.sound.unlock();
-        this.artRoom.toggleEaselFocus();
-      });
-    }
-
     // 3D canvas pointer handlers (supports UV finger-painting in Art Room + taps in all rooms)
     this.canvas.addEventListener('pointerdown', (e) => this._onCanvasPointerDown(e));
     this.canvas.addEventListener('pointermove', (e) => this._onCanvasPointerMove(e));
     this.canvas.addEventListener('pointerup', (e) => this._onCanvasPointerUp(e));
     this.canvas.addEventListener('pointercancel', () => {
+      this._tapDown = null;
       this._paintingPointerId = null;
       this.artRoom.endStroke();
+      if (this._draggingBrushPointerId !== null) {
+        this._draggingBrushPointerId = null;
+        this._brushDragStart = null;
+        this._brushGroomedThisDrag = false;
+        this.petPatio.endBrushDrag();
+      }
     });
   }
 
@@ -334,9 +349,9 @@ class PrincessHouseApp {
     const [px, py, pz] = camCfg.pos;
     const [tx, ty, tz] = camCfg.target;
     const aspect = window.innerWidth / Math.max(1, window.innerHeight);
-    // Pull back on tall portrait phones so full 8-room dollhouse / focused rooms fit comfortably
-    const maxZoom = roomId === 'living' ? 2.65 : roomId === 'overview' ? 3.55 : 2.15;
-    const baseFactor = roomId === 'living' ? 1.24 : roomId === 'overview' ? 1.56 : 1.15;
+    // Pull back on tall portrait phones so full dollhouse / focused rooms fit comfortably
+    const maxZoom = roomId === 'living' ? 2.65 : roomId === 'overview' ? 3.55 : roomId === 'ballroom' ? 2.35 : 2.15;
+    const baseFactor = roomId === 'living' ? 1.24 : roomId === 'overview' ? 1.56 : roomId === 'ballroom' ? 1.48 : 1.15;
     const zoomFactor = aspect < 1 ? Math.min(maxZoom, baseFactor / aspect) : 1.0;
     const dz = (pz - tz) * zoomFactor;
     this.camPosGoal.set(px, py + (aspect < 1 && !useEaselCam ? 0.35 : 0), tz + dz);
@@ -347,11 +362,19 @@ class PrincessHouseApp {
     const room = this.roomRegistry.getRoom(roomId);
     if (!room) return;
     this._closePicker();
+    const prevRoomId = this.activeRoomId;
     this.activeRoomId = roomId;
     document.body.dataset.room = roomId;
     this.save.activeRoom = roomId;
     this.save = persistSave(this.save);
     this._applyCameraFramingForRoom(roomId);
+
+    this.dollhouse.root.visible = roomId !== 'ballroom';
+    if (roomId === 'ballroom' && prevRoomId !== 'ballroom') {
+      this.ballroom.enter();
+    } else if (prevRoomId === 'ballroom' && roomId !== 'ballroom') {
+      this.ballroom.leave();
+    }
 
     const homeBtn = document.getElementById('btn-home');
     const titleBadge = document.getElementById('room-title-badge');
@@ -360,13 +383,13 @@ class PrincessHouseApp {
     const bowlPill = document.getElementById('kitchen-bowl-pill');
     const tvPill = document.getElementById('tv-now-playing');
     const ghPill = document.getElementById('greenhouse-pill');
-    const easelBtn = document.getElementById('btn-easel-focus');
+    const brPill = document.getElementById('ballroom-pill');
 
     if (pipWrap) pipWrap.classList.toggle('hidden', roomId !== 'classroom');
     if (bowlPill) bowlPill.classList.toggle('hidden', roomId !== 'kitchen');
     if (tvPill) tvPill.classList.toggle('hidden', roomId !== 'living');
     if (ghPill) ghPill.classList.toggle('hidden', roomId !== 'greenhouse');
-    if (easelBtn) easelBtn.classList.toggle('hidden', roomId !== 'art_room');
+    if (brPill) brPill.classList.toggle('hidden', roomId !== 'ballroom');
 
     if (roomId === 'living') {
       if (this.started) this.sound.startChannelMusic(this.living.activeChannelId);
@@ -397,8 +420,8 @@ class PrincessHouseApp {
       this._refreshKitchenPill();
     } else if (roomId === 'greenhouse') {
       this._refreshGreenhousePill();
-    } else if (roomId === 'art_room') {
-      this._refreshArtRoomUI();
+    } else if (roomId === 'ballroom') {
+      this._refreshBallroomPill();
     } else if (roomId === 'classroom') {
       const stickerEl = document.getElementById('classroom-sticker-count');
       if (stickerEl) stickerEl.textContent = String(this.save.classroom?.stickers || 0);
@@ -421,20 +444,74 @@ class PrincessHouseApp {
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
   }
 
+  _resolveHitActionNode(hits) {
+    if (!hits || hits.length === 0) return null;
+    const baseDist = hits[0].distance;
+    let firstActionNode = null;
+    for (let i = 0; i < hits.length; i++) {
+      let obj = hits[i].object;
+      while (obj && !obj.userData?.action && !obj.userData?.interactKind) obj = obj.parent;
+      if (!obj) continue;
+      if (!firstActionNode) firstActionNode = obj;
+      const action = obj.userData?.action || '';
+      if (action && !action.includes('_react_') && hits[i].distance <= baseDist + 0.35) {
+        return obj;
+      }
+    }
+    return firstActionNode;
+  }
+
   _onCanvasPointerDown(e) {
     if (!this.started || this.pickerMode) return;
+    this._tapDown = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+
+    if (this.activeRoomId === 'pet_patio') {
+      this.sound.unlock();
+      this._updatePointerRay(e);
+      const brushObj = this.petPatio.getBrushObject?.();
+      if (brushObj) {
+        const brushHits = this.raycaster.intersectObject(brushObj, true);
+        if (brushHits.length > 0) {
+          this._draggingBrushPointerId = e.pointerId;
+          this._brushDragStart = { x: e.clientX, y: e.clientY };
+          this._brushGroomedThisDrag = false;
+          this.canvas.setPointerCapture?.(e.pointerId);
+          this.petPatio.startBrushDrag?.();
+          if (this._brushPlane && this.raycaster.ray.intersectPlane(this._brushPlane, this._brushHitPt)) {
+            this.petPatio.moveBrushTo?.(this._brushHitPt);
+          }
+          return;
+        }
+      }
+      return;
+    }
+
     if (this.activeRoomId !== 'art_room') return;
 
     this.sound.unlock();
     this._updatePointerRay(e);
-    const hits = this.raycaster.intersectObject(this.artRoom.getEaselObject(), false);
-    if (hits.length > 0 && hits[0].uv) {
+    const easelObj = this.artRoom.getEaselObject();
+    const easelHits = easelObj ? this.raycaster.intersectObject(easelObj, false) : [];
+    const propHits = this.raycaster.intersectObjects(this.artRoom.getNonEaselInteractiveObjects(), true);
+    const easelIsClosest =
+      easelHits.length > 0 &&
+      easelHits[0].uv &&
+      (!propHits.length || easelHits[0].distance <= propHits[0].distance);
+    if (easelIsClosest) {
       this._paintingPointerId = e.pointerId;
-      this.artRoom.paintAtUv(hits[0].uv, { isDown: true });
+      this.artRoom.paintAtUv(easelHits[0].uv, { isDown: true });
     }
   }
 
   _onCanvasPointerMove(e) {
+    if (this.activeRoomId === 'pet_patio' && this._draggingBrushPointerId === e.pointerId) {
+      this._updatePointerRay(e);
+      if (this._brushPlane && this.raycaster.ray.intersectPlane(this._brushPlane, this._brushHitPt)) {
+        const groomed = this.petPatio.moveBrushTo?.(this._brushHitPt);
+        if (groomed) this._brushGroomedThisDrag = true;
+      }
+      return;
+    }
     if (this.activeRoomId !== 'art_room' || this._paintingPointerId !== e.pointerId) return;
     this._updatePointerRay(e);
     const hits = this.raycaster.intersectObject(this.artRoom.getEaselObject(), false);
@@ -444,12 +521,36 @@ class PrincessHouseApp {
   }
 
   _onCanvasPointerUp(e) {
+    const start = this._tapDown && this._tapDown.pointerId === e.pointerId ? this._tapDown : null;
+    this._tapDown = null;
+    if (this._draggingBrushPointerId === e.pointerId) {
+      const dragStart = this._brushDragStart;
+      const hadGroom = this._brushGroomedThisDrag;
+      this._draggingBrushPointerId = null;
+      this._brushDragStart = null;
+      this._brushGroomedThisDrag = false;
+      this.canvas.releasePointerCapture?.(e.pointerId);
+      this.petPatio.endBrushDrag?.();
+      if (dragStart && !hadGroom && Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y) < 12) {
+        this.petPatio.brushFriends();
+      }
+      return;
+    }
     if (this._paintingPointerId === e.pointerId) {
       this._paintingPointerId = null;
       this.artRoom.endStroke();
       return;
     }
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 12) {
+      return;
+    }
+    const wasPickerOpen = Boolean(this.pickerMode);
     this._onCanvasTap(e);
+    if (!wasPickerOpen && this.pickerMode) {
+      // Stop synthetic trailing click from immediately picking an item underneath the finger
+      e.preventDefault?.();
+      e.stopPropagation?.();
+    }
   }
 
   _onCanvasTap(e) {
@@ -468,12 +569,22 @@ class PrincessHouseApp {
 
     if (this.activeRoomId === 'bedroom') {
       const hits = this.raycaster.intersectObjects(this.bedroom.getInteractiveObjects(), true);
-      if (hits.length > 0) {
-        let obj = hits[0].object;
-        while (obj && !obj.userData?.interactKind) obj = obj.parent;
-        if (obj?.userData?.interactKind === 'bedroom_buddy') {
+      const obj = this._resolveHitActionNode(hits);
+      if (obj) {
+        const action = obj.userData?.action;
+        if (action === 'bedroom_swap_princess') {
+          this._openPicker({ target: 'princess', roomId: 'bedroom' }, 'princess');
+        } else if (action === 'bedroom_swap_buddy') {
+          this._openPicker({ target: 'buddy' }, 'animals');
+        } else if (action === 'bedroom_toggle_accessory' && obj.userData.accessoryId) {
+          this.bedroom.onToggleAccessory(obj.userData.accessoryId);
+          this._refreshAllOutfits();
+        } else if (action === 'bedroom_select_dress_accent' && obj.userData.accentId) {
+          this.bedroom.onSelectDressAccent(obj.userData.accentId);
+          this._refreshAllOutfits();
+        } else if (action === 'bedroom_react_buddy' || obj.userData?.interactKind === 'bedroom_buddy') {
           this.bedroom.tapBuddy();
-        } else {
+        } else if (action === 'bedroom_react_princess' || obj.userData?.interactKind === 'bedroom_princess') {
           this.bedroom.tapPrincess();
         }
       }
@@ -482,10 +593,16 @@ class PrincessHouseApp {
 
     if (this.activeRoomId === 'dining') {
       const hits = this.raycaster.intersectObjects(this.dining.getInteractiveObjects(), true);
-      if (hits.length > 0) {
-        let obj = hits[0].object;
-        while (obj && typeof obj.userData?.seatIndex !== 'number') obj = obj.parent;
-        if (typeof obj?.userData?.seatIndex === 'number') {
+      const obj = this._resolveHitActionNode(hits);
+      if (obj) {
+        const action = obj.userData?.action;
+        if (action === 'dining_swap_seat' && typeof obj.userData.seatIndex === 'number') {
+          this._openPicker({ target: 'seat', seatIndex: obj.userData.seatIndex }, 'princess');
+        } else if (action === 'dining_serve_item' && obj.userData.itemId) {
+          this.dining.serveItem(obj.userData.itemId, this.selectedTeaSeat);
+        } else if (action === 'dining_serve_kitchen_treat') {
+          this.dining.serveKitchenTreat();
+        } else if (action === 'dining_react_guest' || typeof obj.userData?.seatIndex === 'number') {
           this.dining.tapSeat(obj.userData.seatIndex);
         }
       }
@@ -494,14 +611,22 @@ class PrincessHouseApp {
 
     if (this.activeRoomId === 'kitchen') {
       const hits = this.raycaster.intersectObjects(this.kitchen.getInteractiveObjects(), true);
-      if (hits.length > 0) {
-        let obj = hits[0].object;
-        while (obj && !obj.userData?.interactKind) obj = obj.parent;
-        const kind = obj?.userData?.interactKind;
-        if (kind === 'kitchen_treat' || kind === 'kitchen_princess' || kind === 'kitchen_buddy') {
-          this.kitchen.serveTreat();
-        } else if (kind === 'kitchen_bowl') {
+      const obj = this._resolveHitActionNode(hits);
+      if (obj) {
+        const action = obj.userData?.action;
+        if (action === 'kitchen_add_ingredient' && obj.userData.ingredientId) {
+          this.kitchen.addIngredient(obj.userData.ingredientId);
+        } else if (action === 'kitchen_bake') {
           this.kitchen.bakeTreat();
+        } else if (action === 'kitchen_tea_transfer') {
+          const moved = this.kitchen.transferToTeaParty();
+          if (moved) this.goToRoom('dining');
+        } else if (action === 'kitchen_serve_treat') {
+          this.kitchen.serveTreat();
+        } else if (action === 'kitchen_react_princess') {
+          this.kitchen.tapPrincess();
+        } else if (action === 'kitchen_react_buddy') {
+          this.kitchen.tapBuddy();
         }
       }
       return;
@@ -509,39 +634,71 @@ class PrincessHouseApp {
 
     if (this.activeRoomId === 'classroom') {
       const hits = this.raycaster.intersectObjects(this.classroom.getInteractiveObjects(), true);
-      if (hits.length > 0) {
-        this.classroom.tapPrincess();
+      const obj = this._resolveHitActionNode(hits);
+      if (obj) {
+        const action = obj.userData?.action;
+        if (action === 'classroom_select_puzzle' && obj.userData.puzzleType) {
+          this.classroom.startPuzzle(obj.userData.puzzleType);
+        } else if (action === 'classroom_refresh_puzzle') {
+          this.classroom.refreshPuzzle();
+        } else if (action === 'classroom_answer' && obj.userData.value !== undefined) {
+          const res = this.classroom.answer(obj.userData.value, obj.userData.choiceIndex ?? -1);
+          if (res.correct) {
+            const stickerEl = document.getElementById('classroom-sticker-count');
+            if (stickerEl) {
+              stickerEl.textContent = String(res.stickers ?? this.save.classroom?.stickers ?? 0);
+            }
+          }
+        } else if (action === 'classroom_swap_princess') {
+          this._openPicker({ target: 'princess', roomId: 'classroom' }, 'princess');
+        } else if (action === 'classroom_react_princess' || obj.userData?.interactKind === 'classroom_princess') {
+          this.classroom.tapPrincess();
+        }
       }
       return;
     }
 
     if (this.activeRoomId === 'living') {
       const hits = this.raycaster.intersectObjects(this.living.getInteractiveObjects(), true);
-      if (hits.length > 0) {
-        let obj = hits[0].object;
-        while (obj && !obj.userData?.interactKind) obj = obj.parent;
-        const kind = obj?.userData?.interactKind;
-        if (kind === 'living_princess') this.living.tapPrincess();
-        else if (kind === 'living_buddy') this.living.tapBuddy();
-        else if (kind === 'tv_screen') this.living.nextVignette();
+      const obj = this._resolveHitActionNode(hits);
+      if (obj) {
+        const action = obj.userData?.action;
+        const kind = obj.userData?.interactKind;
+        if (action === 'living_select_channel' && obj.userData.channelId) {
+          this.living.selectChannel(obj.userData.channelId);
+        } else if (action === 'living_next_vignette' || kind === 'tv_screen') {
+          this.living.nextVignette();
+        } else if (action === 'living_applause') {
+          this.living.triggerApplause();
+        } else if (action === 'living_swap_princess') {
+          this._openPicker({ target: 'princess', roomId: 'living' }, 'princess');
+        } else if (action === 'living_swap_buddy') {
+          this._openPicker({ target: 'buddy' }, 'headliners');
+        } else if (action === 'living_react_princess' || kind === 'living_princess') {
+          this.living.tapPrincess();
+        } else if (action === 'living_react_buddy' || kind === 'living_buddy') {
+          this.living.tapBuddy();
+        }
       }
       return;
     }
 
     if (this.activeRoomId === 'greenhouse') {
       const hits = this.raycaster.intersectObjects(this.greenhouse.getInteractiveObjects(), true);
-      if (hits.length > 0) {
-        let obj = hits[0].object;
-        while (obj && !obj.userData?.interactKind) obj = obj.parent;
-        const kind = obj?.userData?.interactKind;
-        if (kind === 'greenhouse_pot' && typeof obj.userData.potIndex === 'number') {
-          this.greenhouse.interactPot(obj.userData.potIndex);
-        } else if (kind === 'greenhouse_can') {
+      const obj = this._resolveHitActionNode(hits);
+      if (obj) {
+        const action = obj.userData?.action;
+        const kind = obj.userData?.interactKind;
+        if (action === 'greenhouse_select_seed' && obj.userData.seedId) {
+          this.greenhouse.selectSeed(obj.userData.seedId);
+        } else if (action === 'greenhouse_water_all' || kind === 'greenhouse_can') {
           this.greenhouse.waterAll();
-        } else if (kind === 'greenhouse_princess' && this.greenhouse.princessAnimator) {
+        } else if ((action === 'greenhouse_interact_pot' || kind === 'greenhouse_pot') && typeof obj.userData.potIndex === 'number') {
+          this.greenhouse.interactPot(obj.userData.potIndex);
+        } else if ((action === 'greenhouse_react_princess' || kind === 'greenhouse_princess') && this.greenhouse.princessAnimator) {
           this.greenhouse.princessAnimator.triggerWave(1.0);
           this.sound.playWave();
-        } else if (kind === 'greenhouse_buddy' && this.greenhouse.buddyAnimator) {
+        } else if ((action === 'greenhouse_react_buddy' || kind === 'greenhouse_buddy') && this.greenhouse.buddyAnimator) {
           this.greenhouse.buddyAnimator.triggerBounce(0.7);
           this.sound.playLoveHeart();
         }
@@ -551,37 +708,73 @@ class PrincessHouseApp {
 
     if (this.activeRoomId === 'pet_patio') {
       const hits = this.raycaster.intersectObjects(this.petPatio.getInteractiveObjects(), true);
-      if (hits.length > 0) {
-        let obj = hits[0].object;
-        while (obj && !obj.userData?.interactKind) obj = obj.parent;
-        const kind = obj?.userData?.interactKind;
-        if (kind === 'patio_bubble') {
+      const obj = this._resolveHitActionNode(hits);
+      if (obj) {
+        const action = obj.userData?.action;
+        const kind = obj.userData?.interactKind;
+        if (action === 'pet_patio_pop_bubble' || kind === 'patio_bubble') {
           this.petPatio.popBubble(obj);
-        } else if (kind === 'patio_ball') {
+        } else if (action === 'pet_patio_select_ball_color' && obj.userData.color) {
+          this.petPatio.selectBallColor(obj.userData.color);
+        } else if (action === 'pet_patio_toss_ball' || kind === 'patio_ball') {
           this.petPatio.tossBall();
-        } else if (kind === 'patio_buddy' || kind === 'patio_visitor') {
+        } else if (action === 'pet_patio_blow_bubbles') {
+          this.petPatio.blowBubbles();
+        } else if (action === 'pet_patio_brush_friends') {
           this.petPatio.brushFriends();
-        } else if (kind === 'patio_princess' && this.petPatio.princessAnimator) {
-          this.petPatio.princessAnimator.triggerWave(1.0);
-          this.sound.playWave();
+        } else if (action === 'pet_patio_rest') {
+          this.petPatio.cozyRest();
+        } else if (action === 'pet_patio_swap_buddy') {
+          this._openPicker({ target: 'buddy' }, 'animals');
+        } else if (action === 'pet_patio_swap_visitor') {
+          this._openPicker({ target: 'patio_visitor' }, 'animals');
+        } else if (action === 'pet_patio_react_princess' || kind === 'patio_princess') {
+          this.petPatio.tapPrincess();
+        } else if (action === 'pet_patio_react_buddy' || kind === 'patio_buddy') {
+          this.petPatio.tapBuddy();
+        } else if (action === 'pet_patio_react_visitor' || kind === 'patio_visitor') {
+          this.petPatio.tapVisitor();
         }
       }
       return;
     }
 
     if (this.activeRoomId === 'art_room') {
-      const hits = this.raycaster.intersectObjects(this.artRoom.getInteractiveObjects(), true);
-      if (hits.length > 0) {
-        let obj = hits[0].object;
-        while (obj && !obj.userData?.interactKind) obj = obj.parent;
-        const kind = obj?.userData?.interactKind;
-        if (kind === 'art_princess' && this.artRoom.princessAnimator) {
+      const hits = this.raycaster.intersectObjects(this.artRoom.getNonEaselInteractiveObjects(), true);
+      const obj = this._resolveHitActionNode(hits);
+      if (obj) {
+        const action = obj.userData?.action;
+        const kind = obj.userData?.interactKind;
+        if (action === 'art_select_color' && obj.userData.color) {
+          this.artRoom.setBrushColor(obj.userData.color);
+        } else if (action === 'art_select_brush' && obj.userData.brushMode) {
+          this.artRoom.setBrushMode(obj.userData.brushMode);
+        } else if (action === 'art_clear_canvas') {
+          this.artRoom.clearCanvas();
+        } else if (action === 'art_hang_gallery') {
+          this.artRoom.hangArt(obj.userData.slotIndex ?? 0);
+        } else if (action === 'art_toggle_zoom') {
+          this.artRoom.toggleEaselFocus();
+        } else if (action === 'art_swap_princess') {
+          this._openPicker({ target: 'princess', roomId: 'art_room' }, 'princess');
+        } else if (action === 'art_swap_buddy') {
+          this._openPicker({ target: 'buddy' }, 'animals');
+        } else if ((action === 'art_react_princess' || kind === 'art_princess') && this.artRoom.princessAnimator) {
           this.artRoom.princessAnimator.triggerWave(1.0);
           this.sound.playWave();
-        } else if (kind === 'art_buddy' && this.artRoom.buddyAnimator) {
+        } else if ((action === 'art_react_buddy' || kind === 'art_buddy') && this.artRoom.buddyAnimator) {
           this.artRoom.buddyAnimator.triggerBounce(0.7);
           this.sound.playLoveHeart();
         }
+      }
+      return;
+    }
+
+    if (this.activeRoomId === 'ballroom') {
+      const hits = this.raycaster.intersectObjects(this.ballroom.getInteractiveObjects(), true);
+      const obj = this._resolveHitActionNode(hits);
+      if (obj) {
+        this.ballroom.tapActor(obj);
       }
     }
   }
@@ -631,220 +824,55 @@ class PrincessHouseApp {
     dock.innerHTML = '';
 
     if (this.activeRoomId === 'overview' || this.roomRegistry.getRoom(this.activeRoomId)?.status === 'stub') {
-      const row = document.createElement('div');
-      row.className = 'dock-row';
-      row.dataset.scrollStrip = 'true';
-      const rooms = this.roomRegistry.listRooms().filter((r) => r.id !== 'overview');
-      rooms.forEach((room) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = `dock-btn ${this.activeRoomId === room.id ? 'is-active' : ''} ${room.status === 'stub' ? 'is-stub' : ''}`;
-        btn.setAttribute('aria-label', `Open ${room.name}`);
-        btn.innerHTML = `<span class="btn-svg">${getIconSvg(room.icon)}</span><span class="dock-label">${room.name}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.goToRoom(room.id);
-        });
-        row.appendChild(btn);
-      });
-      dock.appendChild(row);
+      // Navigation happens directly by tapping rooms in the 3D dollhouse overview.
+      dock.classList.add('hidden');
       return;
     }
 
     if (this.activeRoomId === 'bedroom') {
-      const bedroomPid = getPrincessForRoom(this.save, 'bedroom');
-      const outfit = getOutfitForPrincess(this.save, bedroomPid);
-
-      // Row 1: Princess Switcher + Buddy Switcher + Accessories
-      const row = document.createElement('div');
-      row.className = 'dock-row';
-      row.dataset.scrollStrip = 'true';
-
-      row.appendChild(this._createPrincessSwitchButton('bedroom'));
-
-      const buddyData = getCharacterByRef(this.save.activeBuddy);
-      const bBtn = document.createElement('button');
-      bBtn.type = 'button';
-      bBtn.tabIndex = -1;
-      bBtn.className = 'dock-btn';
-      bBtn.setAttribute('aria-label', 'Choose Buddy');
-      bBtn.innerHTML = `<span class="btn-svg"></span><span class="dock-label">Buddy</span>`;
-      this.portraits.applyPortraitToContainer(
-        bBtn.querySelector('.btn-svg'),
-        this.save.activeBuddy,
-        buddyData ? getBuddyBadgeSvg(buddyData) : getIconSvg('friends'),
-        { priority: true, alt: buddyData?.name || 'Buddy' }
-      );
-      bBtn.addEventListener('click', () => this._openPicker({ target: 'buddy' }, 'animals'));
-      row.appendChild(bBtn);
-
-      ACCESSORIES.forEach((acc) => {
-        const active = outfit.accessories.includes(acc.id);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = `dock-btn ${active ? 'is-active' : ''}`;
-        btn.setAttribute('aria-label', `Toggle ${acc.name}`);
-        btn.innerHTML = `<span class="btn-svg">${getIconSvg(acc.id)}</span><span class="dock-label">${acc.name}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.bedroom.onToggleAccessory(acc.id);
-          this._refreshAllOutfits();
-          this._renderDock();
-        });
-        row.appendChild(btn);
-      });
-      dock.appendChild(row);
-
-      // Row 2: Real Dress Color Swatches
-      const swatchRow = document.createElement('div');
-      swatchRow.className = 'dock-row';
-      swatchRow.dataset.scrollStrip = 'true';
-      DRESS_ACCENTS.forEach((sw) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = `dock-btn ${outfit.dressAccent === sw.id ? 'is-active' : ''}`;
-        btn.style.minWidth = '64px';
-        btn.style.minHeight = '64px';
-        btn.setAttribute('aria-label', `${sw.name} Dress Color`);
-        const dotStyle = sw.isOriginal
-          ? 'background:linear-gradient(135deg,#ffffff 0%,#f5e9f3 50%,#e2f2ff 100%);border:2px solid #c9a7c7'
-          : `background:${sw.color}`;
-        btn.innerHTML = `<span class="swatch-dot" style="${dotStyle}"></span><span class="dock-label">${sw.name}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.bedroom.onSelectDressAccent(sw.id);
-          this._refreshAllOutfits();
-          this._renderDock();
-        });
-        swatchRow.appendChild(btn);
-      });
-      dock.appendChild(swatchRow);
+      // All Bedroom controls are now physical 3D props inside the room.
+      dock.classList.add('hidden');
       return;
     }
 
     if (this.activeRoomId === 'dining') {
-      // Row 1: Oversized food & drink buttons (tea cup clears after drinking!)
-      const foodRow = document.createElement('div');
-      foodRow.className = 'dock-row';
-      foodRow.dataset.scrollStrip = 'true';
-
-      TEA_PARTY_ITEMS.forEach((item) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = 'dock-btn';
-        btn.setAttribute('aria-label', `Serve ${item.name}`);
-        btn.innerHTML = `<span class="btn-svg">${getIconSvg(item.id)}</span><span class="dock-label">${item.name}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.dining.serveItem(item.id, this.selectedTeaSeat);
-        });
-        foodRow.appendChild(btn);
-      });
-
-      const guestBtn = document.createElement('button');
-      guestBtn.type = 'button';
-      guestBtn.tabIndex = -1;
-      guestBtn.className = 'dock-btn';
-      guestBtn.setAttribute('aria-label', 'Change Tea Party Guest');
-      guestBtn.innerHTML = `<span class="btn-svg">${getIconSvg('friends')}</span><span class="dock-label">Guests</span>`;
-      guestBtn.addEventListener('click', () =>
-        this._openPicker({ target: 'seat', seatIndex: Math.max(0, this.selectedTeaSeat) }, 'pokemon')
-      );
-      foodRow.appendChild(guestBtn);
-
-      dock.appendChild(foodRow);
-
-      // Row 2: Quick Seat Picker (Seat 1..4 tap changes guest or selects all)
+      // Friendly 4-portrait seat switcher bar so toddlers just tap a friend's face to swap seats!
+      const seatColors = ['#ffb8d5', '#d8c2ff', '#a8e4f9', '#ffe0a3'];
       const seatRow = document.createElement('div');
-      seatRow.className = 'dock-row';
+      seatRow.className = 'dock-row seat-portrait-row';
       seatRow.dataset.scrollStrip = 'true';
+      const seats = Array.isArray(this.save.teaPartySeats) ? this.save.teaPartySeats : [];
       for (let i = 0; i < 4; i++) {
+        const ref = seats[i] || { kind: 'pokemon', id: '25' };
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.tabIndex = -1;
-        btn.className = 'dock-btn';
-        btn.style.minHeight = '54px';
-        btn.setAttribute('aria-label', `Seat ${i + 1} Guest`);
-        btn.innerHTML = `<span class="dock-label">Seat ${i + 1}</span>`;
+        btn.className = 'dock-btn seat-portrait-btn';
+        btn.style.borderColor = seatColors[i];
+        btn.setAttribute('aria-label', `Change Seat ${i + 1} Friend`);
+        btn.innerHTML = `<span class="btn-svg seat-portrait-avatar"></span><span class="seat-color-dot" style="background:${seatColors[i]}"></span>`;
+        this.portraits.applyPortraitToContainer(
+          btn.querySelector('.btn-svg'),
+          ref,
+          this._getFallbackSvgForRef(ref),
+          { priority: true, alt: `Seat ${i + 1}` }
+        );
         btn.addEventListener('click', () => {
           this.sound.unlock();
           this._openPicker({ target: 'seat', seatIndex: i }, 'princess');
         });
         seatRow.appendChild(btn);
       }
-      seatRow.appendChild(this._createPrincessSwitchButton('dining'));
       dock.appendChild(seatRow);
+      dock.classList.remove('hidden');
       return;
     }
 
     if (this.activeRoomId === 'kitchen') {
-      // Row 1: 7 oversized single-tap ingredients
-      const ingRow = document.createElement('div');
-      ingRow.className = 'dock-row';
-      ingRow.dataset.scrollStrip = 'true';
-      KITCHEN_INGREDIENTS.forEach((ing) => {
-        const selected = this.kitchen.selectedIngredients.includes(ing.id);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = `dock-btn ${selected ? 'is-active' : ''}`;
-        btn.setAttribute('aria-label', `Add ${ing.name}`);
-        btn.innerHTML = `<span class="btn-svg">${getIconSvg(ing.id)}</span><span class="dock-label">${ing.name}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.kitchen.addIngredient(ing.id);
-        });
-        ingRow.appendChild(btn);
-      });
-      dock.appendChild(ingRow);
-
-      // Row 2: Glowing Bake/Mix button + Serve button (when treat ready) + Buddy switcher
+      // Ingredient jars, mixing bowl, buddy tasting plate, and tea-party cake dome are clickable 3D props.
       const actRow = document.createElement('div');
       actRow.className = 'dock-row';
       actRow.dataset.scrollStrip = 'true';
-
-      const bakeBtn = document.createElement('button');
-      bakeBtn.type = 'button';
-      bakeBtn.tabIndex = -1;
-      bakeBtn.className = 'dock-btn bake-btn-glow';
-      bakeBtn.setAttribute('aria-label', 'Bake and Mix Treat');
-      bakeBtn.innerHTML = `<span class="btn-svg">${getIconSvg('bake_mix')}</span><span class="dock-label">Bake!</span>`;
-      bakeBtn.addEventListener('click', () => {
-        this.sound.unlock();
-        this.kitchen.bakeTreat();
-      });
-      actRow.appendChild(bakeBtn);
-
-      if (this.kitchen.readyTreat) {
-        const serveBtn = document.createElement('button');
-        serveBtn.type = 'button';
-        serveBtn.tabIndex = -1;
-        serveBtn.className = 'dock-btn serve-btn-glow';
-        serveBtn.setAttribute('aria-label', `Serve ${this.kitchen.readyTreat.name}`);
-        serveBtn.innerHTML = `<span class="btn-svg">${getIconSvg(this.kitchen.readyTreat.id)}</span><span class="dock-label">Serve!</span>`;
-        serveBtn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.kitchen.serveTreat();
-        });
-        actRow.appendChild(serveBtn);
-
-        const teaBtn = document.createElement('button');
-        teaBtn.type = 'button';
-        teaBtn.tabIndex = -1;
-        teaBtn.className = 'dock-btn tea-transfer-glow';
-        teaBtn.setAttribute('aria-label', `Bring ${this.kitchen.readyTreat.name} to Tea Party`);
-        teaBtn.innerHTML = `<span class="btn-svg">${getIconSvg('tea_transfer')}</span><span class="dock-label">Tea Party!</span>`;
-        teaBtn.addEventListener('click', () => {
-          this.sound.unlock();
-          const moved = this.kitchen.transferToTeaParty();
-          if (moved) this.goToRoom('dining');
-        });
-        actRow.appendChild(teaBtn);
-      }
 
       const buddyBtn = document.createElement('button');
       buddyBtn.type = 'button';
@@ -860,332 +888,134 @@ class PrincessHouseApp {
 
       actRow.appendChild(this._createPrincessSwitchButton('kitchen'));
       dock.appendChild(actRow);
+      dock.classList.remove('hidden');
       return;
     }
 
     if (this.activeRoomId === 'classroom') {
-      const puzzle = this.classroom.puzzle;
-      if (puzzle) {
-        const ansRow = document.createElement('div');
-        ansRow.className = 'dock-row';
-        ansRow.dataset.scrollStrip = 'true';
-
-        puzzle.choices.forEach((choice) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.tabIndex = -1;
-          btn.setAttribute('aria-label', String(choice.label));
-
-          if (puzzle.type === 'find_friend') {
-            const pData = getPokemonByDex(choice.dex);
-            btn.className = 'dock-btn';
-            btn.style.minWidth = '84px';
-            btn.innerHTML = `<span class="btn-svg"></span><span class="dock-label">${choice.label}</span>`;
-            if (pData) {
-              this.portraits.applyPortraitToContainer(
-                btn.querySelector('.btn-svg'),
-                { kind: 'pokemon', id: String(pData.dex) },
-                getBuddyBadgeSvg({ ...pData, kind: 'pokemon' }),
-                { priority: true, alt: pData.name }
-              );
-            } else {
-              btn.querySelector('.btn-svg').innerHTML = getIconSvg('friends');
-            }
-          } else if (puzzle.type === 'how_many') {
-            btn.className = 'dock-btn number-btn';
-            btn.textContent = String(choice.label);
-          } else {
-            btn.className = 'dock-btn';
-            btn.style.minWidth = '84px';
-            btn.innerHTML = `<span class="paint-splat-dot" style="background:${choice.color}; border-color:#ffffff;"></span><span class="dock-label">${choice.label}</span>`;
-          }
-
-          btn.addEventListener('click', () => {
-            this.sound.unlock();
-            const res = this.classroom.answer(choice.value);
-            if (!res.correct) {
-              btn.classList.remove('wiggle-soft');
-              void btn.offsetWidth;
-              btn.classList.add('wiggle-soft');
-              window.setTimeout(() => btn.classList.remove('wiggle-soft'), 460);
-            } else {
-              const stickerEl = document.getElementById('classroom-sticker-count');
-              if (stickerEl) {
-                stickerEl.textContent = String(res.stickers ?? this.save.classroom?.stickers ?? 0);
-              }
-            }
-          });
-          ansRow.appendChild(btn);
-        });
-        dock.appendChild(ansRow);
-      }
-
-      // Row 2: Puzzle Type Switcher
+      // Puzzle storybooks, refresh star, and answer tiles are clickable 3D props inside the room.
       const modeRow = document.createElement('div');
       modeRow.className = 'dock-row';
       modeRow.dataset.scrollStrip = 'true';
-      [
-        { id: 'find_friend', label: 'Find', icon: 'puzzle_eye' },
-        { id: 'how_many', label: 'Count', icon: 'blocks_123' },
-        { id: 'color_match', label: 'Color', icon: 'palette' },
-      ].forEach((m) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = `dock-btn ${this.classroom.puzzleType === m.id ? 'is-active' : ''}`;
-        btn.style.minHeight = '58px';
-        btn.setAttribute('aria-label', `${m.label} Puzzle`);
-        btn.innerHTML = `<span class="btn-svg">${getIconSvg(m.icon)}</span><span class="dock-label">${m.label}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.classroom.startPuzzle(m.id);
-        });
-        modeRow.appendChild(btn);
-      });
       modeRow.appendChild(this._createPrincessSwitchButton('classroom'));
       dock.appendChild(modeRow);
+      dock.classList.remove('hidden');
       return;
     }
 
     if (this.activeRoomId === 'living') {
-      // Row 1: 4 oversized TV remote channel pills
-      const chRow = document.createElement('div');
-      chRow.className = 'dock-row';
-      chRow.dataset.scrollStrip = 'true';
-      TV_CHANNELS.forEach((ch) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = `dock-btn ${this.living.activeChannelId === ch.id ? 'is-active' : ''}`;
-        btn.setAttribute('aria-label', `Watch ${ch.name}`);
-        btn.innerHTML = `<span class="btn-svg">${getIconSvg(ch.icon)}</span><span class="dock-label">${ch.shortName}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.living.selectChannel(ch.id);
-          this._renderDock();
-        });
-        chRow.appendChild(btn);
-      });
-      dock.appendChild(chRow);
-
-      // Row 2: Next Show + Sparkle Applause + Sofa Buddy switcher
-      const ctrlRow = document.createElement('div');
-      ctrlRow.className = 'dock-row';
-      ctrlRow.dataset.scrollStrip = 'true';
-
-      const nextBtn = document.createElement('button');
-      nextBtn.type = 'button';
-      nextBtn.tabIndex = -1;
-      nextBtn.className = 'dock-btn';
-      nextBtn.setAttribute('aria-label', 'Next TV Show');
-      nextBtn.innerHTML = `<span class="btn-svg">${getIconSvg('next_show')}</span><span class="dock-label">Next</span>`;
-      nextBtn.addEventListener('click', () => {
-        this.sound.unlock();
-        this.living.nextVignette();
-      });
-      ctrlRow.appendChild(nextBtn);
-
-      const appBtn = document.createElement('button');
-      appBtn.type = 'button';
-      appBtn.tabIndex = -1;
-      appBtn.className = 'dock-btn applause-btn-glow';
-      appBtn.setAttribute('aria-label', 'Sparkle Applause');
-      appBtn.innerHTML = `<span class="btn-svg">${getIconSvg('applause')}</span><span class="dock-label">Applause!</span>`;
-      appBtn.addEventListener('click', () => {
-        this.sound.unlock();
-        this.living.triggerApplause();
-      });
-      ctrlRow.appendChild(appBtn);
-
-      const buddyBtn = document.createElement('button');
-      buddyBtn.type = 'button';
-      buddyBtn.tabIndex = -1;
-      buddyBtn.className = 'dock-btn';
-      buddyBtn.setAttribute('aria-label', 'Choose Sofa Buddy');
-      buddyBtn.innerHTML = `<span class="btn-svg">${getIconSvg('friends')}</span><span class="dock-label">Buddy</span>`;
-      buddyBtn.addEventListener('click', () => {
-        this.sound.unlock();
-        this._openPicker({ target: 'buddy' }, 'headliners');
-      });
-      ctrlRow.appendChild(buddyBtn);
-
-      ctrlRow.appendChild(this._createPrincessSwitchButton('living'));
-      dock.appendChild(ctrlRow);
+      // All Living Room controls are now physical 3D props inside the room.
+      dock.classList.add('hidden');
       return;
     }
 
     if (this.activeRoomId === 'greenhouse') {
-      // Row 1: 5 seed chips
-      const seedRow = document.createElement('div');
-      seedRow.className = 'dock-row';
-      seedRow.dataset.scrollStrip = 'true';
-      GREENHOUSE_SEEDS.forEach((seed) => {
-        const active = this.greenhouse.selectedSeedId === seed.id;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = `dock-btn ${active ? 'is-active' : ''}`;
-        btn.setAttribute('aria-label', `Select ${seed.name} Seed`);
-        btn.innerHTML = `<span class="btn-svg">${getIconSvg(seed.icon)}</span><span class="dock-label">${seed.name}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.greenhouse.selectSeed(seed.id);
-        });
-        seedRow.appendChild(btn);
-      });
-      dock.appendChild(seedRow);
-
-      // Row 2: Water All + Harvest + Buddy
+      // Seed bins, watering can, and planter pots (plant/water/harvest) are clickable 3D props.
       const actRow = document.createElement('div');
       actRow.className = 'dock-row';
       actRow.dataset.scrollStrip = 'true';
-
-      const waterBtn = document.createElement('button');
-      waterBtn.type = 'button';
-      waterBtn.tabIndex = -1;
-      waterBtn.className = 'dock-btn water-btn-glow';
-      waterBtn.setAttribute('aria-label', 'Water Plants');
-      waterBtn.innerHTML = `<span class="btn-svg">${getIconSvg('watering_can')}</span><span class="dock-label">Water!</span>`;
-      waterBtn.addEventListener('click', () => {
-        this.sound.unlock();
-        this.greenhouse.waterAll();
-      });
-      actRow.appendChild(waterBtn);
-
-      const harvBtn = document.createElement('button');
-      harvBtn.type = 'button';
-      harvBtn.tabIndex = -1;
-      harvBtn.className = 'dock-btn bake-btn-glow';
-      harvBtn.setAttribute('aria-label', 'Harvest Blooms');
-      harvBtn.innerHTML = `<span class="btn-svg">${getIconSvg('harvest_basket')}</span><span class="dock-label">Pick!</span>`;
-      harvBtn.addEventListener('click', () => {
-        this.sound.unlock();
-        this.greenhouse.harvestAll();
-      });
-      actRow.appendChild(harvBtn);
-
+      actRow.appendChild(this._createBuddySwitchButton('greenhouse'));
       actRow.appendChild(this._createPrincessSwitchButton('greenhouse'));
       dock.appendChild(actRow);
+      dock.classList.remove('hidden');
       return;
     }
 
     if (this.activeRoomId === 'pet_patio') {
+      // Ball basket, fetch ball, bubble bottle, fence brush, rest bed, and cushions are clickable 3D props.
       const row = document.createElement('div');
       row.className = 'dock-row';
       row.dataset.scrollStrip = 'true';
-
-      [
-        { label: 'Ball', icon: 'fetch_ball', fn: () => this.petPatio.tossBall() },
-        { label: 'Bubbles', icon: 'bubble_wand', fn: () => this.petPatio.blowBubbles() },
-        { label: 'Brush', icon: 'brush_pet', fn: () => this.petPatio.brushFriends() },
-        { label: 'Rest', icon: 'rest_bed', fn: () => this.petPatio.cozyRest() },
-      ].forEach((act) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = 'dock-btn';
-        btn.setAttribute('aria-label', act.label);
-        btn.innerHTML = `<span class="btn-svg">${getIconSvg(act.icon)}</span><span class="dock-label">${act.label}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          act.fn();
-        });
-        row.appendChild(btn);
-      });
-
-      const visitorRef = this.save.petPatio?.visitingFriend || { kind: 'pokemon', id: '133' };
-      const visitorData = getCharacterByRef(visitorRef);
-      const visBtn = document.createElement('button');
-      visBtn.type = 'button';
-      visBtn.tabIndex = -1;
-      visBtn.className = 'dock-btn';
-      visBtn.setAttribute('aria-label', 'Choose Visiting Friend');
-      visBtn.innerHTML = `<span class="btn-svg"></span><span class="dock-label">Friend</span>`;
-      this.portraits.applyPortraitToContainer(
-        visBtn.querySelector('.btn-svg'),
-        visitorRef,
-        visitorData ? getBuddyBadgeSvg(visitorData) : getIconSvg('friends'),
-        { priority: true, alt: visitorData?.name || 'Friend' }
-      );
-      visBtn.addEventListener('click', () => {
-        this.sound.unlock();
-        this._openPicker({ target: 'patio_visitor' }, 'animals');
-      });
-      row.appendChild(visBtn);
-
+      row.appendChild(this._createBuddySwitchButton('pet_patio', 'Pet 1'));
+      row.appendChild(this._createPatioVisitorSwitchButton());
       row.appendChild(this._createPrincessSwitchButton('pet_patio'));
       dock.appendChild(row);
+      dock.classList.remove('hidden');
       return;
     }
 
     if (this.activeRoomId === 'art_room') {
-      // Row 1: 6 pastel color swatches
-      const swRow = document.createElement('div');
-      swRow.className = 'dock-row';
-      swRow.dataset.scrollStrip = 'true';
-      ART_SWATCHES.forEach((sw) => {
-        const active = this.artRoom.brushColor === sw.color && this.artRoom.brushMode !== 'rainbow';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = `dock-btn ${active ? 'is-active' : ''}`;
-        btn.style.minWidth = '58px';
-        btn.style.minHeight = '58px';
-        btn.setAttribute('aria-label', `${sw.name} Paint`);
-        btn.innerHTML = `<span class="art-swatch-dot" style="background:${sw.color}"></span><span class="dock-label">${sw.name}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.artRoom.setBrushColor(sw.color);
-        });
-        swRow.appendChild(btn);
-      });
-      dock.appendChild(swRow);
-
-      // Row 2: Brush / Rainbow / 3 Stamps + Hang! + Clear
+      // Paint swatches, brushes, stamps, eraser, gallery frames, and zoom are 3D props; switchers stay handy even when zoomed.
       const toolRow = document.createElement('div');
       toolRow.className = 'dock-row';
       toolRow.dataset.scrollStrip = 'true';
-      ART_BRUSHES.forEach((br) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.tabIndex = -1;
-        btn.className = `dock-btn ${this.artRoom.brushMode === br.id ? 'is-active' : ''}`;
-        btn.setAttribute('aria-label', br.name);
-        btn.innerHTML = `<span class="btn-svg">${getIconSvg(br.icon)}</span><span class="dock-label">${br.name}</span>`;
-        btn.addEventListener('click', () => {
-          this.sound.unlock();
-          this.artRoom.setBrushMode(br.id);
-        });
-        toolRow.appendChild(btn);
-      });
-
-      const hangBtn = document.createElement('button');
-      hangBtn.type = 'button';
-      hangBtn.tabIndex = -1;
-      hangBtn.className = 'dock-btn hang-btn-glow';
-      hangBtn.setAttribute('aria-label', 'Hang Painting on Wall');
-      hangBtn.innerHTML = `<span class="btn-svg">${getIconSvg('hang_art')}</span><span class="dock-label">Hang!</span>`;
-      hangBtn.addEventListener('click', () => {
-        this.sound.unlock();
-        this.artRoom.hangArt();
-      });
-      toolRow.appendChild(hangBtn);
-
-      const clearBtn = document.createElement('button');
-      clearBtn.type = 'button';
-      clearBtn.tabIndex = -1;
-      clearBtn.className = 'dock-btn';
-      clearBtn.setAttribute('aria-label', 'Clear Easel');
-      clearBtn.innerHTML = `<span class="btn-svg">${getIconSvg('clear_canvas')}</span><span class="dock-label">Clear</span>`;
-      clearBtn.addEventListener('click', () => {
-        this.sound.unlock();
-        this.artRoom.clearCanvas();
-      });
-      toolRow.appendChild(clearBtn);
-
+      toolRow.appendChild(this._createBuddySwitchButton('art_room'));
       toolRow.appendChild(this._createPrincessSwitchButton('art_room'));
       dock.appendChild(toolRow);
+      dock.classList.remove('hidden');
+      return;
     }
+
+    if (this.activeRoomId === 'ballroom') {
+      // Autonomous grand ballroom — tap any princess to make her twirl!
+      dock.classList.add('hidden');
+      return;
+    }
+
+    dock.classList.toggle('hidden', dock.children.length === 0);
+  }
+
+  _getFallbackSvgForRef(ref) {
+    if (!ref) return getIconSvg('friends');
+    if (ref.kind === 'princess') {
+      const p = getPrincessById(ref.id);
+      return p ? getPrincessBadgeSvg(p) : getIconSvg('crown');
+    }
+    if (ref.kind === 'animal') {
+      const a = ANIMALS.find((x) => x.id === ref.id) || ANIMALS[0];
+      return getBuddyBadgeSvg({ ...a, kind: 'animal' });
+    }
+    if (ref.kind === 'pokemon') {
+      const pk = POKEMON_CUTE_MANIFEST.find((x) => String(x.dex) === String(ref.id)) || HEADLINER_POKEMON[0];
+      return getBuddyBadgeSvg({ ...pk, kind: 'pokemon' });
+    }
+    if (ref.kind === 'paw_patrol') {
+      const f = PAW_PATROL.find((x) => x.id === ref.id) || PAW_PATROL[0];
+      return getBuddyBadgeSvg({ ...f, kind: 'paw_patrol' });
+    }
+    return getIconSvg('friends');
+  }
+
+  _createBuddySwitchButton(roomId, label = 'Buddy') {
+    const ref = this.save.activeBuddy || { kind: 'animal', id: 'puppy' };
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.tabIndex = -1;
+    btn.className = 'dock-btn';
+    btn.setAttribute('aria-label', `Switch ${label} in ${roomId}`);
+    btn.innerHTML = `<span class="btn-svg"></span><span class="dock-label">${label}</span>`;
+    this.portraits.applyPortraitToContainer(
+      btn.querySelector('.btn-svg'),
+      ref,
+      this._getFallbackSvgForRef(ref),
+      { priority: true, alt: label }
+    );
+    btn.addEventListener('click', () => {
+      this.sound.unlock();
+      this._openPicker({ target: 'buddy' }, 'animals');
+    });
+    return btn;
+  }
+
+  _createPatioVisitorSwitchButton() {
+    const ref = this.save.petPatio?.visitingFriend || { kind: 'pokemon', id: '133' };
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.tabIndex = -1;
+    btn.className = 'dock-btn';
+    btn.setAttribute('aria-label', 'Switch Pet 2 Visiting Friend');
+    btn.innerHTML = `<span class="btn-svg"></span><span class="dock-label">Pet 2</span>`;
+    this.portraits.applyPortraitToContainer(
+      btn.querySelector('.btn-svg'),
+      ref,
+      this._getFallbackSvgForRef(ref),
+      { priority: true, alt: 'Pet 2' }
+    );
+    btn.addEventListener('click', () => {
+      this.sound.unlock();
+      this._openPicker({ target: 'patio_visitor' }, 'animals');
+    });
+    return btn;
   }
 
   _createPrincessSwitchButton(roomId) {
@@ -1218,11 +1048,15 @@ class PrincessHouseApp {
     this.greenhouse.refreshOutfitVisuals();
     this.petPatio.refreshOutfitVisuals();
     this.artRoom.refreshOutfitVisuals();
+    this.ballroom.refreshOutfitVisuals();
   }
 
   _openPicker(mode, initialTab) {
+    window.clearTimeout(this._pickerRevealTimer);
     this.pickerMode = mode;
     this.pickerTab = initialTab;
+    // Prevent accidental double-click / synthetic trailing click from immediately choosing a friend
+    this._pickerLockedUntil = performance.now() + 1200;
     const title =
       mode.target === 'princess'
         ? 'Choose Princess'
@@ -1234,13 +1068,27 @@ class PrincessHouseApp {
               ? 'Visiting Friend'
               : 'Choose Buddy';
     document.getElementById('picker-title').textContent = title;
-    document.getElementById('picker-overlay').classList.remove('hidden');
     this._renderPicker();
+    const overlay = document.getElementById('picker-overlay');
+    overlay.classList.add('is-opening');
+    overlay.classList.add('hidden');
+    this._pickerRevealTimer = window.setTimeout(() => {
+      if (this.pickerMode) {
+        overlay.classList.remove('hidden');
+        overlay.classList.remove('is-opening');
+      }
+    }, 60);
   }
 
   _closePicker() {
+    window.clearTimeout(this._pickerRevealTimer);
     this.pickerMode = null;
-    document.getElementById('picker-overlay').classList.add('hidden');
+    this._pickerLockedUntil = 0;
+    const overlay = document.getElementById('picker-overlay');
+    if (overlay) {
+      overlay.classList.add('hidden');
+      overlay.classList.remove('is-opening');
+    }
   }
 
   _renderPicker() {
@@ -1254,20 +1102,20 @@ class PrincessHouseApp {
         ? [{ id: 'princess', label: 'Princesses (15)' }]
         : this.pickerMode?.target === 'buddy'
           ? [
-              { id: 'animals', label: 'Pets (3)' },
+              { id: 'animals', label: `Pets (${ANIMALS.length})` },
               { id: 'headliners', label: 'Cute Stars (12)' },
               { id: 'pokemon', label: 'All Cute (42)' },
               { id: 'paw', label: 'Friends (20)' },
             ]
           : this.pickerMode?.target === 'kitchen_buddy'
             ? [
-                { id: 'animals', label: 'Pets (3)' },
+                { id: 'animals', label: `Pets (${ANIMALS.length})` },
                 { id: 'headliners', label: 'Cute Stars (12)' },
                 { id: 'pokemon', label: 'All Cute (42)' },
               ]
             : [
                 { id: 'princess', label: 'Princesses (15)' },
-                { id: 'animals', label: 'Pets (3)' },
+                { id: 'animals', label: `Pets (${ANIMALS.length})` },
                 { id: 'pokemon', label: 'Cute Pokemon (42)' },
                 { id: 'paw', label: 'Friends (20)' },
               ];
@@ -1279,6 +1127,7 @@ class PrincessHouseApp {
       btn.className = `tab-btn ${this.pickerTab === t.id ? 'is-active' : ''}`;
       btn.textContent = t.label;
       btn.addEventListener('click', () => {
+        if (performance.now() < this._pickerLockedUntil) return;
         this.pickerTab = t.id;
         this._renderPicker();
       });
@@ -1332,6 +1181,7 @@ class PrincessHouseApp {
         { allowStrictLazy: false, alt: item.name }
       );
       btn.addEventListener('click', () => {
+        if (performance.now() < this._pickerLockedUntil) return;
         this.sound.unlock();
         if (this.pickerMode?.target === 'princess') {
           const targetRoom = this.pickerMode.roomId || this.activeRoomId;
@@ -1362,7 +1212,6 @@ class PrincessHouseApp {
 
   _setRoomPrincess(roomId, princessId) {
     if (roomId === 'bedroom') this.bedroom.setPrincess(princessId);
-    else if (roomId === 'dining') this.dining.setSeatGuest(0, { kind: 'princess', id: princessId });
     else if (roomId === 'kitchen') this.kitchen.setPrincess(princessId);
     else if (roomId === 'classroom') this.classroom.setPrincess(princessId);
     else if (roomId === 'living') this.living.setPrincess(princessId);
@@ -1398,11 +1247,13 @@ class PrincessHouseApp {
     }
     if (this.kitchen.readyTreat) {
       labelEl.textContent = this.kitchen.readyTreat.name;
+    } else if (this.kitchen.selectedIngredients.length >= 3) {
+      labelEl.textContent = '3/3 — Mix!';
     } else if (this.kitchen.selectedIngredients.length > 0) {
-      labelEl.textContent = 'Ready to Bake!';
+      labelEl.textContent = `${this.kitchen.selectedIngredients.length}/3 in Bowl`;
     } else {
       const baked = this.save.kitchen?.totalBaked || 0;
-      labelEl.textContent = baked > 0 ? `${baked} Baked` : 'Pick 1-3!';
+      labelEl.textContent = baked > 0 ? `${baked} Baked` : 'Pick 3!';
     }
   }
 
@@ -1435,13 +1286,11 @@ class PrincessHouseApp {
     labelEl.textContent = total > 0 ? `${total} Grown` : 'Tap a Pot!';
   }
 
-  _refreshArtRoomUI() {
-    const btn = document.getElementById('btn-easel-focus');
-    const lbl = document.getElementById('label-easel-focus');
-    if (!btn || !lbl) return;
-    const focused = Boolean(this.artRoom?.easelFocused);
-    btn.classList.toggle('is-active', focused);
-    lbl.textContent = focused ? 'Step Back' : 'Zoom In';
+  _refreshBallroomPill() {
+    const labelEl = document.getElementById('ballroom-count-label');
+    if (!labelEl) return;
+    const count = this.ballroom.getActiveCount();
+    labelEl.textContent = `${count} Dancing`;
   }
 
   _registerServiceWorker() {
@@ -1475,6 +1324,7 @@ class PrincessHouseApp {
       this.greenhouse.update(dt, this.elapsed);
       this.petPatio.update(dt, this.elapsed);
       this.artRoom.update(dt, this.elapsed);
+      this.ballroom.update(dt, this.elapsed, this.activeRoomId);
       this.particles.update(dt);
 
       // Process up to 2 background real GLB face portraits per frame (shared WebGLRenderer)

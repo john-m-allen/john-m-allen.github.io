@@ -65,6 +65,7 @@ export function findAttachmentBone(root, targetType) {
     return (
       valid.find((b) => /head1_head|bip001_head|mixamorig.*head$/i.test(b.name)) ||
       valid[0] ||
+      candidates.find((b) => /^face2?_\d+$/i.test(b.name)) ||
       null
     );
   }
@@ -818,9 +819,11 @@ function installDressTintShader(mat, heightRow, fullMesh, THREE) {
         float minC = min(srgb.r, min(srgb.g, srgb.b));
         float sat = (maxC > 0.001) ? (maxC - minC) / maxC : 0.0;
         float luma = dot(srgb, vec3(0.299, 0.587, 0.114));
-        // Protect fair, peach, tan & rich brown skin tones + auburn hair (keep yellow/green/blue/purple dresses tintable!)
+        // Protect fair, peach, tan & rich brown skin tones + golden/auburn hair (r > g > b),
+        // while keeping coral-pink / rose / magenta dresses (b >= g) fully tintable!
         float isSkin = smoothstep(0.04, 0.095, srgb.r - srgb.g)
                      * smoothstep(0.07, 0.16, srgb.r - srgb.b)
+                     * smoothstep(0.02, 0.065, srgb.g - srgb.b)
                      * smoothstep(0.11, 0.24, luma)
                      * (1.0 - smoothstep(0.68, 0.85, sat));
         float isDarkNeutral = 1.0 - smoothstep(0.05, 0.15, luma);
@@ -934,9 +937,9 @@ export function attachOutfitAndAccessories(actorMeta, outfit, THREE) {
   const H = landmarks.height;
   holder.updateMatrixWorld(true);
 
-  const headBone = findAttachmentBone(modelRoot, 'head');
-  const chestBone = findAttachmentBone(modelRoot, 'chest');
-  const handBone = findAttachmentBone(modelRoot, 'hand');
+  const headBone = findAttachmentBone(modelRoot, 'head') || actorMeta._resolvedBones?.head || null;
+  const chestBone = findAttachmentBone(modelRoot, 'chest') || actorMeta._resolvedBones?.chest || null;
+  const handBone = findAttachmentBone(modelRoot, 'hand') || actorMeta._resolvedBones?.hand || null;
 
   const toWorld = (lx, ly, lz) => holder.localToWorld(new THREE.Vector3(lx, ly, lz));
   const anchors = [];
@@ -998,6 +1001,222 @@ export function attachOutfitAndAccessories(actorMeta, outfit, THREE) {
   actorMeta._wingPivots = wingPivots;
 }
 
+const _maskedIrisTexCache = new WeakMap();
+
+/* Strip outer white background via edge flood-fill and crop tightly to the iris oval while keeping inner catchlights intact. */
+function getMaskedIrisTexture(sourceTex, THREE) {
+  const img = sourceTex?.image;
+  if (!img || typeof document === 'undefined') return null;
+  if (_maskedIrisTexCache.has(img)) return _maskedIrisTexCache.get(img);
+  const w = img.naturalWidth || img.width || 256;
+  const h = img.naturalHeight || img.height || 256;
+  if (!w || !h) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, w, h);
+  const im = ctx.getImageData(0, 0, w, h);
+  const d = im.data;
+  const seen = new Uint8Array(w * h);
+  const stack = [0, w - 1, (h - 1) * w, (h - 1) * w + w - 1];
+  while (stack.length > 0) {
+    const idx = stack.pop();
+    if (idx < 0 || idx >= w * h || seen[idx]) continue;
+    seen[idx] = 1;
+    const p = idx * 4;
+    if (d[p] > 232 && d[p + 1] > 232 && d[p + 2] > 232) {
+      d[p + 3] = 0;
+      const x = idx % w;
+      const y = (idx - x) / w;
+      if (x > 0) stack.push(idx - 1);
+      if (x + 1 < w) stack.push(idx + 1);
+      if (y > 0) stack.push(idx - w);
+      if (y + 1 < h) stack.push(idx + w);
+    }
+  }
+  ctx.putImageData(im, 0, 0);
+
+  // Measure tight non-transparent iris bounds so UV [0..1] matches the actual oval cleanly
+  let minX = w, minY = h, maxX = 0, maxY = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 20) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const cw = Math.max(16, maxX - minX + 1);
+  const ch = Math.max(16, maxY - minY + 1);
+  const out = document.createElement('canvas');
+  out.width = 128;
+  out.height = 128;
+  const octx = out.getContext('2d');
+  if (octx) {
+    octx.drawImage(canvas, minX, minY, cw, ch, 2, 2, 124, 124);
+    const oim = octx.getImageData(0, 0, 128, 128);
+    const od = oim.data;
+    const cx = 64;
+    const cy = 64;
+    for (let y = 0; y < 128; y++) {
+      const ny = (y - cy) / 60;
+      for (let x = 0; x < 128; x++) {
+        const i = (y * 128 + x) * 4;
+        if (od[i + 3] < 20) continue;
+        const r = od[i];
+        const g = od[i + 1];
+        const b = od[i + 2];
+        const dist = Math.hypot((x - cx) / 60, ny);
+        const lum = r * 0.299 + g * 0.587 + b * 0.114;
+        if (r > 215 && g > 215 && b > 215 && dist < 0.85) {
+          od[i] = 250; od[i + 1] = 252; od[i + 2] = 255;
+          continue;
+        }
+        if (lum < 48 || dist < 0.34) {
+          const ps = Math.min(1, lum / 48);
+          od[i] = Math.round(14 + ps * 12);
+          od[i + 1] = Math.round(22 + ps * 20);
+          od[i + 2] = Math.round(38 + ps * 34);
+          continue;
+        }
+        // Nintendo official Peach eye reference: #13457A upper -> #1A80C4 mid -> #5EB0EB lower glow
+        const t = Math.max(0, Math.min(1, (ny + 0.85) / 1.7));
+        let ir; let ig; let ib;
+        if (t < 0.48) {
+          const k = t / 0.48;
+          ir = 19 + 7 * k; ig = 69 + 59 * k; ib = 122 + 74 * k;
+        } else {
+          const k = (t - 0.48) / 0.52;
+          ir = 26 + 68 * k; ig = 128 + 48 * k; ib = 196 + 39 * k;
+        }
+        if (dist > 0.80) {
+          const rim = Math.min(1, (dist - 0.80) / 0.22);
+          ir *= 1 - rim * 0.58; ig *= 1 - rim * 0.55; ib *= 1 - rim * 0.42;
+        }
+        od[i] = Math.round(Math.max(0, Math.min(255, ir)));
+        od[i + 1] = Math.round(Math.max(0, Math.min(255, ig)));
+        od[i + 2] = Math.round(Math.max(0, Math.min(255, ib)));
+      }
+    }
+    octx.putImageData(oim, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(octx ? out : canvas);
+  if (THREE.SRGBColorSpace !== undefined) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _maskedIrisTexCache.set(img, tex);
+  return tex;
+}
+
+/* Re-seat Princess Peach's authentic blue irises as curved sclera-hugging decals locked to her head bone. */
+function reattachPeachIrises(holder, gltfScene, THREE) {
+  if (!holder || !gltfScene || !THREE) return;
+  let eyeMesh = null;
+  let eyeWhiteMesh = null;
+  gltfScene.traverse((c) => {
+    if (!c.isMesh) return;
+    if (!eyeMesh && c.name === 'Object_164' && c.material?.map) eyeMesh = c;
+    if (!eyeWhiteMesh && c.name === 'Object_160') eyeWhiteMesh = c;
+    // Close back-face gap visible behind Peach's ears from 3/4 & side views
+    const mats = Array.isArray(c.material) ? c.material : [c.material];
+    mats.forEach((m) => {
+      if (m && /pch_hair/i.test(m.name || '')) {
+        m.side = THREE.DoubleSide;
+      }
+    });
+  });
+  if (!eyeMesh || !eyeWhiteMesh) return;
+  const irisTex = getMaskedIrisTexture(eyeMesh.material.map, THREE);
+  if (!irisTex) return;
+
+  holder.updateMatrixWorld(true);
+  const invHolder = new THREE.Matrix4().copy(holder.matrixWorld).invert();
+  const leftBox = new THREE.Box3();
+  const rightBox = new THREE.Box3();
+  const pos = eyeWhiteMesh.geometry?.attributes?.position;
+  if (!pos) return;
+  const tmpV = new THREE.Vector3();
+  const canBone = Boolean(
+    eyeWhiteMesh.isSkinnedMesh &&
+      eyeWhiteMesh.skeleton &&
+      typeof eyeWhiteMesh.applyBoneTransform === 'function'
+  );
+  const meshToHolder = new THREE.Matrix4().multiplyMatrices(invHolder, eyeWhiteMesh.matrixWorld);
+  for (let i = 0; i < pos.count; i++) {
+    tmpV.fromBufferAttribute(pos, i);
+    if (canBone) {
+      try {
+        eyeWhiteMesh.applyBoneTransform(i, tmpV);
+      } catch (_e) {
+        // keep rest vertex
+      }
+    }
+    tmpV.applyMatrix4(meshToHolder);
+    if (Number.isFinite(tmpV.x) && Number.isFinite(tmpV.y) && Number.isFinite(tmpV.z)) {
+      if (tmpV.x >= 0) leftBox.expandByPoint(tmpV);
+      else rightBox.expandByPoint(tmpV);
+    }
+  }
+  if (leftBox.isEmpty() || rightBox.isEmpty()) return;
+
+  const headBone = findAttachmentBone(gltfScene, 'head');
+  const irisMat = new THREE.MeshBasicMaterial({
+    map: irisTex,
+    transparent: true,
+    alphaTest: 0.08,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    side: THREE.FrontSide,
+  });
+
+  // Measure left eye socket dimensions (right is mirrored exact -x)
+  const lSize = new THREE.Vector3();
+  const lCenter = new THREE.Vector3();
+  leftBox.getSize(lSize);
+  leftBox.getCenter(lCenter);
+
+  // Build gently curved oval iris patch that hugs the convex sclera with zero floating edge from any angle
+  const irisW = lSize.x * 0.62;
+  const irisH = lSize.y * 0.80;
+  const irisGeo = new THREE.PlaneGeometry(irisW, irisH, 8, 8);
+  const pAttr = irisGeo.attributes.position;
+  for (let i = 0; i < pAttr.count; i++) {
+    const px = pAttr.getX(i) / (irisW * 0.5);
+    const py = pAttr.getY(i) / (irisH * 0.5);
+    // Gentle spherical wrap backward at outer/top/bottom edges to hug the eyeball curvature
+    const curveZ = -(px * px * lSize.z * 0.24 + py * py * lSize.z * 0.18);
+    pAttr.setZ(i, curveZ);
+  }
+  pAttr.needsUpdate = true;
+  irisGeo.computeVertexNormals();
+
+  [
+    { dir: 1, box: leftBox, name: 'peach_iris_left' },
+    { dir: -1, box: rightBox, name: 'peach_iris_right' },
+  ].forEach(({ dir, box, name }) => {
+    const bSize = new THREE.Vector3();
+    const bCenter = new THREE.Vector3();
+    box.getSize(bSize);
+    box.getCenter(bCenter);
+    // Place slightly inward toward nose bridge & tucked gently up under upper lashes for a warm royal gaze
+    const eyeX = bCenter.x - dir * bSize.x * 0.16;
+    const eyeY = bCenter.y + bSize.y * 0.04;
+    const eyeZ = box.max.z + 0.0016;
+    const wp = holder.localToWorld(new THREE.Vector3(eyeX, eyeY, eyeZ));
+    const anchor = createAlignedBoneAnchor(headBone, holder, wp, THREE);
+    const iris = new THREE.Mesh(irisGeo, irisMat);
+    iris.name = name;
+    iris.userData.isAccessoryPart = true; // never tint irises with dress shader
+    iris.rotation.set(-0.04, dir * 0.22, 0);
+    anchor.add(iris);
+  });
+}
+
 export class ModelLoaderService {
   constructor(THREE) {
     this.THREE = THREE;
@@ -1015,6 +1234,52 @@ export class ModelLoaderService {
     this.gltfLoader = new GLTF();
     if (this.gltfLoader.setCrossOrigin) {
       this.gltfLoader.setCrossOrigin('anonymous');
+    }
+    if (typeof this.gltfLoader.register === 'function') {
+      const THREE = this.THREE;
+      this.gltfLoader.register((parser) => ({
+        name: 'KHR_materials_pbrSpecularGlossiness',
+        getMaterialType: (materialIndex) => {
+          const def = parser.json?.materials?.[materialIndex];
+          return def?.extensions?.KHR_materials_pbrSpecularGlossiness
+            ? THREE.MeshStandardMaterial
+            : null;
+        },
+        extendMaterialParams: (materialIndex, materialParams) => {
+          const def = parser.json?.materials?.[materialIndex];
+          const ext = def?.extensions?.KHR_materials_pbrSpecularGlossiness;
+          if (!ext) return Promise.resolve();
+          const pending = [];
+          if (Array.isArray(ext.diffuseFactor)) {
+            const [r, g, b, a] = ext.diffuseFactor;
+            if (!materialParams.color) materialParams.color = new THREE.Color();
+            if (THREE.LinearSRGBColorSpace !== undefined) {
+              materialParams.color.setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+            } else {
+              materialParams.color.setRGB(r, g, b);
+            }
+            materialParams.opacity = typeof a === 'number' ? a : 1;
+          }
+          if (ext.diffuseTexture) {
+            pending.push(
+              parser.assignTexture(
+                materialParams,
+                'map',
+                ext.diffuseTexture,
+                THREE.SRGBColorSpace
+              )
+            );
+          }
+          materialParams.metalness = 0.08;
+          const gloss = typeof ext.glossinessFactor === 'number' ? ext.glossinessFactor : 0.3;
+          const maxSpec = Array.isArray(ext.specularFactor)
+            ? Math.max(...ext.specularFactor)
+            : 0.2;
+          materialParams.roughness =
+            maxSpec < 0.05 ? 0.74 : Math.max(0.4, Math.min(0.88, 1.0 - gloss * 0.62));
+          return Promise.all(pending);
+        },
+      }));
     }
     if (DRACO) {
       this.dracoLoader = new DRACO();
@@ -1062,6 +1327,13 @@ export class ModelLoaderService {
       if (!child.isMesh || !child.geometry || !child.geometry.attributes || !child.geometry.attributes.position) {
         return;
       }
+      // Skip meshes hidden by hidePropPattern (e.g. Mighty Skye's oversized twister prop)
+      let anc = child;
+      while (anc) {
+        if (anc.visible === false) return;
+        if (anc === root) break;
+        anc = anc.parent;
+      }
       meshCount += 1;
       const pos = child.geometry.attributes.position;
       const step = Math.max(1, Math.floor(pos.count / 600));
@@ -1092,8 +1364,12 @@ export class ModelLoaderService {
 
   _auditAndNormalize(gltfScene, gltfAnimations, charData) {
     const THREE = this.THREE;
+    const hideRe = charData?.hidePropPattern ? new RegExp(charData.hidePropPattern, 'i') : null;
     const isRigged = { hasSkinned: false, bones: 0, limbNodes: [] };
     gltfScene.traverse((child) => {
+      if (hideRe && child.name && hideRe.test(child.name)) {
+        child.visible = false;
+      }
       if (child.isSkinnedMesh) {
         isRigged.hasSkinned = true;
         // Prevent frustum-culling flicker after procedural upright pitch / seated poses
@@ -1157,6 +1433,9 @@ export class ModelLoaderService {
     // For princess actors: clone materials per instance (never mutate shared cache!),
     // store userData.origColor, and install height-masked luminance-preserving dress tint shader.
     if (charData.kind === 'princess') {
+      if (charData.id === 'peach') {
+        reattachPeachIrises(holder, gltfScene, THREE);
+      }
       holder.updateMatrixWorld(true);
       const invHolder = new THREE.Matrix4().copy(holder.matrixWorld).invert();
       const meshToHolder = new THREE.Matrix4();
@@ -1260,6 +1539,7 @@ export class ModelLoaderService {
       group: holder,
       modelRoot: gltfScene,
       orientGroup,
+      id: charData.id,
       kind: charData.kind,
       animations: anims,
       preferredClips: charData.preferredClips || [],

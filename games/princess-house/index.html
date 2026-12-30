@@ -49,8 +49,8 @@
       </div>
     </header>
 
-    <!-- Room Navigation Dock (Overview) / Context Dock (Bedroom, Dining, Stubs) -->
-    <nav id="bottom-dock" class="bottom-dock" aria-label="Room Activities"></nav>
+    <!-- Context Dock (auto-hidden when room uses 3D props only) -->
+    <nav id="bottom-dock" class="bottom-dock hidden" aria-label="Room Activities"></nav>
 
     <!-- Subtle floating room badge when inside a room -->
     <div id="room-title-badge" class="room-title-badge hidden" aria-live="polite"></div>
@@ -88,11 +88,11 @@
       <span id="greenhouse-count-label">0 Grown</span>
     </div>
 
-    <!-- Art Room Easel Focus Toggle Pill -->
-    <button id="btn-easel-focus" class="easel-focus-btn hidden" type="button" tabindex="-1" aria-label="Toggle Easel Zoom">
-      <span class="tiny-svg" id="icon-easel-focus"></span>
-      <span id="label-easel-focus">Zoom In</span>
-    </button>
+    <!-- Ballroom Active Dancers Pill -->
+    <div id="ballroom-pill" class="room-mini-pill hidden" aria-live="polite">
+      <span class="tiny-svg" id="icon-ballroom-sparkle"></span>
+      <span id="ballroom-count-label">0 Dancing</span>
+    </div>
 
     <!-- Guest / Buddy Picker Drawer -->
     <div id="picker-overlay" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Choose a Friend">
@@ -142,6 +142,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/app.js?v=9"></script>
+  <script type="module" src="./js/app.js?v=19"></script>
 </body>
 </html>

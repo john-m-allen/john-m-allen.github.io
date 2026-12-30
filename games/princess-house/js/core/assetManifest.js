@@ -37,20 +37,20 @@ export const FLOATING_POKEMON_DEX_SET = new Set([
 ]);
 
 export const PRINCESSES = Object.freeze([
-  { id: 'cinderella', name: 'Cinderella', file: 'cinderella_3d_model.glb', color: '#7cc7f8', accent: '#fff4d6', dressColor: '#8fd3ff', hairColor: '#f5d061', category: 'princess', targetHeight: 1.6 },
+  { id: 'cinderella', name: 'Cinderella', file: 'cinderella.glb', portraitVersion: 2, forwardYaw: Math.PI, color: '#7cc7f8', accent: '#fff4d6', dressColor: '#8fd3ff', hairColor: '#f5d061', category: 'princess', targetHeight: 1.6 },
   { id: 'elsa', name: 'Elsa', file: 'elsa.glb', forwardYaw: Math.PI, color: '#84e1f5', accent: '#e7faff', dressColor: '#9ceeff', hairColor: '#f7efd2', category: 'princess', targetHeight: 1.6 },
   { id: 'anna', name: 'Anna', file: 'anna_healed_no_white_hair_streaks_from_frozen.glb', color: '#6ec0a8', accent: '#f28bb2', dressColor: '#4c9e8d', hairColor: '#c26b42', category: 'princess', targetHeight: 1.56 },
-  { id: 'aurora', name: 'Aurora', file: 'princess_aurora.glb', color: '#f7a1c4', accent: '#ffe184', dressColor: '#ff9ec7', hairColor: '#f3cf68', category: 'princess', targetHeight: 1.6 },
+  { id: 'aurora', name: 'Aurora', file: 'aurora_bones_rigged.glb', portraitVersion: 2, color: '#f7a1c4', accent: '#ffe184', dressColor: '#ff9ec7', hairColor: '#f3cf68', category: 'princess', targetHeight: 1.6 },
   { id: 'rapunzel', name: 'Rapunzel', file: 'rapunzel_3d_model.glb', color: '#c89cf5', accent: '#ffe375', dressColor: '#d6a8ff', hairColor: '#f5d45e', category: 'princess', targetHeight: 1.58 },
-  { id: 'tiana', name: 'Tiana', file: 'tiana_3d_model.glb', color: '#9ed98d', accent: '#f9f1a5', dressColor: '#a2df8f', hairColor: '#422c24', category: 'princess', targetHeight: 1.6 },
+  { id: 'tiana', name: 'Tiana', file: 'tiana.glb', portraitVersion: 3, color: '#9ed98d', accent: '#f9f1a5', dressColor: '#a2df8f', hairColor: '#422c24', category: 'princess', targetHeight: 1.6 },
   { id: 'snow_white', name: 'Snow White', file: 'snow_white_bones_rigged.glb', color: '#ffe074', accent: '#ef6b7e', dressColor: '#ffe37d', hairColor: '#2d2633', category: 'princess', targetHeight: 1.52 },
   { id: 'jasmine', name: 'Jasmine', file: 'jasmine_bones_rigged.glb', color: '#5ed5cb', accent: '#ffd96b', dressColor: '#66ddd4', hairColor: '#2b2430', category: 'princess', targetHeight: 1.58 },
   { id: 'mulan', name: 'Mulan', file: 'mulan_3d_model.glb', color: '#f27f94', accent: '#91d3b1', dressColor: '#f58ca0', hairColor: '#2c2530', category: 'princess', targetHeight: 1.58 },
-  { id: 'peach', name: 'Peach', file: 'princess_peach_lm3.glb', color: '#ff99c2', accent: '#ffe066', dressColor: '#ffa6ca', hairColor: '#f8d25c', category: 'princess', targetHeight: 1.6 },
+  { id: 'peach', name: 'Peach', file: 'princess_peach.glb', portraitVersion: 3, hidePropPattern: 'Object_164|Object_166', color: '#ff99c2', accent: '#ffe066', dressColor: '#ffa6ca', hairColor: '#f8d25c', category: 'princess', targetHeight: 1.6 },
   { id: 'sofia', name: 'Sofia', file: 'princess_sofia_walt_disneys_sofia_the_first.glb', color: '#bca0f7', accent: '#ffffff', dressColor: '#cbb2ff', hairColor: '#6e4532', category: 'princess', targetHeight: 1.38 },
   { id: 'alice', name: 'Alice', file: 'alice_bones_rigged.glb', color: '#8cc9fa', accent: '#ffffff', dressColor: '#98d2ff', hairColor: '#f4d36e', category: 'princess', targetHeight: 1.48 },
   { id: 'megara', name: 'Megara', file: 'megara.glb', color: '#d094f0', accent: '#f8c8d8', dressColor: '#d49ff2', hairColor: '#7a3c2f', category: 'princess', targetHeight: 1.62 },
-  { id: 'tinkerbell', name: 'Tinker Bell', file: 'tinkerbell.glb', color: '#b5e878', accent: '#fff4a3', dressColor: '#b9ee7d', hairColor: '#f7dc6f', category: 'princess', targetHeight: 1.34 },
+  { id: 'tinkerbell', name: 'Tinker Bell', file: 'tinkerbell_disney_fairies.glb', portraitVersion: 2, color: '#b5e878', accent: '#fff4a3', dressColor: '#b9ee7d', hairColor: '#f7dc6f', category: 'princess', targetHeight: 1.34 },
   { id: 'gabby', name: 'Gabby', file: 'gabby_girl.glb', color: '#f896c8', accent: '#a2e4f5', dressColor: '#ff9ed0', hairColor: '#4f352e', category: 'princess', targetHeight: 1.42 },
 ]);
 
@@ -58,6 +58,11 @@ export const ANIMALS = Object.freeze([
   { id: 'puppy', name: 'Puppy', file: 'labrador_retriever_puppy.glb', loadPolicy: 'eager', approxBytes: 221 * 1024, color: '#f1c78f', accent: '#c99762', category: 'animal', scaleClass: 'puppy', targetHeight: 0.62 },
   { id: 'kitten', name: 'Kitten', file: 'cute_baby_kitten_3d_model.glb', forwardYaw: -Math.PI / 2, loadPolicy: 'lazy', approxBytes: 3.5 * 1024 * 1024, color: '#f7dfd4', accent: '#f5a9c0', category: 'animal', scaleClass: 'kitten', targetHeight: 0.56 },
   { id: 'bunny', name: 'Mrs. Bunny', file: 'mrs_brown_bunny_in_an_outfit.glb', loadPolicy: 'strict_lazy', approxBytes: 12.0 * 1024 * 1024, color: '#d4b399', accent: '#f4a8c3', category: 'animal', scaleClass: 'bunny', targetHeight: 0.72 },
+  { id: 'baby_box', name: 'Baby Box', file: 'baby_box.glb', loadPolicy: 'lazy', approxBytes: 1196 * 1024, color: '#f5a8c8', accent: '#9ce0ff', category: 'animal', scaleClass: 'animal', targetHeight: 0.62 },
+  { id: 'cakey', name: 'Cakey', file: 'cakey_rig_gabby_dollhouse.glb', loadPolicy: 'lazy', approxBytes: 311 * 1024, color: '#fff4ec', accent: '#ff9ec4', category: 'animal', scaleClass: 'animal', targetHeight: 0.56 },
+  { id: 'mama_box', name: 'Mama Box', file: 'mama_box.glb', loadPolicy: 'lazy', approxBytes: 1037 * 1024, color: '#f4b6c2', accent: '#ffd966', category: 'animal', scaleClass: 'animal', targetHeight: 0.78 },
+  { id: 'mercat', name: 'MerCat', file: 'mercat.glb', loadPolicy: 'lazy', approxBytes: 2895 * 1024, color: '#9de8ea', accent: '#f9a8d4', category: 'animal', scaleClass: 'animal', targetHeight: 0.68 },
+  { id: 'pandy_paws', name: 'Pandy Paws', file: 'pandy_paws.glb', loadPolicy: 'lazy', approxBytes: 1887 * 1024, color: '#fff8fb', accent: '#3d3448', category: 'animal', scaleClass: 'animal', targetHeight: 0.66 },
 ]);
 
 export const PAW_PATROL = Object.freeze([
@@ -75,7 +80,7 @@ export const PAW_PATROL = Object.freeze([
   { id: 'monkey', name: 'Mandy', file: 'monkey.glb', forwardYaw: -Math.PI / 2, color: '#cfa17d', accent: '#f5c79e', category: 'paw_patrol', targetHeight: 0.72 },
   { id: 'turbot', name: 'Cap Turbot', file: 'captain_turbot.glb', forwardYaw: -Math.PI / 2, color: '#f9dc7a', accent: '#84c5f4', category: 'paw_patrol', targetHeight: 1.48 },
   { id: 'carlos', name: 'Carlos', file: 'carlos_paw_patrol.glb', color: '#9ed19c', accent: '#e5be91', category: 'paw_patrol', targetHeight: 1.26 },
-  { id: 'mighty_skye', name: 'Mighty Skye', file: 'might_skye.glb', color: '#ff8cc2', accent: '#ffe074', category: 'paw_patrol', targetHeight: 0.82 },
+  { id: 'mighty_skye', name: 'Mighty Skye', file: 'might_skye.glb', color: '#ff8cc2', accent: '#ffe074', category: 'paw_patrol', targetHeight: 0.84, hidePropPattern: 'PROP_SKYE_TWIST' },
   { id: 'mighty_chase', name: 'Mighty Chase', file: 'chase__mighty.glb', color: '#7fa8ff', accent: '#8ae8ff', category: 'paw_patrol', targetHeight: 0.86 },
   { id: 'mighty_marshall', name: 'Mighty Marshall', file: 'marshall_mighty.glb', color: '#ff8b8b', accent: '#ffe174', category: 'paw_patrol', targetHeight: 0.86 },
   { id: 'mighty_rubble', name: 'Mighty Rubble', file: 'might_rubble.glb', color: '#ffe06b', accent: '#ffba74', category: 'paw_patrol', targetHeight: 0.84 },

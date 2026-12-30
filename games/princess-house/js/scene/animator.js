@@ -195,10 +195,16 @@ export class ActorAnimator {
     this.phase = Math.random() * Math.PI * 2;
     this.idleTempo = 0.88 + Math.random() * 0.28;
     this.twirlTimer = 0;
+    this.twirlDur = 0.85;
+    this.ballroomDance = null;
     this.bounceTimer = 0;
     this.waveTimer = 0;
     this.eatTimer = 0;
     this.danceTimer = 0;
+    this.groomTimer = 0;
+    this.sleepTimer = 0;
+    this.sleepBlend = 0;
+    this.isSleeping = false;
     this.squash = 0;
     this.baseRotY = rootGroup.rotation.y;
     this.holdingWand = false;
@@ -215,11 +221,24 @@ export class ActorAnimator {
     this._setupRig(meta.modelRoot || rootGroup);
     this._autoMapUnnamedSkeleton(meta.modelRoot || rootGroup);
     this._classifyArmSides(meta.modelRoot || rootGroup);
+    this._collectUpperArmHelpers();
+    this._pruneArmBonesFromHair();
+    if (this.meta && typeof this.meta === 'object') {
+      this.meta._resolvedBones = {
+        head: this.headBone || null,
+        chest: this.spineBone || this.neckBone || null,
+        hand: this.rightHand || this.leftHand || this.rightForearm || this.leftForearm || null,
+      };
+    }
     this._computeSeatMetrics();
   }
 
   setHoldingWand(holding) {
     this.holdingWand = Boolean(holding);
+  }
+
+  setBallroomDance(personality) {
+    this.ballroomDance = personality ? { ...personality } : null;
   }
 
   triggerIdleAction(actionId, durationOverride = null) {
@@ -552,6 +571,74 @@ export class ActorAnimator {
       }
     }
 
+    // 4. Horizontal side-hair lock chains on unnamed princess skeletons (e.g., Aurora joint155/joint163)
+    if (this.hairBones.length === 0 && this.headBone && this.meta.kind === 'princess') {
+      const skipSet = new Set([...this.armBones, ...this.forearmBones, ...this.handBones]);
+      const addSubtree = (rootBone) => {
+        if (!rootBone || skipSet.has(rootBone)) return;
+        skipSet.add(rootBone);
+        for (const c of rootBone.children || []) {
+          if (c && c.isBone) addSubtree(c);
+        }
+      };
+      // Exclude arm ancestors (clavicles/shoulders/chest), arm subtrees, and co-located bicep helpers.
+      for (const arm of this.armBones) {
+        let pNode = arm.parent;
+        while (pNode && pNode.isBone) {
+          if (pNode !== this.headBone) skipSet.add(pNode);
+          pNode = pNode.parent;
+        }
+        addSubtree(arm);
+        if (arm.parent) {
+          for (const sib of arm.parent.children || []) {
+            if (!sib || sib === arm || !sib.isBone) continue;
+            if (/leg|thigh|hip|spine|head|neck|skirt|dress/i.test(sib.name || '')) continue;
+            if (sib.position.distanceTo(arm.position) <= 0.08) addSubtree(sib);
+          }
+        }
+      }
+      const pParent = new THREE.Vector3();
+      const pChild = new THREE.Vector3();
+      const dir = new THREE.Vector3();
+      const collectChain = (node, out = []) => {
+        if (!node || !node.isBone || skipSet.has(node)) return out;
+        out.push(node);
+        const kids = (node.children || []).filter((c) => c.isBone && !skipSet.has(c) && !EXCLUDE_JOINT_RE.test(c.name || ''));
+        if (kids.length === 1) collectChain(kids[0], out);
+        return out;
+      };
+      const walkHead = (node, isStart = false) => {
+        if (!node || !node.isBone || (!isStart && skipSet.has(node))) return;
+        const kids = (node.children || []).filter((c) => c.isBone && !skipSet.has(c) && !EXCLUDE_JOINT_RE.test(c.name || ''));
+        for (const kid of kids) {
+          if (!posMap.has(kid)) continue;
+          const yRel = (posMap.get(kid).y - minY) / H;
+          const absLat = Math.abs(latOf(posMap.get(kid)));
+          const grandKid = (kid.children || []).find((c) => c.isBone && !skipSet.has(c) && posMap.has(c));
+          if (grandKid && yRel >= 0.78 && absLat < H * 0.25) {
+            kid.getWorldPosition(pParent);
+            grandKid.getWorldPosition(pChild);
+            dir.subVectors(pChild, pParent);
+            if (dir.lengthSq() > 1e-6) {
+              dir.normalize();
+              const downness = dir.dot(this._worldDown);
+              const chain = collectChain(kid, []);
+              // Any multi-bone chain sticking straight out sideways from the head (not hanging down)
+              if (chain.length >= 3 && downness < 0.35) {
+                chain.forEach((b) => {
+                  this._captureRest(b);
+                  if (!this.hairBones.includes(b)) this.hairBones.push(b);
+                });
+                continue;
+              }
+            }
+          }
+          walkHead(kid);
+        }
+      };
+      walkHead(this.headBone, true);
+    }
+
     this.hasUpperArms = this.armBones.length > 0;
     this.isRiggedForSeating = this.thighBones.length >= 2 && this.kneeBones.length >= 2;
   }
@@ -687,12 +774,14 @@ export class ActorAnimator {
       this.triggerWave(0.8);
       return;
     }
+    this.twirlDur = Math.max(0.2, duration);
     this.twirlTimer = Math.max(this.twirlTimer, duration);
     this.bounceTimer = Math.max(this.bounceTimer, 0.55);
     this.squash = 0.14;
   }
 
   triggerBounce(duration = 0.52) {
+    this.wakeUp();
     this.bounceTimer = Math.max(this.bounceTimer, duration);
     this.squash = 0.12;
   }
@@ -712,13 +801,41 @@ export class ActorAnimator {
   }
 
   triggerEat(duration = 1.05) {
+    this.wakeUp();
     this.eatTimer = Math.max(this.eatTimer, duration);
     this.bounceTimer = Math.max(this.bounceTimer, 0.85);
     this.squash = 0.11;
   }
 
   triggerDance(duration = 1.65) {
+    this.wakeUp();
     this.danceTimer = Math.max(this.danceTimer, duration);
+  }
+
+  triggerGroom(duration = 0.72) {
+    this.wakeUp();
+    this.groomTimer = Math.max(this.groomTimer, duration);
+    this.squash = Math.max(this.squash, 0.08);
+  }
+
+  setSleeping(sleeping, duration = 0) {
+    const next = Boolean(sleeping);
+    this.isSleeping = next;
+    this.sleepTimer = next && duration > 0 ? duration : 0;
+    if (next) {
+      this.activeIdleAction = null;
+      this.idleActionTimer = 0;
+      this.bounceTimer = 0;
+      this.danceTimer = 0;
+      this.eatTimer = 0;
+      this.groomTimer = 0;
+    }
+  }
+
+  wakeUp() {
+    if (!this.isSleeping && this.sleepTimer <= 0) return;
+    this.isSleeping = false;
+    this.sleepTimer = 0;
   }
 
   _playClipTemp(clip, duration) {
@@ -931,7 +1048,7 @@ export class ActorAnimator {
 
       const downness = curDir.dot(down);
       if (downness < 0.92) {
-        const pullWeight = downness < 0 ? 0.72 : 0.52 * (1 - downness);
+        const pullWeight = downness < 0.35 ? 0.92 : downness < 0 ? 0.72 : 0.52 * (1 - downness);
         desiredDir.copy(curDir).lerp(down, pullWeight).normalize();
 
         const parentWQ = this._tmpQ1;
@@ -944,10 +1061,11 @@ export class ActorAnimator {
         const targetLQ = parentWQ.invert().multiply(deltaWQ).multiply(boneWQ);
         let settled = this.hairSettledQuats.get(bone);
         if (!settled) {
-          settled = rest.clone();
+          settled = targetLQ.clone();
           this.hairSettledQuats.set(bone, settled);
+        } else {
+          settled.slerp(targetLQ, damp);
         }
-        settled.slerp(targetLQ, damp);
         bone.quaternion.copy(settled);
       } else {
         this.hairSettledQuats.set(bone, rest.clone());
@@ -966,7 +1084,11 @@ export class ActorAnimator {
   }
 
   _tickIdleAction(safeDt) {
-    const busy = this.twirlTimer > 0 || this.eatTimer > 0 || this.danceTimer > 0;
+    if (this.isSleeping || this.sleepBlend > 0.15) {
+      this.activeIdleAction = null;
+      return;
+    }
+    const busy = this.twirlTimer > 0 || this.eatTimer > 0 || this.danceTimer > 0 || this.groomTimer > 0;
     if (this.activeIdleAction) {
       this.idleActionTimer = Math.max(0, this.idleActionTimer - safeDt);
       if (this.idleActionTimer <= 0) {
@@ -1000,6 +1122,13 @@ export class ActorAnimator {
     if (this.mixer) {
       this.mixer.update(safeDt);
     }
+
+    if (this.sleepTimer > 0) {
+      this.sleepTimer = Math.max(0, this.sleepTimer - safeDt);
+      if (this.sleepTimer === 0) this.isSleeping = false;
+    }
+    const targetSleep = this.isSleeping ? 1 : 0;
+    this.sleepBlend += (targetSleep - this.sleepBlend) * Math.min(1, safeDt * 3.8);
 
     this._tickIdleAction(safeDt);
     const idle = this._getIdleState();
@@ -1138,7 +1267,7 @@ export class ActorAnimator {
     // Explicit interactive celebration overrides
     if (this.twirlTimer > 0) {
       this.twirlTimer = Math.max(0, this.twirlTimer - safeDt);
-      const p = 1 - this.twirlTimer / 0.85;
+      const p = 1 - this.twirlTimer / (this.twirlDur || 0.85);
       const eased = 1 - Math.pow(1 - Math.min(1, p), 3);
       rotY = this.baseRotY + eased * Math.PI * 2;
       yOffset += Math.sin(Math.min(1, p) * Math.PI) * 0.16;
@@ -1162,6 +1291,28 @@ export class ActorAnimator {
     if (this.waveTimer > 0) {
       this.waveTimer = Math.max(0, this.waveTimer - safeDt);
       rotZ += Math.sin(t * 9.5) * (seated ? 0.04 : 0.068);
+    }
+    if (this.groomTimer > 0) {
+      this.groomTimer = Math.max(0, this.groomTimer - safeDt);
+      const gf = Math.min(1, this.groomTimer * 2.6);
+      // Soft happy purr/wiggle when brushed (distinct from big bounce/dance!)
+      rotZ += Math.sin(t * 14.5) * 0.14 * gf;
+      rotY += Math.cos(t * 7.5) * 0.12 * gf;
+      sx += 0.055 * gf;
+      sy -= 0.04 * gf;
+      sz = sx;
+    }
+    if (this.sleepBlend > 0.005) {
+      const sb = this.sleepBlend;
+      const slowBreath = Math.sin(elapsed * 1.65 + this.phase);
+      // Cozy curled nap posture: lowered low onto bed/ground, tilted sweetly on side, slow deep breathing
+      yOffset -= (this.floating ? this.floatHeight * 0.85 : 0.16) * sb;
+      rotZ += (0.28 + slowBreath * 0.03) * sb;
+      rotX += (0.34 + slowBreath * 0.035) * sb;
+      rotY += Math.sin(elapsed * 0.55 + this.phase) * 0.04 * sb;
+      sy *= 1 - (0.34 - slowBreath * 0.055) * sb;
+      sx *= 1 + (0.14 + slowBreath * 0.035) * sb;
+      sz *= 1 + (0.12 + slowBreath * 0.025) * sb;
     }
 
     this.root.position.y = this.baseY + (seated ? 0 : this.floatHeight) + yOffset;
@@ -1325,6 +1476,13 @@ export class ActorAnimator {
       hdX += Math.sin(t * 14) * 0.08;
       jawOpen = Math.max(jawOpen, Math.abs(Math.sin(t * 12)) * 0.16);
     }
+    if (this.sleepBlend > 0.01) {
+      const sb = this.sleepBlend;
+      spX += 0.24 * sb;
+      hdX += (0.42 + Math.sin(t * 1.1) * 0.05) * sb;
+      hdZ += 0.22 * sb;
+      jawOpen *= 1 - sb;
+    }
 
     if (this.spineBone) {
       const driven = hasActiveClip && this.clipAnimatedNames.has(this.spineBone.name);
@@ -1379,7 +1537,12 @@ export class ActorAnimator {
 
     const breathZ = Math.sin(t * 1.95) * 0.025;
     const breathFwd = Math.sin(t * 1.45) * 0.02;
-    const sideBaseOut = this.isWideGown ? (seated ? 0.24 : 0.21) : (seated ? 0.19 : 0.14);
+    const isTiana = String(this.meta.id || '').toLowerCase() === 'tiana';
+    const sideBaseOut = isTiana
+      ? (seated ? 0.32 : 0.38)
+      : this.isWideGown
+        ? (seated ? 0.28 : 0.31)
+        : (seated ? 0.19 : 0.14);
 
     const composeDir = (sideSign, outAmt, upAmt, fwdAmt) =>
       this._tmpV6
@@ -1418,19 +1581,48 @@ export class ActorAnimator {
       );
       let fDir = composeDir(
         sideSign,
-        (this.isWideGown ? 0.11 : 0.05) + (isRight ? breathZ * 0.5 : -breathZ * 0.5),
-        seated ? -0.66 : -0.88,
-        seated ? 0.72 : 0.36
+        (isTiana ? 0.24 : this.isWideGown ? 0.16 : 0.05) + (isRight ? breathZ * 0.5 : -breathZ * 0.5),
+        seated ? -0.66 : -0.84,
+        seated ? 0.72 : 0.42
       );
 
       // Blend choreographed princess idle gestures smoothly with cosine envelope!
       const env = idle.env;
-      if (this.waveTimer > 0 && isRight) {
+      if (this.twirlTimer > 0 && isPrincess && !seated) {
+        // Graceful raised ballerina arms during a ballroom/interactive twirl
+        uDir = composeDir(sideSign, 0.42, 0.86, 0.24);
+        fDir = composeDir(sideSign, -0.22, 0.96, 0.18);
+      } else if (this.waveTimer > 0 && isRight) {
         uDir = composeDir(sideSign, 0.78, 0.42, 0.25);
         fDir = composeDir(sideSign, 0.28 + Math.sin(t * 12) * 0.28, 0.92, 0.28);
       } else if (this.holdingWand && isRight) {
         uDir = composeDir(sideSign, 0.42, -0.52, 0.58);
         fDir = composeDir(sideSign, 0.16, 0.28, 0.92);
+      } else if (this.ballroomDance && !seated) {
+        const style = this.ballroomDance.style;
+        if (style === 'disco_bounce') {
+          const pump = Math.sin(t * 6.8 + (isRight ? Math.PI : 0));
+          uDir = composeDir(sideSign, 0.62 + pump * 0.18, 0.12 + pump * 0.68, 0.34);
+          fDir = composeDir(sideSign, 0.25 + pump * 0.14, 0.45 + pump * 0.52, 0.45);
+        } else if (style === 'royal_waltz') {
+          const waltz = Math.sin(t * 2.5);
+          if (isLeft) {
+            uDir = composeDir(sideSign, 0.72, -0.1 + waltz * 0.08, 0.46);
+            fDir = composeDir(sideSign, 0.18, 0.38, 0.82);
+          } else {
+            uDir = composeDir(sideSign, 0.62, -0.25 - waltz * 0.06, 0.56);
+            fDir = composeDir(sideSign, -0.22, 0.16, 0.86);
+          }
+        } else if (style === 'quirky_shuffle') {
+          const wiggle = Math.sin(t * 8.4 + (isRight ? 1.4 : 0));
+          uDir = composeDir(sideSign, 0.86, -0.22 + wiggle * 0.28, 0.28);
+          fDir = composeDir(sideSign, -0.45 + wiggle * 0.22, 0.2 + wiggle * 0.42, 0.72);
+        } else {
+          // slow_sway: gentle relaxed sway close to sides
+          const sway = Math.sin(t * 1.9 + (isRight ? 0.5 : 0));
+          uDir = composeDir(sideSign, sideBaseOut + 0.08, -0.88 + sway * 0.06, 0.16);
+          fDir = composeDir(sideSign, 0.18 + sway * 0.08, -0.58, 0.62);
+        }
       } else if (isPrincess && idle.act && env > 0.01) {
         if (idle.act === 'wave' && isRight) {
           const wU = composeDir(sideSign, 0.76, 0.46, 0.24);
@@ -1499,7 +1691,31 @@ export class ActorAnimator {
         }
       }
 
+      const restUpperWQ = this._tmpQ1.clone();
+      upper.getWorldQuaternion(restUpperWQ);
+
       this._aimBoneToward(upper, upperChild, uDir, 1);
+
+      // Rotate any co-located sibling bicep skin bones (e.g. Tiana's b_003F_086 / b_003D_062)
+      // by the exact same world delta so upper-arm mesh stays cleanly attached!
+      const helpers = isLeft ? this.leftUpperArmHelpers : this.rightUpperArmHelpers;
+      if (helpers && helpers.length > 0) {
+        const curUpperWQ = new THREE.Quaternion();
+        upper.getWorldQuaternion(curUpperWQ);
+        const deltaWQ = curUpperWQ.multiply(restUpperWQ.invert());
+        const parentWQ = new THREE.Quaternion();
+        const helperRestWQ = new THREE.Quaternion();
+        for (const h of helpers) {
+          const hRest = this.restQuats.get(h);
+          if (!hRest || !h.parent) continue;
+          h.quaternion.copy(hRest);
+          h.updateMatrixWorld(true);
+          h.parent.getWorldQuaternion(parentWQ);
+          h.getWorldQuaternion(helperRestWQ);
+          h.quaternion.copy(parentWQ).invert().multiply(deltaWQ).multiply(helperRestWQ);
+          h.updateMatrixWorld(true);
+        }
+      }
 
       if (forearm) {
         const handChild =
@@ -1515,6 +1731,60 @@ export class ActorAnimator {
 
     poseArm(this.leftUpperArm, this.leftForearm, 1);
     poseArm(this.rightUpperArm, this.rightForearm, -1);
+  }
+
+  /* Discover co-located sibling bicep/twist skin bones sharing the upper arm pivot (e.g., Tiana). */
+  _collectUpperArmHelpers() {
+    this.leftUpperArmHelpers = [];
+    this.rightUpperArmHelpers = [];
+    const findSiblings = (upper) => {
+      if (!upper || !upper.parent) return [];
+      const res = [];
+      for (const sib of upper.parent.children) {
+        if (!sib || sib === upper || !sib.isBone) continue;
+        if (/leg|thigh|hip|clav|spine|head|neck|skirt|dress/i.test(sib.name || '')) continue;
+        if (sib.position.distanceTo(upper.position) <= 0.08) {
+          if (!this.restQuats.has(sib)) this.restQuats.set(sib, sib.quaternion.clone());
+          res.push(sib);
+        }
+      }
+      return res;
+    };
+    this.leftUpperArmHelpers = findSiblings(this.leftUpperArm);
+    this.rightUpperArmHelpers = findSiblings(this.rightUpperArm);
+  }
+
+  /* Guarantee no clavicle, arm ancestor, upper-arm helper, or arm descendant is ever pulled by hair gravity. */
+  _pruneArmBonesFromHair() {
+    if (!this.hairBones || this.hairBones.length === 0) return;
+    const forbidden = new Set([
+      ...this.armBones,
+      ...this.forearmBones,
+      ...this.handBones,
+      ...(this.leftUpperArmHelpers || []),
+      ...(this.rightUpperArmHelpers || []),
+    ]);
+    const markSubtree = (node) => {
+      if (!node || !node.isBone) return;
+      forbidden.add(node);
+      for (const c of node.children || []) {
+        if (c && c.isBone) markSubtree(c);
+      }
+    };
+    const armRoots = [
+      ...this.armBones,
+      ...(this.leftUpperArmHelpers || []),
+      ...(this.rightUpperArmHelpers || []),
+    ];
+    for (const arm of armRoots) {
+      markSubtree(arm);
+      let pNode = arm.parent;
+      while (pNode && pNode.isBone) {
+        forbidden.add(pNode);
+        pNode = pNode.parent;
+      }
+    }
+    this.hairBones = this.hairBones.filter((b) => !forbidden.has(b));
   }
 
   dispose() {

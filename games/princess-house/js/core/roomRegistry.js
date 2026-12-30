@@ -58,7 +58,7 @@ const DEFAULT_ROOMS = [
     accent: '#6faee8',
     order: 4,
     bounds: { x: 2.8, y: 2.35, z: 0.2, w: 4.8, h: 2.8, d: 3.6 },
-    camera: { pos: [2.8, 4.05, 5.9], target: [2.8, 3.35, 0.2] },
+    camera: { pos: [2.8, 4.18, 6.25], target: [2.8, 3.68, 0.2] },
   },
   {
     id: 'living',
@@ -108,6 +108,18 @@ const DEFAULT_ROOMS = [
     bounds: { x: -8.0, y: 2.66, z: 0.0, w: 4.6, h: 2.4, d: 3.3 },
     camera: { pos: [-7.95, 4.18, 5.65], target: [-7.95, 3.65, -0.2] },
     easelCamera: { pos: [-8.0, 3.88, 2.75], target: [-8.0, 3.74, -0.45] },
+  },
+  {
+    id: 'ballroom',
+    name: 'Ballroom',
+    icon: 'ballroom',
+    status: 'active',
+    floor: 1,
+    color: '#ffe8f5',
+    accent: '#e5b858',
+    order: 9,
+    bounds: { x: 8.05, y: 2.66, z: 0.0, w: 4.8, h: 2.4, d: 3.3 },
+    camera: { pos: [28, 3.6, 11.2], target: [28, 1.35, -0.2] },
   },
 ];
 

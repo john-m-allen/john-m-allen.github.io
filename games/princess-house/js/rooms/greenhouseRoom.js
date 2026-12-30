@@ -1,4 +1,4 @@
-/* Greenhouse Room controller: sunlit conservatory, 4 terracotta planter pots, 5 seeds, Plant -> Water (3 stages) -> Harvest/Cheer, butterflies & sparkles. */
+/* Greenhouse Room controller: sunlit conservatory, 4 terracotta planter pots, 5 clickable 3D seed bins, watering can, mature bloom glow, butterflies & sparkles. */
 import { getCharacterByRef, getCharacterKey } from '../core/assetManifest.js';
 import { GREENHOUSE_SEEDS, getOutfitForPrincess, getPrincessForRoom } from '../core/saveSystem.js';
 import {
@@ -8,6 +8,40 @@ import {
 } from '../scene/modelNormalizer.js';
 import { defaultRoomRegistry } from '../core/roomRegistry.js';
 import { ActorAnimator, computeFacingYaw } from '../scene/animator.js';
+
+function makeHitCollider(THREE, w, h, d, hitMat, meta, yOffset = 0) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const mesh = new THREE.Mesh(geo, hitMat);
+  mesh.position.set(0, yOffset, 0);
+  mesh.visible = true;
+  mesh.userData = { ...meta, isHitCollider: true };
+  return mesh;
+}
+
+function makeBadgeTexture(THREE, text, bg = '#f2fff5', fg = '#2d6a3e', border = '#84d996') {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 256, 96);
+  ctx.fillStyle = bg;
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.roundRect(10, 12, 236, 72, 32);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = fg;
+  ctx.font = '800 42px Fredoka, Nunito, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(text).slice(0, 11), 128, 50);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 function buildPlantStageMesh(seedMeta, stage, THREE) {
   const g = new THREE.Group();
@@ -127,10 +161,21 @@ export class GreenhouseRoomController {
     this.group.name = 'greenhouse_actors';
     scene.add(this.group);
 
+    this._sharedGeos = [];
+    this._sharedMats = [];
+    this._sharedTextures = [];
+    this._hitMat = this._trackMat(
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    );
+
     this.selectedSeedId = GREENHOUSE_SEEDS[0].id;
     this.wateringMode = false;
     this.potMeshes = [];
     this.plantMeshes = [];
+    this.bloomRings = [];
+    this.potMature = [false, false, false, false];
+    this.seedPackets = [];
+    this.propColliders = [];
     this.potPopTimers = [0, 0, 0, 0];
     this.canTiltTimer = 0;
     this.butterflies = [];
@@ -145,69 +190,234 @@ export class GreenhouseRoomController {
     this.buddyToken = 0;
 
     this._buildPotsAndProps();
+    this._buildSeedBins();
     this._buildButterflies();
+  }
+
+  _trackGeo(g) {
+    this._sharedGeos.push(g);
+    return g;
+  }
+
+  _trackMat(m) {
+    this._sharedMats.push(m);
+    return m;
+  }
+
+  _trackTex(t) {
+    if (t) this._sharedTextures.push(t);
+    return t;
   }
 
   _buildPotsAndProps() {
     const THREE = this.THREE;
-    const potMat = new THREE.MeshStandardMaterial({ color: '#e28f6c', roughness: 0.8 });
-    const rimMat = new THREE.MeshStandardMaterial({ color: '#f0a686', roughness: 0.78 });
-    const soilMat = new THREE.MeshStandardMaterial({ color: '#7a543f', roughness: 0.94 });
+    const potMat = this._trackMat(new THREE.MeshStandardMaterial({ color: '#e28f6c', roughness: 0.8 }));
+    const rimMat = this._trackMat(new THREE.MeshStandardMaterial({ color: '#f0a686', roughness: 0.78 }));
+    const soilMat = this._trackMat(new THREE.MeshStandardMaterial({ color: '#7a543f', roughness: 0.94 }));
 
     this.anchors.greenhousePots.forEach((pos, idx) => {
       const potGroup = new THREE.Group();
       potGroup.name = `greenhouse_pot_${idx}`;
       potGroup.position.set(pos.x, pos.y, pos.z);
-      potGroup.userData = { interactKind: 'greenhouse_pot', potIndex: idx };
+      const meta = {
+        interactKind: 'greenhouse_pot',
+        action: 'greenhouse_interact_pot',
+        potIndex: idx,
+      };
+      potGroup.userData = { ...meta };
 
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.19, 0.34, 16), potMat);
+      const body = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.26, 0.19, 0.34, 16)), potMat);
       body.position.y = 0.01;
       body.castShadow = true;
       body.receiveShadow = true;
       potGroup.add(body);
 
-      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.27, 0.08, 16), rimMat);
+      const rim = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.29, 0.27, 0.08, 16)), rimMat);
       rim.position.y = 0.16;
       potGroup.add(rim);
 
-      const soil = new THREE.Mesh(new THREE.CircleGeometry(0.24, 14), soilMat);
+      const soil = new THREE.Mesh(this._trackGeo(new THREE.CircleGeometry(0.24, 14)), soilMat);
       soil.rotation.x = -Math.PI / 2;
       soil.position.y = 0.195;
       potGroup.add(soil);
 
+      // Unmistakable golden harvest halo ring (pulses brightly when stage === 3!)
+      const glowRing = new THREE.Mesh(
+        this._trackGeo(new THREE.TorusGeometry(0.35, 0.028, 8, 22)),
+        this._trackMat(
+          new THREE.MeshStandardMaterial({
+            color: '#ffe57f',
+            emissive: '#ffca28',
+            emissiveIntensity: 0.95,
+            transparent: true,
+            opacity: 0,
+          })
+        )
+      );
+      glowRing.rotation.x = Math.PI / 2;
+      glowRing.position.y = 0.22;
+      glowRing.visible = false;
+      potGroup.add(glowRing);
+      this.bloomRings.push(glowRing);
+
       const plantAnchor = new THREE.Group();
       plantAnchor.position.y = 0.19;
       potGroup.add(plantAnchor);
+
+      const col = makeHitCollider(THREE, 0.66, 0.92, 0.66, this._hitMat, meta, 0.36);
+      col.name = `greenhouse_pot_collider_${idx}`;
+      this._trackGeo(col.geometry);
+      potGroup.add(col);
+      this.propColliders.push(col);
 
       this.group.add(potGroup);
       this.potMeshes.push(potGroup);
       this.plantMeshes.push(plantAnchor);
     });
 
-    // Cute pastel blue watering can sitting on the garden rug
+    // Cute cream wooden garden stool so the watering can stands tall above the seed bins
+    const stool = new THREE.Mesh(
+      this._trackGeo(new THREE.CylinderGeometry(0.28, 0.32, 0.40, 16)),
+      this._trackMat(new THREE.MeshStandardMaterial({ color: '#f5dec2', roughness: 0.78 }))
+    );
+    stool.position.set(-7.10, 0.36, 0.12);
+    stool.castShadow = true;
+    stool.receiveShadow = true;
+    this.group.add(stool);
+    this._canStool = stool;
+
+    // Cute pastel blue watering can perched on the garden stool
     const can = new THREE.Group();
     can.name = 'greenhouse_watering_can';
-    const cPos = this.anchors.greenhouseCan;
-    can.position.set(cPos.x + 0.78, cPos.y, cPos.z - 0.56);
-    can.userData = { interactKind: 'greenhouse_can' };
-    const canMat = new THREE.MeshStandardMaterial({ color: '#8fd5ff', roughness: 0.42, metalness: 0.1 });
-    const canBody = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.26, 16), canMat);
+    const canBaseY = 0.56;
+    can.position.set(-7.10, canBaseY, 0.12);
+    const canMeta = { interactKind: 'greenhouse_can', action: 'greenhouse_water_all' };
+    can.userData = { ...canMeta, baseY: canBaseY };
+
+    const canMat = this._trackMat(new THREE.MeshStandardMaterial({ color: '#8fd5ff', roughness: 0.42, metalness: 0.1 }));
+    const canBody = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.18, 0.2, 0.26, 16)), canMat);
     canBody.position.y = 0.13;
     canBody.castShadow = true;
     can.add(canBody);
-    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.048, 0.28, 10), canMat);
+    const spout = new THREE.Mesh(this._trackGeo(new THREE.CylinderGeometry(0.032, 0.048, 0.28, 10)), canMat);
     spout.position.set(0.22, 0.2, 0);
     spout.rotation.z = -0.78;
     can.add(spout);
-    const rose = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), new THREE.MeshStandardMaterial({ color: '#ffd966', roughness: 0.35, metalness: 0.35 }));
+    const rose = new THREE.Mesh(
+      this._trackGeo(new THREE.SphereGeometry(0.055, 10, 8)),
+      this._trackMat(new THREE.MeshStandardMaterial({ color: '#ffd966', roughness: 0.35, metalness: 0.35 }))
+    );
     rose.position.set(0.32, 0.3, 0);
     can.add(rose);
-    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.025, 8, 16, Math.PI * 1.1), canMat);
+    const handle = new THREE.Mesh(this._trackGeo(new THREE.TorusGeometry(0.12, 0.025, 8, 16, Math.PI * 1.1)), canMat);
     handle.position.set(-0.18, 0.16, 0);
     handle.rotation.z = Math.PI * 0.45;
     can.add(handle);
+
+    const lblTex = this._trackTex(makeBadgeTexture(THREE, 'Water!', '#e3f5ff', '#1e5078', '#7cc7f8'));
+    if (lblTex) {
+      const lbl = new THREE.Mesh(
+        this._trackGeo(new THREE.PlaneGeometry(0.46, 0.17)),
+        this._trackMat(new THREE.MeshBasicMaterial({ map: lblTex, transparent: true }))
+      );
+      lbl.position.set(0, 0.46, 0.08);
+      can.add(lbl);
+    }
+
+    const canCol = makeHitCollider(THREE, 0.68, 0.58, 0.54, this._hitMat, canMeta, 0.26);
+    canCol.name = 'greenhouse_can_collider';
+    this._trackGeo(canCol.geometry);
+    can.add(canCol);
+    this.propColliders.push(canCol);
+
     this.wateringCan = can;
     this.group.add(can);
+  }
+
+  _buildSeedBins() {
+    const THREE = this.THREE;
+    // 5 colorful 3D seed packets / bins lined neatly along the front potting bench floor edge so they never block pots or watering can
+    GREENHOUSE_SEEDS.forEach((seed, idx) => {
+      const bin = new THREE.Group();
+      const sx = -8.92 + idx * 0.46;
+      const sy = 0.16;
+      const sz = 1.06;
+      bin.name = `greenhouse_seed_${seed.id}`;
+      bin.position.set(sx, sy, sz);
+      const meta = {
+        interactKind: 'greenhouse_seed_packet',
+        action: 'greenhouse_select_seed',
+        seedId: seed.id,
+      };
+      bin.userData = { ...meta, baseY: sy };
+
+      const trayMat = this._trackMat(
+        new THREE.MeshStandardMaterial({
+          color: '#fff6e8',
+          emissive: seed.color,
+          emissiveIntensity: 0.05,
+          roughness: 0.72,
+        })
+      );
+      const tray = new THREE.Mesh(this._trackGeo(new THREE.BoxGeometry(0.36, 0.14, 0.28)), trayMat);
+      tray.position.y = 0.07;
+      tray.castShadow = true;
+      bin.add(tray);
+
+      const packet = new THREE.Mesh(
+        this._trackGeo(new THREE.BoxGeometry(0.28, 0.24, 0.07)),
+        this._trackMat(
+          new THREE.MeshStandardMaterial({
+            color: seed.color,
+            emissive: seed.accent,
+            emissiveIntensity: 0.12,
+            roughness: 0.54,
+          })
+        )
+      );
+      packet.position.set(0, 0.22, -0.02);
+      packet.rotation.x = -0.18;
+      packet.castShadow = true;
+      bin.add(packet);
+
+      const gem = new THREE.Mesh(
+        this._trackGeo(new THREE.SphereGeometry(0.065, 10, 8)),
+        this._trackMat(new THREE.MeshStandardMaterial({ color: seed.accent, roughness: 0.42 }))
+      );
+      gem.position.set(0, 0.24, 0.035);
+      bin.add(gem);
+
+      const lblTex = this._trackTex(makeBadgeTexture(THREE, seed.name, '#ffffff', '#2d6a3e', seed.color));
+      if (lblTex) {
+        const lbl = new THREE.Mesh(
+          this._trackGeo(new THREE.PlaneGeometry(0.40, 0.15)),
+          this._trackMat(new THREE.MeshBasicMaterial({ map: lblTex, transparent: true }))
+        );
+        lbl.position.set(0, 0.44, 0.05);
+        bin.add(lbl);
+      }
+
+      const col = makeHitCollider(THREE, 0.40, 0.44, 0.36, this._hitMat, meta, 0.21);
+      col.name = `greenhouse_seed_collider_${seed.id}`;
+      this._trackGeo(col.geometry);
+      bin.add(col);
+      this.propColliders.push(col);
+
+      bin.userData.trayMat = trayMat;
+      this.seedPackets.push(bin);
+      this.group.add(bin);
+    });
+    this._syncSeedHighlights();
+  }
+
+  _syncSeedHighlights() {
+    this.seedPackets.forEach((bin) => {
+      const active = bin.userData.seedId === this.selectedSeedId;
+      bin.position.y = bin.userData.baseY + (active ? 0.055 : 0);
+      if (bin.userData.trayMat) {
+        bin.userData.trayMat.emissiveIntensity = active ? 0.48 : 0.05;
+      }
+    });
   }
 
   _buildButterflies() {
@@ -215,11 +425,11 @@ export class GreenhouseRoomController {
     const cols = ['#ff9ec4', '#ffe066', '#d7b5f7'];
     for (let i = 0; i < 3; i++) {
       const bf = new THREE.Group();
-      const mat = new THREE.MeshBasicMaterial({ color: cols[i], side: THREE.DoubleSide });
-      const wL = new THREE.Mesh(new THREE.CircleGeometry(0.07, 8), mat);
+      const mat = this._trackMat(new THREE.MeshBasicMaterial({ color: cols[i], side: THREE.DoubleSide }));
+      const wL = new THREE.Mesh(this._trackGeo(new THREE.CircleGeometry(0.07, 8)), mat);
       wL.position.x = -0.05;
       bf.add(wL);
-      const wR = new THREE.Mesh(new THREE.CircleGeometry(0.07, 8), mat);
+      const wR = new THREE.Mesh(this._trackGeo(new THREE.CircleGeometry(0.07, 8)), mat);
       wR.position.x = 0.05;
       bf.add(wR);
       bf.userData = { wL, wR, phase: i * 2.1, radius: 0.78 + i * 0.28, speed: 0.9 + i * 0.2, baseY: 1.42 + i * 0.16 };
@@ -238,6 +448,12 @@ export class GreenhouseRoomController {
         disposeObjectTree(child);
       }
       const p = pots[idx];
+      const mature = Boolean(p && p.seedId && p.stage >= 3);
+      this.potMature[idx] = mature;
+      if (this.bloomRings[idx]) {
+        this.bloomRings[idx].visible = mature;
+        if (!mature && this.bloomRings[idx].material) this.bloomRings[idx].material.opacity = 0;
+      }
       if (!p || !p.seedId || p.stage <= 0) return;
       const seedMeta = GREENHOUSE_SEEDS.find((s) => s.id === p.seedId);
       const mesh = buildPlantStageMesh(seedMeta, p.stage, this.THREE);
@@ -248,6 +464,7 @@ export class GreenhouseRoomController {
   async syncFromSave() {
     const save = this.getSave();
     this._rebuildPotVisuals();
+    this._syncSeedHighlights();
     await Promise.all([
       this.setPrincess(getPrincessForRoom(save, 'greenhouse'), { silent: true }),
       this.setBuddy(save.activeBuddy, { silent: true }),
@@ -266,7 +483,11 @@ export class GreenhouseRoomController {
 
     this.princessMeta = loaded;
     this.princessRoot = loaded.group;
-    this.princessRoot.userData = { interactKind: 'greenhouse_princess', princessId };
+    this.princessRoot.userData = {
+      interactKind: 'greenhouse_princess',
+      action: 'greenhouse_react_princess',
+      princessId,
+    };
     this.princessRoot.position.set(
       this.anchors.greenhousePrincess.x,
       this.anchors.greenhousePrincess.y,
@@ -311,7 +532,12 @@ export class GreenhouseRoomController {
       const ph = buildFallbackCreature(charData, this.THREE, { isLoadingBunny: true });
       ph.position.set(this.anchors.greenhouseBuddy.x, this.anchors.greenhouseBuddy.y, this.anchors.greenhouseBuddy.z);
       ph.rotation.y = buddyYaw;
-      ph.userData = { interactKind: 'greenhouse_buddy', buddyRef, isPlaceholder: true };
+      ph.userData = {
+        interactKind: 'greenhouse_buddy',
+        action: 'greenhouse_react_buddy',
+        buddyRef,
+        isPlaceholder: true,
+      };
       this.buddyRoot = ph;
       this.group.add(ph);
       this.buddyAnimator = new ActorAnimator(ph, { isLoadingPlaceholder: true }, this.THREE);
@@ -326,7 +552,11 @@ export class GreenhouseRoomController {
     }
 
     this.buddyRoot = loaded.group;
-    this.buddyRoot.userData = { interactKind: 'greenhouse_buddy', buddyRef };
+    this.buddyRoot.userData = {
+      interactKind: 'greenhouse_buddy',
+      action: 'greenhouse_react_buddy',
+      buddyRef,
+    };
     if (buddyRef?.kind === 'pokemon') this.buddyRoot.scale.multiplyScalar(1.22);
     this.buddyRoot.position.set(
       this.anchors.greenhouseBuddy.x,
@@ -346,6 +576,7 @@ export class GreenhouseRoomController {
     if (!GREENHOUSE_SEEDS.some((s) => s.id === seedId)) return;
     this.selectedSeedId = seedId;
     this.wateringMode = false;
+    this._syncSeedHighlights();
     this.sound.playTap();
     this.onStateChange();
   }
@@ -480,7 +711,7 @@ export class GreenhouseRoomController {
   }
 
   getInteractiveObjects() {
-    const arr = [...this.potMeshes];
+    const arr = [...this.propColliders, ...this.seedPackets, ...this.potMeshes];
     if (this.wateringCan) arr.push(this.wateringCan);
     if (this.princessRoot) arr.push(this.princessRoot);
     if (this.buddyRoot) arr.push(this.buddyRoot);
@@ -497,11 +728,25 @@ export class GreenhouseRoomController {
         const s = 1 + Math.sin((this.potPopTimers[idx] / 0.5) * Math.PI) * 0.16;
         this.plantMeshes[idx].scale.setScalar(s);
         if (this.potPopTimers[idx] === 0) this.plantMeshes[idx].scale.setScalar(1);
+      } else if (this.potMature[idx]) {
+        // Gentle celebratory pulse on mature Stage 3 blooms so harvesting reads clearly
+        const pulse = 1 + Math.sin(elapsed * 3.6 + idx * 0.9) * 0.065;
+        this.plantMeshes[idx].scale.setScalar(pulse);
+      }
+      const ring = this.bloomRings[idx];
+      if (ring && this.potMature[idx]) {
+        const glow = 0.5 + 0.5 * Math.sin(elapsed * 4.2 + idx * 0.8);
+        ring.visible = true;
+        ring.scale.setScalar(0.96 + glow * 0.14);
+        if (ring.material) {
+          ring.material.opacity = 0.42 + glow * 0.48;
+          ring.material.emissiveIntensity = 0.7 + glow * 0.7;
+        }
       }
     });
 
     if (this.canTiltTimer > 0 && this.wateringCan) {
-      const restY = this.anchors.greenhouseCan.y;
+      const restY = this.wateringCan.userData?.baseY ?? this.anchors.greenhouseCan.y;
       this.canTiltTimer = Math.max(0, this.canTiltTimer - dt);
       this.wateringCan.rotation.z = Math.sin((this.canTiltTimer / 0.7) * Math.PI) * -0.52;
       this.wateringCan.position.y = restY + Math.sin((this.canTiltTimer / 0.7) * Math.PI) * 0.22;
@@ -532,9 +777,33 @@ export class GreenhouseRoomController {
       attachOutfitAndAccessories(this.princessMeta, { dressAccent: 'original', accessories: [] }, this.THREE);
     }
     if (this.buddyAnimator) this.buddyAnimator.dispose();
-    this.potMeshes.forEach((p) => disposeObjectTree(p));
-    this.butterflies.forEach((b) => disposeObjectTree(b));
-    if (this.wateringCan) disposeObjectTree(this.wateringCan);
+    this.plantMeshes.forEach((anchor) => {
+      while (anchor.children.length > 0) {
+        const ch = anchor.children[0];
+        anchor.remove(ch);
+        disposeObjectTree(ch);
+      }
+    });
+    this.potMeshes.forEach((p) => this.group.remove(p));
+    this.seedPackets.forEach((s) => this.group.remove(s));
+    this.butterflies.forEach((b) => this.group.remove(b));
+    if (this.wateringCan) this.group.remove(this.wateringCan);
+    if (this._canStool) {
+      this.group.remove(this._canStool);
+      this._canStool = null;
+    }
+    this.potMeshes = [];
+    this.plantMeshes = [];
+    this.bloomRings = [];
+    this.seedPackets = [];
+    this.butterflies = [];
+    this.propColliders = [];
+    this._sharedTextures.forEach((t) => t?.dispose?.());
+    this._sharedTextures = [];
+    this._sharedGeos.forEach((g) => g?.dispose?.());
+    this._sharedGeos = [];
+    this._sharedMats.forEach((m) => m?.dispose?.());
+    this._sharedMats = [];
     this.scene.remove(this.group);
   }
 }

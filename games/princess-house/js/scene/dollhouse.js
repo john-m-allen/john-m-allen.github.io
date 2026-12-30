@@ -1086,7 +1086,79 @@ export function buildDollhouse(scene, THREE) {
     artRoomGalleryFrames.push({ group: fGroup, canvasMesh: innerPlane, material: innerMat });
   });
 
-  // --- Invisible Raycast Hitboxes for Clicking All 8 Rooms in Overview ---
+  // =====================================================
+  // ROOM 9: BALLROOM — Upper Right Grand Pavilion Wing (floor y=2.66)
+  // =====================================================
+  const ballroomGroup = new THREE.Group();
+  ballroomGroup.name = 'room_ballroom';
+  ballroomGroup.position.set(8.05, 2.66, 0.0);
+  root.add(ballroomGroup);
+
+  const brSlab = new THREE.Mesh(new THREE.BoxGeometry(4.9, 0.18, 3.65), floorMat1);
+  brSlab.position.set(0, -0.09, 0.0);
+  brSlab.castShadow = true;
+  brSlab.receiveShadow = true;
+  ballroomGroup.add(brSlab);
+
+  addMatteBox(ballroomGroup, THREE, 4.96, 0.15, 0.24, '#f8bbd0', 0, -0.09, 1.85);
+  addMatteBox(ballroomGroup, THREE, 0.22, 2.38, 3.4, trimColor, 2.36, 1.19, 0.0);
+
+  const brWallTex = trackTex(makeStripeWallpaperTexture(THREE, '#fff3f6', '#ffe0ea'));
+  const brBackWall = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.65, 2.38),
+    new THREE.MeshStandardMaterial({ map: brWallTex, roughness: 0.88 })
+  );
+  brBackWall.position.set(0, 1.19, -1.66);
+  brBackWall.receiveShadow = true;
+  ballroomGroup.add(brBackWall);
+
+  // Twin arched glowing golden windows
+  [-1.25, 1.25].forEach((wx) => {
+    const bw = buildArchedWindow(THREE, 1.05, 1.25, '#ffeab0');
+    bw.position.set(wx, 1.25, -1.62);
+    ballroomGroup.add(bw);
+  });
+
+  // Pink & gold domed canopy roof with golden finial
+  const brRoof = new THREE.Mesh(
+    new THREE.BoxGeometry(4.95, 0.18, 3.9),
+    roofMat
+  );
+  brRoof.position.set(0, 2.48, 0.0);
+  ballroomGroup.add(brRoof);
+  const brDome = new THREE.Mesh(
+    new THREE.SphereGeometry(1.55, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+    new THREE.MeshStandardMaterial({ color: '#ffd966', roughness: 0.35, metalness: 0.42 })
+  );
+  brDome.position.set(0, 2.52, 0.0);
+  ballroomGroup.add(brDome);
+  const brFinial = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.28, 0),
+    new THREE.MeshStandardMaterial({ color: '#fff3a8', emissive: '#ffd966', emissiveIntensity: 0.45, roughness: 0.2 })
+  );
+  brFinial.position.set(0, 4.25, 0.0);
+  ballroomGroup.add(brFinial);
+
+  // Circular gold-rimmed medallion dance rug
+  const brRugTex = trackTex(makeRugTexture(THREE, '#ffe3f1', '#ffd966', '#ff85b3'));
+  const brRug = new THREE.Mesh(
+    new THREE.CircleGeometry(1.38, 28),
+    new THREE.MeshStandardMaterial({ map: brRugTex, transparent: true, roughness: 0.88 })
+  );
+  brRug.rotation.x = -Math.PI / 2;
+  brRug.position.set(0, 0.015, 0.25);
+  brRug.receiveShadow = true;
+  ballroomGroup.add(brRug);
+
+  // Mini glowing golden chandelier suspended from ceiling
+  const brChand = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.32, 0),
+    new THREE.MeshStandardMaterial({ color: '#fff8c4', emissive: '#ffd966', emissiveIntensity: 0.72, roughness: 0.2 })
+  );
+  brChand.position.set(0, 2.02, 0.05);
+  ballroomGroup.add(brChand);
+
+  // --- Invisible Raycast Hitboxes for Clicking All 9 Rooms in Overview ---
   const roomHitboxes = [];
   const hitboxSpecs = [
     { roomId: 'bedroom', x: -2.6, y: 3.9, z: 0.4, w: 5.2, h: 2.35 },
@@ -1097,6 +1169,7 @@ export function buildDollhouse(scene, THREE) {
     { roomId: 'greenhouse', x: -8.0, y: 1.35, z: 0.5, w: 4.8, h: 2.35 },
     { roomId: 'pet_patio', x: 8.05, y: 1.05, z: 0.5, w: 5.0, h: 2.1 },
     { roomId: 'art_room', x: -8.0, y: 3.9, z: 0.5, w: 4.8, h: 2.35 },
+    { roomId: 'ballroom', x: 8.05, y: 3.9, z: 0.5, w: 4.9, h: 2.35 },
   ];
   const hitMat = new THREE.MeshBasicMaterial({
     transparent: true,
@@ -1163,6 +1236,7 @@ export function buildDollhouse(scene, THREE) {
       greenhouse: greenhouseGroup,
       pet_patio: petPatioGroup,
       art_room: artRoomGroup,
+      ballroom: ballroomGroup,
     },
     dispose() {
       textures.forEach((t) => t.dispose());

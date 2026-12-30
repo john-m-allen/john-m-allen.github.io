@@ -38,7 +38,6 @@ const VALID_DRESS_ACCENTS = new Set(DRESS_ACCENTS.map((d) => d.id));
 
 export const PRINCESS_ROOM_IDS = Object.freeze([
   'bedroom',
-  'dining',
   'kitchen',
   'classroom',
   'living',
@@ -49,7 +48,6 @@ export const PRINCESS_ROOM_IDS = Object.freeze([
 
 export const DEFAULT_ROOM_PRINCESSES = {
   bedroom: 'elsa',
-  dining: 'anna',
   kitchen: 'rapunzel',
   classroom: 'sofia',
   living: 'aurora',
@@ -166,6 +164,12 @@ export function sanitizeSave(raw, nowMs = Date.now()) {
     const rawPid = raw.roomPrincesses && typeof raw.roomPrincesses === 'object' ? raw.roomPrincesses[rid] : null;
     base.roomPrincesses[rid] = PRINCESSES.some((p) => p.id === rawPid) ? rawPid : base.activePrincess;
   });
+  // Backward compatibility: preserve valid legacy roomPrincesses.dining from older saves
+  const legacyDiningPid =
+    raw.roomPrincesses && typeof raw.roomPrincesses === 'object' ? raw.roomPrincesses.dining : null;
+  if (legacyDiningPid && PRINCESSES.some((p) => p.id === legacyDiningPid)) {
+    base.roomPrincesses.dining = legacyDiningPid;
+  }
   base.activeBuddy = sanitizeGuestRef(raw.activeBuddy, base.activeBuddy);
 
   if (Array.isArray(raw.unlockedPrincesses)) {
