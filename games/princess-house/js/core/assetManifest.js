@@ -46,10 +46,10 @@ export const PRINCESSES = Object.freeze([
   { id: 'snow_white', name: 'Snow White', file: 'snow_white_bones_rigged.glb', color: '#ffe074', accent: '#ef6b7e', dressColor: '#ffe37d', hairColor: '#2d2633', category: 'princess', targetHeight: 1.52 },
   { id: 'jasmine', name: 'Jasmine', file: 'jasmine_bones_rigged.glb', color: '#5ed5cb', accent: '#ffd96b', dressColor: '#66ddd4', hairColor: '#2b2430', category: 'princess', targetHeight: 1.58 },
   { id: 'mulan', name: 'Mulan', file: 'mulan_3d_model.glb', color: '#f27f94', accent: '#91d3b1', dressColor: '#f58ca0', hairColor: '#2c2530', category: 'princess', targetHeight: 1.58 },
-  { id: 'peach', name: 'Peach', file: 'princess_peach.glb', portraitVersion: 3, hidePropPattern: 'Object_164|Object_166', color: '#ff99c2', accent: '#ffe066', dressColor: '#ffa6ca', hairColor: '#f8d25c', category: 'princess', targetHeight: 1.6 },
+  { id: 'peach', name: 'Peach', file: 'princess_peach.glb', portraitVersion: 4, hidePropPattern: 'Object_164|Object_166', color: '#ff99c2', accent: '#ffe066', dressColor: '#ffa6ca', hairColor: '#f8d25c', category: 'princess', targetHeight: 1.6 },
   { id: 'sofia', name: 'Sofia', file: 'princess_sofia_walt_disneys_sofia_the_first.glb', color: '#bca0f7', accent: '#ffffff', dressColor: '#cbb2ff', hairColor: '#6e4532', category: 'princess', targetHeight: 1.38 },
   { id: 'alice', name: 'Alice', file: 'alice_bones_rigged.glb', color: '#8cc9fa', accent: '#ffffff', dressColor: '#98d2ff', hairColor: '#f4d36e', category: 'princess', targetHeight: 1.48 },
-  { id: 'megara', name: 'Megara', file: 'megara.glb', color: '#d094f0', accent: '#f8c8d8', dressColor: '#d49ff2', hairColor: '#7a3c2f', category: 'princess', targetHeight: 1.62 },
+  { id: 'megara', name: 'Megara', file: 'megara_hercules.glb', portraitVersion: 2, color: '#d094f0', accent: '#f8c8d8', dressColor: '#d49ff2', hairColor: '#7a3c2f', category: 'princess', targetHeight: 1.62 },
   { id: 'tinkerbell', name: 'Tinker Bell', file: 'tinkerbell_disney_fairies.glb', portraitVersion: 2, color: '#b5e878', accent: '#fff4a3', dressColor: '#b9ee7d', hairColor: '#f7dc6f', category: 'princess', targetHeight: 1.34 },
   { id: 'gabby', name: 'Gabby', file: 'gabby_girl.glb', color: '#f896c8', accent: '#a2e4f5', dressColor: '#ff9ed0', hairColor: '#4f352e', category: 'princess', targetHeight: 1.42 },
 ]);
@@ -177,28 +177,40 @@ export const KITCHEN_INGREDIENTS = Object.freeze([
   { id: 'teacup', name: 'Tea Drop', color: '#c8e8d8', accent: '#ffd6e7' },
 ]);
 
+export const MIN_KITCHEN_INGREDIENTS = 3;
+
 export const KITCHEN_TREATS = Object.freeze([
-  { id: 'berry_cupcake', name: 'Berry Cupcake', color: '#ff9ec4', accent: '#ff5e80', loveBoost: 14, isSweet: true },
-  { id: 'macaron_tower', name: 'Macaron Tower', color: '#d7b5f7', accent: '#ffc2dc', loveBoost: 16, isSweet: true },
-  { id: 'strawberry_shortcake', name: 'Shortcake', color: '#fff6ee', accent: '#ff6f91', loveBoost: 16, isSweet: true },
-  { id: 'star_cookie', name: 'Star Cookie', color: '#ffe07d', accent: '#d9a452', loveBoost: 12, isSweet: true },
-  { id: 'frosted_donut', name: 'Frosted Donut', color: '#ffa6d0', accent: '#9ce0ff', loveBoost: 15, isSweet: true },
-  { id: 'honey_pancake', name: 'Honey Pancake', color: '#f7c982', accent: '#ffcf56', loveBoost: 14, isSweet: true },
+  { id: 'chocolate_cake', name: 'Chocolate Cake', color: '#7a4936', accent: '#ffd966', loveBoost: 18, isSweet: true, requiredAny: ['chocolate_chips'] },
+  { id: 'strawberry_shortcake', name: 'Shortcake', color: '#fff6ee', accent: '#ff6f91', loveBoost: 16, isSweet: true, requiredAll: ['berries', 'cream'] },
+  { id: 'berry_cupcake', name: 'Berry Cupcake', color: '#ff9ec4', accent: '#ff5e80', loveBoost: 14, isSweet: true, requiredAny: ['berries'] },
+  { id: 'honey_pancake', name: 'Honey Pancake', color: '#f7c982', accent: '#ffcf56', loveBoost: 14, isSweet: true, requiredAny: ['honey'] },
+  { id: 'frosted_donut', name: 'Frosted Donut', color: '#ffa6d0', accent: '#9ce0ff', loveBoost: 15, isSweet: true, requiredAll: ['rainbow_frosting', 'sprinkles'] },
+  { id: 'macaron_tower', name: 'Macaron Tower', color: '#d7b5f7', accent: '#ffc2dc', loveBoost: 16, isSweet: true, requiredAny: ['rainbow_frosting', 'teacup', 'cream'] },
+  { id: 'star_cookie', name: 'Star Cookie', color: '#ffe07d', accent: '#d9a452', loveBoost: 12, isSweet: true, requiredAny: ['chocolate_chips', 'sprinkles'] },
 ]);
 
 /* Serving sweet treats to these 4 triggers an extra pastel frosting/confetti Easter egg. */
 export const SWEET_EASTER_EGG_DEX_SET = new Set([869, 684, 926, 133]);
 
 export function pickTreatFromIngredients(ingredientIds = []) {
+  const byId = (id) => KITCHEN_TREATS.find((t) => t.id === id);
   const set = new Set(ingredientIds);
-  if (set.has('honey') && set.has('cream')) return KITCHEN_TREATS.find((t) => t.id === 'honey_pancake');
-  if (set.has('honey')) return KITCHEN_TREATS.find((t) => t.id === 'honey_pancake');
-  if (set.has('rainbow_frosting') && set.has('sprinkles')) return KITCHEN_TREATS.find((t) => t.id === 'frosted_donut');
-  if (set.has('rainbow_frosting') || set.has('teacup')) return KITCHEN_TREATS.find((t) => t.id === 'macaron_tower');
-  if (set.has('berries') && set.has('cream')) return KITCHEN_TREATS.find((t) => t.id === 'strawberry_shortcake');
-  if (set.has('berries')) return KITCHEN_TREATS.find((t) => t.id === 'berry_cupcake');
-  if (set.has('chocolate_chips') || set.has('sprinkles')) return KITCHEN_TREATS.find((t) => t.id === 'star_cookie');
-  return KITCHEN_TREATS[Math.abs(ingredientIds.length) % KITCHEN_TREATS.length];
+  // Strict ingredient-to-dish mapping (overlap allowed; signature ingredients are strictly required)
+  if (set.has('chocolate_chips') && set.has('honey')) {
+    return byId('star_cookie');
+  }
+  if (set.has('chocolate_chips') && (set.has('cream') || set.has('rainbow_frosting') || set.has('berries') || set.has('sprinkles'))) {
+    return byId('chocolate_cake');
+  }
+  if (set.has('berries') && set.has('cream')) return byId('strawberry_shortcake');
+  if (set.has('chocolate_chips')) return byId('chocolate_cake');
+  if (set.has('honey')) return byId('honey_pancake');
+  if (set.has('rainbow_frosting') && set.has('sprinkles')) return byId('frosted_donut');
+  if (set.has('berries')) return byId('berry_cupcake');
+  if (set.has('rainbow_frosting') || set.has('teacup')) return byId('macaron_tower');
+  if (set.has('sprinkles')) return byId('star_cookie');
+  if (set.has('cream')) return byId('macaron_tower');
+  return byId('star_cookie');
 }
 
 export const CLASSROOM_COLOR_GROUPS = Object.freeze([

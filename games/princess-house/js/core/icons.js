@@ -64,6 +64,13 @@ export const SVG_ICONS = Object.freeze({
     <circle cx="46" cy="29" r="5.5" fill="#ffd99c" stroke="#b87e30" stroke-width="3"/>
   </svg>`,
 
+  ballroom: `<svg ${BASE_ATTRS}>
+    <path d="M12 52h40v4H12z" fill="#f0c869" stroke="#9f6d00" stroke-width="3"/>
+    <path d="M22 24h20l6 28H16z" fill="#ff9ec4" stroke="#b83260" stroke-width="3.2"/>
+    <path d="M26 24c0-6 3-10 6-10s6 4 6 10" fill="#ffe066" stroke="#9f6d00" stroke-width="2.5"/>
+    <path d="M14 14l2 4 4 2-4 2-2 4-2-4-4-2 4-2zM48 16l2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="#ffe066"/>
+  </svg>`,
+
   crown: `<svg ${BASE_ATTRS}>
     <path d="M10 46L6 20l16 12 10-18 10 18 16-12-4 26z" fill="#ffd966" stroke="#b37800" stroke-width="3.5"/>
     <rect x="10" y="46" width="44" height="7" rx="3.5" fill="#ffca28" stroke="#b37800" stroke-width="3"/>

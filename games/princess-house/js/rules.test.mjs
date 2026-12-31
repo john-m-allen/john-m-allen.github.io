@@ -21,6 +21,7 @@ import {
   DRESS_ACCENTS,
   TEA_PARTY_ITEMS,
   KITCHEN_INGREDIENTS,
+  MIN_KITCHEN_INGREDIENTS,
   KITCHEN_TREATS,
   SWEET_EASTER_EGG_DEX_SET,
   pickTreatFromIngredients,
@@ -29,6 +30,13 @@ import {
   TV_CHANNELS,
   isSafeTvActorRef,
 } from './core/assetManifest.js';
+import {
+  DANCE_STYLES,
+  CHARACTER_PERSONALITIES,
+  getCharacterPersonality,
+  getDanceStyleForPersonality,
+  computeBallroomDanceStep,
+} from './core/personalities.js';
 import { createRoomRegistry } from './core/roomRegistry.js';
 import {
   createDefaultSave,
@@ -73,7 +81,7 @@ import {
   PRINCESS_IDLE_ACTIONS,
   ANIMAL_IDLE_ACTIONS,
 } from './scene/animator.js';
-import { KitchenRoomController } from './rooms/kitchenRoom.js';
+import { KitchenRoomController, makeIngredientPictureTexture } from './rooms/kitchenRoom.js';
 import { DiningRoomController } from './rooms/diningRoom.js';
 import { ArtRoomController, ART_SWATCHES, ART_BRUSHES } from './rooms/artRoom.js';
 import { BedroomRoomController } from './rooms/bedroomRoom.js';
@@ -81,6 +89,7 @@ import { LivingRoomController } from './rooms/livingRoom.js';
 import { ClassroomRoomController } from './rooms/classroomRoom.js';
 import { GreenhouseRoomController } from './rooms/greenhouseRoom.js';
 import { PetPatioRoomController } from './rooms/petPatioRoom.js';
+import { BallroomRoomController, BALLROOM_MIN_ACTIVE, BALLROOM_MAX_ACTIVE } from './rooms/ballroomRoom.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, '..');
@@ -136,7 +145,7 @@ test('shiny URL allowlist strictly permits only 10 verified dex IDs', () => {
   assert.equal(getCharacterModelUrl({ kind: 'pokemon', id: '25' }), 'https://raw.githubusercontent.com/Pokemon-3D-api/assets/main/models/opt/regular/25.glb');
 });
 
-test('room registry exposes all 8 active playable dollhouse rooms', () => {
+test('room registry exposes all 9 active playable dollhouse rooms', () => {
   const reg = createRoomRegistry();
   registerUpcomingRooms(reg);
   const expectedRooms = [
@@ -148,6 +157,7 @@ test('room registry exposes all 8 active playable dollhouse rooms', () => {
     'greenhouse',
     'pet_patio',
     'art_room',
+    'ballroom',
   ];
   for (const id of expectedRooms) {
     assert.equal(reg.getRoom(id)?.status, 'active', `${id} must have status active`);
@@ -157,9 +167,10 @@ test('room registry exposes all 8 active playable dollhouse rooms', () => {
   assert.ok(Array.isArray(reg.getRoom('art_room')?.easelCamera?.pos), 'art_room must define easelCamera');
 });
 
-test('Kitchen ingredients, treats, recipe mapping, and sweet Easter egg set', () => {
+test('Kitchen ingredients, treats, strict recipe mapping, and sweet Easter egg set', () => {
   assert.equal(KITCHEN_INGREDIENTS.length, 7, 'must have 7 kitchen ingredients');
-  assert.equal(KITCHEN_TREATS.length, 6, 'must have 6 kitchen treats');
+  assert.equal(MIN_KITCHEN_INGREDIENTS, 3, 'must require at least 3 ingredients');
+  assert.equal(KITCHEN_TREATS.length, 7, 'must have 7 kitchen treats including chocolate_cake');
   assert.deepEqual(
     Array.from(SWEET_EASTER_EGG_DEX_SET).sort((a, b) => a - b),
     [133, 684, 869, 926]
@@ -167,12 +178,17 @@ test('Kitchen ingredients, treats, recipe mapping, and sweet Easter egg set', ()
   for (const dex of SWEET_EASTER_EGG_DEX_SET) {
     assert.equal(POKEMON_CUTE_MANIFEST.some((p) => p.dex === dex), true, `sweet egg dex ${dex} must be in cute manifest`);
   }
-  assert.equal(pickTreatFromIngredients(['berries', 'cream']).id, 'strawberry_shortcake');
-  assert.equal(pickTreatFromIngredients(['berries']).id, 'berry_cupcake');
-  assert.equal(pickTreatFromIngredients(['honey']).id, 'honey_pancake');
-  assert.equal(pickTreatFromIngredients(['rainbow_frosting', 'sprinkles']).id, 'frosted_donut');
-  assert.equal(pickTreatFromIngredients(['rainbow_frosting']).id, 'macaron_tower');
-  assert.equal(pickTreatFromIngredients(['chocolate_chips']).id, 'star_cookie');
+  // Positive recipe checks
+  assert.equal(pickTreatFromIngredients(['chocolate_chips', 'cream', 'sprinkles']).id, 'chocolate_cake');
+  assert.equal(pickTreatFromIngredients(['berries', 'cream', 'sprinkles']).id, 'strawberry_shortcake');
+  assert.equal(pickTreatFromIngredients(['berries', 'sprinkles', 'teacup']).id, 'berry_cupcake');
+  assert.equal(pickTreatFromIngredients(['honey', 'cream', 'teacup']).id, 'honey_pancake');
+  assert.equal(pickTreatFromIngredients(['rainbow_frosting', 'sprinkles', 'teacup']).id, 'frosted_donut');
+  assert.equal(pickTreatFromIngredients(['rainbow_frosting', 'cream', 'teacup']).id, 'macaron_tower');
+  assert.equal(pickTreatFromIngredients(['chocolate_chips', 'honey', 'sprinkles']).id, 'star_cookie');
+  // Strict negative checks: chocolate_cake requires chocolate_chips; shortcake requires berries+cream
+  assert.notEqual(pickTreatFromIngredients(['berries', 'cream', 'honey']).id, 'chocolate_cake');
+  assert.notEqual(pickTreatFromIngredients(['rainbow_frosting', 'sprinkles', 'cream']).id, 'strawberry_shortcake');
 });
 
 test('Classroom puzzle pools and color groups only use valid cute manifest dex IDs', () => {
@@ -543,16 +559,18 @@ test('greenhouse, petPatio, and artRoom save slices sanitize strictly', () => {
   assert.equal(s.artRoom.gallery[0].savedAt, 40);
 });
 
-test('service worker is at princess-house-shell-v16 and precaches all new room & portrait modules', () => {
+test('service worker is at princess-house-shell-v17 and precaches all new room & personality modules', () => {
   const sw = fs.readFileSync(path.join(APP_ROOT, 'sw.js'), 'utf8');
-  assert.match(sw, /SHELL_CACHE\s*=\s*'princess-house-shell-v16'/);
+  assert.match(sw, /SHELL_CACHE\s*=\s*'princess-house-shell-v17'/);
   assert.equal(sw.includes("fetch(req, { cache: 'no-store' })"), true);
   assert.equal(sw.includes('ignoreSearch: true'), true);
   for (const mod of [
     './js/core/portraits.js',
+    './js/core/personalities.js',
     './js/rooms/greenhouseRoom.js',
     './js/rooms/petPatioRoom.js',
     './js/rooms/artRoom.js',
+    './js/rooms/ballroomRoom.js',
   ]) {
     assert.ok(sw.includes(mod), `sw.js must precache ${mod}`);
   }
@@ -715,6 +733,15 @@ function createMockTHREE() {
       this.children.forEach((c) => c.traverse?.(fn));
     }
     updateMatrixWorld() {}
+    localToWorld(v) {
+      return v;
+    }
+    worldToLocal(v) {
+      return v;
+    }
+    getWorldScale(v) {
+      return v ? v.set(this.scale.x, this.scale.y, this.scale.z) : new Vec3(this.scale.x, this.scale.y, this.scale.z);
+    }
   }
   class Group extends Obj3D {}
   class Scene extends Obj3D {}
@@ -924,9 +951,16 @@ test('Kitchen 3D props expose visible hit colliders, actions, and reaction-only 
   assert.equal(plateCol?.visible, true);
   assert.equal(items.some((o) => o.userData?.action === 'kitchen_tea_transfer'), false);
 
-  // Add ingredient -> bake -> treat mesh lands on cake dome tray -> tray collider activates -> transfer sets pendingTeaTreat
+  // Enforce strict 3-ingredient minimum + flying ingredient launch
+  assert.equal(typeof makeIngredientPictureTexture, 'function');
+  assert.equal(kitchen.bakeTreat(), null, 'bakeTreat must be blocked with 0 ingredients');
   assert.equal(kitchen.addIngredient('berries'), true);
+  assert.equal(kitchen.bakeTreat(), null, 'bakeTreat must be blocked with 1 ingredient');
   assert.equal(kitchen.addIngredient('cream'), true);
+  assert.equal(kitchen.bakeTreat(), null, 'bakeTreat must be blocked with 2 ingredients');
+  assert.equal(kitchen.flyingIngredients.length, 2, 'clicked jars must launch flying ingredient meshes');
+  assert.equal(kitchen.addIngredient('sprinkles'), true);
+  assert.equal(kitchen.canBake(), true);
   const treat = kitchen.bakeTreat();
   assert.equal(treat.id, 'strawberry_shortcake');
   assert.ok(kitchen.treatMesh, 'baked treat mesh must mount on cakeDomeTray');
@@ -934,6 +968,13 @@ test('Kitchen 3D props expose visible hit colliders, actions, and reaction-only 
   const bakedItems = kitchen.getInteractiveObjects();
   const trayCol = bakedItems.find((o) => o.userData?.isHitCollider && o.userData?.action === 'kitchen_tea_transfer');
   assert.equal(trayCol?.visible, true);
+
+  // Chocolate cake strictly bakes with chocolate_chips among 3 ingredients
+  kitchen.transferToTeaParty();
+  kitchen.addIngredient('chocolate_chips');
+  kitchen.addIngredient('cream');
+  kitchen.addIngredient('sprinkles');
+  assert.equal(kitchen.bakeTreat().id, 'chocolate_cake');
 
   // Dispose cleans up shared pools cleanly
   const geoCount = kitchen._sharedGeos.length;
@@ -965,8 +1006,10 @@ test('Dining 3D props expose visible hit colliders and complete Kitchen -> Dinin
   assert.deepEqual(placardCols.map((c) => c.userData.seatIndex).sort((a, b) => a - b), [0, 1, 2, 3]);
   placardCols.forEach((c) => assert.equal(c.visible, true));
 
-  // End-to-end Kitchen -> Dining protected treat transfer
+  // End-to-end Kitchen -> Dining protected treat transfer (requires 3 ingredients)
   kitchen.addIngredient('honey');
+  kitchen.addIngredient('cream');
+  kitchen.addIngredient('teacup');
   const baked = kitchen.bakeTreat();
   assert.equal(baked.id, 'honey_pancake');
   const moved = kitchen.transferToTeaParty();
@@ -1117,7 +1160,8 @@ test('app.js & index.html remove easel-focus pill & Art/Bedroom/Living dock butt
   const html = fs.readFileSync(path.join(APP_ROOT, 'index.html'), 'utf8');
   assert.equal(html.includes('btn-easel-focus'), false, '#btn-easel-focus must be removed');
   assert.equal(html.includes('label-easel-focus'), false, '#label-easel-focus must be removed');
-  assert.equal(html.includes('./js/app.js?v=18'), true, 'index.html must bump app.js query string to ?v=18');
+  assert.equal(html.includes('./js/app.js?v=19'), true, 'index.html must bump app.js query string to ?v=19');
+  assert.equal(html.includes('id="ballroom-pill"'), true, 'index.html must include #ballroom-pill');
 
   const appSrc = fs.readFileSync(path.join(APP_ROOT, 'js/app.js'), 'utf8');
   assert.equal(appSrc.includes('btn-easel-focus'), false);
@@ -1443,7 +1487,7 @@ test('new rigged princess GLBs, 5 new animals, and Peach specular-glossiness plu
     const entry = PRINCESSES.find((p) => p.id === id);
     assert.ok(entry, `missing princess ${id}`);
     assert.equal(entry.file, file, `${id} must reference ${file}`);
-    const minVer = id === 'peach' || id === 'tiana' ? 3 : 2;
+    const minVer = id === 'peach' ? 4 : id === 'tiana' ? 3 : 2;
     assert.equal(entry.portraitVersion, minVer, `${id} must bump portraitVersion to ${minVer}`);
   }
 
@@ -1498,6 +1542,75 @@ test('new rigged princess GLBs, 5 new animals, and Peach specular-glossiness plu
   assert.equal(animatorSrc.includes('_collectUpperArmHelpers()'), true, 'animator must sync co-located upper-arm helper skin bones');
   assert.equal(animatorSrc.includes('_pruneArmBonesFromHair()'), true, 'animator must prune arm ancestors/clavicles and upper-arm helpers from hairBones');
   assert.equal(animatorSrc.includes('if (pNode !== this.headBone) skipSet.add(pNode);'), true, 'walkHead must exclude arm ancestors (clavicles) from hairBones');
+  assert.equal(normalizerSrc.includes('#13457A'), true, 'Peach eye recolor must match Nintendo reference #13457A -> #1A80C4 -> #5EB0EB');
+  assert.equal(normalizerSrc.includes('#1A80C4'), true, 'Peach eye recolor must include #1A80C4 azure mid-tone');
+});
+
+test('all 85 characters have personalities mapped to 4 dance styles and Ballroom manages 10-20 dancers + princess twirl', async () => {
+  const allRefs = [
+    ...PRINCESSES.map((p) => ({ kind: 'princess', id: p.id })),
+    ...ANIMALS.map((a) => ({ kind: 'animal', id: a.id })),
+    ...PAW_PATROL.map((f) => ({ kind: 'paw_patrol', id: f.id })),
+    ...POKEMON_CUTE_MANIFEST.map((pk) => ({ kind: 'pokemon', id: String(pk.dex) })),
+  ];
+  assert.equal(allRefs.length, 85);
+  const seenStyles = new Set();
+  for (const ref of allRefs) {
+    const p = getCharacterPersonality(ref);
+    assert.ok(CHARACTER_PERSONALITIES[p.key], `missing explicit personality entry for ${p.key}`);
+    assert.ok(p.social === 'extrovert' || p.social === 'introvert');
+    assert.ok(p.temperament === 'silly' || p.temperament === 'stoic');
+    assert.equal(p.style, getDanceStyleForPersonality(p));
+    seenStyles.add(p.style);
+  }
+  assert.deepEqual(Array.from(seenStyles).sort(), Object.keys(DANCE_STYLES).sort());
+
+  // Verify all 4 dance style motion formulas yield distinct, finite values
+  const steps = Object.keys(DANCE_STYLES).map((st) => computeBallroomDanceStep(st, 1.3, 0.2));
+  steps.forEach((s) => {
+    for (const v of Object.values(s)) assert.equal(Number.isFinite(v), true);
+  });
+  assert.notEqual(steps[0].dy, steps[3].dy);
+
+  // BallroomRoomController lifecycle test
+  const { deps } = makeRoomTestDeps();
+  const ballroom = new BallroomRoomController({
+    ...deps,
+    loader: {
+      loadCharacter: async (ref) => ({
+        group: new deps.THREE.Group(),
+        kind: ref.kind,
+        id: ref.id,
+        animations: [],
+      }),
+    },
+  });
+  await ballroom.enter();
+  const count = ballroom.getActiveCount();
+  assert.ok(count >= BALLROOM_MIN_ACTIVE && count <= BALLROOM_MAX_ACTIVE, `expected 10..20 dancers, got ${count}`);
+  assert.equal(ballroom.dancers.some((d) => d.key === 'animal:bunny'), false, 'strict_lazy bunny must not auto-spawn');
+  const megaraEntry = PRINCESSES.find((p) => p.id === 'megara');
+  assert.equal(megaraEntry?.file, 'megara_hercules.glb');
+  assert.equal(megaraEntry?.portraitVersion, 2);
+  assert.equal(ballroom.dancers.some((d) => d.key === 'princess:megara'), false, 'megara_hercules.glb stays skipped until added to models/princesses/');
+
+  const princessDancer = ballroom.dancers.find((d) => d.isPrincess);
+  assert.ok(princessDancer, 'Ballroom must include at least one dancing princess');
+  assert.equal(ballroom.tapActor(princessDancer.root), true);
+  assert.ok(princessDancer.animator.twirlTimer > 0, 'tapping princess in Ballroom must trigger twirl');
+
+  // Step simulation loop inside ballroom & ensure count remains bounded
+  for (let i = 0; i < 6; i++) {
+    ballroom.update(0.05, 1 + i * 0.05, 'ballroom');
+  }
+  assert.ok(ballroom.getActiveCount() >= BALLROOM_MIN_ACTIVE && ballroom.getActiveCount() <= BALLROOM_MAX_ACTIVE);
+
+  ballroom.leave();
+  assert.equal(ballroom.group.visible, false);
+  ballroom.dispose();
+  assert.equal(ballroom.getActiveCount(), 0);
+  assert.equal(ballroom._sharedGeos.length, 0);
+  assert.equal(ballroom._sharedMats.length, 0);
 });
 
 
