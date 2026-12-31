@@ -1102,7 +1102,7 @@
     function startPrincessMusic() {
       if (!soundEnabled || bgmTimer) return;
       bgmTimer = setInterval(() => {
-        if (!soundEnabled || !audioCtx || audioCtx.state !== "running") return;
+        if (document.hidden || !soundEnabled || !audioCtx || audioCtx.state !== "running") return;
         const freq = WALTZ_NOTES[bgmStep % WALTZ_NOTES.length];
         bgmStep++;
         if (!freq) return;

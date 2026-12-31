@@ -12,6 +12,23 @@ export function detectSoftwareWebGL(renderer) {
   }
 }
 
+export function detectLowEndMobile(renderer) {
+  try {
+    const devMem = Number(navigator?.deviceMemory || 0);
+    if (devMem > 0 && devMem <= 4) return true;
+    const gl = renderer?.getContext?.();
+    if (!gl) return false;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (dbg) {
+      const info = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+      if (/mali-g52|mali-g31|mali-g51|mali-t|powervr|adreno\s*[345]/i.test(info)) return true;
+    }
+  } catch (_err) {
+    // ignore
+  }
+  return false;
+}
+
 export function createSkyDome(THREE) {
   const geo = new THREE.SphereGeometry(180, 24, 16);
   const canvas = document.createElement('canvas');
@@ -40,7 +57,7 @@ export function createSkyDome(THREE) {
   return { dome, tex, geo, mat };
 }
 
-export function setupLighting(scene, renderer, THREE, { isSoftwareGl = false } = {}) {
+export function setupLighting(scene, renderer, THREE, { isSoftwareGl = false, isLowEndMobile = false } = {}) {
   // Tone mapping & warm cozy fog
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
@@ -64,8 +81,9 @@ export function setupLighting(scene, renderer, THREE, { isSoftwareGl = false } =
   const key = new THREE.DirectionalLight('#fff2e0', 1.35);
   key.position.set(7.5, 11.5, 9.5);
   if (!isSoftwareGl) {
+    const mapRes = isLowEndMobile ? 512 : 1024;
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.set(mapRes, mapRes);
     key.shadow.camera.near = 2;
     key.shadow.camera.far = 32;
     key.shadow.camera.left = -9;

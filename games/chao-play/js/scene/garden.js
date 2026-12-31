@@ -213,9 +213,18 @@
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.04;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
+    var isLowEndTablet = (function () {
+      try {
+        if (Number(navigator && navigator.deviceMemory) > 0 && Number(navigator.deviceMemory) <= 4) return true;
+        var gl = renderer.getContext();
+        var dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+        if (dbg && /mali-g52|mali-g31|mali-g51|powervr|adreno\s*[345]/i.test(String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || ''))) return true;
+      } catch (_e) {}
+      return false;
+    })();
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isLowEndTablet ? 1.25 : 1.75));
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     canvasMount.innerHTML = '';
     canvasMount.appendChild(renderer.domElement);
 
@@ -262,8 +271,9 @@
     var keyLight = new THREE.DirectionalLight(0xfff8df, 1.28);
     keyLight.position.set(6, 22, 10);
     if (!isSoftwareGl) {
+      var shadowRes = isLowEndTablet ? 512 : 1024;
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.mapSize.set(shadowRes, shadowRes);
       keyLight.shadow.camera.left = -16; keyLight.shadow.camera.right = 16;
       keyLight.shadow.camera.top = 16; keyLight.shadow.camera.bottom = -16;
       keyLight.shadow.camera.near = 2; keyLight.shadow.camera.far = 48;

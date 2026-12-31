@@ -1124,8 +1124,7 @@ body {
   display: grid;
   place-items: center;
   padding: 24px 16px;
-  background: rgba(43, 38, 35, 0.36);
-  backdrop-filter: blur(2px);
+  background: rgba(43, 38, 35, 0.52);
 }
 
 .pause-card {

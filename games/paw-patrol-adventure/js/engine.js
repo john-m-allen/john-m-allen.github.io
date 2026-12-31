@@ -122,6 +122,11 @@
         rafId = 0;
         return;
       }
+      if (document.hidden) {
+        lastTime = now;
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
       if (softwareGl && now - lastDrawMs < 55) {
         rafId = requestAnimationFrame(tick);
         return;
@@ -178,7 +183,17 @@
           powerPreference: 'high-performance',
         });
         softwareGl = isSoftwareWebGLRenderer(renderer);
-        renderer.setPixelRatio(softwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.5));
+        const isLowEndTablet = (() => {
+          try {
+            if (Number(navigator?.deviceMemory || 0) > 0 && Number(navigator.deviceMemory) <= 4) return true;
+            const gl = renderer.getContext();
+            const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+            if (dbg && /mali-g52|mali-g31|mali-g51|powervr|adreno\s*[345]/i.test(String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || ''))) return true;
+          } catch {}
+          return false;
+        })();
+        heroCanvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); }, false);
+        renderer.setPixelRatio(softwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isLowEndTablet ? 1.25 : 1.5));
         renderer.outputColorSpace = THREE.SRGBColorSpace;
 
         heroScene = new THREE.Scene();

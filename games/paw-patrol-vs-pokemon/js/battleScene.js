@@ -687,6 +687,14 @@
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     renderer.setPixelRatio(currentPixelRatio);
+    let contextLost = false;
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      contextLost = true;
+    }, false);
+    canvas.addEventListener('webglcontextrestored', () => {
+      contextLost = false;
+    }, false);
     if (Models && typeof Models.setSharedRenderer === 'function') {
       Models.setSharedRenderer(renderer);
     }
@@ -2660,7 +2668,7 @@
         }
       }
 
-      renderer.render(scene, camera);
+      if (!document.hidden && !contextLost) renderer.render(scene, camera);
       afterDraw(renderLoop);
     }
 

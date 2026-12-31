@@ -1592,7 +1592,9 @@ test('all 85 characters have personalities mapped to 4 dance styles and Ballroom
   const megaraEntry = PRINCESSES.find((p) => p.id === 'megara');
   assert.equal(megaraEntry?.file, 'megara_hercules.glb');
   assert.equal(megaraEntry?.portraitVersion, 2);
-  assert.equal(ballroom.dancers.some((d) => d.key === 'princess:megara'), false, 'megara_hercules.glb stays skipped until added to models/princesses/');
+  const repoRoot = path.resolve(APP_ROOT, '../..');
+  assert.equal(fs.existsSync(path.join(repoRoot, 'models/princesses/megara_hercules.glb')), true, 'megara_hercules.glb must exist on disk');
+  assert.equal(ballroom._pool.princesses.some((r) => r.id === 'megara'), true, 'Megara must be included in Ballroom pool');
 
   const princessDancer = ballroom.dancers.find((d) => d.isPrincess);
   assert.ok(princessDancer, 'Ballroom must include at least one dancing princess');

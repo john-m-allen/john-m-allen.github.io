@@ -201,7 +201,7 @@
       portraitRenderer = new THREE.WebGLRenderer({
         alpha: true,
         antialias: true,
-        preserveDrawingBuffer: true,
+        preserveDrawingBuffer: false,
         failIfMajorPerformanceCaveat: false,
       });
       portraitRenderer.setSize(128, 128, false);

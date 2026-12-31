@@ -1391,6 +1391,11 @@
     // Animation Loop
     let lastTime = performance.now();
     function loop(now) {
+      if (document.hidden) {
+        lastTime = now;
+        requestAnimationFrame(loop);
+        return;
+      }
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
       const time = now / 1000;

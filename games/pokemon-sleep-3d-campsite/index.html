@@ -1219,9 +1219,21 @@
          ====================================================================== */
       const canvas = document.getElementById('game-canvas');
       const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const isLowEndTablet = (() => {
+        try {
+          if (Number(navigator?.deviceMemory || 0) > 0 && Number(navigator.deviceMemory) <= 4) return true;
+          const gl = renderer.getContext();
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+          if (dbg && /mali-g52|mali-g31|mali-g51|powervr|adreno\s*[345]/i.test(String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || ''))) return true;
+        } catch {}
+        return false;
+      })();
+      let glContextLost = false;
+      canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); glContextLost = true; }, false);
+      canvas.addEventListener('webglcontextrestored', () => { glContextLost = false; }, false);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLowEndTablet ? 1.25 : 2));
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.12;
 
@@ -1264,8 +1276,9 @@
       const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
       dirLight.position.set(9, 18, 11);
       dirLight.castShadow = true;
-      dirLight.shadow.mapSize.width = 1024;
-      dirLight.shadow.mapSize.height = 1024;
+      const shadowRes = isLowEndTablet ? 512 : 1024;
+      dirLight.shadow.mapSize.width = shadowRes;
+      dirLight.shadow.mapSize.height = shadowRes;
       dirLight.shadow.camera.near = 2;
       dirLight.shadow.camera.far = 45;
       const dShadow = 13;
@@ -5128,9 +5141,15 @@
          18. MAIN 3D RENDER & ANIMATION LOOP (STARTED ON WINDOW.ONLOAD)
          ====================================================================== */
       let lastTime = performance.now();
+      const NIGHT_DIR_COLOR = new THREE.Color(0x93c5fd);
+      const DAY_DIR_COLOR = new THREE.Color(0xfffbeb);
 
       function animate(now) {
         requestAnimationFrame(animate);
+        if (document.hidden || glContextLost) {
+          lastTime = now;
+          return;
+        }
 
         const dt = Math.min(0.05, (now - lastTime) / 1000);
         lastTime = now;
@@ -5141,7 +5160,7 @@
         scene.background.lerp(state.isNight ? NIGHT_SKY : DAY_SKY, dt * 3.5);
         scene.fog.color.lerp(state.isNight ? NIGHT_FOG : DAY_FOG, dt * 3.5);
         dirLight.intensity = THREE.MathUtils.lerp(dirLight.intensity, state.isNight ? 0.35 : 1.25, dt * 3.5);
-        dirLight.color.lerp(new THREE.Color(state.isNight ? 0x93c5fd : 0xfffbeb), dt * 3.5);
+        dirLight.color.lerp(state.isNight ? NIGHT_DIR_COLOR : DAY_DIR_COLOR, dt * 3.5);
         hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, state.isNight ? 0.42 : 0.98, dt * 3.5);
         starMat.opacity = THREE.MathUtils.lerp(starMat.opacity, nightFactor * 0.9, dt * 3.5);
         fireflyMat.opacity = THREE.MathUtils.lerp(fireflyMat.opacity, nightFactor * 0.92, dt * 3.5);

@@ -770,7 +770,7 @@
     renderer.setClearColor(0x0f172a, 1);
     renderer.setPixelRatio(profile.isLowEndMobile ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = !profile.isLowEndMobile;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
 
     let contextLost = false;
     canvasEl.addEventListener('webglcontextlost', (e) => {

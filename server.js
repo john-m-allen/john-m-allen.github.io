@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -11,6 +12,16 @@ const envPort = Number(process.env.PORT);
 const PORT =
   envPort && envPort !== nginxPort ? envPort : Number(process.env.DEFAULT_APP_PORT) || 3000;
 const HOST = '0.0.0.0';
+
+const COMPRESSIBLE_EXTS = new Set([
+  '.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.svg', '.txt', '.wasm', '.glb', '.gltf',
+]);
+
+function shouldGzip(req, ext, size) {
+  if (!COMPRESSIBLE_EXTS.has(ext) || size < 1024) return false;
+  const ae = String(req.headers['accept-encoding'] || '');
+  return /\bgzip\b/i.test(ae);
+}
 
 function isBlockedPath(reqPath) {
   const lower = reqPath.toLowerCase();
@@ -39,6 +50,18 @@ function getCacheControl(filePath) {
   }
   if (lower.endsWith('.js') || lower.endsWith('.css')) {
     return 'no-cache, must-revalidate';
+  }
+  if (
+    lower.endsWith('.glb') ||
+    lower.endsWith('.gltf') ||
+    lower.endsWith('.wasm') ||
+    lower.endsWith('.woff2') ||
+    lower.endsWith('.png') ||
+    lower.endsWith('.jpg') ||
+    lower.endsWith('.jpeg') ||
+    lower.endsWith('.webp')
+  ) {
+    return 'public, max-age=604800, stale-while-revalidate=86400';
   }
   return null;
 }
@@ -122,7 +145,37 @@ async function createExpressServer() {
     if (isBlockedPath(req.path)) {
       return res.status(404).send('Not found');
     }
-    next();
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || req.headers.range) {
+      return next();
+    }
+    let rel;
+    try {
+      rel = decodeURIComponent(req.path || '/').replace(/^\/+/, '');
+    } catch {
+      return next();
+    }
+    let candidate = path.resolve(__dirname, rel);
+    const rootPrefix = __dirname.endsWith(path.sep) ? __dirname : __dirname + path.sep;
+    if (candidate !== __dirname && !candidate.startsWith(rootPrefix)) {
+      return next();
+    }
+    fs.stat(candidate, (err, stats) => {
+      if (err) return next();
+      const target = stats.isDirectory() ? path.join(candidate, 'index.html') : candidate;
+      const ext = path.extname(target).toLowerCase();
+      if (!shouldGzip(req, ext, stats.isDirectory() ? 2048 : stats.size)) return next();
+      fs.stat(target, (tErr, tStats) => {
+        if (tErr || !tStats.isFile() || !shouldGzip(req, ext, tStats.size)) return next();
+        const cache = getCacheControl(target);
+        res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        if (cache) res.setHeader('Cache-Control', cache);
+        if (req.method === 'HEAD') return res.status(200).end();
+        const gz = zlib.createGzip({ level: ext === '.glb' ? 3 : 6 });
+        fs.createReadStream(target).on('error', () => next()).pipe(gz).pipe(res);
+      });
+    });
   });
 
   app.use(
@@ -220,10 +273,16 @@ function createBuiltinHttpServer() {
 
     function sendFile(filePath, fileStats) {
       const ext = path.extname(filePath).toLowerCase();
+      const useGzip = !req.headers.range && shouldGzip(req, ext, fileStats.size);
       const headers = {
         'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-        'Content-Length': fileStats.size,
       };
+      if (useGzip) {
+        headers['Content-Encoding'] = 'gzip';
+        headers['Vary'] = 'Accept-Encoding';
+      } else {
+        headers['Content-Length'] = fileStats.size;
+      }
       const cache = getCacheControl(filePath);
       if (cache) headers['Cache-Control'] = cache;
       res.writeHead(200, headers);
@@ -231,7 +290,11 @@ function createBuiltinHttpServer() {
         res.end();
         return;
       }
-      fs.createReadStream(filePath).pipe(res);
+      if (useGzip) {
+        fs.createReadStream(filePath).pipe(zlib.createGzip({ level: ext === '.glb' ? 3 : 6 })).pipe(res);
+      } else {
+        fs.createReadStream(filePath).pipe(res);
+      }
     }
   });
 

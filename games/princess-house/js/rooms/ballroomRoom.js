@@ -11,7 +11,7 @@ import {
   computeBallroomDanceStep,
 } from '../core/personalities.js';
 import { getOutfitForPrincess } from '../core/saveSystem.js';
-import { attachOutfitAndAccessories, disposeObjectTree } from '../scene/modelNormalizer.js';
+import { attachOutfitAndAccessories, disposeObjectTree, disposeClonedMaterials } from '../scene/modelNormalizer.js';
 import { ActorAnimator } from '../scene/animator.js';
 
 export const BALLROOM_ORIGIN = Object.freeze({ x: 28, y: 0, z: 0 });
@@ -25,8 +25,8 @@ const FLOOR_MAX_Z = 2.45;
 const DOOR_X = 6.55;
 const DOOR_Z = -0.35;
 
-// Excluded from autonomous crowd: strict_lazy Mrs. Bunny (12 MB) and deleted Megara GLB
-const SKIP_AUTO_KEYS = new Set(['animal:bunny', 'princess:megara']); // skip strict_lazy bunny + missing megara_hercules.glb until placed in models/princesses/
+// Excluded from autonomous crowd: strict_lazy Mrs. Bunny (12 MB)
+const SKIP_AUTO_KEYS = new Set(['animal:bunny']);
 
 function makeMarbleFloorTexture(THREE) {
   if (typeof document === 'undefined') return null;
@@ -432,6 +432,11 @@ export class BallroomRoomController {
   leave() {
     this._active = false;
     this.group.visible = false;
+    // Free cloned dancer materials when returning to the dollhouse so 3 GB tablets reclaim GPU memory
+    while (this.dancers.length > 0) {
+      this._removeDancer(this.dancers.length - 1);
+    }
+    this.onStateChange();
   }
 
   _pickInitialRoster(count) {
@@ -509,7 +514,7 @@ export class BallroomRoomController {
 
     try {
       const loaded = await this.loader.loadCharacter(ref);
-      if (!loaded?.group) return null;
+      if (!loaded?.group || !this._active) return null;
       const personality = getCharacterPersonality(ref);
       const isPrincess = ref.kind === 'princess';
       const spot = this._pickSpotAwayFromOthers();
@@ -577,6 +582,7 @@ export class BallroomRoomController {
     if (d.animator) d.animator.dispose();
     if (d.isPrincess && d.meta) {
       attachOutfitAndAccessories(d.meta, { dressAccent: 'original', accessories: [] }, this.THREE);
+      disposeClonedMaterials(d.root);
     }
     if (d.root?.parent) d.root.parent.remove(d.root);
     this.dancers.splice(index, 1);

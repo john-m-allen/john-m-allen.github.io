@@ -25,7 +25,7 @@ import {
 } from './core/lockdown.js';
 import { getIconSvg, getPrincessBadgeSvg, getBuddyBadgeSvg } from './core/icons.js';
 import { PortraitService } from './core/portraits.js';
-import { setupLighting, detectSoftwareWebGL } from './scene/lighting.js';
+import { setupLighting, detectSoftwareWebGL, detectLowEndMobile } from './scene/lighting.js';
 import { ParticleSystem } from './scene/particles.js';
 import { ModelLoaderService } from './scene/modelNormalizer.js';
 import { buildDollhouse } from './scene/dollhouse.js';
@@ -110,23 +110,47 @@ class PrincessHouseApp {
       powerPreference: 'high-performance',
     });
     this.isSoftwareGl = detectSoftwareWebGL(this.renderer);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isSoftwareGl ? 1 : 2));
+    this.isLowEndMobile = detectLowEndMobile(this.renderer);
+    const maxDpr = this.isSoftwareGl ? 1 : (this.isLowEndMobile ? 1.25 : 2);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+
+    // Recover gracefully if Fire OS / Android WebView reclaims the GPU context in background
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this._contextLost = true;
+    }, false);
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this._contextLost = false;
+      this._handleResize();
+    }, false);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.2, 360);
     this.camera.position.copy(this.camPosGoal);
     this.camera.lookAt(this.camTargetCurrent);
 
-    this.lighting = setupLighting(this.scene, this.renderer, THREE, { isSoftwareGl: this.isSoftwareGl });
-    this.particles = new ParticleSystem(this.scene, THREE, 72);
+    this.lighting = setupLighting(this.scene, this.renderer, THREE, {
+      isSoftwareGl: this.isSoftwareGl,
+      isLowEndMobile: this.isLowEndMobile,
+    });
+    this.particles = new ParticleSystem(this.scene, THREE, this.isLowEndMobile ? 48 : 72);
     this.loader = new ModelLoaderService(THREE);
+    if (this.isLowEndMobile) {
+      this.loader.maxCacheEntries = 14;
+    }
     this.portraits = new PortraitService({
       renderer: this.renderer,
       loader: this.loader,
       THREE,
     });
     this.dollhouse = buildDollhouse(this.scene, THREE);
+    if (this.isLowEndMobile && this.dollhouse?.root) {
+      // Keep hero character shadows crisp while skipping shadow pass on static dollhouse wall/prop meshes
+      this.dollhouse.root.traverse((o) => {
+        if (o.isMesh && o.castShadow) o.castShadow = false;
+      });
+    }
 
     const commonDeps = {
       scene: this.scene,
@@ -1301,7 +1325,7 @@ class PrincessHouseApp {
 
   _startLoop() {
     const tick = (now) => {
-      if (document.hidden) {
+      if (document.hidden || this._contextLost) {
         this.lastTime = now;
         this.rafId = requestAnimationFrame(tick);
         return;
@@ -1327,8 +1351,8 @@ class PrincessHouseApp {
       this.ballroom.update(dt, this.elapsed, this.activeRoomId);
       this.particles.update(dt);
 
-      // Process up to 2 background real GLB face portraits per frame (shared WebGLRenderer)
-      this.portraits.pumpQueue(2);
+      // Process up to 2 background real GLB face portraits per frame (1 on low-end tablets)
+      this.portraits.pumpQueue(this.isLowEndMobile ? 1 : 2);
 
       // Update offscreen WebGLRenderTarget TV screen (~30 fps, paused outside Living Room / background)
       this.living.renderTV(this.renderer, this.activeRoomId, dt);

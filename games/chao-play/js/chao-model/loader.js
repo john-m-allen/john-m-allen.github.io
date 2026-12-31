@@ -3590,7 +3590,7 @@
         var canvas = document.createElement('canvas');
         canvas.width = size;
         canvas.height = size;
-        renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+        renderer = new THREE.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true, preserveDrawingBuffer: false });
         renderer.setSize(size, size, false);
         renderer.setPixelRatio(1);
         renderer.outputColorSpace = THREE.SRGBColorSpace;

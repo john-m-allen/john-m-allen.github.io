@@ -1502,7 +1502,7 @@ export class ModelLoaderService {
           let cloned = matCloneMap.get(key);
           if (!cloned) {
             cloned = typeof srcMat.clone === 'function' ? srcMat.clone() : srcMat;
-            cloned.userData = { ...(srcMat.userData || {}) };
+            cloned.userData = { ...(srcMat.userData || {}), _clonedForPrincess: true };
             if (cloned.color && typeof cloned.color.clone === 'function') {
               cloned.userData.origColor = cloned.color.clone();
             }
@@ -1599,7 +1599,11 @@ export class ModelLoaderService {
     }
 
     if (this.cache.has(cacheKey)) {
-      return this._cloneLoaded(this.cache.get(cacheKey), charData);
+      const hit = this.cache.get(cacheKey);
+      // Refresh LRU order
+      this.cache.delete(cacheKey);
+      this.cache.set(cacheKey, hit);
+      return this._cloneLoaded(hit, charData);
     }
 
     if (!this.inflight.has(cacheKey)) {
@@ -1621,6 +1625,13 @@ export class ModelLoaderService {
           hasSkinned,
         };
         this.cache.set(cacheKey, record);
+        // Bound in-memory GLB template cache for 3 GB tablets (never disposes live shared buffers)
+        const maxEntries = this.maxCacheEntries || 22;
+        while (this.cache.size > maxEntries) {
+          const oldestKey = this.cache.keys().next().value;
+          if (oldestKey === undefined || oldestKey === cacheKey) break;
+          this.cache.delete(oldestKey);
+        }
         return record;
       })().finally(() => {
         this.inflight.delete(cacheKey);
@@ -1650,4 +1661,24 @@ export class ModelLoaderService {
     this.cache.clear();
     this.inflight.clear();
   }
+}
+
+/* Safely dispose per-instance cloned princess materials without touching shared GLB textures/geometries. */
+export function disposeClonedMaterials(root) {
+  if (!root || typeof root.traverse !== 'function') return;
+  const seen = new Set();
+  root.traverse((obj) => {
+    if (!obj?.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (m && m.userData?._clonedForPrincess && !seen.has(m)) {
+        seen.add(m);
+        try {
+          if (typeof m.dispose === 'function') m.dispose();
+        } catch (_e) {
+          // ignore
+        }
+      }
+    }
+  });
 }
